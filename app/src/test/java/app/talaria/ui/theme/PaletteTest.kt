@@ -1,0 +1,163 @@
+package app.talaria.ui.theme
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
+import app.talaria.data.AgentConfig
+import app.talaria.ui.agents.AgentStatus
+import app.talaria.ui.agents.Reach
+import app.talaria.ui.agents.dotColor
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** Settings → Colours: every text can be read on everything it stands on, in all nine looks, and no colour is left outside them. */
+class PaletteTest {
+    @After fun back() { T.palette = Palettes.NightGold }
+
+    /** Text, and every surface it appears on. A new place for a text gets its line here. */
+    private fun pairs(p: Palette): List<Triple<String, Color, Color>> {
+        val tintOnBg = p.goldTint.compositeOver(p.bg); val tintOnSheet = p.goldTint.compositeOver(p.surface); val tintOnCard = p.goldTint.compositeOver(p.raised)
+        fun on(name: String, fg: Color, vararg bgs: Pair<String, Color>) = bgs.map { Triple("$name on ${it.first}", fg, it.second) }
+        val bg = "bg" to p.bg; val surface = "surface" to p.surface; val surface2 = "surface2" to p.surface2; val surface3 = "surface3" to p.surface3
+        val raised = "raised" to p.raised; val code = "code" to p.codeBg; val bubble = "bubble" to p.bubble; val err = "error" to p.errorBg
+        val tBg = "tint/bg" to tintOnBg; val tSheet = "tint/surface" to tintOnSheet; val tCard = "tint/raised" to tintOnCard
+        val chosen = "chosen" to p.chosen; val row = "chosenRow" to p.chosenRow
+        val sev = listOf("critical" to p.sevCritical, "high" to p.sevHigh, "medium" to p.sevMedium, "low" to p.sevLow)
+        return on("text", p.text, bg, surface, surface2, surface3, raised, code, bubble, err, tBg, tSheet, tCard, chosen, row) +
+            on("text2", p.text2, "unread bubble" to p.bubble.copy(alpha = 0.5f).compositeOver(p.bg), bg, surface, surface2, surface3, raised, code, bubble, err, tBg, tSheet) +
+            on("text3", p.text3, bg, surface, surface2, surface3, raised, code, bubble, tBg, tSheet, chosen) +
+            on("heading", p.heading, bg, surface) + on("note", p.note, bg) + on("placeholder", p.placeholder, surface, surface2) +
+            on("gold", p.gold, bg, surface, surface2, surface3, raised, code, bubble, tBg, tSheet, tCard, chosen) +
+            on("ok", p.ok, bg, surface, raised, surface2, code) + on("fail", p.fail, bg, surface, surface2, raised, err, bubble, code, tCard) + on("amber", p.amber, bg, surface) +
+            on("onGold", p.onGold, "gold" to p.gold) + on("bg", p.bg, "text" to p.text) + // filled buttons, toasts
+            sev.flatMap { (n, s) -> on(n, s.first, "its tint" to s.second.compositeOver(p.bg), "its tint/surface" to s.second.compositeOver(p.surface)) } +
+            T.tiles.mapIndexed { i, c -> Triple("letter on tile $i", p.bg, c) }
+    }
+    private fun faded(p: Palette, c: Color) = Color(p.bg.red + (c.red - p.bg.red) * p.fade, p.bg.green + (c.green - p.bg.green) * p.fade, p.bg.blue + (c.blue - p.bg.blue) * p.fade)
+
+    @Test fun everyTextIsReadableInAllNine() {
+        assertEquals(9, Palettes.all.size)
+        val low = Palettes.all.flatMap { p -> T.palette = p; pairs(p).filter { contrast(it.second, it.third) < READABLE }.map { "${p.name}: ${it.first} ${contrast(it.second, it.third)}" } }
+        assertEquals("", low.joinToString("\n"))
+    }
+    /** VIS-2: a card stands out from the page in every look: lighter in the dark, white in the light. */
+    @Test fun aCardStandsOutFromThePage() = Palettes.all.forEach { p -> assertTrue("${p.name} ${contrast(p.raised, p.bg)}", contrast(p.raised, p.bg) >= 1.05f) }
+
+    /** What an agent says on the way is shown paler: everything in it still has to be readable. */
+    @Test fun fadedWordsStayReadable() = Palettes.all.forEach { p ->
+        for (on in listOf(p.bg, p.surface, p.codeBg)) for (fg in listOf(p.text, p.text2, p.text3, p.heading)) assertTrue("${p.name} ${contrast(faded(p, fg), faded(p, on))}", contrast(faded(p, fg), faded(p, on)) >= READABLE)
+        assertTrue(contrast(faded(p, p.text2), faded(p, p.surface3)) >= READABLE)
+        println("${p.name} fade ${p.fade} grey ${contrast(p.grey, p.surface)}")
+    }
+    /** A pinned copy due for another look is paler too, over its card. */
+    @Test fun aFadedPinStaysReadable() = Palettes.all.forEach { p -> T.palette = p
+        val a = app.talaria.ui.chat.copyAlpha(due = true); fun over(c: Color) = c.copy(alpha = a).compositeOver(p.surface)
+        for ((n, fg) in listOf("text" to p.text, "text2" to p.text2, "text3" to p.text3, "heading" to p.heading)) assertTrue("${p.name} $n ${contrast(over(fg), p.surface)}", contrast(over(fg), p.surface) >= READABLE)
+        for ((n, fg) in listOf("text" to p.text, "text3" to p.text3)) assertTrue("${p.name} $n in code ${contrast(over(fg), over(p.codeBg))}", contrast(over(fg), over(p.codeBg)) >= READABLE)
+    }
+    /** Selected text: the mark lies over whatever the text stands on. */
+    @Test fun selectedTextStaysReadable() = Palettes.all.forEach { p ->
+        for ((n, on) in listOf("bg" to p.bg, "surface" to p.surface, "surface2" to p.surface2, "surface3" to p.surface3, "code" to p.codeBg, "bubble" to p.bubble)) {
+            val marked = p.gold.copy(alpha = SELECTED).compositeOver(on); assertTrue("${p.name} text on $n ${contrast(p.text, marked)}", contrast(p.text, marked) >= READABLE)
+            if (n != "bubble" && n != "surface3") assertTrue("${p.name} text2 on $n ${contrast(p.text2, marked)}", contrast(p.text2, marked) >= READABLE)
+        }
+    }
+    /** What can't be tapped now can still be read in the light (in the dark it is as it was in 1.6). */
+    @Test fun whatIsOffCanBeReadInTheLight() = Palettes.light.forEach { p -> for (on in listOf(p.bg, p.surface, p.raised)) assertTrue(p.name, contrast(p.text3, on) >= READABLE) }
+    /** Not text: 3:1. An unreachable agent also says so in words. */
+    @Test fun greyDotsCanBeSeen() = Palettes.all.forEach { p -> for (on in listOf(p.bg, p.surface, p.chosen)) assertTrue("${p.name} ${contrast(p.grey, on)}", contrast(p.grey, on) >= 3f) }
+
+    @Test fun nightGoldIsTodaysColoursExactly() {
+        fun hex(c: Color) = "%08X".format(c.toArgb())
+        val p = Look().dark
+        assertEquals("FF07070D FF0F0F18 FF13131D FF161622 FF12121C FF0B0B13 FF1A1A26 FF22222F FF1C1C28 FF1F1F2C FF2A2A3A FF24243A", listOf(p.bg, p.surface, p.surface2, p.surface3, p.raised, p.codeBg, p.bubble, p.line, p.lineSoft, p.lineCard, p.lineStrong, p.logRule).joinToString(" ", transform = ::hex))
+        assertEquals("FFE8E4DC FFC9C5BD FF9A968E FFA8A49C FF8F8B84 FFFFD700 1AFFD700 FF3A3420", listOf(p.text, p.text2, p.text3, p.note, p.placeholder, p.gold, p.goldTint, p.goldBorder).joinToString(" ", transform = ::hex))
+        assertEquals("FF5EEAD4 FFA5B4FC FF5EEAD4 FFFB7185 FFFDBA74 FF6B6860 FF170F14 FF3A1F2A A8030308", listOf(p.local, p.cloud, p.ok, p.fail, p.amber, p.grey, p.errorBg, p.errorBorder, p.scrim).joinToString(" ", transform = ::hex))
+        assertEquals("FFFDA4AF 24FB7185 FFFDBA74 21FDBA74 FFFDE68A 1CFDE68A FFC9C5BD 1AC9C5BD", listOf(p.sevCritical, p.sevHigh, p.sevMedium, p.sevLow).joinToString(" ") { hex(it.first) + " " + hex(it.second) })
+        // what stood in the screens themselves
+        assertEquals("FFFFFFFF FF07070D FF2E2E3E FF14141E FF171722 FF3A2A33", listOf(p.heading, p.onGold, p.handle, p.chosen, p.chosenRow, p.errorLine).joinToString(" ", transform = ::hex))
+        assertEquals("FF5EEAD4 FFA5B4FC FFF0B37E FFF3A6C0 FF93C5FD FFC4B5FD", T.tiles.joinToString(" ", transform = ::hex))
+    }
+    /** The approved values are the ones in the app. Night Gold is today's, which the mock-up only came close to. */
+    @Test fun theMockUpsValuesAreKept() {
+        val file = Json.parseToJsonElement(File("../docs/design/palettes/palettes.json").readText()).jsonArray.map { it.jsonObject }
+        assertEquals(Palettes.all.map { it.name }, file.map { it["n"]!!.jsonPrimitive.content })
+        for ((p, j) in Palettes.all.zip(file).drop(1)) {
+            val t = j["t"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
+            val mine = mapOf("bg" to p.bg, "surface" to p.surface, "surface2" to p.surface3, "code" to p.codeBg, "bubble" to p.bubble, "line" to p.line, "text" to p.text, "text2" to p.text2, "text3" to p.text3, "accent" to p.gold, "onaccent" to p.onGold,
+                "a1" to p.local, "a2" to p.cloud, "ok" to p.ok, "fail" to p.fail, "errbg" to p.errorBg, "errline" to p.errorBorder, "amber" to p.amber, "badge" to p.sevCritical.first)
+            assertEquals(p.name, t, mine.mapValues { "#%06x".format(it.value.toArgb() and 0xFFFFFF) })
+        }
+    }
+    /** What the phone shows before the app can draw is each look's own background. */
+    @Test fun theStartColoursAreTheLooksOwn() {
+        val res = File("src/main/res/values/colors.xml").readText()
+        for (p in Palettes.all) assertTrue(p.name, "name=\"bg_${p.name.replace(" ", "").lowercase()}\">#%08X<".format(p.bg.toArgb()) in res)
+        val night = File("src/main/res/values-night/themes.xml").readText(); val day = File("src/main/res/values/themes.xml").readText()
+        for (d in Palettes.dark) for (l in Palettes.light) {
+            val name = "name=\"Splash.${l.name}.${d.name.replace(" ", "")}\""
+            assertTrue("$name by night", night.lines().single { name in it }.contains("bg_${d.name.replace(" ", "").lowercase()}<"))
+            assertTrue("$name by day", day.lines().single { name in it }.contains("bg_${l.name.lowercase()}<"))
+        }
+        val all = Look.Mode.entries.flatMap { m -> Palettes.dark.flatMap { d -> Palettes.light.map { l -> Look(m, d, l) } } }
+        assertEquals("every choice has its own", 14 + 7 + 2, all.map(::startTheme).distinct().size)
+        for (d in Palettes.dark) assertEquals("R.style.Splash_${d.name.replace(" ", "")}", startTheme(Look(Look.Mode.Dark, d)), app.talaria.R.style::class.java.getField("Splash_" + d.name.replace(" ", "")).getInt(null))
+    }
+
+    // ---- agents ----
+
+    private fun hue(c: Color): Float { val (r, g, b) = c; val hi = maxOf(r, g, b); val d = hi - minOf(r, g, b); return if (d == 0f) 0f else (60 * (when (hi) { r -> (g - b) / d; g -> (b - r) / d + 2; else -> (r - g) / d + 4 }) + 360) % 360 }
+    @Test fun agentsKeepTheirOwnColourInTheDark() = Palettes.dark.forEach { p -> for (c in T.agentPalette) assertEquals(Color(c), p.agent(c)) }
+    @Test fun inTheLightAnAgentsColourIsADarkerShadeOfItself() = Palettes.light.forEach { p ->
+        for (c in T.agentPalette) {
+            val shown = p.agent(c)
+            for (on in listOf(p.bg, p.surface, p.surface3, p.raised, p.chosen)) assertTrue("${p.name} ${"%X".format(c)}", contrast(shown, on) >= READABLE)
+            assertEquals("same hue", hue(Color(c)), hue(shown), 2.5f)
+        }
+        assertEquals("still eight different ones", 8, T.agentPalette.map { p.agent(it) }.distinct().size)
+    }
+    @Test fun onlyWhatIsShownChanges() {
+        val a = AgentConfig("a", "Homelab", "x", T.agentPalette[0]); T.palette = Palettes.Marble
+        assertEquals(Palettes.Marble.agent(a.color), dotColor(a, AgentStatus(Reach.Online))); assertEquals(T.agentPalette[0], a.color)
+        assertEquals("the choices are the same ones", 0xFF5EEAD4, T.agentPalette[0]); assertNotEquals(Color(a.color), dotColor(a, null))
+    }
+
+    /** Never by colour alone, but the colours are far apart too. */
+    @Test fun allowAndDenyAreNotAlike() = Palettes.all.forEach { p ->
+        val (h, s) = hue(p.fail) to p.fail; assertTrue("${p.name}: Deny is red, $h", h > 330 || h < 15)
+        assertTrue(p.name, listOf(p.gold.red - s.red, p.gold.green - s.green, p.gold.blue - s.blue).sumOf { Math.abs(it).toDouble() } > 0.28)
+    }
+
+    // ---- nothing outside the theme ----
+
+    private val sources = File("src/main/java").walk().filter { it.extension == "kt" && "theme" !in it.parentFile.name }.toList()
+    private fun lines() = sources.flatMap { f -> f.readLines().filterNot { it.trim().startsWith("import ") || it.trim().startsWith("*") || it.trim().startsWith("//") }.map { f.name to it.trim() } }
+    @Test fun noColourIsWrittenOutsideTheTheme() {
+        assertTrue(sources.size > 50)
+        val bad = lines().filter { (f, l) ->
+            Regex("""Color\(\s*(0x|red)|#[0-9A-Fa-f]{6}\b|parseColor|Color\.(White|Black|Red|Green|Blue|Gray|LightGray|DarkGray|Yellow|Cyan|Magenta)\b""").containsMatchIn(l) &&
+                !(f == "Icons.kt" && "SolidColor(Color.White)" in l) // a shape's mask: StrokeIcon tints it
+        }
+        assertEquals("", bad.joinToString("\n"))
+        assertEquals("an agent's own colour goes through T.agent", "", lines().filter { (_, l) -> Regex("""(?:[^.]|graphics\.)\bColor\((\w+\.)?(color|c)\)""").containsMatchIn(l) }.joinToString("\n"))
+    }
+    /** A kept colour is the last look's: no top-level val, and no remember that doesn't know of the palette. */
+    @Test fun noColourIsKept() {
+        val c = """(\bT\.(?!agentPalette)(?!pill|card|bubbleShape|chip|small|row|code\b|sheet)[a-z]|\b(Label|MonoStyle|cardTitle|cardBody|linkSpan|pillSpan)\b)"""
+        val bad = sources.flatMap { f ->
+            f.readLines().filter { l -> (Regex("^(private |internal |public )?va[lr] \\w+(: [\\w<>]+)? = ").containsMatchIn(l) && Regex(c).containsMatchIn(l)) ||
+                (Regex("\\b(remember|derivedStateOf|lazy|staticCompositionLocalOf|compositionLocalOf)\\b[^{]*\\{[^}]*$c").containsMatchIn(l) && "T.palette)" !in l) }.map { "${f.name}: ${it.trim()}" }
+        }
+        assertEquals("", bad.joinToString("\n"))
+        val md = File("src/main/java/app/talaria/markdown/MarkdownView.kt").readText()
+        assertTrue("a reply's links are cached with their colours", "remember(text, ctx, last, T.palette) { inline(" in md)
+    }
+}

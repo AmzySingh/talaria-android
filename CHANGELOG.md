@@ -1,0 +1,48 @@
+# Changelog
+
+The main changes in each version. Versions up to 1.12.4 came out before this repository was public.
+
+## 1.12 (22 to 24 December 2026)
+
+- **1.12.4** Send documents and long PDFs as words, answer questions right in the message box, and see when each message was sent and read.
+- **1.12.3** See at a glance how your jobs are doing. Clearer notices that say less on a locked phone.
+- **1.12.2** A command can't be allowed before its end has been on screen. Long replies and their steps are easier to read.
+- **1.12.1** Read the results of scheduled jobs, and carry on chats started elsewhere.
+- **1.12.0** A chat list that puts what needs you first, one place for everything saved, and scheduled jobs you can make and change.
+
+## 1.11 (20 to 22 December 2026)
+
+- **1.11.5** Safer approvals, and replies that read and copy properly.
+- **1.11.4** A clearer header, easier navigation in long tasks, and no more citation codes in replies.
+- **1.11.3** Clearer everyday controls. A message waits politely while an agent shortens a chat.
+- **1.11.2** Choose which notifications you get, per kind and per agent.
+- **1.11.1** Home-screen widget, Quick Settings tiles, saved questions and answers, and projects with two agents.
+- **1.11.0** Easier long answers, tables and approvals.
+
+## 1.10 (15 December 2026)
+
+- Follow several agents at once, run tasks more safely while away, and read a plain explanation before approving a command.
+
+## 1.9 (12 and 13 December 2026)
+
+- Built for Android 16, with live progress on the lock screen. Speed and token details under a reply. Smoother scrolling, and damaged saved data no longer takes the rest with it.
+
+## 1.8 (2 to 10 December 2026)
+
+- A task's plan and file changes, deny with a reason, side by side on tablets, undo send, ask about part of a reply, share into a recent chat, find in chat, mark as unread, notes for one run of a job, and allowance left.
+
+## 1.7 (2 December 2026)
+
+- Nine colour themes, light and dark. Results from helpers. Deny from a notification.
+
+## 1.6 (1 December 2026)
+
+- Photos, PDFs and text files.
+
+## 1.5 (1 December 2026)
+
+- Share to Talaria. The app says "Not sent" only when that is certain.
+
+## 1.0 to 1.4 (29 November to 1 December 2026)
+
+- The first complete version, then better formatted replies, scheduled jobs and clear errors.

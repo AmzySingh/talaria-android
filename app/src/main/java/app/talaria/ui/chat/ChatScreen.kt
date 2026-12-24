@@ -1,0 +1,787 @@
+package app.talaria.ui.chat
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.talaria.AppGraph
+import app.talaria.api.SessionDto
+import app.talaria.chat.ChatModel
+import app.talaria.chat.ModelCatalog
+import app.talaria.run.Conn
+import app.talaria.run.RunTracker
+import app.talaria.ui.ChatActions
+import app.talaria.ui.common.ConfirmDialog
+import app.talaria.ui.common.Ico
+import app.talaria.ui.common.IconTap
+import app.talaria.ui.common.LocalToaster
+import app.talaria.ui.common.Sheet
+import app.talaria.ui.common.SheetItem
+import app.talaria.ui.common.Spinner
+import app.talaria.ui.common.StrokeIcon
+import app.talaria.ui.common.TextInputDialog
+import app.talaria.ui.theme.Inter
+import app.talaria.ui.theme.T
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.clip
+import app.talaria.data.Drafts
+import app.talaria.ui.list.ChatListModel
+import app.talaria.ui.list.ChatRow
+import app.talaria.ui.common.toastFloor
+import kotlinx.coroutines.launch
+
+@Composable
+fun ChatScreen(
+    graph: AppGraph,
+    model: ChatModel,
+    onBack: () -> Unit,
+    onNewChat: (agentId: String, prefill: String?) -> Unit,
+    onEditAgent: (String) -> Unit,
+    onOpenSession: (agentId: String, session: SessionDto) -> Unit,
+    screen: app.talaria.ui.Screen.Chat? = null,
+    list: ChatListModel? = null,
+    onOpenRecent: (ChatRow) -> Unit = {},
+    /** #57: beside the list, which shows the chats to pick up and what needs you: not repeated here. */
+    besideList: Boolean = false,
+    /** #57: something of the list's beside it is over this chat too (a waiting send is taken back). */
+    coveredBeside: Boolean = false,
+    /** 1.10.0: the bar of tasks was tapped: all of them, in a sheet. */
+    onTasks: () -> Unit = {},
+    /** 1.10.0: this chat was opened from that sheet over another one: "Return to “its title”", and the way back. */
+    returnTo: String? = null,
+    onReturn: () -> Unit = {},
+    /** #110: beside the list on a tablet, the list can be hidden for room; null on a phone. */
+    onToggleList: (() -> Unit)? = null,
+    listHidden: Boolean = false,
+    /** #118: an independent chat inside a local project goes back to that project list. */
+    backLabel: String = "Back to chats",
+    /** KEEP-1: a second opinion, or the question put to another agent: a new chat over this one, which is the way back. */
+    onAskOther: (agentId: String, prefill: String?) -> Unit = onNewChat,
+) {
+    val agents by graph.agents.collectAsState()
+    val health by graph.health.status.collectAsState()
+    val allTrackers by graph.runs.trackers.collectAsState()
+    // Only this chat's tasks redraw the chat as they stream; the others only as they change state (the "needs you" bar).
+    val otherStates by graph.runs.quietStates.collectAsState()
+    val mine = model.trackers(allTrackers)
+    // Each one's own state, collected: the steps, the card above the box and the rest all come from this one reading.
+    val myStates = mine.map { t -> androidx.compose.runtime.key(t.localId) { t.state.collectAsState().value } }
+    val myStateOf = mine.zip(myStates).associate { (t, s) -> t.localId to s }
+    val toaster = LocalToaster.current
+    val actions = remember { ChatActions(graph, toaster) }
+    val scope = rememberCoroutineScope()
+    val agent = agents.firstOrNull { it.id == model.agentId }
+    val marks = remember(agents) { app.talaria.ui.common.Signatures.of(agents) }
+    val mark = agent?.let { marks[it.id] }
+    // What covers the chat: one at a time, named, so a typo can't compile and "something is over the box" is one test.
+    var overlay by remember { mutableStateOf<ChatOverlay?>(null) }
+    // #118: the playbooks on this phone (null until read), and a launcher shortcut's, opened once on its new chat.
+    val playbooksOrNull by graph.store.playbooks.collectAsState(initial = null)
+    val playbooks = playbooksOrNull.orEmpty(); val playbooksRead = playbooksOrNull != null
+    val lockOn = graph.store.settings.collectAsState(initial = null).value?.appLock == true
+    LaunchedEffect(screen) { screen?.takeIf { it.playbook != null && !it.playbookOffered }?.let { it.playbookOffered = true; overlay = ChatOverlay.PlaybookOpen(it.playbook!!) } }
+    /** #110: Find's words, for the whole chat opened from Find. */
+    var wholeFind by remember { mutableStateOf("") }
+    /** #110: what Hermes records as branched from, or into, this chat; from the chats the list holds (nothing is asked for it). */
+    fun related(): List<app.talaria.chat.Related.Link> {
+        val me = model.session ?: return emptyList(); val a = agent ?: return emptyList()
+        return app.talaria.chat.Related.of(list?.session(a.id, me.id) ?: me, list?.recent(a, Int.MAX_VALUE).orEmpty().map { it.session })
+    }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    // Closing a sheet must not bring the keyboard back by itself.
+    LaunchedEffect(overlay) { if (overlay != null) focusManager.clearFocus() }
+    // Back on the screen: what came meanwhile (a helper's result) shows. Never on a timer.
+    // What was looked at is the model's: back from the app being away while another screen covered the chat counts too.
+    val returned by graph.returns.collectAsState(); val hidden = app.talaria.ui.common.LocalLocked.current
+    LaunchedEffect(returned, hidden, model.placing) { if (!hidden && !model.placing && returned > model.lookedAtReturns && model.liveRuns(graph.runs.trackers.value).none { !it.second.sendFailed && it.second.outcome == null }) { model.lookedAtReturns = returned; model.awaited(); model.refreshLatest() } }
+    androidx.compose.runtime.DisposableEffect(model) { onDispose { graph.looking.remove(model) } }
+    // A chat that couldn't be loaded tries again when it is shown again (its agent may have been fixed meanwhile).
+    LaunchedEffect(Unit) { if (model.loadError != null) model.refreshLatest() }
+    val focus = remember { FocusRequester() }
+    val archiver = app.talaria.ui.rememberArchiver(graph)
+
+    val here = remember { mutableStateOf(true) } // stopping can take a while: don't go back from another screen
+    // The model is closed when its screen leaves the stack (Navigator). Covered by another screen, a send waiting for
+    // undo is taken back here: Undo can't be seen from there (#57).
+    DisposableEffect(Unit) { onDispose { here.value = false; model.undoSend() } }
+
+    val live = model.liveRuns(allTrackers) { t -> myStateOf[t.localId] ?: t.state.value }
+    // #64: leaving the app with a task working keeps the steps it showed, for "N new steps since you looked" on return.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val liveNow by androidx.compose.runtime.rememberUpdatedState(live)
+    DisposableEffect(lifecycle) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) model.undoSend() // #57: not in front (the share sheet too): taken back
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) model.leftScreen(liveNow.map { it.second }, graph.locked.value) }
+        lifecycle.addObserver(o); onDispose { lifecycle.removeObserver(o) }
+    }
+    val activeTracker = model.activeRun(allTrackers)
+    val active = activeTracker?.let { t -> myStates.firstOrNull { it.localId == t.localId } }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val turns = remember(model.history, live.map { it.second.localId to it.second.synced }, model.kept, model.savedRead, model.hiddenRows, model.addedRows) { model.shownTurns(live) }
+    val conn = active?.conn ?: Conn.Live
+    val modelOptions by graph.models.options.collectAsState()
+    /** What an error's one button does. The text is always kept: in its bubble, and in the box where it has to be sent again by hand. */
+    fun fix(words: String, files: Boolean, again: () -> Unit): (Fix) -> Unit = { f ->
+        val text = if (files) app.talaria.attach.Parts.ownWords(words) else words
+        // Accepted by the agent: the phone no longer has what was attached. Never sent again without it in silence.
+        if (files && f in listOf(Fix.ChooseModel, Fix.ChangeText, Fix.NewChat)) toaster.explain("What you attached isn't included any more. Add it again if it's needed.")
+        when (f) {
+            Fix.Retry, Fix.SendAgain -> if (files) model.resendWithout(text) else again()
+            Fix.ChooseModel -> { model.keepInBox(text); overlay = ChatOverlay.Picker }
+            Fix.ChangeText -> { model.keepInBox(text); runCatching { focus.requestFocus() } }
+            Fix.NewChat -> onNewChat(model.agentId, text)
+            Fix.EditAgent -> agent?.let { onEditAgent(it.id) }
+            Fix.Continue -> { model.continueFromHere(); runCatching { focus.requestFocus() } }
+            Fix.ContinueElsewhere -> { model.continueFromHere(); overlay = ChatOverlay.Picker }
+            Fix.Cancel, Fix.None -> Unit
+        }
+    }
+
+    // "Edit and ask again": a question that was answered goes back in the box. Nothing is sent, nothing is overwritten.
+    fun edit(text: String, images: Int) {
+        val words = if (images > 0) app.talaria.attach.Parts.ownWords(text) else text
+        model.draft = Drafts.joined(model.draft, words)
+        if (images > 0) toaster.explain((if (words.isEmpty()) "" else "The text is in the box. ") + "What was attached isn't included.")
+        runCatching { focus.requestFocus() }
+    }
+    val editAgain: ((String, Int) -> Unit)? = if (activeTracker != null || model.answering != null) null
+        else { text, images -> if (model.draft.isBlank()) { model.draft = ""; edit(text, images) } else overlay = ChatOverlay.EditAsk(text, images) }
+
+    // For the finished turns: what they are given stays the same while a reply streams in, so they aren't drawn again at every word.
+    val editNow by androidx.compose.runtime.rememberUpdatedState(editAgain)
+    val fixNow by androidx.compose.runtime.rememberUpdatedState(::fix)
+
+    val listState = rememberLazyListState()
+    // #203: how this chat's agent is, on the new-chat screen and above the box. Never checked so far: it is, once.
+    val reach = app.talaria.ui.agents.reachLine(agent, health[model.agentId])
+    var reachAsked by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val fixReach: (app.talaria.ui.agents.ReachFix) -> Unit = { f ->
+        if (f == app.talaria.ui.agents.ReachFix.OpenTailscale) app.talaria.Tailscale.openOr(graph.context, toaster)
+        else { reachAsked++; graph.scope.launch { graph.health.refresh(listOf(model.agentId)) } }
+    }
+    val unchecked = agent != null && health[model.agentId] == null
+    LaunchedEffect(model.agentId, unchecked) { if (unchecked) graph.health.refresh(listOf(model.agentId)) }
+    app.talaria.ui.agents.WhenBack(graph, busy = model.refreshing || model.placing || live.any { (_, s) -> !s.sendFailed && s.outcome == null }, read = model::readAgain)
+    // An error card, or the line about a chat that couldn't be loaded, says it already while it is on screen (a card is at its task's end).
+    val offCards = live.mapNotNull { (_, s) -> "live-${s.localId}".takeIf { s.error == app.talaria.run.RunError.Unreachable } }
+    val cardHeight = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.roundToPx() }
+    val saidAbove by remember(offCards) { derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { (it.key in offCards && it.offset > -cardHeight) || it.key == "loadError" } } }
+    val jumpImmediately = app.talaria.ui.common.reduceMotion()
+    val nearTop by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= listState.layoutInfo.totalItemsCount - 3 } == true } }
+    // Keyed on rows loaded (not turns): a page inside one long turn must still trigger the next page,
+    // and keep going while the oldest turn is missing its question.
+    val find = remember { FindState() }
+    // #57: a waiting send goes only while its Undo can be seen. Away (above), locked, Find or an answer in the box: taken back, in the box.
+    val lockedNow = app.talaria.ui.common.LocalLocked.current
+    // A sheet or dialog over the box (model.covered) hides it too.
+    LaunchedEffect(lockedNow, find.open, model.answering, model.covered, coveredBeside) { if (lockedNow || find.open || model.answering != null || model.covered || coveredBeside) model.undoSend() }
+    LaunchedEffect(nearTop, model.history.size, model.hasOlder, model.loadingOlder, find.open) {
+        if (find.open) return@LaunchedEffect // then older messages are loaded only when asked for
+        val oldestHasQuestion = turns.firstOrNull()?.let { it.userText != null || it.machine } == true
+        if (model.hasOlder && !model.loadingOlder && !model.olderFailed && turns.isNotEmpty() && (nearTop || !oldestHasQuestion)) model.loadOlder()
+    }
+    // Scroll by itself only after the owner's own send, or while already at the bottom (§5.3).
+    val newest = live.lastOrNull()?.second?.localId ?: turns.lastOrNull()?.key
+    val atBottom = rememberAtBottom(listState)
+    LaunchedEffect(newest) { if (atBottom.value && !model.landing) listState.scrollToItem(0) } // READ-1: landing, LandOnReply alone moves it
+    LaunchedEffect(model.sends) { if (model.sends > model.sendsShown) { model.sendsShown = model.sends; model.readerMoved(); atBottom.value = true; listState.animateScrollToItem(0) } }
+    val held = KeepPlace(listState, atBottom)
+    held.landing = { model.landing }
+    // And what the phone said of it meanwhile has been seen: its notices go, and it is read. Not while a tapped notice is about to show another chat.
+    val inFront by graph.foreground.collectAsState(); val elsewhere by graph.elsewhere.collectAsState(initial = false)
+    // Asked twice, a frame apart: a tapped notice that was just taken up has replaced this screen by then, and its chat wasn't looked at.
+    // READ-1: a reply that came while the app was away starts at the top as well, for a reader who was at the end of the chat. Elsewhere they stay.
+    // The app is put away: a landing is over, and what is on screen stays.
+    val wasInFront = remember { booleanArrayOf(false) }
+    LaunchedEffect(inFront) { if (wasInFront[0] && !inFront) model.landing = false; wasInFront[0] = inFront }
+    LaunchedEffect(model, inFront, hidden, elsewhere, model.sessionId) { graph.looking.remove(model); model.sessionId?.let { if (inFront && !hidden && !graph.goingElsewhere()) {
+        val key = app.talaria.data.chatKey(model.agentId, it)
+        val new = graph.store.isNew(key); graph.looking[model] = key // in this order: the messages read on return mark it as read too, once it is looked at
+        androidx.compose.runtime.withFrameNanos { }
+        if (!graph.goingElsewhere()) { graph.lookedAt(model.agentId, it); if (new && atBottom.value) model.land(back = true) }
+    } } }
+    // READ-1: the newest reply, for a chat opened on one not read yet. Nothing moves for one that failed, or while something is asked or at work.
+    val rowMarks = remember(newest) { RowMarks() }
+    val prompts = live.flatMap { it.second.prompts }.map { it.id to it.generation }
+    val last = live.lastOrNull()?.second
+    val lastTurn = turns.lastOrNull().takeIf { last == null }
+    val newReply = last?.let { "live-${it.localId}" to it.finalText } ?: lastTurn?.let { "turn-${it.key}" to it.answer }
+    LandOnReply(model, listState, atBottom, newReply?.takeIf { model.landing }?.let { (key, text) -> NewReply(key, text, outlineRow(key, model, live, turns, find.open) ?: 0) },
+        asBefore = find.open || prompts.isNotEmpty() || live.any { (_, s) -> s.outcome == null || s.error != null } || lastTurn?.let { it.notice.isNotBlank() || model.meta[it.key]?.error != null } == true, rowMarks)
+    // #117: the approval pulled up into the decision desk, while it still waits; answered, expired or replaced, the chat is back.
+    val onDesk = deskPrompt(model, active) != null
+    LaunchedEffect(onDesk) { if (!onDesk) model.desk = null }
+    androidx.compose.runtime.DisposableEffect(model) { onDispose { model.desk = null } } // left the chat: it opens as a card again
+    // Second review: a table explored full screen from the conversation covers it as a sheet does.
+    var tables by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val covering = remember { { open: Boolean -> tables += if (open) 1 else -1 } }
+    /** KEEP-9: a saved answer (its agent, the copy) whose group and reminder are being given. */
+    var pinning by remember { mutableStateOf<Pair<String, app.talaria.data.BoardPin>?>(null) }
+    var boardsOpen by remember { mutableStateOf(false) }
+    // The offer goes with the chat: from elsewhere "Add details" would open nothing.
+    val offer = remember { longArrayOf(0) }
+    DisposableEffect(Unit) { onDispose { toaster.dismiss(offer[0]) } }
+    /** KEEP-9: saved at once, on the app's scope (leaving doesn't stop it), then said. Once, however often it is tapped. */
+    fun saveNow(pin: app.talaria.data.BoardPin) {
+        val agentId = model.agentId
+        graph.scope.launch {
+            val said = try {
+                val there = graph.pins.save(agentId, pin, once = true)
+                // The second half of a double tap finds what the first one just saved.
+                val words = if (pin.savedAtMs - there.savedAtMs < 5_000) "Saved" else "Already saved"
+                // Nor in the place of an Undo that still shows, which is worth more (its own offer it does replace).
+                if (!here.value || toaster.pending.let { it != null && it.id != offer[0] }) return@launch toaster.show(words)
+                toaster.show(words, "Add details") { pinning = agentId to there }
+                offer[0] = toaster.pending?.id ?: 0
+                return@launch
+            } catch (e: java.io.IOException) { e.message } catch (e: IllegalArgumentException) { e.message }
+            toaster.explain("Not saved. ${said.orEmpty()}".trim())
+        }
+    }
+    // READ-12: the long questions the reader opened. Its row's top is kept still as one opens; as one closes the list keeps what is under it still by itself.
+    val unfolding = remember(model, listState) { HashMap<String?, Unfolded>() }
+    fun unfolded(key: String?) = unfolding.getOrPut(key) { Unfolded(model.stepOpen) { opening ->
+        model.readerMoved()
+        if (key == null) atBottom.value = false else if (opening) scope.holdTop(held, key) else { held.times++; held.opening = null }
+    } }
+    fun pinFor(turn: String): ((String) -> Unit)? {
+        val sid = model.sessionId ?: return null
+        return { words ->
+            if (words.length > 20_000) toaster.explain("Choose up to 20,000 characters to save.")
+            else { overlay = null; saveNow(app.talaria.data.BoardPin(board = "", sessionId = sid, turn = turn, text = words, savedAtMs = System.currentTimeMillis())) }
+        }
+    }
+    // KEEP-6: what is ticked in "Add from Saved", kept while one of its questions is open over it.
+    val ticks = remember { mutableStateOf(app.talaria.ui.SavedTicks(graph.savedTab)) }
+    val coveredNow = overlay != null || pinning != null || boardsOpen || onDesk || tables > 0 // read here, so a change draws the screen again
+    androidx.compose.runtime.SideEffect { model.covered = coveredNow }
+    // #117 the writing desk, for what the box writes now (a question that closes closes it); a send waiting closes it.
+    var writing by androidx.compose.runtime.saveable.rememberSaveable(model.answering?.id, model.answering?.generation) { mutableStateOf(Writing.Closed) }
+    val desk = if (model.holding != null || find.open || onDesk) Writing.Closed else writing
+    // #117 Bird's-eye view: over the whole chat, which stays as it is underneath (so it is where it was when the outline goes).
+    val outlineOpen = overlay == ChatOverlay.Outline && !onDesk
+    // #118: Save this question and a saved question's form cover the whole chat too.
+    val playbookOpen = overlay is ChatOverlay.Reusable || overlay is ChatOverlay.PlaybookOpen || overlay == ChatOverlay.FromSaved // KEEP-6 too
+    // An approval or a question that comes (or takes another's place) while it is open comes first: the outline goes, the card shows.
+    // One already waiting when it was opened doesn't keep it shut.
+    val promptsBefore = remember { arrayOf(prompts.toSet()) }
+    LaunchedEffect(prompts) { val came = prompts.any { it !in promptsBefore[0] }; promptsBefore[0] = prompts.toSet(); if (came && overlay == ChatOverlay.Outline) overlay = null }
+
+    // What comes while a sheet covers the chat is said at the top of that sheet; what was waiting when it opened isn't.
+    val waitingOver = remember { app.talaria.ui.common.Waiting().apply { onSee = { overlay = null } } }
+    val atCover = remember(coveredNow) { prompts.toSet() }
+    androidx.compose.runtime.SideEffect { waitingOver.line = coveredNow && prompts.any { it !in atCover } }
+
+    val pickers = rememberPickers(onUris = model::attach, onPhoto = model::attachPhoto, onMissing = { toaster.show(it) })
+
+    Box(Modifier.fillMaxSize().background(T.bg)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().then(if (outlineOpen || playbookOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
+            // #117: an approval on the decision desk has the whole screen: no top bar, conversation or message box meanwhile.
+            if (!onDesk && desk != Writing.Full) { // nor while the writing desk has the screen
+                // #191: sideways with the keyboard up there is no room for a bar and a whole message box: the bar and the lines under it
+                // step aside, as a project's do. Back closes the keyboard, and they are there again. (Find has no message box.)
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                val bare = androidx.compose.foundation.layout.WindowInsets.isImeVisible && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480 && !find.open
+                // ---- top bar ----
+                if (!bare) Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconTap(onClick = onBack, label = backLabel) { StrokeIcon(Ico.back, T.text, 22.dp) }
+                    if (onToggleList != null) IconTap(onClick = onToggleList, label = if (listHidden) "Show chats" else "Hide chats", modifier = Modifier.testTag("toggleList")) { StrokeIcon(Ico.panel, if (listHidden) T.text3 else T.text, 20.dp) }
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) { val width = minOf(maxWidth, 400.dp); Row(
+                        Modifier.heightIn(min = 44.dp).widthIn(max = width).background(T.surface, T.chip).border(1.dp, T.line, T.chip)
+                            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Change agent or model") { overlay = ChatOverlay.Picker }.padding(horizontal = 8.dp).testTag("picker"),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (agent != null && mark != null) app.talaria.ui.common.Signature(mark, T.agent(agent.color), 11.dp) else app.talaria.ui.common.Dot(T.grey, 8.dp) // its agent is gone
+                        // #191: the model that answers, and the effort if one is chosen; the picker's own reading of the agent's list. Fast only if it would go along.
+                        AgentAndModel(agent?.name ?: "Agent", if (model.choiceKnown) ModelCatalog.selected(modelOptions[model.agentId], model.choice.model, model.choice.provider).model else null,
+                            unknown = if (model.choiceKnown) "Agent's own model" else "This chat's model", unknownShort = if (model.choiceKnown) "Own model" else "Its model", model.choice.effort.takeIf { model.choiceKnown }, fast = model.choiceKnown && model.sendChoice().fast, room = width - 51.dp) // less the sides (16), the mark (11), the arrow (16) and what is between (8)
+                        StrokeIcon(Ico.chevronDown, T.text3, 16.dp)
+                    } }
+                    IconTap(onClick = { boardsOpen = true }, label = "Saved answers") { StrokeIcon(Ico.playbook, T.text3, 18.dp) }
+                    IconTap(onClick = { overlay = ChatOverlay.Menu }, label = "Chat options", enabled = model.sessionId != null) { StrokeIcon(Ico.dots, T.text, 20.dp) }
+                }
+                // #56: which chat this is, under the agent and model. Not when the screen has little room for text this large
+                // (a question's buttons need it more).
+                val room = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp / androidx.compose.ui.platform.LocalDensity.current.fontScale
+                if (room >= TITLE_ROOM_DP) model.session?.title?.takeIf { it.isNotBlank() }?.let { title ->
+                    Text(title, color = T.text2, fontFamily = Inter, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(start = 56.dp, end = 56.dp, bottom = 4.dp).testTag("chatTitle").semantics { heading() })
+                }
+
+                // 1.10.0: the chat this one was opened over, one tap away (Back goes there too).
+                if (returnTo != null && !bare) Text(returnTo, color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 44.dp).clip(T.small).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onReturn)
+                        .wrapContentHeight().padding(horizontal = 6.dp).testTag("returnTo"))
+                val thisChat = model.sessionId?.let { app.talaria.data.chatKey(model.agentId, it) }
+                // One that waits for the owner is always said: no notice comes while the app is open.
+                if (!besideList && (!bare || app.talaria.ui.common.needsYou(otherStates, thisChat) != null)) app.talaria.ui.common.TasksBar(otherStates, thisChat, "needsYou", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), onTasks)
+                // #64's "new steps" lines of tasks no longer shown as working: the first rows of the list, before the live turns.
+                val doneNewSince = newStepsLines(model, live)
+                val matches = remember { FindMatches() }
+                if (find.open) FindBar(find, matches.spots(live.map { it.second }, turns, find.text, above = doneNewSince.size), listState, model, countMessages(live.map { it.second }, turns),
+                    onSummarised = { wholeFind = find.text; overlay = ChatOverlay.Whole })
+
+                // ---- conversation ----
+                Column(Modifier.weight(1f).fillMaxWidth()) {
+                Box(Modifier.weight(1f).fillMaxWidth().pinch(onIn = { if (overlay == null) overlay = ChatOverlay.Outline })) {
+                    if (model.isNew && live.isEmpty()) {
+                        app.talaria.ui.agents.ShowsReach(graph, agents.map { it.id }) // the line, and the agent buttons
+                        EmptyState(agent?.name ?: "Your agent", reach, fixReach, mark, agent?.let { T.agent(it.color) } ?: T.grey, agent?.takeIf { !besideList }?.let { a -> list?.recent(a, RECENT) }.orEmpty(), otherStates, onOpenRecent,
+                            playbooks = playbooks.filter { it.agentId == model.agentId }, onPlaybook = { overlay = ChatOverlay.PlaybookOpen(it.id) })
+                    } else {
+                        // #55: selected words of a reply can be asked about (not while the box answers a question)
+                        val waiting = model.holding != null // #57: the box can't change while a send waits
+                        val ask: ((String) -> Unit)? = remember(model, model.answering, find.open, waiting) {
+                            if (model.answering == null && !find.open && !waiting) { q -> model.askAbout(q); runCatching { focus.requestFocus() } } else null // Find hides the box
+                        }
+                        androidx.compose.runtime.CompositionLocalProvider(app.talaria.markdown.LocalFindWords provides (if (find.open) find.text else ""), app.talaria.ui.common.LocalAsk provides ask, app.talaria.ui.common.LocalCovering provides covering, app.talaria.ui.common.LocalWaiting provides waitingOver, LocalClockFace provides rememberClockFace()) { // #56: matches marked
+                        val otherAgent = agents.filter { it.id != model.agentId }.singleOrNull()?.name?.takeIf { it.isNotBlank() } // READ-6
+                        LazyColumn(
+                            state = listState, reverseLayout = true,
+                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom),
+                            modifier = Modifier.fillMaxSize().testTag("conversation").endsLanding(model),
+                        ) {
+                            // reverseLayout: the first item sits at the bottom.
+                            // What may have been added to a task, under that task; under none, at the bottom.
+                            val unsure = if (find.open) emptyList() else model.maybeAdded() // Find counts the turns
+                            val placeOf = { a: app.talaria.data.Addition -> addedPlace(a, live.map { it.second.localId }, turns) }
+                            for (a in unsure.filter { placeOf(it) == null }.asReversed()) item(key = "added-${a.id}") { MaybeAdded(a, { toaster.show("Copied") }) { model.dismissAddition(a) } }
+                            val loose = if (find.open) emptyList() else loosePlaces(model.looseAdded(live.map { it.second.localId }), live.map { it.second }, turns, model.hasOlder) // #223: added, and not in the chat (yet)
+                            fun loose(at: String?) = loose.filter { it.second == at }.asReversed().forEach { (a, _) -> item(key = "unread-${a.id}") { AddedBubbles(listOf(a), { toaster.show("Copied") }, inTask = live.any { it.second.outcome == null && it.second.localId == a.task }) } }
+                            loose(null)
+                            // #64: at the bottom, under the task, even once a finished task has joined the history.
+                            // A task no longer shown as working (finished and in the history): at the bottom, by name.
+                            for (id in doneNewSince) item(key = "new-$id") {
+                                NewSince(model, id, model.newSince(id, allTrackers), settled = true, name = model.doneText(id) ?: myStates.firstOrNull { it.localId == id }?.userText)
+                            }
+                            for ((t, s) in live.asReversed()) {
+                                item(key = "live-${s.localId}") { Box(Modifier.growsInPlace(listState, "live-${s.localId}", atBottom, held).marksRow(rowMarks.takeIf { s.localId == newest })) {
+                                    androidx.compose.runtime.CompositionLocalProvider(LocalPin provides pinFor(s.localId).takeIf { s.outcome != null }, LocalRowMarks provides rowMarks.takeIf { s.localId == newest }, LocalUnfolded provides unfolded(null)) {
+                                    LiveTurn(model, t, s, agent?.name ?: "The agent",
+                                        onCopied = { toaster.show("Copied") }, onRetry = { model.retrySend(t) },
+                                        limit = model.limitOf(s, modelOptions[model.agentId]), onFix = fix(s.userText, s.files.isNotEmpty()) { model.resend(s.userText, s.localId) }, onStop = { model.activeRun(graph.runs.trackers.value)?.let { a -> scope.launch { a.stop() } } }, onEdit = editAgain,
+                                        onDetails = { overlay = ChatOverlay.Details(it) }, onSecondOpinion = { overlay = ChatOverlay.Opinion(it) }, onReusable = { q, a -> overlay = ChatOverlay.Reusable(q, a) }, otherAgent = otherAgent)
+                                    }
+                                } }
+                            }
+                            for (turn in turns.asReversed()) {
+                                for (a in unsure.filter { placeOf(it) == turn.key }.asReversed()) item(key = "added-${a.id}") { MaybeAdded(a, { toaster.show("Copied") }) { model.dismissAddition(a) } }
+                                loose(turn.key)
+                                item(key = "turn-${turn.key}") { Box(Modifier.holdsItsTop(listState, "turn-${turn.key}", atBottom, held).marksRow(rowMarks.takeIf { turn.key == newest })) {
+                                    val pin = remember(turn.key, model.sessionId) { pinFor(turn.key) }
+                                    val canEdit = editAgain != null
+                                    // #223: a task is asked again with its question, not with what was added to it.
+                                    val q = if (!turn.added) turn else remember(turn, turns) { turns.take(turns.indexOf(turn)).lastOrNull { !it.added } ?: turn }
+                                    val onEdit = remember(turn, q, canEdit) { q.userText?.takeIf { canEdit && !turn.machine && turn.notice.isBlank() && !turn.cut }?.let { text -> { editNow?.invoke(text, q.userImages + q.userFiles.size); Unit } } }
+                                    val onFix = remember(turn, q, model) { q.userText?.takeIf { !turn.machine }?.let { text -> { f: Fix -> fixNow(text, q.userImages > 0 || q.userFiles.isNotEmpty()) { model.resend(text, turn.key) }(f) } } }
+                                    androidx.compose.runtime.CompositionLocalProvider(LocalPin provides pin, LocalRowMarks provides rowMarks.takeIf { turn.key == newest }, LocalUnfolded provides unfolded("turn-${turn.key}")) {
+                                    HistoryTurn(model, turn, agent?.name ?: "The agent", onCopied = { toaster.show("Copied") }, onEdit = onEdit,
+                                        limit = model.meta[turn.key]?.takeIf { it.error != null }?.let { ModelCatalog.limit(modelOptions[model.agentId], it.provider) }, onFix = onFix,
+                                        chatLine = if (live.isEmpty() && turn.key == turns.last().key) chatLine(model.chatInfo) else null,
+                                        onShowAll = { overlay = ChatOverlay.FullStep(it) }, last = live.isEmpty() && turn.key == turns.last().key,
+                                        onDetails = { overlay = ChatOverlay.Details(it) }, onSecondOpinion = { overlay = ChatOverlay.Opinion(it) }, onChanges = { overlay = ChatOverlay.Changes(it) },
+                                        onShowInResults = { overlay = ChatOverlay.Results(it) }, onReusable = { q, a -> overlay = ChatOverlay.Reusable(q, a) },
+                                        onLog = { model.readerMoved(); scope.holdTop(held, "turn-${turn.key}") }, otherAgent = otherAgent, question = q)
+                                    }
+                                } }
+                            }
+                            if (model.loadingOlder || (model.loadingFirst && turns.isEmpty())) item("older") { SkeletonRow() }
+                            else if (!model.hasOlder && model.compactedOffered) item("compacted") { // #56
+                                Text("Show the whole chat, with summarised messages", color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { overlay = ChatOverlay.Whole }.padding(vertical = 12.dp).testTag("showCompacted"))
+                            }
+                            else if (model.olderFailed) item("olderFailed") {
+                                Text("Couldn't load older messages. Tap to try again.", color = T.text3, fontFamily = Inter, fontSize = 13.sp,
+                                    modifier = Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) { model.loadOlder(userAsked = true) }.padding(vertical = 12.dp))
+                            }
+                            model.loadError?.let { err -> item("loadError") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    StatusLine(err)
+                                    if (agent != null && err == app.talaria.Tailscale.words(agent.name)) app.talaria.ui.common.PillButton(app.talaria.Tailscale.OPEN, { app.talaria.Tailscale.openOr(graph.context, toaster) }, height = 44.dp, modifier = Modifier.testTag("openTailscale"))
+                                }
+                            } }
+                        } }
+                    }
+                    val away by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 400 } }
+                    // The steps line under the task says it better than "Back online · caught up".
+                    val noticeConn = if (conn is Conn.CaughtUp && model.lookedSteps.keys.any { model.newSince(it, allTrackers) > 0 }) Conn.Live else conn
+                    LatestNavigation(away, active, prompts.isNotEmpty() || model.answering != null, find.open, noticeConn,
+                        model.showingSaved, model.refreshing, model::refreshLatest, agentName = agent?.name ?: "The agent", onOutline = if (away && live.map { it.second }.let { l -> remember(turns, l) { Outline.worthIt(turns, l) } }) ({ overlay = ChatOverlay.Outline }) else null, onJump = {
+                        model.readerMoved(); atBottom.value = true
+                        scope.launch { if (jumpImmediately) listState.scrollToItem(0) else listState.animateScrollToItem(0) }
+                    })
+                }
+                // #203: in the conversation's own room, so it can't push the cards, the box or Send off the screen.
+                if (agent != null && health[model.agentId]?.reach == app.talaria.ui.agents.Reach.Unreachable && !(model.isNew && live.isEmpty()) && !find.open && !bare) {
+                    app.talaria.ui.agents.ShowsReach(graph, listOf(model.agentId)) // here, or in what says it above
+                    if (!saidAbove) app.talaria.ui.agents.ReachStrip(reach, fixReach)
+                }
+                }
+            }
+
+            // ---- cards above the composer ----
+            val runCommand: (String) -> Unit = { cmd ->
+                if (cmd.startsWith("/title ")) { // renamed at once; refused, it is back in the box
+                    val s = model.session; val typed = model.draft
+                    if (s == null || agent == null) toaster.show("Send a message first")
+                    else { model.draft = ""; actions.titleTyped(agent, s, cmd.drop(7), typed) }
+                } else when (cmd) {
+                    "/new" -> agent?.let { onNewChat(it.id, null) }
+                    "/model" -> overlay = ChatOverlay.Picker
+                    "/stop" -> if (activeTracker != null) scope.launch { activeTracker.stop() } else toaster.show("Nothing is running")
+                    "/retry" -> model.lastUserText()?.let { if (model.lastHadFiles()) model.resendWithout(it) else model.resend(it, model.lastTurn()) } ?: toaster.show("Nothing to send again")
+                    "/title" -> if (model.sessionId != null) overlay = ChatOverlay.Rename else toaster.show("Send a message first")
+                    "/branch" -> branch(graph, model, toaster, here, onOpenSession)
+                }
+            }
+            val skills by graph.skills.skills.collectAsState()
+            LaunchedEffect(model.agentId, agent?.baseUrl) { graph.skills.load(model.agentId) }
+            val slash = if (overlay == null && model.answering == null) slashItems(model.draft, skills[model.agentId].orEmpty()) else emptyList()
+            // Measure the box and its controls first. A wrapped slash menu scrolls in the room left above them.
+            // The grip's target reaches above the border. Content above the composer keeps its own taps and scrolls.
+            Column(Modifier.zIndex(-1f).then(if (onDesk) Modifier.weight(1f) else Modifier)) {
+                if (model.draft.startsWith("/") && !model.draft.contains(' ') && !model.draft.contains('\n') && overlay == null && model.answering == null && !onDesk && desk == Writing.Closed) { // #117 review: not over the open desk
+                    Box(Modifier.weight(1f, fill = false).padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+                        SlashMenu(slash) { item ->
+                            if (item.kind == "Skill") model.draft = item.cmd + " "
+                            else { model.draft = ""; runCommand(item.cmd) }
+                        }
+                    }
+                }
+                Column(Modifier.zIndex(-1f).toastFloor().then(if (onDesk) Modifier.weight(1f) else Modifier)) {
+                androidx.compose.runtime.CompositionLocalProvider(app.talaria.ui.common.LocalCovering provides covering, app.talaria.ui.common.LocalWaiting provides waitingOver) {
+                AboveComposer(model, activeTracker, active, agent?.name ?: "The agent", focus, Modifier.weight(1f, fill = onDesk), closeFind = find::close, writing = desk, coveredBeside = coveredBeside, settled = live.isEmpty(), boxHidden = find.open,
+                    signature = { app.talaria.ui.common.Signature(mark, agent?.let { T.agent(it.color) } ?: T.grey, 12.dp) }) { runCatching { graph.client(model.agentId)?.health()?.version }.getOrNull() }
+                }
+
+                val unsent = model.isNew && live.isEmpty()
+                if (unsent && agents.size > 1) AgentChoice(agents, health, model.agentId) { model.pickAgent(it) }
+                // The owner's bug: nearly spent, it says so before anything is sent (a hint, never a block)
+                if (!find.open && !onDesk) ModelCatalog.allowanceLine(modelOptions[model.agentId], model.choice.model, model.choice.provider)?.let { line ->
+                    Text(line, color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp).testTag("allowanceLine"))
+                }
+
+                // ---- composer ----
+                // A new chat opens ready to type: once, and never behind the lock screen.
+                val locked = app.talaria.ui.common.LocalLocked.current
+                LaunchedEffect(Unit) {
+                    if (!unsent || screen == null || screen.typingOffered) return@LaunchedEffect
+                    screen.typingOffered = true
+                    if (locked || screen.playbook != null) return@LaunchedEffect // #118: a shortcut's form opens first, without the keyboard
+                    androidx.compose.runtime.withFrameNanos { }
+                    runCatching { focus.requestFocus() }
+                    keyboard?.show()
+                }
+                val voice = rememberVoiceTyping(onText = { target, text -> model.addSpoken(target, text) }, onMissing = { toaster.show("No voice typing app. Try your keyboard's mic.") })
+                if (!find.open && !onDesk && model.answering == null && (model.files.isNotEmpty() || model.attaching > 0)) AttachBar(model, busy = active != null && active.error !is app.talaria.run.RunError.Compressing)
+                if (!find.open && !onDesk) Composer(
+                    model = model, agentName = agent?.name ?: "your agent", busy = active != null && active.phase.active && !active.lost && active.error !is app.talaria.run.RunError.Compressing,
+                    stopping = active?.stopping == true, focus = focus,
+                    onStop = {
+                        activeTracker?.let { t ->
+                            scope.launch { if (t.stop() == RunTracker.Result.Failed) toaster.show("Couldn't reach ${agent?.name}. Try again.") }
+                        }
+                    },
+                    onAttach = { overlay = ChatOverlay.Attach },
+                    onMic = voice,
+                    onCommand = runCommand,
+                    writing = desk, onWriting = { writing = it },
+                    // #117 review: at full the cards are out of sight; a prompt other than the one being answered is said in the desk
+                    waiting = active?.prompts.orEmpty().any { p -> model.answering?.let { it.id == p.id && it.generation == p.generation } != true },
+                )
+                }
+            }
+        }
+        // The history's part is worked out once; only the live tasks again as they stream.
+        if (outlineOpen) OutlineView(remember(turns, model.meta.toMap()) { Outline.of(turns, emptyList(), model.meta) } + Outline.of(emptyList(), live.map { it.second }), here = remember { listState.readingKey() }, olderNotLoaded = model.hasOlder,
+            onClose = { overlay = null }) { key, down ->
+            overlay = null; model.readerMoved()
+            outlineRow(key, model, live, turns, find.open)?.let { row -> atBottom.value = false; scope.launch { listState.showPassage(row, down) } }
+        }
+        (overlay as? ChatOverlay.Reusable)?.let { o -> MakeReusableView(o.text, agent?.name ?: "the agent", o.attached, onClose = { overlay = null }) { name, marked, labels, others ->
+            overlay = null
+            val pb = app.talaria.chat.Playbooks.make(java.util.UUID.randomUUID().toString(), model.agentId, name, o.text, marked, { labels[it.first].orEmpty() }, { others[it.first].orEmpty() })
+            graph.scope.launch {
+                try { if (graph.store.savePlaybook(pb)) toaster.show("Saved. It's in ${agent?.name ?: "the agent"}'s new chats.") else toaster.show("Not saved: its agent has been removed.") }
+                catch (_: java.io.IOException) { toaster.show("Couldn't save the question: the phone's storage is full.") }
+            }
+        } }
+        (overlay as? ChatOverlay.PlaybookOpen)?.let { o ->
+            val pb = playbooks.firstOrNull { it.id == o.id && (o.here || it.agentId == model.agentId) }
+            val back = if (o.here) ChatOverlay.FromSaved else null
+            if (pb == null) LaunchedEffect(o, playbooksRead) { if (playbooksRead) { overlay = back; toaster.show("That saved question isn't on this phone any more.") } }
+            else PlaybookForm(pb, (if (o.here) agents.firstOrNull { it.id == pb.agentId } else agent)?.name ?: "the agent", onClose = { overlay = back }, here = o.here,
+                onReview = { text -> if (o.here) {
+                    // KEEP-6: opened from "Add from Saved": into this box, below what is there, once. Written for another agent's machine, its
+                    // `@file:` is switched off, as in what is passed across. Something still ticked: back to it.
+                    if (overlay == o) {
+                        val safe = if (pb.agentId == model.agentId) text else app.talaria.Share.defuse(text)
+                        app.talaria.ui.whyNot(listOf(app.talaria.ui.Pick(app.talaria.SharedText(safe))), emptyList(), 0, model.draft)?.let { return@PlaybookForm toaster.show(it) } // stays on the form
+                        model.draft = Drafts.joined(model.draft, safe); if (safe != text) toaster.show(app.talaria.ui.SWITCHED_OFF)
+                        overlay = if (ticks.value.ids.isEmpty()) null else back
+                    }
+                } else {
+                    // As Edit and ask again (waits while a task works); text in the box: asked first, in a playbook's words (review r1).
+                    overlay = null
+                    when { editAgain == null -> toaster.show("Wait until ${agent?.name ?: "the agent"} has finished."); model.draft.isBlank() -> editAgain(text, 0); else -> overlay = ChatOverlay.EditAsk(text, 0, request = true) }
+                } },
+                lockOn = lockOn,
+                onPin = { if (!app.talaria.chat.Playbooks.pin(graph.context, pb)) toaster.show("This phone's home screen can't add it.") },
+                onDelete = {
+                    overlay = back
+                    graph.scope.launch {
+                        try {
+                            graph.store.deletePlaybook(pb.id); app.talaria.chat.Playbooks.unpin(graph.context, pb.id)
+                            // Review r1: an Undo after its agent was removed saves nothing and leaves the shortcut greyed.
+                            toaster.show("Question deleted", "Undo") { graph.scope.launch { runCatching { if (graph.store.savePlaybook(pb)) app.talaria.chat.Playbooks.repin(graph.context, pb) } } }
+                        } catch (_: java.io.IOException) { toaster.show("Couldn't delete it: the phone's storage is full.") }
+                    }
+                })
+        }
+        if (overlay == ChatOverlay.FromSaved) androidx.compose.runtime.CompositionLocalProvider(app.talaria.ui.common.LocalWaiting provides waitingOver) {
+            app.talaria.ui.FromSavedView(graph, model, ticks.value, onQuestion = { overlay = ChatOverlay.PlaybookOpen(it.id, here = true) }, onClose = { overlay = null })
+        }
+        Announcer(agent?.name ?: "The agent", mine, myStates, otherStates.filter { it.localId !in myStateOf }, quiet = desk == Writing.Full || waitingOver.sheets > 0, locked = lockedNow,
+            off = health[model.agentId].let { if (it == null || it.rechecking) null else if (it.reach == app.talaria.ui.agents.Reach.Unreachable) reach.words else "" }, offAsked = reachAsked, added = model.addedStates())
+    }
+
+    androidx.compose.runtime.CompositionLocalProvider(app.talaria.ui.common.LocalWaiting provides waitingOver) { // every sheet from here on
+    pinning?.let { (of, pin) -> PinDetailsSheet(graph.pins, of, pin) { pinning = null } }
+    // Kept while one of its files is open: closing that goes back to the same place in the list.
+    val changesAt = remember(overlay is ChatOverlay.Changes || overlay is ChatOverlay.Change) { androidx.compose.foundation.lazy.LazyListState() }
+    if (boardsOpen) PinboardsSheet(graph.pins, model.agentId, onDismiss = { boardsOpen = false },
+        onSource = { sid -> boardsOpen = false; if (sid != model.sessionId) onOpenSession(model.agentId, SessionDto(sid)) },
+        onFollowUp = { text -> boardsOpen = false; onNewChat(model.agentId, text) })
+
+    when (overlay) {
+        ChatOverlay.Whole -> { // #56
+            val c = graph.client(model.agentId); val sid = model.sessionId
+            if (c != null && sid != null) WholeChatSheet(c, sid, agent?.name ?: "The agent", find = wholeFind) { overlay = null; wholeFind = "" } else LaunchedEffect(Unit) { overlay = null }
+        }
+        ChatOverlay.Related -> RelatedSheet(related(), onOpen = { s -> overlay = null; onOpenSession(model.agentId, s) }, onDismiss = { overlay = null })
+        ChatOverlay.Picker -> PickerSheet(graph, model, agents, health, onDismiss = { overlay = null }, onAskOther = { other ->
+            overlay = null
+            if (model.lastHadFiles()) toaster.explain("What you attached isn't included. Add it again if it's needed.")
+            onAskOther(other, model.lastUserText())
+        })
+        ChatOverlay.Attach -> AttachSheet(onDismiss = { overlay = null }, onPhotos = { overlay = null; pickers.photos() }, onCamera = { overlay = null; pickers.camera() }, onFiles = { overlay = null; pickers.files() },
+            onSaved = { ticks.value = app.talaria.ui.SavedTicks(graph.savedTab); overlay = ChatOverlay.FromSaved })
+        ChatOverlay.Menu -> Sheet(onDismiss = { overlay = null }, padding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 26.dp), scrolls = true) {
+            val s = model.session
+            SheetItem("Rename") { overlay = ChatOverlay.Rename }
+            if (s != null && agent != null) app.talaria.chat.FirstTitle.of(s, model.firstWords())?.let { t -> SheetItem("Use my first message as the title") { overlay = null; graph.scope.launch { actions.titleFromFirst(agent, s, t) } } }
+            SheetItem(if (s?.pinned == true) "Unpin" else "Pin") {
+                overlay = null
+                if (s != null && agent != null) scope.launch { actions.setPinned(agent, s, !s.pinned)?.let { model.updateSession(it) } }
+            }
+            SheetItem("Saved answers") { overlay = null; boardsOpen = true }
+            SheetItem("Find in chat") { overlay = null; find.open = true }
+            SheetItem("Outline") { overlay = ChatOverlay.Outline } // #117: what a pinch in opens, for everyone
+            if (related().isNotEmpty()) SheetItem("Related chats") { overlay = ChatOverlay.Related }
+            // #56: come back to it later: unread on the list, as a reply that came while away would be.
+            model.sessionId?.let { sid -> SheetItem("Mark as unread") {
+                overlay = null
+                graph.scope.launch { runCatching { graph.store.setUnread(app.talaria.data.chatKey(model.agentId, sid), true, marked = true) } }
+                onBack()
+            } }
+            SheetItem("Copy whole chat") {
+                overlay = null
+                val c = app.talaria.chat.WholeChat.forClipboard(turns, live.map { it.second }, agent?.name ?: "Agent")
+                fun messages(n: Int) = "$n ${if (n == 1) "message" else "messages"}"
+                val older = if (model.hasOlder) " Older ones aren't loaded yet: scroll up to the start first to copy them too." else ""
+                when {
+                    c.of == 0 -> toaster.show("Nothing to copy yet.")
+                    c.count == 0 -> toaster.explain("The newest message is too long to copy at once. Nothing was copied.") // the clipboard keeps what it had
+                    runCatching { clipboard.setText(androidx.compose.ui.text.AnnotatedString(c.text)) }.isFailure -> toaster.show("Couldn't copy the chat.")
+                    c.count < c.of -> toaster.explain("Copied the newest ${messages(c.count)} of the ${c.of} loaded on this phone: all of them are too long to copy at once.$older")
+                    older.isNotEmpty() -> toaster.explain("Copied the ${messages(c.count)} loaded on this phone.$older")
+                    else -> toaster.show("Copied ${messages(c.count)}")
+                }
+            }
+            SheetItem("Archive") {
+                overlay = null
+                if (s != null && agent != null) ChatRow(agent, s).let { row ->
+                    archiver.archive(agent, s, hide = { list?.hideLocal(row, it) }, done = { if (here.value) onBack() }, undone = { list?.hideLocal(row, false); list?.upsertLocal(agent.id, it) })
+                }
+            }
+            SheetItem("Delete…", color = T.fail) {
+                overlay = null
+                if (s != null && graph.runs.running(model.agentId, s.id) != null) toaster.show(ChatActions.STOP_FIRST) else overlay = ChatOverlay.Delete
+            }
+        }
+        else -> {} // a dialog: below
+    }
+    (overlay as? ChatOverlay.EditAsk)?.let { (text, images, request) ->
+        if (editAgain == null) { overlay = null; return@let }
+        ConfirmDialog("Add it to the box?", "There is text in the box that isn't sent. The ${if (request) "request" else "earlier message"} goes below it. Nothing is sent.", "Add it",
+            onConfirm = { overlay = null; edit(text, images) }, onDismiss = { overlay = null })
+    }
+    (overlay as? ChatOverlay.Details)?.let { ReplyDetailsSheet(it.details) { overlay = null } }
+    // #109: the other agent's new chat opens with the text in its box; nothing is sent from here.
+    (overlay as? ChatOverlay.Changes)?.let { o -> ChangesSheet(o.changes, onOpen = { overlay = ChatOverlay.Change(it, o.changes) }, onDismiss = { overlay = null }, state = changesAt) }
+    (overlay as? ChatOverlay.Change)?.let { o -> ChangeSheet(o.change, agent?.name ?: "the agent", onCopied = { toaster.show("Copied") }, onDismiss = { overlay = ChatOverlay.Changes(o.from) }, from = o.from, onGo = { overlay = ChatOverlay.Change(it, o.from) }) }
+    (overlay as? ChatOverlay.Opinion)?.let { o -> SecondOpinionSheet(o.ask, agents, agent, onOpen = { a, text -> overlay = null; onAskOther(a, text) }, onDismiss = { overlay = null }) }
+    (overlay as? ChatOverlay.FullStep)?.let { o -> val step = o.step
+        val (text, cutFrom) = remember(step, model.history) { model.stepOutput(step) }
+        val row = remember(step, model.history) { model.stepRow(step) }
+        StepOutputSheet(step, text, cutFrom, agent?.name ?: "the agent", onCopied = { toaster.show("Copied") }, onDismiss = { overlay = o.from }, row = row, find = o.from?.ask?.words.orEmpty().trim())
+    }
+    // #117 (7): the matching lines of that task's step results, from what the phone has; a step opens in full as from the log.
+    (overlay as? ChatOverlay.Results)?.ask?.let { a ->
+        MatchingResultsSheet(a, output = { model.stepOutput(it) }, onOpen = { overlay = ChatOverlay.FullStep(it, ChatOverlay.Results(a)) }, onDismiss = { overlay = null })
+    }
+    if (overlay == ChatOverlay.Rename) {
+        TextInputDialog("Rename chat", model.session?.title.orEmpty(), "Save", onConfirm = { t ->
+            overlay = null
+            val s = model.session
+            if (s != null && agent != null) scope.launch { actions.rename(agent, s, t)?.let { model.updateSession(it) } }
+        }, onDismiss = { overlay = null })
+    }
+    if (overlay == ChatOverlay.Delete) {
+        ConfirmDialog("Delete this chat?", "It will be removed from ${agent?.name ?: "the agent"} for good. This can't be undone.${app.talaria.ui.project.projectsLostWith(graph, agent?.id, model.session?.id)}", "Delete", onConfirm = {
+            overlay = null
+            val s = model.session
+            // Not the screen's scope: leaving while the agent deletes must not stop the phone forgetting the chat.
+            if (s != null && agent != null) graph.scope.launch { if (actions.delete(agent, s)) { list?.hideLocal(ChatRow(agent, s), true); if (here.value) onBack() } }
+        }, onDismiss = { overlay = null }, destructive = true)
+    }
+    }
+}
+
+/**
+ * /branch: Hermes copies the chat and marks the original ended. #110: under an id of the phone's own ([app.talaria.chat.Forks]),
+ * on the app's scope: leaving doesn't stop it, and the copy opens only if this chat is still the one shown.
+ */
+internal fun branch(graph: AppGraph, model: ChatModel, toaster: app.talaria.ui.common.Toaster, here: androidx.compose.runtime.State<Boolean>, open: (String, SessionDto) -> Unit) {
+    val sid = model.sessionId ?: return toaster.show("Send a message first")
+    val agent = model.agent ?: return
+    val client = graph.client(agent.id) ?: return
+    graph.scope.launch {
+        when (val r = graph.forks.branch(client, agent.id, sid)) {
+            is app.talaria.chat.Forks.Outcome.Made -> { toaster.show(if (r.earlier) "Found the copy made earlier." else "Chat copied. The original is marked ended."); if (here.value && model.sessionId == sid) open(agent.id, r.fork) }
+            app.talaria.chat.Forks.Outcome.Busy -> toaster.show("A copy of this chat is already being made.")
+            app.talaria.chat.Forks.Outcome.Unsaved -> toaster.show("Nothing was copied: the phone's storage is full.")
+            app.talaria.chat.Forks.Outcome.Unread -> toaster.explain("A copy of this chat was made, but it couldn't be opened. Look for it in the list.")
+            is app.talaria.chat.Forks.Outcome.Refused -> ChatActions.showError(graph.context, toaster, agent, r.e)
+            // Not sent again by itself: the copy may still be on its way.
+            is app.talaria.chat.Forks.Outcome.Unknown -> toaster.explain("The answer was lost. A copy of this chat may have been made: look in the list" +
+                if (r.again) ", or use /branch again, which won't make a second copy." else " before you use /branch again.")
+        }
+    }
+}
+
+internal const val RECENT = 3
+
+/** [waitsFor]: the agent whose prompt is open: it waits, it isn't working (DEC-12). */
+@Composable
+fun ConnPill(conn: Conn, modifier: Modifier = Modifier, waitsFor: String? = null) {
+    AnimatedVisibility(conn != Conn.Live, modifier, enter = fadeIn() + slideInVertically { -it / 2 }, exit = fadeOut()) {
+        Row(
+            Modifier.background(T.surface3, T.chip).border(1.dp, T.lineStrong, T.chip).padding(horizontal = 14.dp, vertical = 7.dp).testTag("connPill"),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when (conn) {
+                is Conn.CaughtUp -> {
+                    StrokeIcon(Ico.check, T.ok, 14.dp)
+                    Text(if (conn.steps == 0) "Back online" else "Back online · caught up ${conn.steps} ${if (conn.steps == 1) "step" else "steps"}", color = T.text, fontFamily = Inter, fontSize = 13.sp)
+                }
+                else -> {
+                    Spinner(T.text, 13.dp)
+                    Text(if (waitsFor != null) "Reconnecting… $waitsFor was waiting for your answer" else "Reconnecting… the agent is still working", color = T.text, fontFamily = Inter, fontSize = 13.sp)
+                }
+            }
+        }
+    }
+}
+
+/** §7.3: the refresh failed and the messages shown came from the phone. */
+@Composable
+internal fun SavedPill(retrying: Boolean, modifier: Modifier, onRetry: () -> Unit) {
+    Row(
+        modifier.padding(horizontal = 12.dp).background(T.surface3, T.pill).border(1.dp, T.lineStrong, T.pill).padding(start = 14.dp, end = 4.dp).testTag("savedPill"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Showing saved messages.", color = T.text, fontFamily = Inter, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (retrying) Box(Modifier.padding(horizontal = 14.dp, vertical = 14.dp)) { Spinner(T.text, 13.dp) }
+        else Text("Retry", color = T.gold, fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clip(T.chip).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onRetry).padding(horizontal = 10.dp, vertical = 13.dp).testTag("savedRetry"))
+    }
+}
+
+/** What can cover a chat, one at a time. */
+internal sealed interface ChatOverlay {
+    data object Picker : ChatOverlay
+    data object Menu : ChatOverlay
+    data object Attach : ChatOverlay
+    /** KEEP-6: "Add from Saved", from the "+" sheet. */
+    data object FromSaved : ChatOverlay
+    data object Whole : ChatOverlay
+    data object Related : ChatOverlay
+    data object Rename : ChatOverlay
+    data object Delete : ChatOverlay
+    /** #117 Bird's-eye view. */
+    data object Outline : ChatOverlay
+    /** #118: "Save this question"; and a saved question's form (by id; [here]: from "Add from Saved", for this box). */
+    data class Reusable(val text: String, val attached: Boolean) : ChatOverlay
+    data class PlaybookOpen(val id: String, val here: Boolean = false) : ChatOverlay
+    /** Edit and ask again over words already in the box: asks first. */
+    data class EditAsk(val text: String, val images: Int, val request: Boolean = false) : ChatOverlay
+    data class FullStep(val step: app.talaria.run.LogItem.Tool, val from: Results? = null) : ChatOverlay // READ-14: from the matches, back to them when closed
+    data class Results(val ask: ResultsAsk) : ChatOverlay
+    data class Details(val details: app.talaria.chat.ReplyDetails) : ChatOverlay
+    /** #109: "Get a second opinion" on this question and reply. */
+    data class Opinion(val ask: OpinionAsk) : ChatOverlay
+    /** #109: a reply's Recorded changes, and one file of them (back to the list when closed). */
+    data class Changes(val changes: List<app.talaria.history.FileChange>) : ChatOverlay
+    data class Change(val change: app.talaria.history.FileChange, val from: List<app.talaria.history.FileChange>) : ChatOverlay
+}

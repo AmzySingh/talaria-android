@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.11.1 (#118): the widget's card, in the app's night-gold. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#F007070D" />
+    <corners android:radius="20dp" />
+</shape>

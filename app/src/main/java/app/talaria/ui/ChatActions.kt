@@ -1,0 +1,175 @@
+package app.talaria.ui
+
+import app.talaria.AppGraph
+import app.talaria.api.ApiException
+import app.talaria.api.SessionDto
+import app.talaria.data.AgentConfig
+import app.talaria.run.RunTracker
+import app.talaria.ui.common.Toaster
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/** Rename · Pin · Archive · Delete, shared by the list's swipe and long-press and the chat ⋮ menu (§5.5, §7.10). */
+class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
+
+    suspend fun rename(agent: AgentConfig, s: SessionDto, title: String): SessionDto? = call(agent) {
+        graph.client(agent.id)?.patchSession(s.id, title = title)
+    }
+
+    /** `/title Some name`: outlives the screen. Refused, what was [typed] is back in that chat's box, below anything typed since. */
+    fun titleTyped(agent: AgentConfig, s: SessionDto, title: String, typed: String) = graph.scope.launchSafe {
+        val changed = rename(agent, s, title)
+        if (changed != null) graph.sessionEdits.tryEmit(agent.id to changed)
+        else graph.drafts.update(app.talaria.data.chatKey(agent.id, s.id)) { it.copy(text = app.talaria.data.Drafts.joined(it.text, typed)) }
+    }
+
+    /** #7: the chat's first message as its title. Nothing goes to the agent; Undo puts the old title back. */
+    suspend fun titleFromFirst(agent: AgentConfig, s: SessionDto, title: String) {
+        val old = s.title
+        call(agent) { graph.client(agent.id)?.patchSession(s.id, title = title) }?.let { changed ->
+            graph.sessionEdits.tryEmit(agent.id to changed)
+            toaster.show("Title changed", "Undo") { graph.scope.launchSafe { call(agent) { graph.client(agent.id)?.patchSession(s.id, title = old.orEmpty()) }?.let { graph.sessionEdits.tryEmit(agent.id to it) } } }
+        }
+    }
+
+    suspend fun setPinned(agent: AgentConfig, s: SessionDto, pinned: Boolean): SessionDto? = call(agent) {
+        graph.client(agent.id)?.patchSession(s.id, pinned = pinned)
+    }?.also { toaster.show(if (pinned) "Pinned" else "Unpinned") }
+
+    /** Archive. Returns true when the chat has left the agent's list; the toast offers Undo (`archived: false`), unless it was already gone. */
+    suspend fun close(agent: AgentConfig, s: SessionDto, onUndone: (SessionDto) -> Unit): Boolean {
+        val ok = try { graph.client(agent.id)?.patchSession(s.id, archived = true) != null } catch (e: ApiException) {
+            showError(graph.context, toaster, agent, e)
+            val gone = e.kind == ApiException.Kind.NotFound && e.fromAgent // deleted elsewhere: its row doesn't come back, nor can it be read
+            if (gone) graph.forks.leftTheList(agent.id, s.id)
+            if (gone) graph.scope.launchSafe { graph.store.forgetCounts { it == app.talaria.data.chatKey(agent.id, s.id) } }
+            return gone
+        }
+        if (ok) {
+            // Off the list, it can't be opened to be read: its mark goes too, and comes back with Undo.
+            val key = app.talaria.data.chatKey(agent.id, s.id)
+            graph.forks.leftTheList(agent.id, s.id)
+            graph.runs.archived(key)
+            val ending = graph.news.value.endings[key]
+            val unread = runCatching { (key in graph.store.unread.first()).also { if (it) graph.store.setUnread(key, false) } }.getOrDefault(false)
+            kotlinx.coroutines.withContext(graph.cacheIo) { graph.cache.dropMessages(agent.id, s.id) }
+            toaster.archived {
+                graph.scope.launchSafe {
+                    call(agent) { graph.client(agent.id)?.patchSession(s.id, archived = false) }?.let {
+                        if (graph.runs.unarchived(key) || unread) graph.scope.launchSafe { if (ending != null) graph.store.setEnded(key, ending); graph.store.setUnread(key, true, marked = unread) }
+                        onUndone(it)
+                    }
+                }
+            }
+        }
+        return ok
+    }
+
+    /**
+     * Stops the task that was running when the owner was asked, and archives only once the agent confirms it
+     * ended (§7.10). A queued message is never sent: it becomes the chat's draft. A newer task is left alone.
+     * Returns true when archived; otherwise nothing was archived and the reason has been shown.
+     */
+    suspend fun stopAndArchive(agent: AgentConfig, s: SessionDto, task: RunTracker, onUndone: (SessionDto) -> Unit): Boolean {
+        val key = app.talaria.data.chatKey(agent.id, s.id)
+        val newer = { graph.runs.running(agent.id, s.id).let { it != null && it.localId != task.localId } }
+        val kept = " The chat wasn't archived."
+        if (newer()) { toaster.explain("A newer task has started in this chat, so nothing was stopped.$kept"); return false }
+        // In one write, or not at all: then nothing is stopped either.
+        val had = task.state.value.queued != null
+        val queued = task.withdrawQueue { words -> graph.drafts.move(key, put = { graph.runs.record(task, null) }) { it.copy(text = app.talaria.data.Drafts.joined(it.text, words)) } == app.talaria.data.Drafts.Moved.Yes }
+        if (had && queued == null && task.state.value.queued != null) { toaster.explain("The phone couldn't save your queued message, so nothing was stopped.$kept"); return false }
+        val moved = if (queued != null) " Your queued message is in the message box." else ""
+        // Already over: there is nothing to stop.
+        if (graph.runs.running(agent.id, s.id)?.localId == task.localId && task.state.value.outcome == null) {
+            toaster.show("Stopping the task…")
+            val ended = task.stopAndConfirm()
+            if (ended != RunTracker.Ended.Yes) {
+                toaster.explain(when (ended) {
+                    RunTracker.Ended.Unreachable -> "Can't reach ${agent.name}, so the task may still be running.$kept$moved"
+                    RunTracker.Ended.NotYet -> "${agent.name} hasn't confirmed that the task stopped.$kept$moved"
+                    else -> "${agent.name} can't say whether the task ended.$kept$moved"
+                })
+                return false
+            }
+        }
+        // Anything still to come here (also a queued message that had already left) is not ours to stop.
+        if (graph.runs.running(agent.id, s.id) != null) { toaster.explain("A newer task has started in this chat.$kept$moved"); return false }
+        return close(agent, s, onUndone)
+    }
+
+    /** Permanent. Only when the agent says so is the chat gone here too. 409 `session_active_turn` means a task is still running. */
+    suspend fun delete(agent: AgentConfig, s: SessionDto): Boolean {
+        val client = graph.client(agent.id) ?: return false
+        if (graph.runs.running(agent.id, s.id) != null) { toaster.show(STOP_FIRST); return false }
+        return try {
+            val gone = try { client.deleteSession(s.id) } catch (e: ApiException) { if (e.kind == ApiException.Kind.NotFound) true else throw e }
+            if (!gone) { toaster.show("${agent.name} says nothing was deleted."); return false }
+            val theirs = graph.attachedTo(agent.id, s.id)
+            // Nothing from here on waits: the screen going (Back) can't stop the phone forgetting the chat halfway.
+            graph.cache.markDeleted(agent.id, s.id)
+            graph.scope.launch(graph.cacheIo) { graph.cache.forgetChat(agent.id, s.id) }
+            graph.scope.launchSafe { graph.store.forgetCounts { it == app.talaria.data.chatKey(agent.id, s.id) } }
+            graph.drafts.forgetChat(app.talaria.data.chatKey(agent.id, s.id))
+            graph.keptReplies.drop(app.talaria.data.chatKey(agent.id, s.id))
+            graph.deferredRows.drop(app.talaria.data.chatKey(agent.id, s.id))
+            graph.added.drop(app.talaria.data.chatKey(agent.id, s.id))
+            val key = app.talaria.data.chatKey(agent.id, s.id)
+            graph.runs.forChat(agent.id, s.id).filter { it.state.value.sendFailed }.forEach { graph.runs.discard(it) }
+            graph.importer.free(theirs)
+            app.talaria.notify.Notifier.cancel(graph.context, agent.id, s.id) // what it showed of the chat goes with it
+            // Each on its own: one that can't be written doesn't keep back the others.
+            graph.scope.launchSafe { graph.store.dropChat(key); graph.dropProjectBoxes() }
+            graph.scope.launchSafe { graph.store.setUndelivered(key, null) }
+            graph.scope.launchSafe { graph.store.dropHeld(key) }
+            graph.scope.launchSafe { graph.store.setUnread(key, false) }
+            toaster.show("Chat deleted")
+            true
+        } catch (e: ApiException) {
+            if (e.kind == ApiException.Kind.Conflict) toaster.show(STOP_FIRST) else showError(graph.context, toaster, agent, e)
+            false
+        }
+    }
+
+    private suspend fun <T> call(agent: AgentConfig, block: suspend () -> T?): T? = try {
+        block()
+    } catch (e: ApiException) {
+        showError(graph.context, toaster, agent, e)
+        null
+    }
+
+    companion object {
+        const val STOP_FIRST = "Stop the task first"
+
+        /** [errorText] as a toast, with the way to turn Tailscale on if that is what's missing. */
+        fun showError(ctx: android.content.Context, toaster: app.talaria.chat.Messages, agent: AgentConfig, e: ApiException) {
+            val text = errorText(agent, e, app.talaria.Tailscale.off(ctx))
+            if (text == app.talaria.Tailscale.words(agent.name) && !toaster.actionShown) toaster.show(text, app.talaria.Tailscale.OPEN) { app.talaria.Tailscale.openOr(ctx, toaster) }
+            else toaster.show(text)
+        }
+
+        fun errorText(agent: AgentConfig, e: ApiException, tailscaleOff: Boolean = false): String = when (e.kind) {
+            ApiException.Kind.Network -> when {
+                e.keyUnreadable -> "Couldn't read the key on this phone. Try again."
+                tailscaleOff && "Is Tailscale on?" in errorText(agent, e) -> app.talaria.Tailscale.words(agent.name)
+                e.causedBy<java.net.UnknownHostException>() -> "Can't find ${agent.name}'s address. Is Tailscale on?"
+                e.causedBy<javax.net.ssl.SSLException>() -> "The secure connection to ${agent.name} failed."
+                e.causedBy<java.net.ConnectException>() && generateSequence(e as Throwable) { it.cause }.any { "refused" in it.message.orEmpty() } -> "${agent.name}'s machine is on, but Hermes isn't answering."
+                else -> "Can't reach ${agent.name}. Is Tailscale on?"
+            }
+            ApiException.Kind.Unauthorized -> "${agent.name} rejected the key."
+            ApiException.Kind.Unavailable -> "${agent.name} is restarting. Try again soon."
+            ApiException.Kind.RateLimited -> "${agent.name} is busy. Try again soon."
+            ApiException.Kind.Conflict -> if (e.code == "permission_denied") "This chat belongs to another app: read-only." else "${agent.name} couldn't do that right now."
+            ApiException.Kind.NotFound -> "That chat is no longer on ${agent.name}."
+            ApiException.Kind.BadRequest -> if (e.code != "invalid_title") "${agent.name} couldn't do that right now."
+                else if ("already in use" in e.said.orEmpty()) "Another chat already has that title." else "${agent.name} didn't accept that title."
+            else -> "${agent.name} couldn't do that right now."
+        }
+    }
+}
+
+private inline fun <reified T : Throwable> Throwable.causedBy(): Boolean = generateSequence(this) { it.cause }.take(8).any { it is T }
+
+fun kotlinx.coroutines.CoroutineScope.launchSafe(block: suspend () -> Unit) =
+    launch { runCatching { block() } }

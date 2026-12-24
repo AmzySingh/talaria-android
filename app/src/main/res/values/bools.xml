@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Before Android 12 the phone can't be told which look to start in: it shows nothing until the app can. -->
+    <bool name="no_preview">true</bool>
+</resources>

@@ -1,0 +1,83 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+# Side by side, as all of it in one job takes over 30 minutes: the tests in two parts, and the debug and release builds, each with its lint.
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/2", "2/2"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit, Robolectric and Compose UI tests
+        env:
+          TALARIA_SHARD: ${{ matrix.part }}
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ strategy.job-index }}
+          path: app/build/test-results/testDebugUnitTest/*.xml
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-reports-${{ strategy.job-index }}
+          path: app/build/reports/tests/
+  # One budget for both parts together.
+  flaky:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          merge-multiple: true
+          path: results
+      - name: Tests that only passed on a retry
+        run: python3 scripts/flaky.py results
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: debug
+            tasks: ":app:assembleDebug :app:lintDebug"
+          # Release code, shrunk (staging, so it needs no signing key); lint, and HTTPS only in the merged network rules.
+          - kind: release
+            tasks: ":app:assembleStaging :app:lintRelease :app:checkReleaseNetwork"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build and lint
+        run: ./gradlew --no-daemon ${{ matrix.tasks }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: lint-reports-${{ matrix.kind }}
+          path: app/build/reports/lint-results-*.html

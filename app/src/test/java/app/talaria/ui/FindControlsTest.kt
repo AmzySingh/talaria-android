@@ -1,0 +1,107 @@
+package app.talaria.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.Density
+import app.talaria.chat.ChatModel
+import app.talaria.fake.FakeHermes
+import app.talaria.run.LogItem
+import app.talaria.run.StepStatus
+import app.talaria.ui.chat.*
+import app.talaria.ui.common.Toaster
+import app.talaria.ui.theme.TalariaTheme
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w320dp-h568dp-mdpi", application = TestApp::class)
+class FindControlsTest {
+    @get:Rule val compose = createComposeRule()
+    private val fake = FakeHermes()
+    @After fun close() = fake.close()
+
+    private fun target(tag: String) {
+        val n = compose.onNodeWithTag(tag).fetchSemanticsNode()
+        assertTrue("$tag width", n.size.width >= 48)
+        assertTrue("$tag height", n.size.height >= 48)
+        assertEquals("$tag role", Role.Button, n.config[SemanticsProperties.Role])
+        assertTrue("$tag label", n.config[SemanticsProperties.ContentDescription].first().isNotBlank())
+        assertEquals("$tag not clipped", n.size.width.toFloat(), n.boundsInRoot.width, 1f)
+    }
+
+    private fun find(scale: Float) {
+        val h = UiHarness("Local" to fake)
+        val model = ChatModel(h.graph, h.scope, Toaster(), "agent-0", null)
+        val find = FindState().also { it.open = true }
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, scale)) { TalariaTheme {
+                val list = rememberLazyListState()
+                Column {
+                    FindBar(find, if (find.text.isBlank()) emptyList() else listOf(FindSpot("new", 0, 0f), FindSpot("old", 1, 0f)), list, model, 4)
+                    LazyColumn(state = list) { items(2) { Text("Matching turn $it") } }
+                }
+            } }
+        }
+        compose.onNodeWithTag("clearFind").assertDoesNotExist()
+        compose.onNodeWithTag("findText").performTextInput("turn")
+        compose.waitForIdle()
+        for (tag in listOf("findNext", "findPrevious", "findClose", "clearFind")) target(tag)
+        compose.onNode(hasTestTag("chevronUp") and hasAnyAncestor(hasTestTag("findNext")), useUnmergedTree = true).assertExists()
+        compose.onNode(hasTestTag("chevronDown") and hasAnyAncestor(hasTestTag("findPrevious")), useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("findWords").assertTextEquals("1 of 2 in all 4 messages.")
+        compose.onNodeWithTag("findNext").performClick()
+        compose.onNodeWithTag("findWords").assertTextEquals("2 of 2 in all 4 messages.")
+        compose.onNodeWithTag("findPrevious").performClick()
+        compose.onNodeWithTag("findWords").assertTextEquals("1 of 2 in all 4 messages.")
+        compose.onNodeWithTag("clearFind").performClick()
+        compose.onNodeWithTag("findText").assertTextEquals("")
+        compose.onNodeWithTag("clearFind").assertDoesNotExist()
+        compose.onNodeWithTag("findWords").assertDoesNotExist()
+        assertTrue("Clearing leaves Find open", find.open)
+    }
+
+    @Test fun findClearsAndNavigatesAtOneAndAHalfText() = find(1.5f)
+    @Test fun findClearsAndNavigatesAtTwiceText() = find(2f)
+
+    private fun output(scale: Float) {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, scale)) { TalariaTheme {
+                StepOutputSheet(LogItem.Tool("1", "terminal", "ls", StepStatus.Ok), "needle and needle", 900_000, "Local", {}, {})
+            } }
+        }
+        compose.onNodeWithTag("clearOutputFind").assertDoesNotExist()
+        compose.onNodeWithTag("outputFind").performTextInput("needle")
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("outputWords").fetchSemanticsNodes().isNotEmpty() }
+        for (tag in listOf("outputNext", "outputPrevious", "clearOutputFind")) target(tag)
+        compose.onNode(hasTestTag("chevronDown") and hasAnyAncestor(hasTestTag("outputNext")), useUnmergedTree = true).assertExists()
+        compose.onNode(hasTestTag("chevronUp") and hasAnyAncestor(hasTestTag("outputPrevious")), useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("shortened").assertTextContains("Shortened", substring = true)
+        compose.onNodeWithTag("outputWords").assertTextEquals("1 of 2 in the part that's shown.")
+        compose.onNodeWithTag("outputNext").performClick()
+        compose.onNodeWithTag("outputWords").assertTextEquals("2 of 2 in the part that's shown.")
+        compose.onNodeWithTag("outputPrevious").performClick()
+        compose.onNodeWithTag("outputWords").assertTextEquals("1 of 2 in the part that's shown.")
+        compose.onNodeWithTag("clearOutputFind").performClick()
+        compose.onNodeWithTag("outputFind").assertTextEquals("")
+        compose.onNodeWithTag("clearOutputFind").assertDoesNotExist()
+        compose.onNodeWithTag("outputWords").assertDoesNotExist()
+    }
+
+    @Test fun outputClearsAndNavigatesAtOneAndAHalfText() = output(1.5f)
+    @Test fun outputClearsAndNavigatesAtTwiceText() = output(2f)
+}

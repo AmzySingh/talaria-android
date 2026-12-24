@@ -1,0 +1,285 @@
+package app.talaria.ui
+
+import app.talaria.run.send
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import app.talaria.fake.FakeHermes
+import app.talaria.run.ModelChoice
+import app.talaria.run.RunTracker
+import app.talaria.ui.theme.TalariaTheme
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
+import java.util.concurrent.TimeUnit
+
+/** §7.10: archiving or deleting a chat whose task is running. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
+class ArchiveTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
+    private val local = FakeHermes()
+    private lateinit var h: UiHarness
+    private lateinit var s: FakeHermes.Session
+    private lateinit var t: RunTracker
+    @After fun tearDown() { local.close() }
+
+    private fun hasTag(x: String) = compose.onAllNodes(hasTestTag(x)).fetchSemanticsNodes().isNotEmpty()
+    override fun until(ms: Long, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS); cond() }
+    private fun waitFor(x: String, ms: Long = 10_000) = until(ms) { has(x) }
+    private fun settle(ms: Long = 800) { compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
+    private fun key() = "agent-0/${s.id}"
+    private fun posts(end: String) = local.requests.count { it.method == "POST" && it.path.endsWith(end) }
+    private fun run(): FakeHermes.Run = local.runs.values.minByOrNull { it.id }!!
+
+    /** The chat list with one chat whose task is running. */
+    private fun start(running: Boolean = true) {
+        s = local.newSession("Web server")
+        h = UiHarness("Local" to local)
+        compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
+        until { hasTag("row-${s.id}") && h.graph.health.status.value["agent-0"].let { it?.reach == app.talaria.ui.agents.Reach.Online && it.version != null } } // its check is done
+        settle()
+        if (running) {
+            t = h.graph.runs.send(h.graph.agents.value.single(), s.id, "long job", ModelChoice(null, null, null))
+            until { t.state.value.runId != null }
+        }
+    }
+
+    private fun longPress(item: String) { compose.onNodeWithTag("row-${s.id}").performTouchInput { longClick() }; waitFor("Rename"); compose.onNodeWithText(item).performClick(); settle(300) }
+    private fun swipe(tag: String) { compose.onNodeWithTag("row-${s.id}").performTouchInput { swipeLeft(durationMillis = 300) }; settle(); compose.onNodeWithTag(tag).performClick(); settle(300) }
+    private fun screenReader(i: Int) { val a = compose.onNodeWithTag("row-${s.id}").fetchSemanticsNode().config[SemanticsActions.CustomActions]; compose.runOnUiThread { a[i].action() }; settle(300) }
+    private fun fromChat(item: String) { compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("composer") }; compose.onNodeWithContentDescription("Chat options").performClick(); waitFor("Rename"); compose.onNodeWithText(item).performClick(); settle(300) }
+    private fun asked() = hasTag("stopAndArchive") && hasTag("archiveAnyway") && hasTag("archiveCancel") && has("This task is still running")
+
+    /** #193: it can't be opened to be read any more, so nothing of how it ended stays. */
+    @Test fun deletedElsewhereItsWordsGoToo() {
+        start(running = false)
+        // From another thread: a store write waited for on the main thread can hang the test.
+        val write = Thread { kotlinx.coroutines.runBlocking { h.graph.store.setEnded(key(), app.talaria.data.Ending(app.talaria.data.Ending.How.Finished, System.currentTimeMillis(), "Done.")) } }.apply { start() }; until { !write.isAlive }
+        until { key() in h.graph.news.value.endings }; local.sessions.remove(s.id); longPress("Archive"); until { h.graph.news.value.let { key() !in it.endings && key() !in it.unread } }
+    }
+
+    @Test fun aSwipeAsks() { start(); swipe("swipeArchive"); assertTrue(asked()); compose.onRoot(); assertFalse(s.archived) }
+    @Test fun longPressAsks() { start(); longPress("Archive"); assertTrue(asked()); assertFalse(s.archived) }
+    @Test fun theScreenReaderActionAsks() { start(); screenReader(0); assertTrue(asked()); assertFalse(s.archived) }
+    @Test fun theChatMenuAsks() { start(); fromChat("Archive"); assertTrue(asked()); assertFalse(s.archived) }
+
+    @Test fun withoutATaskNothingIsAsked() {
+        start(running = false); longPress("Archive")
+        until { s.archived }
+        assertFalse(asked())
+    }
+
+    @Test fun everyKindOfRunningCounts() {
+        start()
+        val running = { h.graph.runs.running("agent-0", s.id) }
+        assertEquals(t, running())
+        run().approval("a", "ls", "x"); until { t.state.value.prompts.isNotEmpty() }; assertEquals(t, running())
+        run().settle("a"); run().clarify("q", "?", listOf("a")); until { t.state.value.question != null }; assertEquals(t, running())
+        local.reachable = false; local.dropAllConnections()
+        until { t.state.value.conn == app.talaria.run.Conn.Reconnecting }; assertEquals(t, running())
+        local.reachable = true; t.kick(); until { t.state.value.conn != app.talaria.run.Conn.Reconnecting }
+        run().finish(output = "ok"); until { running() == null }
+    }
+
+    @Test fun sendingCountsAndAFailedSendDoesNot() {
+        s = local.newSession("Web server"); local.runPostDelayMs = 1500
+        h = UiHarness("Local" to local)
+        t = h.graph.runs.send(h.graph.agents.value.single(), s.id, "x", ModelChoice(null, null, null))
+        assertEquals(t, h.graph.runs.running("agent-0", s.id))
+        until { t.state.value.runId != null }
+        t.markFailed()
+        assertEquals(null, h.graph.runs.running("agent-0", s.id))
+    }
+
+    @Test fun cancelChangesNothing() {
+        start(); longPress("Archive"); compose.onNodeWithTag("archiveCancel").performClick(); settle()
+        assertFalse(asked()); assertFalse(s.archived)
+        assertEquals(0, posts("/stop")); assertEquals(null, t.state.value.outcome); assertTrue(hasTag("row-${s.id}"))
+    }
+
+    @Test fun archiveAnywayLeavesTheTaskRunningAndCanBeUndone() {
+        start(); longPress("Archive"); compose.onNodeWithTag("archiveAnyway").performClick()
+        until { s.archived }
+        assertEquals(0, posts("/stop")); assertEquals(null, t.state.value.outcome)
+        waitFor("Undo"); compose.onNodeWithText("Undo").performClick()
+        until { !s.archived }
+        assertEquals(1, local.runs.size)
+    }
+
+    @Test fun stopAndArchiveWaitsForTheAgentsWord() {
+        start(); longPress("Archive"); compose.onNodeWithTag("stopAndArchive").performClick()
+        until { s.archived }
+        assertTrue(run().terminal)
+        val order = local.requests.filter { it.path.endsWith("/stop") || it.method == "PATCH" }.map { it.method + it.path.substringAfterLast('/') }
+        assertEquals("POSTstop", order.first()); assertTrue(order.last().startsWith("PATCH"))
+        waitFor("Undo"); compose.onNodeWithText("Undo").performClick(); until { !s.archived }
+        settle(1500); assertEquals(1, local.runs.size) // Undo brings the chat back, not the task
+    }
+
+    @Test fun undoAfterArchivingFromInsideTheChatBringsTheRowBackEvenAfterARefresh() {
+        start(running = false); local.listDelayMs = 2000; fromChat("Archive")
+        until { s.archived }; until { hasTag("newChat") }
+        until { local.requests.count { it.path == "/api/sessions" && it.method == "GET" } >= 2 } // the list is asked again: its answer, without the chat, is on its way
+        assertFalse(hasTag("row-${s.id}"))
+        compose.onNodeWithText("Undo").performClick()
+        until { !s.archived }
+        until { hasTag("row-${s.id}") }
+        local.listDelayMs = 0
+        val end = System.currentTimeMillis() + 3000; until(6000) { System.currentTimeMillis() > end } // the list asked before Undo lands
+        assertTrue("the late list took the row away", hasTag("row-${s.id}"))
+    }
+
+    @Test fun fromInsideTheChatItGoesBackOnlyOnceArchived() {
+        start(); fromChat("Archive"); compose.onNodeWithTag("stopAndArchive").performClick()
+        until { s.archived }
+        until { hasTag("newChat") }
+    }
+
+    @Test fun ifTheStopCannotBeSentNothingIsArchivedAndItSaysWhy() {
+        start(); longPress("Archive")
+        local.reachable = false; local.dropAllConnections()
+        compose.onNodeWithTag("stopAndArchive").performClick()
+        waitFor("Can't reach Local, so the task may still be running. The chat wasn't archived.", 20_000)
+        assertFalse(s.archived); assertTrue(local.requests.none { it.method == "PATCH" })
+        assertTrue(hasTag("row-${s.id}"))
+    }
+
+    @Test fun ifTheAgentNeverConfirmsNothingIsArchived() {
+        start(); local.ignoreStop = true
+        val r = apart { t.stopAndConfirm(1500) }
+        assertEquals(RunTracker.Ended.NotYet, r)
+        assertFalse(s.archived)
+    }
+
+    @Test fun losingTheAgentWhileWaitingIsNotAConfirmation() {
+        start(); local.ignoreStop = true
+        val done = java.util.concurrent.atomic.AtomicReference<RunTracker.Ended>()
+        Thread { done.set(kotlinx.coroutines.runBlocking { t.stopAndConfirm(4000) }) }.start()
+        until { posts("/stop") == 1 }
+        local.reachable = false; local.dropAllConnections()
+        until(15_000) { done.get() != null }
+        assertEquals(RunTracker.Ended.Unreachable, done.get())
+    }
+
+    @Test fun aTaskTheAgentNoLongerKnowsIsNotAConfirmation() {
+        start(); local.ignoreStop = true; run().streamGone = true; run().statusGone = true; local.dropAllConnections()
+        val r = apart { t.stopAndConfirm(20_000) }
+        assertEquals(RunTracker.Ended.Unknown, r)
+    }
+
+    /** What may write to storage never blocks the main thread: a write of the app's may be waiting for it, and both would wait for ever. */
+    private fun <T> apart(block: suspend () -> T): T { val r = java.util.concurrent.atomic.AtomicReference<Result<T>>(); Thread { r.set(runCatching { kotlinx.coroutines.runBlocking { block() } }) }.start(); until(30_000) { r.get() != null }; return r.get().getOrThrow() }
+
+    @Test fun aRestartedAgentIsNotAConfirmation() {
+        start(); run().status = "unknown"; run().streamGone = true; local.dropAllConnections()
+        assertEquals(RunTracker.Ended.Unknown, apart { t.stopAndConfirm(10_000) })
+    }
+
+    @Test fun aQueuedMessageIsNeverSentAndBecomesTheDraft() {
+        start(); assertTrue(h.queue(t, "and then this"))
+        h.graph.drafts.setText(key(), "half typed")
+        longPress("Archive")
+        assertTrue(has("Your queued message will still be sent if you archive anyway."))
+        compose.onRoot(); shot()
+        compose.onNodeWithTag("stopAndArchive").performClick()
+        until { s.archived }
+        settle(2000)
+        assertEquals(1, local.runs.size)
+        assertEquals("half typed\n\nand then this", h.graph.drafts[key()].text)
+        until { kotlinx.coroutines.runBlocking { h.graph.store.drafts()[key()]?.text?.contains("and then this") == true && h.graph.store.activeRuns().none { it.queued != null } } }
+    }
+    private fun shot() { compose.onNodeWithTag("stopAndArchive"); compose.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage("../docs/screenshots/29-archive-running.png") }
+
+    @Test fun aQueuedMessageStaysUnsentWhenTheStopFails() {
+        start(); h.queue(t, "and then this"); longPress("Archive")
+        local.reachable = false; local.dropAllConnections()
+        compose.onNodeWithTag("stopAndArchive").performClick()
+        waitFor("Your queued message is in the message box.", 20_000)
+        assertEquals("and then this", h.graph.drafts[key()].text)
+        assertEquals(null, t.state.value.queued)
+    }
+
+    @Test fun archiveAnywayStillSendsTheQueuedMessage() {
+        start(); h.queue(t, "and then this"); longPress("Archive"); compose.onNodeWithTag("archiveAnyway").performClick()
+        until { s.archived }
+        run().finish(output = "ok")
+        until { local.runs.size == 2 }
+        assertTrue(h.graph.drafts[key()].isEmpty)
+    }
+
+    @Test fun aTaskThatFinishesWhileTheQuestionIsOpenIsJustArchived() {
+        start(); longPress("Archive")
+        run().finish(output = "ok"); until { t.state.value.synced }
+        compose.onNodeWithTag("stopAndArchive").performClick()
+        until { s.archived }
+        assertEquals(0, posts("/stop"))
+    }
+
+    @Test fun aNewerTaskIsNeverStopped() {
+        start(); h.queue(t, "and then this"); longPress("Archive")
+        run().finish(output = "ok") // the queued message goes out as a new task while the question is open
+        until { local.runs.size == 2 }
+        until { h.graph.runs.running("agent-0", s.id)?.localId.let { it != null && it != t.localId } }
+        compose.onNodeWithTag("stopAndArchive").performClick()
+        waitFor("A newer task has started in this chat")
+        assertFalse(s.archived); assertEquals(0, posts("/stop"))
+        assertTrue(local.runs.values.any { !it.terminal })
+    }
+
+    // ---- delete ----
+
+    @Test fun deleteIsNotEvenSentWhileATaskRuns() {
+        start()
+        val ways: List<() -> Unit> = listOf({ swipe("swipeDelete") }, { longPress("Delete…") }, { screenReader(1) }, { fromChat("Delete…") })
+        for (w in ways) { w(); waitFor("Stop the task first"); assertFalse(has("Delete this chat?")); compose.mainClock.advanceTimeBy(6000); settle() }
+        apart { assertFalse(ChatActions(h.graph, app.talaria.ui.common.Toaster()).delete(h.graph.agents.value.single(), app.talaria.api.SessionDto(s.id))) }
+        assertTrue(local.requests.none { it.method == "DELETE" })
+    }
+
+    @Test fun ifHermesSaysNothingWasDeletedTheChatAndItsDraftStay() {
+        start(running = false); local.deleteNothing = true
+        h.graph.drafts.setText(key(), "keep me")
+        longPress("Delete…"); compose.onNodeWithText("Delete").performClick()
+        waitFor("Local says nothing was deleted.")
+        settle()
+        assertTrue(hasTag("row-${s.id}")); assertFalse(has("Chat deleted")); assertEquals("keep me", h.graph.drafts[key()].text)
+        assertTrue(local.sessions.containsKey(s.id))
+    }
+
+    @Test fun aChatThatIsAlreadyGoneCountsAsDeleted() {
+        start(running = false); h.graph.drafts.setText(key(), "x")
+        local.sessions.remove(s.id)
+        longPress("Delete…"); compose.onNodeWithText("Delete").performClick()
+        waitFor("Chat deleted")
+        until { !hasTag("row-${s.id}") }
+        assertTrue(h.graph.drafts[key()].isEmpty)
+    }
+
+    @Test fun aConfirmedDeleteDropsBoth() {
+        start(running = false); h.graph.drafts.setText(key(), "x")
+        longPress("Delete…"); compose.onNodeWithText("Delete").performClick()
+        waitFor("Chat deleted")
+        until { !hasTag("row-${s.id}") }
+        assertTrue(h.graph.drafts[key()].isEmpty); assertFalse(local.sessions.containsKey(s.id))
+    }
+}

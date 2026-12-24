@@ -1,0 +1,142 @@
+# How Talaria sends (1.6)
+
+The one description of it. Code, tests (`SendFindingsTest`, `SendMachineTest`) and reviews go by this. What the agent does was proven in tests against a real Hermes.
+
+## Four rules
+
+1. **One owner.** Words and attachments belong to the box or to one message, never to both and never to neither: on screen and in storage. They change hands in one write (`Drafts.move`; from the queue to the next message: `replaceRun`).
+2. **One key, one task.** A message has one key for its whole life. It goes out again only with that key, with the same content, to the same address, and only while the agent certainly still knows the key (24 h): 23 h after the first attempt that may have arrived, on the phone's running clock (sleep included). Looked at directly before every attempt. After a restart of the phone, or without that record, it counts as over. A changed clock changes nothing.
+   - **Fresh-key exception — concurrent context compression (1.11.3, #181):** only when a freshly submitted run (never a restored run) reaches terminal `failed` with `Why.Compressing` and **zero** observed work, accepted steer, prompt, stop, or incomplete/truncated event history (`RunUi.cleanlyDeferred`), Talaria rotates to a fresh idempotency key after a calm backoff pause (6 retries over ~150 s) and resends the exact same message, quote, attachments, model, provider, effort, and instructions to the same agent address and session. Before any retry posts, exact attachment bytes are re-persisted to `AttachStore` so lost responses, manual same-key retries, and process restarts remain recoverable under Rules 2–4. Cancelling participates in the same `stopLock` acceptance handshake as Stop and persists stop + notice-suppression intent across failed-send recovery and restart: aborts before HTTP (including across `mayHaveLeft()`'s persist), or stops the admitted retry run once identified. Duplicate empty user rows strictly after a confirmed pre-send history boundary (persisted alongside deferral count across recovery/restart, failing open when the boundary cannot be proven) are collapsed to one logical turn without hiding legitimate repeated messages.
+3. **"May have arrived" is one fact** (`RunTracker.posted`), saved before the first byte can leave, and taken back only by a certain refusal.
+4. **Uncertain is never "Not sent".** "Not sent" only when it can't have arrived. Otherwise "May have arrived".
+
+## Certain refusals of `POST /v1/runs`
+
+Everything that isn't here may have arrived: any other status or code, a time out, a lost connection, an answer that can't be read. A status counts only with Hermes's own JSON error in it: something in between can send the same number.
+
+| | |
+|---|---|
+| no connection made | refused, unknown host, no route |
+| 400 | any code, or none |
+| 401, 403 | any code |
+| 404 | `session_not_found`, or none |
+| 409 | `permission_denied`, `not_found` (the chat is gone) |
+| 413 | any code |
+| 429 | `rate_limit_exceeded` |
+| 503 | `runtime_draining`, `gateway_draining` |
+
+And only if no earlier attempt of the same message may have arrived.
+
+## Undo send (1.8.22)
+
+Per agent, off by default (the agent's screen). Send waits 5 s first, showing "Sending in N s · Undo". It isn't a state of a message: the words stay the box's (on screen, read-only, and in storage) until the wait is over, then the ordinary send runs, as if Send had been tapped then. Undo, leaving the chat, or the app being killed leave them in the box, unsent. If the box changed meanwhile (something shared into it), nothing is sent and it says so. The wait is timed in real time.
+
+## A message: states
+
+| State | Words | On screen | May go out | Kill |
+|---|---|---|---|---|
+| in the box | box | box | on Send | the box (typing is saved 0.3 s later) |
+| being moved (Send tapped) | box, until the one write; then the message | the box; nobody sees a message yet | no | the box, or a message that has never left |
+| saved, not posted | message | "Sending…" | yes, by itself | goes out by itself; if Stop was tapped: failed, certain, and a tap sends it (that Stop is over) |
+| saved, and the chat's own model isn't known yet (1.12.1, #204: the chat was opened by its id alone, and written in before the agent's record of it was in; or queued there behind a task whose picked model the agent then refused for the chat) | message | "Sending…" | once the agent has said the model (`GET /api/sessions/{id}`, tried as often as any send, 10 s each time, and its list of models if the phone has none, 10 s, for the provider: without it none is named); then as above, with that model, saved in the write before the first post so that a repeat is the same request. The agent names none, or has no record of the chat: the last-used model. No answer: failed, certain, and a retry asks again | asked again, then goes out by itself |
+| posted, no answer | message | "Sending…" | same key, by itself | repeated with the key; too old: failed, uncertain |
+| accepted, run id not saved | message | working | no | repeated with the key: the same run |
+| accepted, saved | the agent | working | never | followed |
+| failed, certain | message | "Not sent · Tap to retry", Put back | on tap | the same |
+| failed, uncertain, key good | message | "May have arrived · Tap to try again" (done once), Put back (asks to check the chat) | on tap, same key | the same |
+| failed, uncertain, key too old or address changed | message | "May have arrived. Check the chat.", Put back | never with this key | the same |
+| waiting in the queue | the running task's record | chip; its X removes what it shows, not what is being queued behind it, once that is saved (can't be: it stays, "Couldn't save. Try again.") | when the task ends, in one write | the same |
+| "Didn't reach the agent in time" (`pending_steer`) | its own record, per chat, saved in the one write that ends the task (1.9.4), or with the hand-over to a queued message if that is written later; screens only read it, so words that couldn't be written (a full phone) aren't shown until they are: the task's record stays then, and the next start brings them back with it, and Dismiss takes away those words, not newer ones | the words, Send now, Dismiss | only on Send now, and only once: it becomes a message in one write, and whoever comes second finds it gone | the same |
+| Kept back: queued "Only if successful" and the task didn't finish cleanly (1.10.1, #108) | in a map of their own (`held_v1`, by chat), saved in the one write that ends the task (after any kept back before), or, if the task had already ended when Send was tapped (the undo wait), in the one write that empties the box | "Not sent: the task didn't finish cleanly", the words (a tap reads them all), Send now, Edit, Dismiss | only on Send now, once, as above (after a task running by then, never into it); Send now and Edit take them only if they are still exactly what the card shows (more kept back since: the card shows it all, nothing moves); Edit moves them into the box in one write | the same |
+| put back | box, in one write | box | on Send, as a new message | box or message, never both |
+
+## A message: events
+
+| Event | being moved | saved, not posted | posted, no answer | accepted |
+|---|---|---|---|---|
+| Send again, other screen | nothing: that box is gone | – | – | steers or queues |
+| Send of the next words, same screen | they stay in the box until the write is done, then go after this message, in the same chat (queued behind its task); if it couldn't be saved, neither goes and both are in the box. Tapped again, the box goes as it is then; changed since the last tap, it stays and says so | queued behind its task | the same | steers or queues |
+| typing, Put back meanwhile | the box isn't the one that was sent: nothing is sent, nothing lost | – | – | – |
+| Stop | – (there is nothing to stop yet) | failed, certain | repeated with the key until there is a run, then stopped; no answer: failed, uncertain | stopped |
+| answer lost, time out, 408, 502, 504, any other 5xx, unknown 4xx, unreadable answer | – | becomes posted | repeated with the key; gives up: failed, uncertain | – |
+| certain refusal | – | failed, certain | only if no earlier attempt may have arrived; otherwise failed, uncertain | – |
+| 409 key conflict | – | – | failed, uncertain | – |
+| phone asleep, or any pause, between two tries | – | – | age looked at again before the next | – |
+| storage full | nothing moves, says so | not posted: failed, certain | goes on in memory | goes on in memory |
+| storage full, then free, then a kill | box as it was | message as it was saved | repeated with the key | repeated with the key: the same run |
+| new chat: another agent chosen | not possible until it is saved | – | – | – |
+| new chat gets its id | – | only a message of the agent that is shown gives it to the chat | the same | the same |
+| Stop and archive, with words in the queue | – | – | – | they come back to the box in one write first; if that fails, nothing is stopped |
+| Put back or thrown away while a write of it is on its way | – | it waits for that write, then goes, with the finished task it was queued behind | the same | – |
+| chat deleted, agent removed | words go | go | go | go |
+| agent's address changed | – | failed, certain: on the owner's tap it goes to the new one | failed, uncertain | not followed, stopped or answered through the new address |
+| 23 h, phone restarted | – | goes out (it has never left) | failed, uncertain | – |
+
+## Every request the app makes
+
+What a lost answer (or any answer that proves nothing) means, and what the screen then says. "Repeatable": doing it twice is doing it once.
+
+| Request | If it was done and the answer is lost | What the app does | What it says |
+|---|---|---|---|
+| ask for the chat's own model before a send, `GET /api/sessions/{id}` | – | repeatable. Gives up: the message has never left | "Not sent" (true) |
+| create chat, `POST /api/sessions` with our id | an empty chat exists | repeated with the id: `session_exists` = done. Gives up: the message has never left | "Not sent" (true). An empty chat can stay on the agent |
+| lock model, `POST …/model` | locked | repeatable; every run names its model anyway | in a send: nothing. Picked by hand: the old model shows again and the error is told; the next message uses what is shown |
+| start, `POST /v1/runs` | running | above | above |
+| add to a running task, `POST …/steer` | the task has the words | **never repeated: no key** | "This may have been added to the task" (below) |
+| stop, `POST …/stop` | stopping | repeatable: asked twice, a 409 `not_found` (not there yet) again for a moment; the status decides | "Couldn't reach … Try again."; the live line shows what is true |
+| approval and question, `POST …/approval`, `…/clarify` | answered | names one prompt of one run: a second answer to it is refused, never taken for another | card stays, "Couldn't reach … Try again."; if it had arrived: "That was already answered". An own-words answer is kept |
+| continue after a restart, `POST …/resolve-unknown` | resolved | names one admission: repeatable | "Couldn't reach …"; the status decides |
+| job: pause, resume, run now | done | **never repeated**; Run now is held back for a while, from before it is sent | "may have been asked for"; the list is read again and decides (SPEC 7.12) |
+| rename, pin, archive, unarchive, `PATCH` | done | repeatable (the HTTP layer may repeat it) | "Can't reach …"; the next refresh shows what is true. Archive: the row comes back until then |
+| stop and archive | either half | archives only once the agent confirms the stop | says which half isn't confirmed |
+| delete chat, `DELETE` | gone | repeatable: 404 = gone | "Can't reach …"; nothing is removed from the phone until the agent says it's gone |
+| copy chat, `POST …/fork` | **a copy exists, and the original is marked ended** | never repeated by itself | says that a copy may have been made |
+| push (parked) | – | repeatable | – |
+| reading anything | – | repeatable | "Can't reach …" / "Showing saved …" |
+
+## Adding words to a running task
+
+No key and nothing to ask afterwards, so: **posted at most once**, never retried or repeated by the app, the HTTP layer or a restart, and never turned into a new message by itself. One state, part of the chat's own box record (`ChatDraft.additions`), so it changes hands in the same one write as everything else, and goes with the chat and the agent. One owner: `Drafts.add`.
+
+| State | Words | On screen | Posted | Kill |
+|---|---|---|---|---|
+| in the box | box | box | no | the box |
+| on its way: saved as an addition, then posted | addition | nothing yet | once | may have been added |
+| added | the task, and the phone's list of added messages | a message in the chat, "Not read yet" until the agent has read it (SPEC §7.8) | never again by itself; only if the task ended and Hermes surely doesn't have it: "Didn't reach the agent in time. Send now?" | the same |
+| refused for certain (list below), or no connection was ever made | box, in one write, before what was typed since | "Not added. Your text is back in the box." | never again by itself | box or addition |
+| anything else | addition, until dismissed | under its task: "This may have been added to the task. Check its answer.", the words, Copy, Dismiss | never again | the same |
+
+| Event | |
+|---|---|
+| storage full | nothing is posted, the words stay in the box |
+| the box changed since the tap | nothing is posted |
+| no run id yet, or "Send after it finishes" | the queue, in one write |
+| over 65,536 characters (code points: Hermes cuts more without a word) | nothing is posted, the words stay in the box, the toggle moves to "Send after it finishes" |
+| storage full after it was posted | stays as "may have been added", which is never wrong |
+| the task ends between tap and post | what the agent answers decides; unclear: may have been added |
+| Stop at the same moment | the two don't know of each other; the rules above hold |
+| agent's address changed | not posted: back in the box |
+| the agent reports `pending_steer` with exactly these words, and there is only one such addition | it didn't get there: the notice goes, the words are in "Didn't reach the agent in time" |
+| the chat's history has these words, as whole lines, in a row Hermes marked as added, newer than the send (1.12.4) | it did get there: the notice goes, it is that message in the chat |
+| the same words twice, or anything less clear | the notice stays |
+| chat deleted, agent removed | goes |
+
+Certain refusals of `POST …/steer`, only with Hermes's own JSON error: 400 `invalid_steer_input`; 401; 403; 404 `run_not_found`; 409 `run_not_accepting_steer`, `steer_not_accepted`, `permission_denied`; 413; 429 `rate_limit_exceeded`; 503 `runtime_draining`, `gateway_draining`.
+
+## Attachments
+
+They are part of the box (`ChatDraft.files`) and of the message (`ActiveRun.files`) like the words are, so they change hands in the same one write, and every rule above holds for them. Their bytes are beside, encrypted (SPEC 7.16). What is added:
+
+| | |
+|---|---|
+| being read | belongs to an `Importer.Job`, which alone knows its draft (it moves along whenever the box does: a new chat gets its id, a left-over box is taken up). Until it's done, Send does nothing and another agent can't be chosen |
+| attached | only once the box with it has been saved; it is being read until then. Not saved: it isn't attached, its bytes go, and it says so |
+| taken off | only out of the box. What has gone with a message meanwhile stays that message's (also if another screen still shows it). Its bytes go (here, and when a chat or an agent is removed, after that is saved) when no box and no message refers to it, in storage or in the app, looked at while nothing can change hands |
+| attached in a new chat | another agent can't be chosen until they're taken off |
+| the box at the tap | words and attachments exactly as they were, or nothing happens |
+| a task is running | not sent, added or queued: they stay in the box, and it says so (a task drops them without a word; the queue carries words only) |
+| one is gone from the phone | nothing is sent, and it says which. In a message that was saved: certain if it has never left, else it may have arrived |
+| 202 for a repeat | the run is looked up first: it can be one that was then refused. Not there: may have arrived |
+| the bytes go | once the run id is saved; if that couldn't be saved, when the task is over (also if a queued message takes its place); when it's thrown away; with the chat or the agent |
+| leftovers of a kill | swept at the next start: what neither a draft nor a message refers to, both seen in one snapshot of the storage, and only what is older than that start. A draft or a message that can't be read (damaged, or saved by a newer version) keeps what it names in a `files` list; one that isn't JSON at all names nothing (1.9.4) |
+| put back | they come along |

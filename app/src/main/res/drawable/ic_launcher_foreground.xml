@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A winged staff (caduceus) in gold, sized for the 108dp adaptive-icon canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#00000000" android:strokeColor="#FFD700" android:strokeWidth="3.2"
+        android:strokeLineCap="round" android:pathData="M54,34 L54,78" />
+    <path android:fillColor="#FFD700" android:pathData="M54,30 m-3.6,0 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFD700" android:strokeWidth="2.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M51,38 C40,33 33,36 28,40 C35,40 40,42 44,44 C38,44 34,46 31,49 C38,48 44,48 51,45" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFD700" android:strokeWidth="2.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M57,38 C68,33 75,36 80,40 C73,40 68,42 64,44 C70,44 74,46 77,49 C70,48 64,48 57,45" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFD700" android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M60,48 C46,52 46,58 54,61 C62,64 62,70 48,74" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFD700" android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M48,48 C62,52 62,58 54,61 C46,64 46,70 60,74" />
+</vector>

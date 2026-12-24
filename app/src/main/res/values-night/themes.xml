@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Talaria" parent="Theme.Talaria.Dark" />
+
+    <style name="Splash.Marble.NightGold" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_nightgold</item></style>
+    <style name="Splash.Daylight.NightGold" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_nightgold</item></style>
+    <style name="Splash.Marble.Obsidian" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_obsidian</item></style>
+    <style name="Splash.Daylight.Obsidian" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_obsidian</item></style>
+    <style name="Splash.Marble.Graphite" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_graphite</item></style>
+    <style name="Splash.Daylight.Graphite" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_graphite</item></style>
+    <style name="Splash.Marble.Ember" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_ember</item></style>
+    <style name="Splash.Daylight.Ember" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_ember</item></style>
+    <style name="Splash.Marble.Aegean" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_aegean</item></style>
+    <style name="Splash.Daylight.Aegean" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_aegean</item></style>
+    <style name="Splash.Marble.Laurel" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_laurel</item></style>
+    <style name="Splash.Daylight.Laurel" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_laurel</item></style>
+    <style name="Splash.Marble.Amethyst" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_amethyst</item></style>
+    <style name="Splash.Daylight.Amethyst" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_amethyst</item></style>
+</resources>

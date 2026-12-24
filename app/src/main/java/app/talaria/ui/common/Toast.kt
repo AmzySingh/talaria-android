@@ -1,0 +1,168 @@
+package app.talaria.ui.common
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.talaria.ui.theme.Inter
+import app.talaria.ui.theme.T
+import kotlinx.coroutines.delay
+
+data class ToastMsg(val text: String, val action: String? = null, val onAction: (() -> Unit)? = null, val id: Long = System.nanoTime(),
+                    /** Archived chats: how to bring back each of those this one message is about. */
+                    val undos: List<() -> Unit> = emptyList())
+
+/** Short messages. One with an action (Undo) has its own place, so a plain one can't take it away. */
+class Toaster : app.talaria.chat.Messages {
+    var plain by mutableStateOf<ToastMsg?>(null)
+        private set
+    var pending by mutableStateOf<ToastMsg?>(null)
+        private set
+    /** Something that must be read in full: a small dialog with OK. */
+    var notice by mutableStateOf<String?>(null)
+        private set
+    /** Top edges (px in the window) of what toasts must stay above: New chat, the cards, chips and box of a chat. */
+    internal val floors = mutableStateMapOf<Any, Float>()
+
+    override fun show(text: String, action: String?, onAction: (() -> Unit)?) {
+        val m = ToastMsg(text, action, onAction)
+        if (action == null) plain = m else { pending = m; plain = null }
+    }
+
+    /** "Chat archived" with Undo. While one still shows, the next joins it instead of taking its place, and Undo brings them all back. */
+    fun archived(undo: () -> Unit) {
+        val all = pending?.undos.orEmpty() + undo
+        pending = ToastMsg(if (all.size == 1) "Chat archived" else "${all.size} chats archived", "Undo", { all.forEach { it() } }, undos = all); plain = null
+    }
+
+    override fun explain(text: String) { plain = null; notice = text }
+    override val actionShown: Boolean get() = pending != null
+
+    fun dismiss(id: Long) { if (plain?.id == id) plain = null; if (pending?.id == id) pending = null }
+    fun closeNotice() { notice = null }
+
+    companion object {
+        const val ACTION_MS = 8_000L
+        /** Long enough to read: more for longer text. */
+        fun plainMs(text: String) = if (text.length <= 30) 2_200L else 3_800L
+    }
+}
+
+val LocalToaster = staticCompositionLocalOf { Toaster() }
+
+/** Toasts stay above this element. */
+fun Modifier.toastFloor(): Modifier = composed {
+    val toaster = LocalToaster.current
+    val key = remember { Any() }
+    DisposableEffect(toaster) { onDispose { toaster.floors.remove(key) } }
+    onGloballyPositioned { c -> if (c.isAttached) c.boundsInRoot().let { if (it.height > 0) toaster.floors[key] = it.top else toaster.floors.remove(key) } }
+}
+
+/** The mock-up's light toast: one line where it fits, at most two, above whatever the screen needs at its bottom. */
+@Composable
+fun ToastHost(toaster: Toaster, modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    val insets = with(density) { maxOf(WindowInsets.ime.getBottom(this), WindowInsets.navigationBars.getBottom(this)).toDp() }
+    // Nothing is shown, or read out, over the lock screen. It waits.
+    if (!LocalLocked.current) BoxWithConstraints(modifier.fillMaxSize()) {
+        val height = constraints.maxHeight
+        val above = toaster.floors.values.minOrNull()?.let { top -> with(density) { (height - top).toDp() } } ?: (insets + 16.dp)
+        // Never below that edge, even when a tall card leaves little more than the title bar: then one line, one toast.
+        val room = maxHeight - above - 8.dp
+        val tight = room < 116.dp
+        Box(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = (above + 8.dp).coerceIn(0.dp, maxOf(0.dp, maxHeight - 48.dp))), contentAlignment = Alignment.BottomCenter) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!tight || toaster.pending == null) Toast(toaster, toaster.plain, if (tight) 1 else 2)
+                Toast(toaster, toaster.pending, if (tight) 1 else 2)
+            }
+        }
+    }
+    val notice = toaster.notice
+    if (notice != null && !LocalLocked.current) AlertDialog(
+        onDismissRequest = toaster::closeNotice,
+        containerColor = T.raised, textContentColor = T.text, shape = T.card,
+        text = { Text(notice, fontFamily = Inter, fontSize = 15.sp, modifier = Modifier.testTag("notice")) },
+        confirmButton = { TextButton(onClick = toaster::closeNotice) { Text("OK", color = T.gold, fontFamily = Inter, fontWeight = FontWeight.SemiBold) } },
+    )
+}
+
+@Composable
+private fun Toast(toaster: Toaster, msg: ToastMsg?, lines: Int) {
+    val a11y = LocalAccessibilityManager.current
+    LaunchedEffect(msg?.id) {
+        if (msg == null) return@LaunchedEffect
+        val ms = if (msg.action != null) Toaster.ACTION_MS else Toaster.plainMs(msg.text)
+        delay(a11y?.calculateRecommendedTimeoutMillis(ms, containsIcons = false, containsText = true, containsControls = msg.action != null) ?: ms)
+        toaster.dismiss(msg.id)
+    }
+    // Keeps showing its words while it fades out.
+    var last by remember { mutableStateOf(msg) }
+    if (msg != null) last = msg
+    AnimatedVisibility(visible = msg != null, enter = fadeIn() + slideInVertically { it / 3 }, exit = fadeOut()) {
+        val m = last ?: return@AnimatedVisibility
+        var cut by remember(m.id) { mutableStateOf(false) }
+        Row(
+            Modifier.widthIn(max = 380.dp).clip(RoundedCornerShape(16.dp)).background(T.text)
+                .then(if (cut && m.action == null) Modifier.clickable(onClickLabel = "Read it all") { toaster.explain(m.text) } else Modifier)
+                .semantics { liveRegion = LiveRegionMode.Polite }.testTag(if (m.action != null) "toastAction" else "toast"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // The text gives way, never the action: it is measured after it and takes only what is left.
+            Text(
+                m.text, color = T.bg, fontFamily = Inter, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium,
+                maxLines = lines, overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow },
+                modifier = Modifier.weight(1f, fill = false).padding(start = 16.dp, end = if (m.action != null) 4.dp else 16.dp, top = 9.dp, bottom = 9.dp)
+                    .semantics { contentDescription = m.text }.testTag("toastText"),
+            )
+            if (m.action != null) Box(
+                Modifier.heightIn(min = 48.dp).widthIn(min = 64.dp).clickable(role = Role.Button) { m.onAction?.invoke(); toaster.dismiss(m.id) }.padding(horizontal = 14.dp).testTag("toastButton"),
+                contentAlignment = Alignment.Center,
+            ) { Text(m.action, color = T.bg, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.testTag("toastLabel")) }
+        }
+    }
+}

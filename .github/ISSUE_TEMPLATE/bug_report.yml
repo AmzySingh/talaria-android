@@ -1,0 +1,45 @@
+name: Something doesn't work
+description: Report a bug in the app
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Take out keys, addresses and private chats first.** Security problem? Use the Security tab instead."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+      placeholder: |
+        1. Open a chat
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Talaria version
+      placeholder: 1.12.4
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+      placeholder: Pixel 9, Android 16
+    validations:
+      required: true
+  - type: input
+    id: hermes
+    attributes:
+      label: Hermes version
+      description: Shown when you tap Test connection on the agent's screen.
+  - type: textarea
+    id: more
+    attributes:
+      label: Screenshots or anything else

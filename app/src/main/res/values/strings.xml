@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Talaria</string>
+    <!-- 1.11.1 (#118): the widget picker and the Quick Settings tile. -->
+    <string name="widget_description">What your agents need from you, at a glance</string>
+    <!-- 1.11.1 (#118): the Pocket inbox's Quick Settings tile. The same with the app lock on: it says nothing collected. -->
+    <string name="capture_tile">Quick note</string>
+</resources>

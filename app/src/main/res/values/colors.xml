@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The launcher icon. -->
+    <color name="bg">#FF07070D</color>
+    <color name="gold">#FFFFD700</color>
+    <!-- Each look's bg (Palette.kt): what the phone shows before the app can draw. -->
+    <color name="bg_nightgold">#FF07070D</color>
+    <color name="bg_obsidian">#FF000000</color>
+    <color name="bg_graphite">#FF121212</color>
+    <color name="bg_ember">#FF110C0A</color>
+    <color name="bg_aegean">#FF07101D</color>
+    <color name="bg_laurel">#FF07100C</color>
+    <color name="bg_amethyst">#FF0D0914</color>
+    <color name="bg_marble">#FFFAF7F1</color>
+    <color name="bg_daylight">#FFF5F8FC</color>
+    <!-- The widget's words (Night Gold): gold only for what needs the owner (OUT-7). -->
+    <color name="widget_headline">#FFF3F0E8</color>
+    <color name="widget_urgent">#FFFFD700</color>
+    <color name="widget_detail">#FFC9C5BD</color>
+</resources>

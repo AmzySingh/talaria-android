@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Before the app can draw, the phone shows Theme.Talaria: as the phone is, light or dark. -->
+    <!-- The bar colours only matter below Android 15 (minSdk is 29): from 15 the app is always edge to edge, and once it
+         draws, enableEdgeToEdge (ui/theme/Window.kt) sets the bars itself. -->
+    <style name="Theme.Talaria.Light" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bg_marble</item>
+        <item name="android:statusBarColor">@color/bg_marble</item>
+        <item name="android:navigationBarColor">@color/bg_marble</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowDisablePreview">@bool/no_preview</item>
+    </style>
+    <style name="Theme.Talaria.Dark" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg_nightgold</item>
+        <item name="android:statusBarColor">@color/bg_nightgold</item>
+        <item name="android:navigationBarColor">@color/bg_nightgold</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowDisablePreview">@bool/no_preview</item>
+    </style>
+    <style name="Theme.Talaria" parent="Theme.Talaria.Light" />
+
+    <!-- Once a look is chosen, the phone is told one of these (ui/theme/Window.kt). -->
+    <style name="Splash.NightGold" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_nightgold</item></style>
+    <style name="Splash.Obsidian" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_obsidian</item></style>
+    <style name="Splash.Graphite" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_graphite</item></style>
+    <style name="Splash.Ember" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_ember</item></style>
+    <style name="Splash.Aegean" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_aegean</item></style>
+    <style name="Splash.Laurel" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_laurel</item></style>
+    <style name="Splash.Amethyst" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_amethyst</item></style>
+    <style name="Splash.Marble" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_marble</item></style>
+    <style name="Splash.Daylight" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_daylight</item></style>
+    <!-- On System: both at once, dark ones in values-night. -->
+    <style name="Splash.Marble.NightGold" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_marble</item></style>
+    <style name="Splash.Daylight.NightGold" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_daylight</item></style>
+    <style name="Splash.Marble.Obsidian" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_marble</item></style>
+    <style name="Splash.Daylight.Obsidian" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_daylight</item></style>
+    <style name="Splash.Marble.Graphite" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_marble</item></style>
+    <style name="Splash.Daylight.Graphite" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_daylight</item></style>
+    <style name="Splash.Marble.Ember" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_marble</item></style>
+    <style name="Splash.Daylight.Ember" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_daylight</item></style>
+    <style name="Splash.Marble.Aegean" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_marble</item></style>
+    <style name="Splash.Daylight.Aegean" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_daylight</item></style>
+    <style name="Splash.Marble.Laurel" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_marble</item></style>
+    <style name="Splash.Daylight.Laurel" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_daylight</item></style>
+    <style name="Splash.Marble.Amethyst" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_marble</item></style>
+    <style name="Splash.Daylight.Amethyst" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_daylight</item></style>
+</resources>

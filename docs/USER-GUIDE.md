@@ -1,0 +1,58 @@
+# User guide
+
+How to install Talaria and connect an agent is in the [README](../README.md). Pictures of the screens are in [screenshots](screenshots/).
+
+## Chats
+
+- **New chat** opens ready to type, with your agents just above the box: one tap switches. If the list is filtered on an agent, that one is chosen.
+- **What needs you comes first.** Chats that wait for you, have just finished or are still working stand at the top, under NOW.
+- Swipe a chat left for **Archive** and **Delete**. Press and hold for **Rename** and **Pin**.
+- Text you haven't sent stays on the phone, per chat, until you send it, delete the chat or remove the agent.
+- The mic button opens your phone's own speech service, which receives the audio. Talaria only gets the words, and doesn't send them until you do.
+
+## While a task runs
+
+- Talaria shows a quiet notification with the agent, the chat, the current step and a Stop button. It keeps the connection open, even with the screen off.
+- You get a notice when the task is done, needs your approval or has a question. Allow notifications when Android asks, or in ⋮ → **App settings**.
+- When the phone has been locked for a long time, Android may pause Talaria. A task that finished meanwhile shows when you open the app.
+
+## Approvals and questions
+
+- A command can be allowed only once its end has been on your screen. **Deny** always works.
+- If you missed a request, the chat says so.
+
+## Reading replies
+
+- Talaria sends your agent a short note with each message, asking for replies that suit a phone: the answer first, tables for comparisons, links beside claims. The note goes only with messages from Talaria.
+- Every link shows the site it really opens. A list of sources at the end of a reply becomes a button. Talaria loads nothing from those sites; a tap opens your browser.
+- A new long reply opens at its first line. **Outline**, beside "Jump to latest", takes you to any part of it.
+- Tap a step in "Worked for…" to see the whole command, what it printed and how long it took.
+
+## Files
+
+Attach pictures, PDFs, documents (Word, Excel, PowerPoint, LibreOffice, e-books) and text files, or share them into Talaria from another app. Documents go as their words.
+
+## Saved
+
+⋮ → **Saved** keeps answers, questions you reuse, and quick notes, links and photos. Notes, links and photos stay for a week, or until you remove them if you tap **Keep it**. **+** in a chat adds them to your message.
+
+## Scheduled jobs
+
+**Scheduled**, on the Chats screen, shows your agents' jobs: when each runs, how the last run went, and buttons to pause, resume or run it now. **Run now** asks first, because it starts real work; **Resume** asks if it might. You can make, change and delete jobs too.
+
+**Job results** and **Other Hermes chats** (⋮) show what your jobs answered and the chats you had elsewhere, to read. **Continue in Talaria** carries on in a copy.
+
+## Several agents
+
+⋮ → **Agents** adds, changes and removes them. **Projects** put two chats on different agents side by side.
+
+An agent's key can't be shown again once saved. To change it, type a new one.
+
+## Home screen and quick settings
+
+The widget and the tiles show what needs you, what is ready to read and what is working. A tap opens just that. The **Quick note** tile opens Saved. **Get more from Talaria** in App settings can add them (Android asks first) and lists the gestures.
+
+## App settings
+
+- **Colours and notifications** are yours to choose.
+- **Lock the app** asks for your fingerprint or screen lock when Talaria opens or comes back. You choose how long it may be away first: at once, 30 seconds, 1 minute or 5 minutes.

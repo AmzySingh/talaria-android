@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  1.11.1 (#118): the home-screen widget. Home screen only (no lock-screen category), and never woken on a timer
+  (updatePeriodMillis 0): the app redraws it as its own tasks change.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:minWidth="110dp"
+    android:minHeight="40dp"
+    android:minResizeWidth="40dp"
+    android:minResizeHeight="40dp"
+    android:targetCellWidth="3"
+    android:targetCellHeight="1"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/home_widget"
+    android:previewLayout="@layout/home_widget"
+    android:description="@string/widget_description"
+    tools:targetApi="31" />

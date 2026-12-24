@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.11.1 (#118): the widget at its smallest: only the wings, open while something waits for a look. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widgetRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:contentDescription="@string/app_name">
+
+    <ImageView
+        android:id="@+id/widgetWingsOpen"
+        android:layout_width="36dp"
+        android:layout_height="32dp"
+        android:layout_gravity="center"
+        android:src="@drawable/widget_wings_open"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/widgetWingsFolded"
+        android:layout_width="36dp"
+        android:layout_height="32dp"
+        android:layout_gravity="center"
+        android:src="@drawable/widget_wings_folded"
+        android:importantForAccessibility="no" />
+</FrameLayout>

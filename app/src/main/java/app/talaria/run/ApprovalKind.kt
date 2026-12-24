@@ -1,0 +1,39 @@
+package app.talaria.run
+
+/**
+ * #192: what a wider answer to an approval ("In this chat only", "Always, everywhere") lets through, in words. Hermes remembers
+ * the reason a command was flagged for, never the command: anything flagged for it later runs unasked, with whatever else is in
+ * the same line. So nothing here ever promises a limit ("only deletes", "only this folder"). Proven on Hermes v1.0.0:
+ * a real Hermes. Told from the prompt's `command` and `description` alone, never guessed.
+ */
+enum class ApprovalKind {
+    Script, Other, Several, One;
+
+    /** The words before Hermes's own, or all of them where its own would mislead. */
+    val flagged: String get() = when (this) {
+        Script -> "Flagged as: running a script"
+        Other -> "This covers more than what's shown here"
+        Several, One -> "Flagged as: "
+    }
+    /** Whether the description follows [flagged], as it was sent: Hermes's sentence about a script says "one-shot", which isn't true of a wider answer. */
+    val named: Boolean get() = this == Several || this == One
+
+    fun allows(agent: String): String = when (this) {
+        Script -> "$agent could then run any script it writes, whatever it does, without asking you."
+        Other -> "$agent could then do other things like this without asking you."
+        Several -> "$agent could then run any command flagged for any of these, and anything else in the same command, without asking you."
+        One -> "$agent could then run any command flagged like this, and anything else in the same command, without asking you."
+    }
+    fun always(agent: String): String =
+        if (this == Script) "$agent will run any script without asking, everywhere, even in scheduled jobs." else "$agent will stop asking about this everywhere, even in scheduled jobs."
+
+    companion object {
+        /** The first that fits. "; " joins several reasons, but is never split on: a name or a path can hold it too. */
+        fun of(command: String, description: String): ApprovalKind = when {
+            command.startsWith("execute_code <<") -> Script
+            command.startsWith("<") || description.isBlank() || ". " in description || (description.length > 110 && "; " !in description) -> Other
+            "; " in description -> Several
+            else -> One
+        }
+    }
+}

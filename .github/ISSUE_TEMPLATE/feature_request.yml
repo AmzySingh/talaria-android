@@ -1,0 +1,20 @@
+name: An idea
+description: Suggest something new or better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: checkboxes
+    id: hermes
+    attributes:
+      label: Does it need a change in Hermes Agent itself?
+      options:
+        - label: As far as I know, the app can do this on its own
