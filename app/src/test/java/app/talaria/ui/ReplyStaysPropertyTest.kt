@@ -73,8 +73,8 @@ class ReplyStaysPropertyTest {
         val under = screen; with(local) { s.addMessage(msg("assistant", reply)) }; screen = Screen(); until("read on top") { !screen.model.refreshing && screen.model.history.any { it.role == "assistant" } }; spin(100)
         assertEquals("it waits", 1, h.graph.keptReplies.of(key).size)
         under.model.close(); under.job.cancel(); until("gone") { h.graph.keptReplies.of(key).isEmpty() }; spin(50); assertEquals(null, failure)
-        with(local) { s.addMessage(msg("user", "question 2")); s.addMessage(msg("assistant", "Two.")) }; local.compact(s, 2); screen.model.close(); screen.job.cancel(); screen = Screen(); until("opened anew") { !screen.model.refreshing && screen.model.history.singleOrNull { it.role == "user" }?.text == "question 2" }
-        assertEquals("nothing of before stands there by itself", listOf("question 2"), screen.model.shownTurns(emptyList()).map { it.userText })
+        with(local) { s.addMessage(msg("user", "question 2")); s.addMessage(msg("assistant", "Two.")) }; local.compact(s, 2); screen.model.close(); screen.job.cancel(); asked.clear(); seen.clear() /* question 1 is summarised now: it may go */; screen = Screen(); until("opened anew") { !screen.model.refreshing && screen.model.history.singleOrNull { it.role == "user" }?.text == "question 2" }
+        spin(50); assertEquals(null, failure); assertEquals("nothing of before stands there by itself", listOf("question 2"), screen.model.shownTurns(emptyList()).map { it.userText })
         screen.job.cancel(); h.scope.cancel()
     } }
 
