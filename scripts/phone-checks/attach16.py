@@ -95,6 +95,12 @@ def choose():
     time.sleep(6); hide_keyboard()
 
 
+def comes(text):
+    """The file's name comes a moment after the sheet."""
+    try: return wait(text=text, timeout=30) is not None
+    except TimeoutError: return False
+
+
 def pictures():
     l = [x for x in open(LOG).read().splitlines() if x.startswith("RUN ")]
     return re.findall(r"PICTURES (\d+) LIST (\w+) BYTES (\d+)", l[-1])[0] if l else None
@@ -123,6 +129,17 @@ def back():
     shell("input keyevent KEYCODE_BACK"); time.sleep(2)
 
 
+def locked():
+    """(whether it asks to unlock, and showed nothing of what was shared up to then, what was seen)"""
+    seen, end = [], time.time() + 20
+    while time.time() < end:
+        now = [t for t in __import__("drive").screen_text() if t]; seen += now
+        if any("Unlock Talaria" in t or "Talaria is locked" in t for t in now):
+            return not any(w in t for t in seen for w in ("photo.png", "1 file", "Share with", "Use in")), seen[-12:]
+        time.sleep(1)
+    return False, seen[-12:]
+
+
 def unlock():
     for _ in range(3):
         if has(contains="Unlock Talaria") or has(contains="PIN"):
@@ -144,7 +161,7 @@ def to_list():
 launch(); wait(rid="newChat", timeout=30)
 check("agent_and_key_kept", not has(contains="rejected"))
 # ---- a picture ----
-share("photo.png"); check("sheet_says_file", has(text="1 file")); choose(); check("note_about_memory", has(contains="may remember what you attach")); ok()
+share("photo.png"); check("sheet_says_file", comes("photo.png")); choose(); check("note_about_memory", has(contains="may remember what you attach")); ok()
 check("chip", has(contains="photo.png")); screenshot(f"{OUT}/attach-chip.png")
 hide_keyboard(); tap(rid="composer"); type_text("look"); hide_keyboard()
 home(); shell(f"am kill {PKG}"); time.sleep(2); shell(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1"); time.sleep(8); to_list(); tap(rid="newChat"); wait(rid="composer", timeout=15); hide_keyboard(); time.sleep(2)
@@ -195,7 +212,7 @@ for _ in range(3):
 launch(); clear()
 # ---- app lock ----
 to_list(); shell(f"locksettings set-pin {PIN}"); open_app_settings(); tap(rid="appLockSwitch"); time.sleep(2); shell(f"am force-stop {PKG}"); share("photo.png")
-check("locked_shows_nothing", not has(text="1 file") and not has(text="Share with")); unlock(); time.sleep(2); check("sheet_after_unlock", has(text="1 file")); choose(); check("read_after_unlock", has(contains="photo.png")); clear()
+check("locked_shows_nothing", *locked()); unlock(); check("sheet_after_unlock", comes("photo.png")); choose(); check("read_after_unlock", has(contains="photo.png")); clear()
 to_list(); open_app_settings(); tap(rid="appLockSwitch"); time.sleep(1); shell(f"locksettings clear --old {PIN}"); to_list()
 # ---- small screen, huge text ----
 import atexit

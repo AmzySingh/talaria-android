@@ -297,14 +297,29 @@ def _fill(rid, s):
         time.sleep(2)
 
 
+def _keyboard_away(slow=6):
+    """Only if it is there: Back without it would leave the form. A slow phone still says "shown" for a while after Back, so Back is
+    pressed again only when that hasn't changed for [slow] seconds."""
+    shown = lambda: "mInputShown=true" in shell("dumpsys input_method")
+    time.sleep(0.5)
+    for _ in range(2):
+        if not shown(): return
+        shell("input keyevent KEYCODE_BACK"); until = time.time() + slow
+        while shown() and time.time() < until: time.sleep(0.3)
+
+
+def fill_agent(name, url, key="emulator-test-key-0123456789"):
+    """The agent form's three boxes, in any order on the screen: 0.0.2 asks address, key, name; before that it was name, address, key.
+    The keyboard goes after each, as it may cover the next. The key box shows only dots, so what it holds can't be checked."""
+    wait(rid="fieldUrl", timeout=20)
+    _fill("fieldName", name); _keyboard_away()  # Save needs a name
+    _fill("fieldUrl", url); _keyboard_away()
+    tap(rid="fieldKey", timeout=30); clear_field(); type_text(key); _keyboard_away()
+
+
 def _add_first_agent_once(name, url, key):
     # One tap: an app that falls back to its first screen must be seen as a failure. tap() has waited until Android passes touches on.
-    tap(rid="firstRunStart", timeout=40); wait(rid="fieldName", timeout=20)
-    _fill("fieldName", name)  # Save needs a name
-    _fill("fieldUrl", url)
-    shell("input keyevent KEYCODE_BACK"); time.sleep(1)  # the keyboard covers the key field
-    tap(rid="fieldKey", timeout=30); type_text(key)
-    shell("input keyevent KEYCODE_BACK")
+    tap(rid="firstRunStart", timeout=40); fill_agent(name, url, key)
     tap(rid="saveAgent"); wait(rid="newChat", timeout=20)
 
 
