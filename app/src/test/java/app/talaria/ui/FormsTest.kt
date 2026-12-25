@@ -233,6 +233,17 @@ class FormsTest : UiTest() {
         compose.setContent { TalariaTheme { Field("", "Old", {}, name = "Rename chat") } }
         assertTrue(named("Rename chat"))
     }
+    /** 0.0.2 (EYES-15): what is needed comes first; what can wait is only in Edit. */
+    @Test fun aNewAgentIsAskedOnlyWhatIsNeeded() {
+        form(); fun top(t: String) = compose.onNodeWithTag(t).fetchSemanticsNode().boundsInRoot.top
+        assertEquals(listOf("fieldUrl", "fieldKey", "fieldName", "testConnection", "saveAgent"), listOf("testConnection", "saveAgent", "fieldName", "fieldUrl", "fieldKey").sortedBy(::top))
+        assertFalse(has("COLOUR")); assertFalse(hasTag("undoSendSwitch"))
+        // Where they are is said on a tap.
+        assertFalse(has("API_SERVER_KEY")); compose.onNodeWithText("Where do I find these?").performClick(); compose.waitForIdle()
+        assertTrue(has("API_SERVER_KEY in the agent"))
+        assertTrue(has("tailscale serve"))
+    }
+    @Test fun editKeepsColourAndUndoSend() { form("Local" to local, edit = "agent-0"); assertTrue(has("COLOUR") && hasTag("undoSendSwitch") && has("Where do I find these?")) }
     @Test fun undoSendIsOneNamedSwitch() {
         form("Local" to local, edit = "agent-0")
         compose.onNodeWithText("Undo send").performClick(); compose.waitForIdle()
