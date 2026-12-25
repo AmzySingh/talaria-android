@@ -7,15 +7,24 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,15 +35,31 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
+import kotlinx.coroutines.delay
 
 /** Stroke icons traced from the mock-up's SVGs (24×24 viewBox). */
 object Ico {
@@ -119,7 +144,10 @@ fun MatchChevron(up: Boolean, enabled: Boolean) {
     StrokeIcon(icon, if (enabled) T.text else T.text3, 18.dp, Modifier.testTag(icon.name))
 }
 
-/** Round, borderless icon button with a 48dp target and a spoken label. */
+/**
+ * Round, borderless icon button with a 48dp target and a spoken label. Held, it shows that label (EYES-10), and letting go then doesn't
+ * press it. [saysName] off: a slow press presses it, as for Send and Stop, where it has to.
+ */
 @Composable
 fun IconTap(
     onClick: () -> Unit,
@@ -128,11 +156,17 @@ fun IconTap(
     size: Dp = 48.dp, // Android's touch target
     background: Color = Color.Transparent,
     enabled: Boolean = true,
+    saysName: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    var held by remember { mutableStateOf(false) }
+    var named by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    if (named && !held) LaunchedEffect(Unit) { delay(NAME_MS); named = false }
     Box(
         modifier
             .size(size)
+            .then(if (saysName) Modifier.whenHeld { held = it; if (it) { named = true; haptic.performHapticFeedback(HapticFeedbackType.LongPress) } } else Modifier)
             .clip(CircleShape)
             .background(background)
             .clickable(
@@ -143,7 +177,47 @@ fun IconTap(
             )
             .semantics { contentDescription = label; role = Role.Button },
         contentAlignment = Alignment.Center,
-    ) { content() }
+    ) {
+        content()
+        if (named && !LocalLocked.current) NameLabel(label)
+    }
+}
+
+/** How long the name stays after the finger has gone. */
+private const val NAME_MS = 1_500L
+
+/** [on] with true once a finger has rested here, false when it goes. What was held is no tap: the button inside gets none of it any more. Screen readers are told of nothing new. */
+private fun Modifier.whenHeld(on: (Boolean) -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        // Let go, moved away or taken by a list that scrolls: not held.
+        if (withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation(PointerEventPass.Initial); true } != null) return@awaitEachGesture
+        try {
+            on(true)
+            do { val e = awaitPointerEvent(PointerEventPass.Initial); e.changes.forEach { it.consume() } } while (e.changes.any { it.pressed })
+        } finally { on(false) }
+    }
+}
+
+/** An icon's name, above it (the finger lies on it), or below at the top of the screen. It takes no taps and no focus, so a keyboard stays. */
+@Composable
+private fun NameLabel(name: String) {
+    val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
+    val place = remember(gap) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                val above = anchorBounds.top - gap - popupContentSize.height
+                return IntOffset(
+                    (anchorBounds.center.x - popupContentSize.width / 2).coerceIn(gap, maxOf(gap, windowSize.width - gap - popupContentSize.width)),
+                    if (above >= 8 * gap) above else anchorBounds.bottom + gap, // 48 dp: clear of the phone's own bar
+                )
+            }
+        }
+    }
+    Popup(popupPositionProvider = place) {
+        Text(name, color = T.bg, fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 260.dp).background(T.text, T.small).padding(horizontal = 10.dp, vertical = 6.dp).testTag("iconName"))
+    }
 }
 
 /** True when the user turned on "Remove animations" (§5.1 motion). */

@@ -157,6 +157,7 @@ Look: soft.
 
 - **Type:** Inter (UI and body, 15–16 sp), JetBrains Mono (commands, code, 12.5–13 sp).
 - **Radii (soft):** pill 28, card 18, bubble 22.
+- **Icons say their name (0.0.2):** a finger held on an icon button without words shows its spoken label in a small box above it, for as long as it is held and 1.5 s more; letting go then doesn't press it. Not on Send, Stop and Stop reading a file (a slow press must work), nor where holding does something already. Screen readers hear no more than before.
 - **Touch targets:** at least 48 dp for icon buttons (Android's size, 1.8.27); text rows and pills at least 44 dp. A landscape camera cutout is padded at the sides.
 - **Motion:** rise-in 220 ms, spinner, pulse. Respect "remove animations".
 - **Other looks:** §5.1b.
