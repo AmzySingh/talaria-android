@@ -89,12 +89,23 @@ android {
                 maxFailures.set(10)
             }
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
-            // CI runs the tests in parts side by side: TALARIA_SHARD=1/3 to 3/3. Each test class is in exactly one part; unset, all run.
+            // CI runs the tests in parts side by side: TALARIA_SHARD=3/8 is the third of eight. Each test class is in exactly one part; unset, all run.
+            // The classes in test-times.txt are dealt out longest first, each to the part with the least so far; any other goes by its name.
             System.getenv("TALARIA_SHARD")?.takeIf { part -> part.isNotBlank() }?.let { part ->
                 val (i, n) = part.split("/").map(String::toInt)
                 require(i in 1..n) { "TALARIA_SHARD=$part" }
-                it.exclude(Spec<FileTreeElement> { f -> !f.isDirectory && Math.floorMod(f.path.removeSuffix(".class").substringBefore('$').hashCode(), n) != i - 1 })
+                val sums = DoubleArray(n)
+                val partOf = rootProject.file("scripts/ci/test-times.txt").readLines().filter { l -> l.isNotBlank() && !l.startsWith("#") }
+                    .map { l -> l.substringBefore(' ') to l.substringAfter(' ').toDouble() }
+                    .sortedWith(compareByDescending<Pair<String, Double>> { c -> c.second }.thenBy { c -> c.first })
+                    .associate { (name, seconds) -> name to sums.indices.minBy { p -> sums[p] }.also { p -> sums[p] += seconds } }
+                it.exclude(Spec<FileTreeElement> { f ->
+                    val name = f.path.removeSuffix(".class").substringBefore('$').replace('/', '.')
+                    !f.isDirectory && (partOf[name] ?: Math.floorMod(name.hashCode(), n)) != i - 1
+                })
             }
+            // How many test classes one machine runs at once. More than one on a 2-core machine makes timing tests fail (CI sets it).
+            System.getenv("TALARIA_TEST_FORKS")?.toIntOrNull()?.let { forks -> it.maxParallelForks = forks }
         }
     }
     packaging {

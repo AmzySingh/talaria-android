@@ -8,7 +8,10 @@ permissions:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
-# Side by side, as all of it in one job takes over 30 minutes: the tests in three parts (1.12.5; two came to 30 minutes), and the debug and release builds, each with its lint.
+env:
+  # Test classes each machine runs at once (see the parts below).
+  TALARIA_TEST_FORKS: 1
+# Side by side, each on its own machine, and each compiles for itself: waiting for one shared compile takes longer than doing it again.
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -16,9 +19,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ["1/3", "2/3", "3/3"]
+        # One number per part, and the only place that says how many there are. The classes are shared out by scripts/ci/test-times.txt.
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -26,58 +32,77 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit, Robolectric and Compose UI tests
         env:
-          TALARIA_SHARD: ${{ matrix.part }}
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+          TALARIA_SHARD: ${{ matrix.part }}/${{ strategy.job-total }}
+        run: bash scripts/ci/gradle.sh :app:testDebugUnitTest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: results-${{ strategy.job-index }}
+          name: results-${{ matrix.part }}
           path: app/build/test-results/testDebugUnitTest/*.xml
           if-no-files-found: error
           retention-days: 3
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: test-reports-${{ strategy.job-index }}
+          name: test-reports-${{ matrix.part }}
           path: app/build/reports/tests/
-  # One budget for all parts together.
-  flaky:
-    needs: test
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: results-*
-          merge-multiple: true
-          path: results
-      - name: Tests that only passed on a retry
-        run: python3 scripts/flaky.py results
   build:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - kind: debug
-            tasks: ":app:assembleDebug :app:lintDebug"
-          # Release code, shrunk (staging, so it needs no signing key); lint, and HTTPS only in the merged network rules.
-          - kind: release
-            tasks: ":app:assembleStaging :app:lintRelease :app:checkReleaseNetwork"
+          - name: debug app
+            tasks: ":app:assembleDebug"
+          - name: debug lint
+            tasks: ":app:lintDebug"
+          # Release code, shrunk: staging, so it needs no signing key. Its own quick lint (only the fatal checks) is left out,
+          # as the full lint below runs those checks too, on the same code.
+          - name: shrunk app
+            tasks: ":app:assembleStaging -x :app:lintVitalStaging"
+          # Lint on the release itself, and HTTPS only in the merged network rules.
+          - name: release lint
+            tasks: ":app:lintRelease :app:checkReleaseNetwork"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build and lint
-        run: ./gradlew --no-daemon ${{ matrix.tasks }}
+      - name: Build or lint
+        env:
+          HEAP: 4g
+        run: bash scripts/ci/gradle.sh ${{ matrix.tasks }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: lint-reports-${{ matrix.kind }}
+          name: reports-${{ matrix.name }}
           path: app/build/reports/lint-results-*.html
+  # The one check to require: it needs every job above, so its name stays the same when the parts change.
+  all-checks:
+    needs: [test, build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          merge-multiple: true
+          path: results
+      # One budget for all the parts together.
+      - name: Tests that only passed on a retry
+        run: python3 scripts/flaky.py results
+      - name: Every job passed
+        if: always()
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: echo "$RESULTS"; [ "$RESULTS" = "success success" ]
