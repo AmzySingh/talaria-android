@@ -228,10 +228,11 @@ private fun NameLabel(name: String) {
 @Composable
 fun reduceMotion(): Boolean {
     val ctx = LocalContext.current
-    return remember {
-        android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-    }
+    return remember { animationsOff(ctx) }
 }
+
+/** As the phone has it this moment. */
+internal fun animationsOff(ctx: android.content.Context) = android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
 @Composable
 fun Spinner(color: Color = T.gold, size: Dp = 14.dp) {

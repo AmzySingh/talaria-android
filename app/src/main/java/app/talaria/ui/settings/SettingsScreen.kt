@@ -115,14 +115,15 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onColours: () -> Unit = 
  */
 @Composable
 fun rememberOpening(locked: Boolean, shown: Boolean): Boolean {
+    val ctx = LocalContext.current; val still = androidx.compose.runtime.remember(locked) { app.talaria.ui.common.animationsOff(ctx) } // asked at each unlock: it can be switched while the app runs
     var up by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(locked, shown) { if (locked) up = shown else if (up) { kotlinx.coroutines.delay(app.talaria.ui.chat.WING_OPENS_MS.toLong()); up = false } }
-    return up && !locked && !app.talaria.ui.common.reduceMotion()
+    return up && !locked && !still
 }
 
 @Composable
 fun LockScreen(onUnlock: () -> Unit, problem: Boolean = false, /** Unlocked just now: the wing opens, and nothing here can be tapped any more. */ opening: Boolean = false) {
-    androidx.compose.runtime.LaunchedEffect(Unit) { onUnlock() }
+    androidx.compose.runtime.LaunchedEffect(opening) { if (!opening) onUnlock() } // asked by itself at every lock, also at one while the wing still opens
     val ctx = LocalContext.current
     CentredPage(Alignment.CenterHorizontally) {
         app.talaria.ui.chat.Wings(56.dp, folded = !opening, quiet = true, opens = true)

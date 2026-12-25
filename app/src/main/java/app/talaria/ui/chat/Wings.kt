@@ -41,8 +41,8 @@ import app.talaria.ui.theme.T
 @Composable
 fun Wings(size: Dp = 18.dp, modifier: Modifier = Modifier, folded: Boolean = false, quiet: Boolean = false, opens: Boolean = false) {
     val still = reduceMotion()
-    // Read while drawing, not composing: each frame only repaints.
-    val beat = if (still || folded || quiet) null else rememberInfiniteTransition(label = "wing").animateFloat(-5f, 9f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "beat")
+    // Read while drawing, not composing: each frame only repaints. As far as its tip stays in the box.
+    val beat = if (still || folded || quiet) null else rememberInfiniteTransition(label = "wing").animateFloat(-4f, 3f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "beat")
     val to = if (folded) 0f else 1f
     val open = if (opens && !still) animateFloatAsState(to, tween(WING_OPENS_MS), label = "open") else rememberUpdatedState(to)
     val gold = T.gold

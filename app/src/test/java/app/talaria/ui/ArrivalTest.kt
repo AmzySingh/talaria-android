@@ -62,6 +62,9 @@ class ArrivalTest {
     /** Time for an answer that was sent to reach the agent. */
     private fun aMoment() { ShadowLooper.idleMainLooper(); Thread.sleep(300); ShadowLooper.idleMainLooper() }
 
+    /** A button that takes an answer says so in its next frame: none does, and none has reached the agent. */
+    private fun sentNothing(why: String = "") { frame(); assertFalse("$why: a button took it", hasTag("onItsWay")); aMoment(); assertEquals(why, emptyList<Any>(), posted()) }
+
     // ---- the clock, held ----
     private fun hold() { compose.waitForIdle(); compose.mainClock.autoAdvance = false }
     private fun go() { compose.mainClock.autoAdvance = true; idle() }
@@ -103,14 +106,14 @@ class ArrivalTest {
     /** Not even Deny: nobody can have aimed at something that is still on its way. Settled, Deny works at once. */
     @Test fun aFingerOnItWhileItComesDoesNothing() {
         coming(); val at = untilTouchable("choice-deny"); assertTrue("it still moves", seen("approvalCard") < whole("approvalCard"))
-        touch(at); frame(); aMoment(); assertEquals(emptyList<Any>(), posted()); assertTrue(hasTag("approvalCard"))
+        touch(at); sentNothing(); assertTrue(hasTag("approvalCard"))
         settle()
         assertEquals(emptyList<Any>(), posted()); touch(node("choice-deny").fetchSemanticsNode().boundsInRoot.center); frame(); go(); until { posted() == listOf("a1" to "deny") }
     }
     /** ... also one that rests until it has settled. */
     @Test fun aFingerThatCameTooEarlyDoesNothingWhenItIsLifted() {
         coming(); val at = untilTouchable("choice-deny"); assertTrue(seen("approvalCard") < whole("approvalCard")); compose.onRoot().performTouchInput { down(at) }
-        settle(); compose.onRoot().performTouchInput { up() }; frame(); aMoment(); assertEquals(emptyList<Any>(), posted())
+        settle(); compose.onRoot().performTouchInput { up() }; sentNothing()
         go(); touch(node("choice-deny").fetchSemanticsNode().boundsInRoot.center); until { posted() == listOf("a1" to "deny") }
     }
     /** A screen reader doesn't aim: its Deny counts from the first frame. */
@@ -118,8 +121,22 @@ class ArrivalTest {
     /** The pause before an Allow works begins once the card can be read, so it is no shorter than it was. */
     @Test fun anAllowWaitsItsWholeMomentAfterTheCardHasSettled() {
         coming(); while (seen("approvalCard") < whole("approvalCard")) frame()
-        compose.mainClock.advanceTimeBy(540); press("choice-once"); frame(); aMoment(); assertEquals("too soon", emptyList<Any>(), posted())
+        compose.mainClock.advanceTimeBy(540); press("choice-once"); sentNothing("too soon")
         compose.mainClock.advanceTimeBy(200); press("choice-once"); frame(); go(); until { posted() == listOf("a1" to "once") }
+    }
+    /** What came behind the lock: the pause begins once the lock screen has gone, not while its wing still opens over the card. */
+    @Test fun afterTheLockAnAllowWaitsUntilItCouldBeSeen() {
+        val run = working(); compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = true }; idle(); run.approval("a1", "sudo reboot", "Reboot."); until { hasTag("approvalCard") }; idle(); idle()
+        hold(); compose.runOnUiThread { h.graph.locked.value = false }; frame(); assertTrue("its wing opens over the card", hasTag("unlock")); frames { !hasTag("unlock") }
+        compose.mainClock.advanceTimeBy(500); press("choice-once"); sentNothing("half a second in sight")
+        compose.mainClock.advanceTimeBy(200); press("choice-once"); frame(); go(); until { posted() == listOf("a1" to "once") }
+    }
+    /** A finger that rests on a choice of one question, not moving, when another takes its place: it lifts from nothing. */
+    @Test fun aFingerRestingOnAChoiceDoesNotAnswerTheNextQuestion() {
+        val run = working(); run.clarify("q1", "Which host?", listOf("web-1", "web-2")); until { hasTag("questionCard") }; idle(); val at = nodes(hasText("web-1")).single().boundsInRoot.center
+        compose.onRoot().performTouchInput { down(at) }; run.settle("q1"); run.clarify("q2", "Delete which?", listOf("db-1", "db-2")); until { has("db-1") }; idle(); idle()
+        assertTrue("the same place", nodes(hasText("db-1")).single().boundsInRoot.let { at.y in it.top..it.bottom }); hold(); compose.onRoot().performTouchInput { up() }; sentNothing()
+        go(); compose.onNodeWithText("db-1").performClick(); until { posted() == listOf("q2" to "db-1") }
     }
     /** The end of the command shows for a moment where the strip then lies over it: that is not having read it (SEC-1). */
     @Test fun whatIsOnlySeenWhileItComesIsNotRead() {
@@ -138,6 +155,23 @@ class ArrivalTest {
         assertTrue("the case was there", covered > 0)
     }
 
+    /** With words in the box: the row that says when they go makes room as gently, so nothing jumps, neither when a question comes nor when it goes. */
+    @Test fun theRowOfTheBoxMakesRoomGently() {
+        val run = working(); compose.onNodeWithTag("composer").performTextInput("Then restart nginx"); until { hasTag("queueWhen") }; idle(); val row = room(); assertTrue(row > 90f)
+        hold(); run.approval("a1", "rm -rf build", "recursive delete"); frames { hasTag("approvalCard") }; val all = mutableListOf(row, room()); while (all.size < 40 && seen("approvalCard") < whole("approvalCard")) { frame(); all += room() }; repeat(5) { frame(); all += room() }
+        assertTrue("never lower on the way: $all", all.zipWithNext().all { (a, b) -> b >= a - 4f }); val full = all.last(); assertTrue("no jump: $all", all.zipWithNext().all { (a, b) -> b - a < full / 3 })
+        run.settle("a1"); frames { !hasTag("approvalCard") }; val back = mutableListOf(full, room()); repeat(20) { frame(); back += room() }
+        assertTrue("not first higher: $back", back[1] <= full + 4f); assertTrue("no jump: $back", back.zipWithNext().all { (a, b) -> a - b < full / 3 }); assertEquals(row, back.last(), 1f)
+    }
+    /** The gap to the card beside it comes and goes with it: 8 dp are 16 pixels here. */
+    @Test fun theGapIsNoJumpEither() {
+        val run = working(); compose.onNodeWithTag("composer").performTextInput("Then restart nginx"); until { has("When it's done") }; compose.onNodeWithText("When it's done").performClick(); idle(); press("send"); until { hasTag("queuedChip") }; idle()
+        val chip = room(); hold(); run.approval("a1", "rm -rf build", "recursive delete"); frames { hasTag("approvalCard") }; assertTrue("$chip, then ${room()}", room() - chip < 8f)
+        settle(); assertEquals("the gap is there, after the card's own 14 dp", 28f + 16f, nodes(hasTestTag("queuedChip")).single().boundsInRoot.top - nodes(hasTestTag("approvalCard")).single().boundsInRoot.bottom, 1f)
+        run.settle("a1"); frames { !hasTag("approvalCard") }; val all = mutableListOf(room()); repeat(20) { frame(); all += room() }
+        assertEquals(chip, all.last(), 1f); val end = all.indexOfFirst { it == all.last() }; assertTrue("$all", all[end - 1] - all[end] < 8f)
+    }
+
     // ---- going ----
 
     private fun room() = seen("aboveComposer")
@@ -150,7 +184,7 @@ class ArrivalTest {
         compose.onRoot().captureToImage() // drawn anew while it goes, its picture lost: the card isn't asked for it. That it can be seen: a check on the phone
         frame(); touch(deny); touch(node("aboveComposer").fetchSemanticsNode().boundsInRoot.center)
         while (all.size < 40 && all.last() > 0f) { frame(); all += room() }
-        assertEquals("only ever smaller: $all", all.sortedDescending(), all); assertTrue("in about 150 ms: $all", all.size in 6..13); aMoment(); assertEquals(emptyList<Any>(), posted())
+        assertEquals("only ever smaller: $all", all.sortedDescending(), all); assertTrue("in about 150 ms: $all", all.size in 6..13); sentNothing()
     }
     /** Two approvals: a second tap on Deny, meant for the first, doesn't deny the one that comes in its place, and the place isn't empty in between. */
     @Test fun aSecondTapDoesNotAnswerTheNextOne() {
@@ -180,7 +214,7 @@ class ArrivalTest {
     }
     @Test fun nothingMovesWithAnimationsTurnedOff() {
         animations(false); val run = coming(); assertEquals("whole at once", whole("approvalCard"), seen("approvalCard"), 1f)
-        touch(node("choice-deny").fetchSemanticsNode().boundsInRoot.center); frame(); aMoment(); assertEquals("Deny at once", listOf("a1" to "deny"), posted()); frames { !hasTag("approvalCard") }
+        touch(node("choice-deny").fetchSemanticsNode().boundsInRoot.center); until { posted() == listOf("a1" to "deny") }; frames { !hasTag("approvalCard") }
         go(); run.approval("a2", "ls /srv", "List."); until { hasTag("approvalCard") }; idle(); hold(); run.settle("a2"); frames { !hasTag("approvalCard") }
         val then = room(); go(); assertEquals("gone at once", room(), then, 1f)
     }
@@ -188,7 +222,7 @@ class ArrivalTest {
     // ---- what is felt ----
 
     @Test fun anAllowIsFeltOnceItHasArrived() {
-        coming(); go(); local.respondDelayMs = 1_500; press("choice-once"); idle(); assertEquals("only the tap", listOf(HapticFeedbackType.SegmentTick), felt)
+        val held = java.util.concurrent.CountDownLatch(1); coming(); go(); local.respondHeld.set(held); press("choice-once"); idle(); assertEquals("only the tap", listOf(HapticFeedbackType.SegmentTick), felt); held.countDown()
         until { !hasTag("approvalCard") }; until { felt.size > 1 }; assertEquals(listOf(HapticFeedbackType.SegmentTick, HapticFeedbackType.Confirm), felt)
     }
     @Test fun aDenyIsFeltAsAnotherOneAndAFailureAsNeither() {

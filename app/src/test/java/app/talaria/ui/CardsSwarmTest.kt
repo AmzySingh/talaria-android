@@ -117,12 +117,12 @@ class CardsSwarmTest {
 
     /** What the owner (and a screen reader) can reach: without what the lock hides, which the unmerged tree still holds. */
     private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
-    /** An approval that comes while the app is locked; the clock is held as it opens, on the first frame that shows the card. */
-    private fun approvalBehindTheLock() {
+    /** An approval that comes while the app is locked; the clock is held as it opens, on the first frame that shows the card: [covered], on the first in which a screen reader has it, the lock screen still over it. */
+    private fun approvalBehindTheLock(covered: Boolean = false) {
         val run = start(); assertTrue(shown("composer")); lock(true); idle(); assertFalse(shown("composer"))
         run.approval("a1", "sudo reboot", "Reboot."); until { hasTag("approvalCard") }; idle(); idle()
         assertFalse(shown("approvalCard")); assertEquals("nothing is said behind the lock", "", said())
-        compose.mainClock.autoAdvance = false; lock(false); framesUntil { shown("approvalCard") }
+        compose.mainClock.autoAdvance = false; lock(false); framesUntil { shown("approvalCard") && (covered || !hasTag("unlock")) }
     }
 
     /** Review r1: behind the app lock the chat goes on, unseen: what came there is new to the owner once it opens. */
@@ -132,7 +132,7 @@ class CardsSwarmTest {
         compose.mainClock.advanceTimeBy(700); press(node("choice-once")); compose.mainClock.autoAdvance = true; until { local.answers.isNotEmpty() }
     }
     @Test fun anApprovalThatCameBehindTheLockIsSaidOnceItOpensAndOnlyOnce() {
-        approvalBehindTheLock()
+        approvalBehindTheLock(covered = true)
         compose.mainClock.autoAdvance = true; until { said() == "Homelab needs your approval" }
         compose.mainClock.advanceTimeBy(3000); repeat(60) { compose.mainClock.advanceTimeByFrame(); assertEquals("once", "", said()) }
         lock(true); idle(); lock(false); repeat(120) { compose.mainClock.advanceTimeByFrame(); assertEquals("not again at the next unlock", "", said()) }

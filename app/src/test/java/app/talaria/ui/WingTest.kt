@@ -3,6 +3,7 @@ package app.talaria.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -14,6 +15,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.talaria.R
 import app.talaria.run.ModelChoice
@@ -132,13 +134,25 @@ class WingTest : UiTest() {
     }
     /** Locked again before it had opened: it is the lock screen, and stays. */
     @Test fun lockedAgainMeanwhileItStaysLocked() {
-        list(locked = true); compose.mainClock.autoAdvance = false; compose.runOnUiThread { h.graph.locked.value = false }; repeat(4) { compose.mainClock.advanceTimeByFrame() }
+        var asked = 0; list(locked = true) { asked++ }; until { asked == 1 }; compose.mainClock.autoAdvance = false; compose.runOnUiThread { h.graph.locked.value = false }; repeat(4) { compose.mainClock.advanceTimeByFrame() }
         compose.runOnUiThread { h.graph.locked.value = true }; compose.mainClock.advanceTimeBy(1_000); compose.mainClock.autoAdvance = true; compose.waitForIdle()
-        assertTrue(told("unlock").size == 1 && told("wingsFolded").size == 1 && told("newChat").isEmpty())
+        assertTrue(told("unlock").size == 1 && told("wingsFolded").size == 1 && told("newChat").isEmpty()); until { asked > 1 }; compose.waitForIdle(); assertEquals("asked for the fingerprint again, once", 2, asked)
     }
-    @Test fun withAnimationsTurnedOffTheLockScreenGoesAtOnce() {
-        animations(false); list(locked = true); val wing = told("wingsFolded").single().boundsInRoot
+    @Test fun withAnimationsTurnedOffTheLockScreenGoesAtOnce() { animations(false); goesAtOnce { } }
+    /** ... also when that was switched on while the app runs. */
+    @Test fun alsoTurnedOffMeanwhile() = goesAtOnce { animations(false) }
+    private fun goesAtOnce(before: () -> Unit) {
+        list(locked = true); before(); val wing = told("wingsFolded").single().boundsInRoot
         compose.mainClock.autoAdvance = false; compose.runOnUiThread { h.graph.locked.value = false }; repeat(2) { compose.mainClock.advanceTimeByFrame() }; assertTrue(picture().gold(wing).size < 50); compose.mainClock.autoAdvance = true
+    }
+    /** Beating, its tip stays in its box: nothing is drawn beside it. */
+    @Test fun itsTipStaysInItsBox() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { TalariaTheme { Box(Modifier.background(Color.Black).testTag("around").padding(20.dp)) { Wings(104.dp, Modifier.testTag("wing")) } } }; repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        val at = IntSize(40, 40); val size = IntSize(208, 176); var drawn = 0
+        repeat(45) { compose.mainClock.advanceTimeBy(32); val p = compose.onNodeWithTag("around").captureToImage().toPixelMap()
+            for (y in 0 until p.height) for (x in 0 until p.width) if (p[x, y] != Color.Black) { drawn++; assertTrue("$x,$y", x in at.width - 1..at.width + size.width && y in at.height - 1..at.height + size.height) } }
+        assertTrue(drawn > 10_000); compose.mainClock.autoAdvance = true
     }
     /** It beats only while an agent works: never folded, as a mark, or with animations turned off. */
     @Test fun itMovesOnlyWhereItShould() {

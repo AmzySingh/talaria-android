@@ -24,7 +24,14 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import app.talaria.ui.common.reduceMotion
 import kotlin.math.roundToInt
 
@@ -37,14 +44,20 @@ internal class Arrival(val picture: GraphicsLayer, val still: Boolean) {
     internal var up = false
     /** As high as it was laid out last: another card in its place grows (or shrinks) from there. */
     internal var height = 0
+    /** How much of it there was then, 0 to 1: as much of the gap beside it. */
+    internal var part = 0f
     /** The card itself is there. The phone can lose the picture (the app in the background) and asks for it anew: of a card that has gone there is none. */
     internal var here = false
+    /** [picture] holds a card. */
+    internal var drawn = false
+    internal fun nothing() { height = 0; part = 0f }
 }
 
 /** A card on its way in. Until it has [settled] a finger on it does nothing. */
-internal class Coming(still: Boolean, val from: Int) {
+internal class Coming(still: Boolean, val from: Int, private val fromPart: Float) {
     internal val grown = Animatable(if (still) 1f else 0f)
     val settled by derivedStateOf { grown.value == 1f }
+    internal fun part() = fromPart + (1f - fromPart) * grown.value
 }
 
 @Composable
@@ -58,17 +71,19 @@ internal fun rememberArrival(): Arrival {
 internal fun Arrival.of(key: Any?): Coming? {
     SideEffect { here = key != null }
     if (key == null) return null
-    val c = remember(key) { Coming(still || !up, height) }
+    val c = remember(key) { Coming(still || !up, height, part) }
     LaunchedEffect(c) { c.grown.animateTo(1f, tween(IN_MS)) }
     return c
 }
 
 /** Its top comes first, from behind the message box; its place grows with it. */
 internal fun Modifier.arrives(a: Arrival, c: Coming): Modifier = this
+    .then(Part(c::part))
     .graphicsLayer { if (!c.settled) { alpha = c.grown.value; clip = true } }
     .layout { card, room ->
         val p = card.measure(room)
         a.height = if (c.settled) p.height else (c.from + (p.height - c.from) * c.grown.value).roundToInt()
+        a.part = c.part()
         layout(p.width, a.height) { p.place(0, 0) }
     }
     .pointerInput(c) {
@@ -82,18 +97,21 @@ internal fun Modifier.arrives(a: Arrival, c: Coming): Modifier = this
             }
         }
     }
-    .drawWithContent { if (a.still) drawContent() else { a.picture.record { if (a.here) this@drawWithContent.drawContent() }; drawLayer(a.picture) } }
+    .drawWithContent { if (a.still) drawContent() else { a.picture.record { if (a.here) this@drawWithContent.drawContent() }; drawLayer(a.picture); a.drawn = true } }
 
 /** Where a card was: its picture shrinks away, then nothing is left. For as long as there is no card. */
 @Composable
 internal fun Left(a: Arrival) {
-    val from = remember { if (a.still) 0 else a.height }
+    val from = remember { if (a.still) 0 else a.height }; val fromPart = remember { a.part }
+    val density = LocalDensity.current; val direction = LocalLayoutDirection.current
     val left = remember { Animatable(1f) }
     var over by remember { mutableStateOf(from == 0) }
-    LaunchedEffect(Unit) { if (!over) left.animateTo(0f, tween(OUT_MS)); a.height = 0; over = true }
-    if (!over) Spacer(Modifier.fillMaxWidth().graphicsLayer { alpha = left.value; clip = true }
+    LaunchedEffect(Unit) { if (!over) left.animateTo(0f, tween(OUT_MS)); a.nothing(); over = true
+        if (a.drawn) { a.picture.record(density, direction, IntSize(1, 1)) { }; a.drawn = false } // nothing of the card is kept
+    }
+    if (!over) Spacer(Modifier.then(Part { fromPart * left.value }).fillMaxWidth().graphicsLayer { alpha = left.value; clip = true }
         .drawBehind { drawLayer(a.picture) }
-        .layout { nothing, room -> val p = nothing.measure(room); a.height = (from * left.value).roundToInt(); layout(p.width, a.height) { p.place(0, 0) } })
+        .layout { nothing, room -> val p = nothing.measure(room); a.height = (from * left.value).roundToInt(); a.part = fromPart * left.value; layout(p.width, a.height) { p.place(0, 0) } })
 }
 
 /** A card with a place of its own: [what] it is about, or null while there is none. */
@@ -101,4 +119,19 @@ internal fun Left(a: Arrival) {
 internal fun <T : Any> Comes(what: T?, card: @Composable (T) -> Unit) {
     val a = rememberArrival(); val c = a.of(what?.let { })
     if (what != null && c != null) Box(Modifier.arrives(a, c)) { card(what) } else Left(a)
+}
+
+/** How much of a card is there, 0 to 1, told to the [CardStack] it is in. */
+private class Part(val of: () -> Float) : ParentDataModifier { override fun Density.modifyParentData(parentData: Any?): Any = this@Part }
+
+/** Cards one under the other, [gap] apart. A gap comes and goes with the card it belongs to, so it is no jump of its own. */
+@Composable
+internal fun CardStack(modifier: Modifier, gap: Dp, content: @Composable () -> Unit) = Layout(content, modifier) { cards, room ->
+    var above = 0f; var y = 0f // the most there is of any card above, and where the next one begins
+    val placed = cards.map { card ->
+        val part = (card.parentData as? Part)?.of?.invoke() ?: 1f
+        val p = card.measure(room.copy(minWidth = 0, minHeight = 0)); y += gap.toPx() * minOf(part, above); val top = y.roundToInt()
+        above = maxOf(above, part); y += p.height; p to top
+    }
+    layout(maxOf(room.minWidth, placed.maxOfOrNull { it.first.width } ?: 0), maxOf(room.minHeight, y.roundToInt())) { placed.forEach { (p, top) -> p.placeRelative(0, top) } }
 }

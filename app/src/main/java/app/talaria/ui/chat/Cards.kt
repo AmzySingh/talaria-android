@@ -124,6 +124,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
     val toaster = LocalToaster.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val locked = androidx.compose.runtime.rememberUpdatedState(app.talaria.ui.common.LocalLocked.current)
+    val underLock = app.talaria.ui.common.LocalCovered.current || locked.value
     // 1.10.0: a tap on the queued chip reads all of it, and can take it back into the box to change it. The task it waits
     // for is kept with it: if that task hands it over meanwhile, what is open stays, and Take back says it had already gone.
     var reading by remember { mutableStateOf<Triple<RunTracker, String, Boolean>?>(null) } // and whether it waits for a clean finish, as it was when opened
@@ -183,14 +184,14 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
     val clearTo: () -> Float = { if (!cutOff) Float.MAX_VALUE else if (stripHeight == 0) 0f else viewBottom - under - stripHeight }
     Box(modifier.onGloballyPositioned { c -> viewTop = c.positionInWindow().y; viewBottom = viewTop + c.size.height; viewHeight = c.size.height }) {
     // Gets what the message box leaves over. A long command or question scrolls in it, so its buttons can always be reached.
-    Column(Modifier.padding(horizontal = 12.dp).then(if (onDesk) Modifier.fillMaxSize().padding(vertical = DESK_MARGIN) else Modifier.verticalScroll(scroll)).testTag("aboveComposer"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    CardStack(Modifier.padding(horizontal = 12.dp).then(if (onDesk) Modifier.fillMaxSize().padding(vertical = DESK_MARGIN) else Modifier.verticalScroll(scroll)).testTag("aboveComposer"), gap = 8.dp) {
         if (!onDesk) Comes(tracker?.takeIf { s?.lost == true }?.let { it to s!!.finishedSteps }) { (t, steps) ->
             RestartNotice(agentName, steps, waiting = model.goingOn == t.localId) {
                 closeFind() // it hides the box
                 model.goOnAfterRestart(t) { if (!locked.value) runCatching { focus.requestFocus() } }
             }
         }
-        if (onDesk) androidx.compose.runtime.SideEffect { arrival.height = 0 } // the full screen comes and goes at once
+        if (onDesk) androidx.compose.runtime.SideEffect { arrival.nothing() } // the full screen comes and goes at once
         if (s != null && tracker != null) {
             // A prompt comes, or comes back, under a finger that was on its way to something else (the box, another prompt, the
             // second half of a double tap): for a moment only Deny works, so nothing is answered that nobody has read.
@@ -207,7 +208,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
             LaunchedEffect(writing) { if (writing != lastWriting) { lastWriting = writing; deskStill = false; delay(NEXT_PROMPT_MS); deskStill = true } }
             // #117 review (Bird's-eye view): a card that was under the outline or a sheet is under the finger that closed it: for a
             // moment after, only Deny works. (The decision desk covers the chat with this card itself, so it doesn't count.)
-            val hidden = (model.covered && !onDesk) || coveredBeside || locked.value // the app lock too: what came behind it hasn't been seen
+            val hidden = (model.covered && !onDesk) || coveredBeside || underLock // the app lock too, until its screen has gone: what came behind it hasn't been seen
             var coverHold by remember { mutableStateOf(hidden) }
             LaunchedEffect(hidden) { if (hidden) coverHold = true else if (coverHold) { delay(NEXT_PROMPT_MS); coverHold = false } }
             // The strip goes when the card's own buttons come into view, maybe under a finger on its way to it (the keyboard closes): the same pause.
@@ -227,7 +228,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
                     estimatedMinutes = minutes, next = approvals.drop(1).mapNotNull { it.approvalDeadline(minutes) }.minByOrNull { it.atElapsedMs },
                     readToEnd = readToEnd, place = place, clearTo = clearTo, unseen = hidden || !settledIn, viewTop = { viewTop },
                     elapsedMs = tracker::elapsedMs, answer = answerTo(p),
-                    desk = onDesk, onDesk = { open -> model.desk = if (open) p.id to p.generation else null }, modifier = if (onDesk) Modifier.weight(1f) else coming?.let { Modifier.arrives(arrival, it) } ?: Modifier) { choice, done ->
+                    desk = onDesk, onDesk = { open -> model.desk = if (open) p.id to p.generation else null }, modifier = if (onDesk) Modifier.fillMaxHeight() else coming?.let { Modifier.arrives(arrival, it) } ?: Modifier) { choice, done ->
                     scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                         val r = told(model.appScope, done) { tracker.approve(p, choice, agentName) }
                         if (r == RunTracker.Result.Ok) haptics.performHapticFeedback(if (choice == "deny") HapticFeedbackType.Reject else HapticFeedbackType.Confirm) // VIS-12: the agent has it
@@ -241,7 +242,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
                     }
                 }
             } }
-            if (approvals.isEmpty()) s.prompts.firstOrNull { it.kind == Prompt.Kind.Clarify }?.let { p ->
+            if (approvals.isEmpty()) s.prompts.firstOrNull { it.kind == Prompt.Kind.Clarify }?.let { p -> androidx.compose.runtime.key(s.localId, asked(p)) { // its own for each question: a finger resting on a choice of one never answers the next
                 // Skip relies on what this version does with an empty answer, so it asks when the question comes up: an
                 // earlier check may be of another machine or another version.
                 var version by remember(p.id, p.generation) { mutableStateOf<String?>(null) }
@@ -263,10 +264,10 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
                         scope.launch { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; if (!locked.value) { runCatching { focus.requestFocus() }; keyboard?.show() } }
                     },
                 )
-            }
+            } }
         }
         if (now == null) Left(arrival)
-        if (onDesk) return@Column
+        if (onDesk) return@CardStack
         Comes(s?.queued?.let { q -> tracker?.let { Triple(it, q, s.queuedIfOk) } }) { read ->
             val (t, q, ifOk) = read
             QueuedChip("${queuedWords(ifOk)}: ${q.replace("\n\n", " · ")}", onOpen = { reading = read }) { scope.launch { if (!t.clearQueue(q)) toaster.show("Couldn't save. Try again.") } }
@@ -298,7 +299,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
         val words = model.draft.isNotBlank() && model.answering == null && appCommand(model.draft) == null
         val choices = if (s != null && s.phase.active && !s.lost && s.error !is RunError.Compressing && s.prompts.isEmpty() && words) s else null
         val choicesHold by pausedAfter(choices?.let { it.localId to (it.queued != null) }, own = words)
-        if (choices != null)
+        Comes(choices) { choices -> // VIS-12: it makes room for a question as gently as the question comes
             ButtonRow(Modifier.padding(horizontal = 4.dp).selectableGroup().testTag("queueWhen"), 6.dp) {
                 @Composable fun choice(words: String, on: Goes, mode: ComposeMode, enabled: Boolean = true) = SelectChip(words, plan.goes == on, { if (!choicesHold) model.choose(mode, plan) }, height = 48.dp, fontSize = 13f, enabled = enabled)
                 choice("Add now", Goes.Now, ComposeMode.Steer, model.canAdd(choices))
@@ -308,6 +309,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
                     choice(Goes.IfOk.words!!, Goes.IfOk, ComposeMode.IfOk)
                 }
             }
+        }
     }
     // Over the card, not under it: it takes no room of its own, so its coming and going never moves what it is about.
     val room = with(LocalDensity.current) { ROOM_FOR_LINES.toPx() * fontScale }
@@ -798,11 +800,11 @@ private suspend fun told(app: kotlinx.coroutines.CoroutineScope, done: (ok: Bool
     try { send().also { ok = when (it) { RunTracker.Result.Failed -> false; RunTracker.Result.Busy -> null; else -> true } } } finally { done(ok) }
 }.await()
 
-/** Felt as something else than the tick of a Deny that arrived (VIS-12). */
+/** Felt as something else than the tick of a Deny that arrived (VIS-12). Not a long press: on Android 10 a Deny is felt as one. */
 @Composable
 private fun AfterAFailure(a: Answering) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    LaunchedEffect(a, a.moved) { if (a.moved) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); delay(NEXT_PROMPT_MS); a.moved = false } }
+    LaunchedEffect(a, a.moved) { if (a.moved) { haptics.performHapticFeedback(HapticFeedbackType.ContextClick); delay(NEXT_PROMPT_MS); a.moved = false } }
 }
 
 /** The other buttons step back while one answer is on its way. */
