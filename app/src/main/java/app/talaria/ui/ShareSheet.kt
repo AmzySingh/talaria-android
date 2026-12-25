@@ -39,10 +39,11 @@ import androidx.compose.ui.unit.sp
 import app.talaria.AppGraph
 import app.talaria.data.Drafts
 import app.talaria.ui.common.ConfirmDialog
-import app.talaria.ui.common.Dot
 import app.talaria.ui.common.LocalLocked
 import app.talaria.ui.common.LocalToaster
 import app.talaria.ui.common.Sheet
+import app.talaria.ui.common.Signature
+import app.talaria.ui.common.Signatures
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
 import kotlinx.coroutines.NonCancellable
@@ -76,6 +77,7 @@ fun ShareSheet(graph: AppGraph, recent: List<app.talaria.ui.list.ChatRow>, onOpe
         if (first?.picture == true && small == null) small = graph.importer.thumbnail(uris[0])?.asImageBitmap()
     }
     val agents by graph.agents.collectAsState()
+    val marks = remember(agents) { Signatures.of(agents) }
     val toaster = LocalToaster.current
     var addTo by remember(shared) { mutableStateOf<String?>(null) }
     // The chats offered stay as they were when this share arrived: a list refreshing meanwhile doesn't move them under a tap.
@@ -134,7 +136,7 @@ fun ShareSheet(graph: AppGraph, recent: List<app.talaria.ui.list.ChatRow>, onOpe
                         .padding(horizontal = 14.dp, vertical = 8.dp).testTag("share-${a.id}"),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Dot(T.agent(a.color), 9.dp)
+                    Signature(marks[a.id], T.agent(a.color), 12.dp)
                     Text(a.name, color = T.text, fontFamily = Inter, fontSize = 15.5.sp)
                 }
             }
@@ -146,7 +148,7 @@ fun ShareSheet(graph: AppGraph, recent: List<app.talaria.ui.list.ChatRow>, onOpe
                             .padding(horizontal = 14.dp, vertical = 8.dp).testTag("share-chat-${r.agent.id}-${r.session.id}"),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Dot(T.agent(r.agent.color), 9.dp)
+                        Signature(marks[r.agent.id], T.agent(r.agent.color), 12.dp)
                         Text(title(r), color = T.text, fontFamily = Inter, fontSize = 15.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         if (agents.size > 1) Text(r.agent.name, color = T.text3, fontFamily = Inter, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 110.dp))
                     }
@@ -198,6 +200,7 @@ private fun ChatChooser(
     chats: List<app.talaria.ui.list.ChatRow>, agents: List<app.talaria.data.AgentConfig>, search: androidx.compose.runtime.MutableState<String>,
     narrowed: androidx.compose.runtime.MutableState<String?>, onBack: () -> Unit, onPick: (app.talaria.ui.list.ChatRow) -> Unit,
 ) {
+    val marks = remember(agents) { Signatures.of(agents) }
     var words by search
     // An agent removed meanwhile narrows nothing: its choice is gone, so nothing could undo it.
     val only = narrowed.value?.takeIf { id -> agents.any { it.id == id } }
@@ -217,7 +220,7 @@ private fun ChatChooser(
         }
         if (agents.size > 1) app.talaria.ui.common.ButtonRow(Modifier.selectableGroup(), 8.dp) {
             app.talaria.ui.common.SelectChip("All", only == null, { narrowed.value = null }, height = 48.dp, modifier = Modifier.testTag("shareFilter-all"))
-            agents.forEach { a -> app.talaria.ui.common.SelectChip(a.name, only == a.id, { narrowed.value = a.id }, height = 48.dp, dot = T.agent(a.color), modifier = Modifier.testTag("shareFilter-${a.id}")) }
+            agents.forEach { a -> app.talaria.ui.common.SelectChip(a.name, only == a.id, { narrowed.value = a.id }, height = 48.dp, leading = { Signature(marks[a.id], T.agent(a.color), 11.dp) }, modifier = Modifier.testTag("shareFilter-${a.id}")) }
         }
         if (shown.isEmpty()) Text("No chat matches.", color = T.text3, fontFamily = Inter, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
         shown.forEach { r ->
@@ -226,7 +229,7 @@ private fun ChatChooser(
                     .padding(horizontal = 14.dp, vertical = 8.dp).testTag("share-pick-${r.agent.id}-${r.session.id}"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Dot(T.agent(r.agent.color), 9.dp)
+                Signature(marks[r.agent.id], T.agent(r.agent.color), 12.dp)
                 Text(title(r), color = T.text, fontFamily = Inter, fontSize = 15.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (r.session.pinned) Text("Pinned", color = T.text3, fontFamily = Inter, fontSize = 13.sp)
                 if (agents.size > 1) Text(r.agent.name, color = T.text3, fontFamily = Inter, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 110.dp))

@@ -56,7 +56,6 @@ import app.talaria.data.AgentConfig
 import app.talaria.data.KeyRefused
 import app.talaria.ui.common.CentredPage
 import app.talaria.ui.common.ConfirmDialog
-import app.talaria.ui.common.Dot
 import app.talaria.ui.common.Field
 import app.talaria.ui.common.GoldButton
 import app.talaria.ui.common.Ico
@@ -64,6 +63,8 @@ import app.talaria.ui.common.IconTap
 import app.talaria.ui.common.LocalToaster
 import app.talaria.ui.common.PillButton
 import app.talaria.ui.common.SectionLabel
+import app.talaria.ui.common.Signature
+import app.talaria.ui.common.Signatures
 import app.talaria.ui.common.Spinner
 import app.talaria.ui.common.StrokeIcon
 import app.talaria.ui.common.SwitchRow
@@ -90,6 +91,7 @@ private fun TopBar(title: String, onBack: (() -> Unit)?) {
 fun AgentsScreen(graph: AppGraph, onBack: () -> Unit, onEdit: (String?) -> Unit, onJobs: (String) -> Unit = {}) {
     val agents by graph.agents.collectAsState()
     val health by graph.health.status.collectAsState()
+    val marks = remember(agents) { Signatures.of(agents) }
     LaunchedEffect(agents.map { it.id to it.baseUrl }) { graph.health.refresh(agents.map { it.id }) }
     ShowsReach(graph, agents.map { it.id }) // #203
     Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding()) {
@@ -101,7 +103,7 @@ fun AgentsScreen(graph: AppGraph, onBack: () -> Unit, onEdit: (String?) -> Unit,
                         .clickable(role = Role.Button) { onEdit(a.id) }.padding(horizontal = 14.dp, vertical = 10.dp).testTag("agentRow-${a.id}"),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Dot(dotColor(a, health[a.id]), 10.dp)
+                    Signature(marks[a.id], dotColor(a, health[a.id]), 13.dp)
                     Column(Modifier.weight(1f)) {
                         Text(a.name, color = T.text, fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         val st = health[a.id]

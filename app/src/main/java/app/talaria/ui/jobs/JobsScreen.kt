@@ -162,7 +162,7 @@ fun JobsScreen(graph: AppGraph, agentId: String?, onAsk: (agentId: String, prefi
         ) {
             if (agentId != null) {
                 val originName = agents.firstOrNull { it.id == agentId }?.name ?: name
-                SelectChip(originName, !showAll, { selectedAgent = agentId }, height = 48.dp, maxLines = 1, modifier = Modifier.widthIn(max = 240.dp).testTag("jobsOne"))
+                SelectChip(originName, !showAll, { selectedAgent = agentId }, height = 48.dp, leading = { agents.firstOrNull { it.id == agentId }?.let { Signature(marks[it.id], T.agent(it.color), 11.dp) } }, maxLines = 1, modifier = Modifier.widthIn(max = 240.dp).testTag("jobsOne"))
                 SelectChip("All agents", showAll, { selectedAgent = null }, height = 48.dp, maxLines = 1, modifier = Modifier.testTag("jobsAll"))
             } else {
                 SelectChip("All agents", showAll, { selectedAgent = null }, height = 48.dp, maxLines = 1, modifier = Modifier.testTag("jobsAll"))
