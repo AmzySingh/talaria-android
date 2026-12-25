@@ -87,7 +87,7 @@ private fun TopBar(title: String, onBack: (() -> Unit)?) {
 
 /** §5.6: the list of agents, with status and Add. */
 @Composable
-fun AgentsScreen(graph: AppGraph, onBack: () -> Unit, onEdit: (String?) -> Unit, onSettings: () -> Unit, onJobs: (String) -> Unit = {}) {
+fun AgentsScreen(graph: AppGraph, onBack: () -> Unit, onEdit: (String?) -> Unit, onJobs: (String) -> Unit = {}) {
     val agents by graph.agents.collectAsState()
     val health by graph.health.status.collectAsState()
     LaunchedEffect(agents.map { it.id to it.baseUrl }) { graph.health.refresh(agents.map { it.id }) }
@@ -125,7 +125,6 @@ fun AgentsScreen(graph: AppGraph, onBack: () -> Unit, onEdit: (String?) -> Unit,
             Spacer(Modifier.height(4.dp))
             PillButton("Add an agent", { onEdit(null) }, modifier = Modifier.fillMaxWidth().testTag("addAgent"), height = 48.dp, shape = T.row)
             Spacer(Modifier.height(16.dp))
-            PillButton("App settings", onSettings, modifier = Modifier.fillMaxWidth(), height = 48.dp, shape = T.row)
         }
     }
 }
