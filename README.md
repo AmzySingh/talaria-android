@@ -59,7 +59,7 @@ Every release is signed with the same key. `apksigner verify --print-certs talar
 You need the agent's **address**, for example `https://agent.example.ts.net:8443`, and its **API key**: `API_SERVER_KEY` in the agent's environment, often in `~/.hermes/.env`.
 
 1. Tap **Add your first agent**.
-2. Enter a name, the address and the key, and pick a colour.
+2. Enter the address, the key and a name.
 3. Tap **Test connection**, then **Save**.
 
 If it can't connect, check that Tailscale is on and that the address opens in your phone's browser.

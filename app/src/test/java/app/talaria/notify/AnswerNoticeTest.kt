@@ -554,7 +554,7 @@ class AnswerNoticeTest {
     }
 
     private fun checkApproval(case: String, n: Notification) {
-        assertTrue("$case: ${n.labels()}", n.labels().all { it == "Deny" || it == "Open" })
+        assertTrue("$case: ${n.labels()}", n.labels().all { it == "Deny" || it == "Review" })
         for (a in n.actions.orEmpty()) {
             assertTrue("$case: takes words", a.remoteInputs.isNullOrEmpty())
             assertNotEquals(case, AnswerReceiver::class.java.name, Shadows.shadowOf(a.actionIntent).savedIntent.component?.className)

@@ -72,6 +72,20 @@ class CollectedTest {
         assertEquals(Collected.MAX_ITEMS, c.load().size)
     }
 
+    /** 0.0.2 (OUT-13): several at once: all of them or none, also when the third can't be written. */
+    @Test fun severalPhotosAreKeptTogetherOrNotAtAll() = runBlocking {
+        var left = Int.MAX_VALUE
+        val full = object : SecretCipher by cipher { override fun encrypt(plain: String): String { if (left-- <= 0) throw IOException("No space left on device"); return cipher.encrypt(plain) } }
+        val c = Collected(dir, full, scope) { clock }
+        c.addPhotos(listOf(photo, photo)); assertEquals(2, c.load().size)
+        fun files() = File(dir, "photos").listFiles().orEmpty().count { it.isFile }
+        assertEquals(2, files())
+        left = 2; try { c.addPhotos(listOf(photo, photo, photo)); fail("must say so") } catch (e: IOException) { assertEquals("Couldn't keep those photos. Is the phone full?", e.message) }
+        left = Int.MAX_VALUE; assertEquals(2, c.load().size); assertEquals("nothing half", 2, files())
+        c.addPhotos(List(7) { photo }); refused { c.addPhotos(listOf(photo, photo)) }; refused { c.addPhotos(listOf(photo, ByteArray(0))) }
+        assertEquals(9, c.load().size); assertEquals(9, files())
+    }
+
     @Test fun anUnreadableListIsKeptAndNothingIsWrittenOverIt() = runBlocking {
         val c = store(); c.addNote("kept")
         File(dir, "list").writeText("not encrypted json")

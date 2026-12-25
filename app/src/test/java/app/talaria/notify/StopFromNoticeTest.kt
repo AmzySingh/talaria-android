@@ -112,7 +112,7 @@ class StopFromNoticeTest : AwayPhone() {
         running("first", sid); val button = stopButton()
         val (_, other) = running("second", sid); other.approval("p2", "rm -rf build", "Delete it"); until("asked") { titles() == listOf("Needs your approval · second") }
         tapStop(button); until("both") { titles().toSet() == setOf("Needs your approval · second", "Stopped · first") }; settle()
-        assertEquals("the approval is still there", listOf("Deny", "Open"), titled("Needs").actions.map { it.title.toString() })
+        assertEquals("the approval is still there", listOf("Deny", "Review"), titled("Needs").actions.map { it.title.toString() })
         other.settle("p2"); other.finish(output = "All fine.")
         until("the other's end") { titles().toSet() == setOf("Done · second", "Stopped · first") }; assertFalse("nobody stopped that one", titled("Done").quiet())
     }
@@ -141,7 +141,7 @@ class StopFromNoticeTest : AwayPhone() {
             val asked = if (what == "a question") "Has a question · second" else "Needs your approval · second"
             until("$what: asked") { titles() == listOf(asked) }
             first.finish(output = "All fine."); until("$what: both") { titles().toSet() == setOf(asked, "Done · first") }; settle(); assertEquals(what, 2, active().size)
-            assertEquals(what, if (what == "a question") listOf("sda", "sdb") else listOf("Deny", "Open"), titled(asked).actions.map { it.title.toString() }.take(2)); assertFalse("$what: the end sounds", titled("Done").quiet())
+            assertEquals(what, if (what == "a question") listOf("sda", "sdb") else listOf("Deny", "Review"), titled(asked).actions.map { it.title.toString() }.take(2)); assertFalse("$what: the end sounds", titled("Done").quiet())
             Notifier.cancel(h.context, "agent-0", sid); until("$what: opening the chat takes back both") { active().isEmpty() }; app.talaria.ui.UiHarness.closeAll()
         }
     }
@@ -197,7 +197,7 @@ class StopFromNoticeTest : AwayPhone() {
             if (fails) home.approvalStatus.set(502)
             tapDeny(button); until("said") { active().size == 2 }; settle()
             assertTrue("$fails: ${titles()}", "Needs your approval · second" in titles())
-            assertEquals(listOf("Deny", "Open"), titled("Needs").actions.map { it.title.toString() })
+            assertEquals(listOf("Deny", "Review"), titled("Needs").actions.map { it.title.toString() })
             Notifier.cancelAll(h.context); home.approvalStatus.set(null); app.talaria.ui.UiHarness.closeAll()
         }
     }

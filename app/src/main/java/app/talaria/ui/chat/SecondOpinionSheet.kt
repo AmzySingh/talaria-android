@@ -108,6 +108,7 @@ fun SecondOpinionSheet(ask: OpinionAsk, agents: List<AgentConfig>, from: AgentCo
     var to by remember(ask) { mutableStateOf(ask.to ?: (others.firstOrNull() ?: from)?.id) }
     var justQuestion by remember(ask) { mutableStateOf(ask.reply == null || ask.justQuestion && ask.question.isNotBlank()) }
     var newChat by remember(ask) { mutableStateOf(false) }
+    val marks = remember(agents) { app.talaria.ui.common.Signatures.of(agents) }
     val target = agents.firstOrNull { it.id == to }
     // The project's chat of the agent that is asked; for any other agent there is only a new chat.
     val room = beside?.takeIf { it.chat.agentId == target?.id }
@@ -118,7 +119,7 @@ fun SecondOpinionSheet(ask: OpinionAsk, agents: List<AgentConfig>, from: AgentCo
         Column(Modifier.heightIn(max = 620.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // This one can still be picked where there are several (a new chat, maybe with another model). The one picked removed meanwhile: pick again.
             if (others.size > 1 || target == null) ButtonRow(Modifier.padding(horizontal = 4.dp).selectableGroup().testTag("opinionAgents"), 6.dp) {
-                agents.forEach { a -> SelectChip(a.name, a.id == to, { to = a.id }, height = 48.dp, dot = T.agent(a.color)) }
+                agents.forEach { a -> SelectChip(a.name, a.id == to, { to = a.id }, height = 48.dp, leading = { app.talaria.ui.common.Signature(marks[a.id], T.agent(a.color), 11.dp) }) }
             }
             if (ask.reply != null && ask.question.isNotBlank()) Column(Modifier.selectableGroup()) {
                 OneOf("My question and ${from?.name ?: "the agent"}’s answer, for a second opinion", !justQuestion, "opinionBoth") { justQuestion = false }

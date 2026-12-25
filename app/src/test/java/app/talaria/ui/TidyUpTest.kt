@@ -92,15 +92,17 @@ class TidyUpTest : UiTest() {
         assertEquals("You:\nWhy is ci-1 running out of disk?\n\nLocal:\n**/var** is 91% full.\n\n```sh\ndu -sh /var\n```", clip(h))
     }
 
-    /** A chat shows its title under the agent and model; renamed or cleared somewhere else, a look back at it says so. */
+    private fun titled(name: String) = compose.onAllNodes(hasTestTag("chatTitle") and hasText(name, substring = name.isEmpty()), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    /** A chat shows its title at the top; renamed or cleared somewhere else, a look back at it says so. */
     @Test fun theTitleAtTheTopFollowsHermes() {
         val s = local.newSession("Disk space on ci-1"); val h = show(); until { has("Disk space on ci-1") }
-        compose.onNodeWithText("Disk space on ci-1").performClick(); until { hasTag("chatTitle") }
-        assertTrue(compose.onAllNodes(hasTestTag("chatTitle") and hasText("Disk space on ci-1")).fetchSemanticsNodes().isNotEmpty())
+        compose.onNodeWithText("Disk space on ci-1").performClick(); until { titled("") }
+        assertTrue(titled("Disk space on ci-1"))
         s.title = "Disk space, all servers"; h.graph.returns.value += 1 // renamed elsewhere; the app comes back
-        until { compose.onAllNodes(hasTestTag("chatTitle") and hasText("Disk space, all servers")).fetchSemanticsNodes().isNotEmpty() }
+        until { titled("Disk space, all servers") }
         s.title = null; h.graph.returns.value += 1 // cleared elsewhere
-        until { !hasTag("chatTitle") }
+        until { !titled("") }
     }
 
     /** The models' search box (many models) empties with one tap too. */

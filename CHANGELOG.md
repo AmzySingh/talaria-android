@@ -4,6 +4,7 @@ The main changes in each version.
 
 ## 0.0 (from 25 December 2026)
 
+- **0.0.2** The chat's name is the top line of a chat, with the agent and model under it. One wing shows when an agent is working or something waits for you, and approvals come into place gently. Shared pictures can be kept in Saved, adding an agent asks for less, and any icon says its name when you hold it.
 - **0.0.1** The first public version. It is the same app as 1.12.5, with a new number: public versions start again at 0.0.1. It installs over 1.12.5 and keeps your agents and settings.
 
 # Before the public versions

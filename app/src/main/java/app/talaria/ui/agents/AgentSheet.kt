@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,7 +31,6 @@ import app.talaria.api.ModelOptions
 import app.talaria.api.Toolset
 import app.talaria.chat.ModelCatalog
 import app.talaria.data.AgentConfig
-import app.talaria.ui.common.Dot
 import app.talaria.ui.common.Sheet
 import app.talaria.ui.common.SheetItem
 import app.talaria.ui.common.Spinner
@@ -47,6 +47,7 @@ fun toolWords(t: Toolset): String = when { !t.enabled -> "Off"; !t.configured ->
 /** What an agent is doing, read when this is opened and never in between. Nothing here changes anything. */
 @Composable
 fun AgentSheet(graph: AppGraph, agent: AgentConfig, onJobs: () -> Unit, onEdit: () -> Unit, onDismiss: () -> Unit) {
+    val agents by graph.agents.collectAsState()
     var status by remember { mutableStateOf<AgentStatus?>(null) }
     var ready by remember { mutableStateOf<Readiness?>(null) }
     var limits by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -61,7 +62,7 @@ fun AgentSheet(graph: AppGraph, agent: AgentConfig, onJobs: () -> Unit, onEdit: 
     Sheet(onDismiss) {
         Column(Modifier.heightIn(max = 620.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Dot(dotColor(agent, status), 10.dp)
+                app.talaria.ui.common.Signature(remember(agents) { app.talaria.ui.common.Signatures.of(agents) }[agent.id], dotColor(agent, status), 13.dp)
                 Text(agent.name, color = T.text, fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
             }
             val words = listOfNotNull(

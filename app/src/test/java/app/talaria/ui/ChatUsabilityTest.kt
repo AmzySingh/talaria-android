@@ -252,7 +252,7 @@ class ChatUsabilityTest {
         local.modelsDelayMs = 4_000; open("Local", agent = own)
         assertTrue(picker(), "own model" in picker()); assertFalse(picker(), "Default" in picker() || "claude" in picker())
         until { "claude-sonnet-5-5" in picker() }; assertEquals("Local", laid(compose.onNodeWithText("Local", useUnmergedTree = true)).seen())
-        assertEquals("claude-sonnet-5-5", laid(node("pickerModel")).seen())
+        assertEquals("sonnet-5-5", laid(node("pickerModel")).seen())
     }
     @Test fun withoutTheAgentsListTheModelIsntGuessed() {
         local.modelsFail = true; open("Local", agent = own); idle()
@@ -261,10 +261,10 @@ class ChatUsabilityTest {
     @Test fun theChosenEffortIsThere() {
         open("Local") { it.copy(lastEffort = "high") }; assertTrue(picker(), "High" in picker()); assertTrue(laid(node("pickerModel")).seen().contains("5-5"))
     }
-    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi") fun onANarrowPhoneTheVersionAndTheEffortAreStillThere() {
+    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi") fun onANarrowPhoneTheVersionIsStillThere() {
         open("Homelab") { it.copy(lastModel = "anthropic/claude-sonnet-5-5", lastEffort = "high") }
         assertEquals("the agent's name whole", "Homelab", laid(compose.onNodeWithText("Homelab", useUnmergedTree = true)).seen())
-        assertEquals("sonnet-5-5", laid(node("pickerModel")).seen()); assertEquals("High thinking", laid(node("pickerEffort")).seen()); assertTrue("the whole name is read out", "claude-sonnet-5-5" in picker())
+        assertEquals("sonnet-5-5", laid(node("pickerModel")).seen()); assertTrue("the whole name and the level are read out", "claude-sonnet-5-5, High thinking" in picker())
     }
     @Test fun aLongModelNameLosesItsMiddle() {
         open("Local") { it.copy(lastModel = "vendor/a-very-long-model-name-that-does-not-fit-900k") }
@@ -283,12 +283,12 @@ class ChatUsabilityTest {
         val claude = "anthropic/claude-sonnet-5-5"; local.fastModels = emptySet(); open("Local", model = claude) { fastOn(it, claude) }
         until { "Fast" !in picker() }; assertTrue(laid(node("pickerModel")).seen(), laid(node("pickerModel")).seen().endsWith("5-5")); tap("picker"); until { hasTag("fastSwitch") }
     }
-    /** At twice the text size on the narrowest phone the model's name is cut and the effort may be, not Fast. */
+    /** At twice the text size on the narrowest phone the model's name is cut, not Fast. */
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun fastIsNeverCut() {
         val long = "vendor/a-very-long-model-name-that-does-not-fit-900k"; open("Homelab", scale = 2f, model = long) { fastOn(it, long).copy(lastEffort = "high") }
-        assertTrue("on a line of its own", hasTag("pickerEffort")); val l = laid(node("pickerEffort")); assertEquals("Fast · High thinking", l.layoutInput.text.text)
-        assertTrue("whole", l.getLineEnd(0, visibleEnd = true) >= 4 && l.getBoundingBox(3).right <= l.size.width); assertTrue(picker(), "Fast" in picker() && "a-very-long-model-name-that-does-not-fit-900k" in picker())
-        val b = node("pickerEffort").fetchSemanticsNode().boundsInRoot; val pill = node("picker").fetchSemanticsNode().boundsInRoot; assertTrue("$b in $pill", b.left >= pill.left && b.right <= pill.right && b.bottom <= pill.bottom)
+        assertTrue("on a line of its own", hasTag("pickerFast")); assertEquals("Fast", laid(node("pickerFast")).seen())
+        assertTrue(picker(), "Fast" in picker() && "a-very-long-model-name-that-does-not-fit-900k" in picker())
+        val b = node("pickerFast").fetchSemanticsNode().boundsInRoot; val pill = node("picker").fetchSemanticsNode().boundsInRoot; assertTrue("$b in $pill", b.left >= pill.left && b.right <= pill.right && b.bottom <= pill.bottom)
     }
 
     /** The limit named is the one of the provider the message goes out with, also when the app filled that in at Send. */

@@ -100,7 +100,7 @@ class NoticeWordsTest : AwayPhone() {
         val open = n.publicVersion; assertNotNull("$what: nothing for a phone that hides notices", open)
         plain(what, words, open); noSecret(what, open); assertTrue("$what: no buttons", open.actions.isNullOrEmpty())
         assertEquals("$what: never marked as fit for everybody", Notification.VISIBILITY_PRIVATE, n.visibility); assertNull(what, n.shortcutId); assertNull(what, n.tickerText)
-        if (Notifier.private) { plain(what, words, n); assertEquals("$what: at most Open", emptyList<String>(), n.actions.orEmpty().map { it.title.toString() } - "Open") }
+        if (Notifier.private) { plain(what, words, n); assertEquals("$what: at most Review", emptyList<String>(), n.actions.orEmpty().map { it.title.toString() } - "Review") }
         else assertFalse("$what: with the lock off it says more", n.title() == words)
     }
 
