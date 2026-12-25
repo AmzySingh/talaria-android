@@ -120,7 +120,8 @@ object Transcript {
         var cutOff = false
         val answered = HashSet<String>() // turns with a row of the agent's that isn't Hermes's line about a failure
         fun flush() { cur?.let { out += it.build(); if (it.answered) answered += it.key }; cur = null }
-        for (m in rows.flatMap(HelperRows::apart)) {
+        // [timed]: words that came after a report in one row have its time, not their own.
+        for ((m, timed) in rows.flatMap { r -> HelperRows.apart(r).mapIndexed { i, m -> m to (i == 0) } }) {
             if (m.hidden) continue
             val cutBefore = cutOff
             cutOff = m.role == "assistant" && m.finish_reason == "length"
@@ -136,7 +137,7 @@ object Transcript {
                     // #159: a row can hold a picture and also name where the agent keeps it: that is one picture.
                     // A result ends the task before it as a new question would, and is nobody's question. #185: a helper's is an agent's reply.
                     cur = (if (machine) Builder(m.key, m.key, null, 0, m.timestamp).also { it.lost = m.display_kind == HelperRows.KIND && HelperRows.lost(m.text); it.report = ended.firstOrNull(); it.result = if (m.display_kind == HelperRows.KIND) ReplyMarkers.clean(helperResult(m.text)) else m.text.trim(); it.startsTask = true; it.machine = true }
-                        else Builder(m.key, m.key, read.text, maxOf(m.imageCount, read.pictures), m.timestamp, read.files).also { it.startsTask = m.display_kind == "internal_notification"; if (!(it.startsTask && hermesOwn(m.text))) it.sent = m.timestamp; it.added = steer != null; it.fromHermes = steer == null && byHermes(m, read.text) })
+                        else Builder(m.key, m.key, read.text, maxOf(m.imageCount, read.pictures), m.timestamp, read.files).also { it.startsTask = m.display_kind == "internal_notification"; if (!(it.startsTask && hermesOwn(m.text)) && timed && !HelperRows.reportFirst(m)) it.sent = m.timestamp; it.added = steer != null; it.fromHermes = steer == null && byHermes(m, read.text) })
                     done += ended
                 }
                 "assistant" -> {

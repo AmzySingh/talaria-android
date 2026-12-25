@@ -73,6 +73,8 @@ object HelperRows {
         }
         return shown.mapIndexed { i, (text, kind) -> m.copy(id = if (i == shown.lastIndex) m.id else JsonPrimitive("${m.key}-part$i"), content = JsonPrimitive(text), display_kind = kind) }
     }
+    /** The words of [m] begin with a report: the time of the row is the report's. */
+    fun reportFirst(m: MessageDto) = JOINED.matchesAt(m.text, 0)
     private val JOINED = Regex("""(?:^|\n\n)(?=\[ASYNC DELEGATION [A-Z ]*(?:COMPLETE|FAILED) — deleg_)""")
     private val LAST_LINE = Regex("""(?m)^(?:Full live transcript|Live transcript: |The batch did not complete successfully: )""")
     /** An early failure has nothing with an empty line in it after this one, and not always the line about its log. */

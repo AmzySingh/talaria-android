@@ -136,6 +136,14 @@ class HelperRowsTest {
         }
     }
 
+    /** The row has the time of the report. When the owner wrote the words after it isn't known, and isn't said. */
+    @Test fun wordsAfterAReportHaveNoTime() {
+        val report = "$whole\nFull live transcript (complete tool/assistant trace): /root/x.log"
+        fun sent(text: String) = Transcript.turns(listOf(joined(text))).filter { it.userText != null }.map { it.sentAtMs != null }
+        assertEquals(listOf(false), sent("$report\n\nList them again")); assertEquals("those before it have it", listOf(true, false), sent("Is it done?\n\n$report\n\nThanks"))
+        assertEquals("not told apart, but the report's all the same", listOf(false), sent("$whole\n\nThanks")); assertEquals(listOf(true), sent("What does [ASYNC DELEGATION mean?"))
+    }
+
     @Test fun whatTheAgentToldItBeforehandIsNotItsTask() {
         assertEquals("Watch the copy", HelperRows.asked("CONTEXT:\nThe drive is full of TASK: notes\n\nTASK:\nWatch the copy")); assertEquals("Watch the copy", HelperRows.asked("Watch the copy"))
         // The list has one line of 60 characters: the task isn't in it, its title has it.
