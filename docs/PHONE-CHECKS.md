@@ -11,7 +11,7 @@ Three checks on real Android, in an emulator, with a fake agent: sending (`send1
    gh pr edit <number> --add-label phone-checks
    ```
 
-   For a branch without a pull request: `gh workflow run phone-checks.yml --ref <branch>`.
+   For a branch without a pull request: `gh workflow run phone-checks.yml --ref <branch>` (once this workflow is on `main`).
 3. Wait for **phone checks result**. It is green only when all six passed, and red when one failed, was cancelled or didn't run. Open it to see the version, the commit and the release it updated from.
 4. A new commit is not checked by itself. Take the label off and put it on again:
 
@@ -30,8 +30,8 @@ It isn't a required check: nothing stops a merge without it.
 
 ## When it is red
 
-- Open the red job. Its last line starts with `RESULT` and names the steps that failed. Screenshots, the script's words and, after a failure, the phone's log are under *Artifacts* on the run's page, for 7 days.
-- Nothing is tried again by itself. The line `STOPPED outside the app` means the emulator or its network let the check down. Then *Re-run failed jobs* is fine, once: the result says it was a second attempt. Write in the pull request why.
+- Open the red job. Its last line starts with `RESULT` and names the steps that failed. Screenshots, the script's words and, after a failure, the phone's log are under *Artifacts* on the run's page, for 7 days, each attempt by itself.
+- Nothing is tried again by itself. The line `STOPPED outside the app` means the emulator or its network let the check down. Then *Re-run failed jobs* is fine, once: the result says it was a second attempt. It works for 3 days, while the builds are kept; after that, start afresh with the label. Write in the pull request why.
 - `No release tag has a version code below …` means the version hasn't been raised yet.
 
 ## What it doesn't check

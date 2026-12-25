@@ -17,7 +17,7 @@ echo no | "$ANDROID_HOME"/cmdline-tools/latest/bin/avdmanager create avd -n phon
 sed -i '/^disk.dataPartition.size\|^hw.ramSize\|^hw.camera.back=/d' "$ANDROID_AVD_HOME/phone.avd/config.ini"
 printf '%s\n' disk.dataPartition.size=2147483648 hw.camera.back=emulated >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
 
-mkfifo cmd.fifo; : > fake.log
+mkfifo cmd.fifo && : > fake.log || { result "FAILED, no pipe for the fake agent"; exit 3; }
 tail -f cmd.fifo | java -cp "$BUILDS/fake/*" app.talaria.fake.FakeHermesMainKt 8642 emulator-test-key-0123456789 fake.log > "$OUT/fake.out" 2>&1 &
 
 boot=$SECONDS
@@ -33,6 +33,7 @@ since=$("$adb" shell "date '+%Y-%m-%d %H:%M:%S'" | tr -d '\r')
 start=$SECONDS
 timeout 3000 python3 "$here/$script.py" cmd.fifo fake.log "$BUILDS/old.apk" "$BUILDS/new.apk" 2>&1 | tee "$OUT/script.txt"; code=${PIPESTATUS[0]}
 took=$((SECONDS - start))
+[ "$code" = 0 ] && ! grep -qx "EVERY CHECK PASSED" "$OUT/script.txt" && code=8
 trouble=$(cd "$here" && python3 -c 'import sys, drive; print(drive.app_trouble(sys.argv[1]) or "")' "$since" 2>&1) || trouble="couldn't be read: $trouble"
 [ -z "$trouble" ] || { echo "FAIL the app crashed or froze: $trouble"; [ "$code" = 0 ] && code=9; }
 [ "$code" = 0 ] || { "$adb" exec-out screencap -p > "$OUT/end.png"; timeout 60 "$adb" logcat -d > "$OUT/logcat.txt"; }

@@ -7,7 +7,7 @@ out=$1; mkdir -p "$out/fake"; out=$(cd "$out" && pwd)
 value() { git show "$1:app/build.gradle.kts" | grep -oP "^\s+$2 = \"?\K[^\" ]+"; }
 new=$(value HEAD versionCode) name=$(value HEAD versionName)
 # The release before: of all release tags with a lower version code (Android updates by that number), the highest.
-old=$(for t in $(git tag -l 'v*'); do c=$(value "$t" versionCode); [ "$c" -ge "$new" ] || echo "$c $t"; done | sort -n | tail -1 | cut -d' ' -f2)
+old=$(git tag | { grep -E '^v[0-9]+(\.[0-9]+)+$' || true; } | while read -r t; do c=$(value "$t" versionCode); [ "$c" -ge "$new" ] || echo "$c $t"; done | sort -n | tail -1 | cut -d' ' -f2)
 [ -n "$old" ] || { echo "::error::No release tag has a version code below $new. Raise versionCode and versionName in app/build.gradle.kts first."; exit 1; }
 echo "$name ($new), updating from $old ($(value "$old" versionCode))"
 
@@ -22,6 +22,7 @@ tr ':' '\n' < app/build/fake-classpath.txt | while read -r p || [ -n "$p" ]; do 
 
 tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 key() { "$tools/apksigner" verify --print-certs "$1" | grep 'SHA-256'; }
-[ "$(key "$out/old.apk")" = "$(key "$out/new.apk")" ] || { echo "::error::The two builds have different keys"; exit 1; }
+oldkey=$(key "$out/old.apk"); newkey=$(key "$out/new.apk") # a build whose key can't be read stops here
+[ "$oldkey" = "$newkey" ] || { echo "::error::The two builds have different keys"; exit 1; }
 for a in old new; do "$tools/aapt2" dump badging "$out/$a.apk" | sed -n 1p; done
 printf '%s\n' "name=$name" "old=$old" >> "${GITHUB_OUTPUT:-/dev/null}"
