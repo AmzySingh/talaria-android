@@ -6,6 +6,7 @@ How to install Talaria and connect an agent is in the [README](../README.md). Pi
 
 - **New chat** opens ready to type, with your agents just above the box: one tap switches. If the list is filtered on an agent, that one is chosen.
 - **What needs you comes first.** Chats that wait for you, have just finished or are still working stand at the top, under NOW.
+- The wing beside **Chats** is open when an agent is working or something waits for you, and folded when nothing is new. The widget's wing means the same.
 - Swipe a chat left for **Archive** and **Delete**. Press and hold for **Rename** and **Pin**.
 - Not sure what an icon does? Hold it: its name shows, and letting go does nothing.
 - Text you haven't sent stays on the phone, per chat, until you send it, delete the chat or remove the agent.
@@ -27,7 +28,7 @@ How to install Talaria and connect an agent is in the [README](../README.md). Pi
 
 ## Models and thinking level
 
-A thinking level stays in the chat you picked it in; new chats start at the agent's own level. Your last three models are at the top of the list.
+A thinking level stays in the chat you picked it in; new chats start at the agent's own level. Your last three models are at the top of the list. To change the agent or the model, tap the chat's name at the top or the line under it.
 
 ## Approvals and questions
 
