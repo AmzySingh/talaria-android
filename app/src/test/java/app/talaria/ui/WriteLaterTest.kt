@@ -116,6 +116,14 @@ class WriteLaterTest : WriteBoxTest() {
         type("Look at the logs"); send(); until { has(ChatModel.SENDS_ONCE_CLOSED) }
         until(20_000) { local.runs.size == 2 && box() == "" }; assertEquals("Look at the logs", local.latestRun().input); assertEquals("first", runBlocking { h.rawStore.held(chatKey("agent-0", sid)) })
     }
+    /** The app has given up on closing that task: Send tapped again has it closed after all, and the words go once. */
+    @Test fun sendTappedAgainClosesItAfterAll() {
+        fun tries() = posts("/resolve-unknown")
+        val run = working(); type("first"); pick("If it succeeds"); send(); until { live()?.queued == "first" }; idle(); local.closeRefused.set(1_000)
+        run.status = "unknown"; run.streamGone = true; local.dropAllConnections(); until(20_000) { live()?.lost == true }; idle()
+        type("Look at the logs"); send(); until { tries() >= 2 }; send(); until(30_000) { tries() == 20 }; settle(1_500); assertEquals("tapped while it tried: no more for that", 20, tries()); assertEquals("Look at the logs", box()); assertEquals(1, local.runs.size)
+        local.closeRefused.set(0); send(); until(20_000) { local.runs.size == 2 && box() == "" }; settle(); assertEquals(21, tries()); assertEquals(listOf("Look at the logs"), local.runs.values.map { it.input } - "Move the photos"); assertEquals("first", runBlocking { h.rawStore.held(chatKey("agent-0", sid)) })
+    }
     /** The agent's answer to the last addition comes when the next message is written: its choice stays. */
     @Test fun theAnswerToTheLastAdditionDoesntTakeTheNextOnesChoice() {
         working(); local.steerDelayMs = 2_500; type("Also the logs"); send(); until { box() == "" }

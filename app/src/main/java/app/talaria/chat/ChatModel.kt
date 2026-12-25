@@ -1076,7 +1076,10 @@ class ChatModel(
             if (with.isNotEmpty()) Parts.NO_WORDS else { if (quote != null) toaster.show("Add your question about it."); return }
         }.let { if (quote != null) ReplyQuote.withQuote(it, quote) else it }
         val a = agent ?: return
-        if (from == From.Box && words == closing) return toaster.show(SENDS_ONCE_CLOSED)
+        if (from == From.Box && words == closing) {
+            current()?.takeIf { it.state.value.lost }?.closeRestarted() // the app may have given up on that; does nothing while it is at it
+            return toaster.show(SENDS_ONCE_CLOSED)
+        }
         // The task of the message before it is listed only once that is saved: not seen, this would start a second one, in a new chat a second chat.
         if (moving) {
             // Send tapped again: the box as it is now. Anything else has to wait its turn, and says so.
