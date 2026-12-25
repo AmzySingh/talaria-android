@@ -82,9 +82,9 @@ class TopLineTest {
     }
 
     @Test fun theNameComesFirstThenTheAgentTheModelAndTheLevel() {
-        open("Restart the web server", agent = "Desk")
+        open("Restart the web server")
         assertEquals("Restart the web server", words("chatTitle")); assertEquals(FontWeight.SemiBold, laid("chatTitle").layoutInput.style.fontWeight)
-        whole(); assertTrue(words("pickerModel") == "claude-sonnet-5-5 · High")
+        whole(); assertTrue(words("pickerModel") == "sonnet-5-5 · High")
         assertEquals("one left edge", box("chatTitle").left, marks().single().boundsInRoot.left, 1f)
         assertTrue("right after the arrow", box("chatTitle").left - icon("Back to chats").right <= 16)
         assertTrue("larger than the line under it", laid("chatTitle").layoutInput.style.fontSize.value > laid("pickerModel").layoutInput.style.fontSize.value)
@@ -104,8 +104,10 @@ class TopLineTest {
         open("Restart the web server"); node("pickerModel").performTouchInput { click() }; until { hasTag("pickerDone") }
     }
 
-    /** The level goes before any of the model's name does. */
-    @Test fun theLevelGoesBeforeTheFirstOfTheModelsName() { open("Fleet security review", agent = "Raspberry"); whole(); assertEquals("claude-sonnet-5-5", words("pickerModel")) }
+    /** Also with room to spare: "claude-" is in the picker, and read out. */
+    @Test fun claudeIsLeftOutHoweverMuchRoomThereIs() {
+        open("Fleet security review", agent = "Desk"); assertEquals("sonnet-5-5 · High", words("pickerModel")); assertTrue("${heard()}", "claude-sonnet-5-5, High thinking" in heard())
+    }
     /** A narrow phone: the level is in the picker, and still read out. */
     @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi") fun withoutRoomTheLevelGoesFirst() {
         open("Fleet security review"); whole()

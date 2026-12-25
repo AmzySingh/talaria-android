@@ -252,7 +252,7 @@ class ChatUsabilityTest {
         local.modelsDelayMs = 4_000; open("Local", agent = own)
         assertTrue(picker(), "own model" in picker()); assertFalse(picker(), "Default" in picker() || "claude" in picker())
         until { "claude-sonnet-5-5" in picker() }; assertEquals("Local", laid(compose.onNodeWithText("Local", useUnmergedTree = true)).seen())
-        assertEquals("claude-sonnet-5-5", laid(node("pickerModel")).seen())
+        assertEquals("sonnet-5-5", laid(node("pickerModel")).seen())
     }
     @Test fun withoutTheAgentsListTheModelIsntGuessed() {
         local.modelsFail = true; open("Local", agent = own); idle()

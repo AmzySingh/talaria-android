@@ -67,8 +67,8 @@ internal fun ChatNameAndAgent(title: String?, agent: String, mark: Mark?, color:
 }
 
 /**
- * #191: "Local · claude-sonnet-5-5 · High · Fast" in the room there is. Without room for all of it the thinking level goes (it is in
- * the picker), then the model's "claude-", then its middle, as its end is what differs, and at last the end of the agent's name. Fast
+ * #191: "Local · sonnet-5-5 · High · Fast" in the room there is; "claude-" is left out, here only. Without room for all of it the thinking level goes (it is in
+ * the picker), then the model's middle, as its end is what differs, and at last the end of the agent's name. Fast
  * (#159, as chosen) is never cut: it goes on a line of its own where the names would have too little left beside it. Where they have too
  * little even so (a narrow phone with large text), the model is under the agent. [model] null: it isn't known (yet), and [unknown]
  * ([unknownShort]) says what is. A screen reader always gets all of it.
@@ -84,7 +84,8 @@ private fun AgentAndModel(agent: String, model: String?, unknown: String, unknow
         val px = room - with(density) { (GAP * 2 + 2.dp).toPx() } - wide("·")
         val short = if (model == null) unknownShort else full.removePrefix("claude-").ifEmpty { full }
         val sign = if (fast) " · Fast" else ""; val more = level?.let { " · $it" }.orEmpty()
-        listOf(full + more, full, short).firstOrNull { wide(agent) + wide(it + sign) <= px }?.let { return@remember Line(wide(agent), it + sign) }
+        val usual = if (model == null) unknown else short
+        listOf(usual + more, usual, short).firstOrNull { wide(agent) + wide(it + sign) <= px }?.let { return@remember Line(wide(agent), it + sign) }
         if (px < wide(LEAST)) return@remember (wide(short + sign) <= room).let { all -> Line(room.toFloat(), if (all) short + sign else cutMiddle(short, 0) { wide(it) <= room }, fastBelow = fast && !all, stacked = true) }
         val below = fast && px - wide(sign) < wide(LEAST)
         val left = if (below) px else px - wide(sign)
