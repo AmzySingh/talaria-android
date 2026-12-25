@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 1.11.1 (#118): the widget at its smallest: only the wings, open while something waits for a look. -->
+<!-- 1.11.1 (#118): the widget at its smallest: only the wing, open while something waits for a look or an agent works. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widgetRoot"
     android:layout_width="match_parent"

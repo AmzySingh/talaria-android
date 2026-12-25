@@ -462,11 +462,12 @@ fun TalariaRoot(
             app.talaria.ui.chat.PdfPages(graph.importer)
             ToastHost(toaster)
             // The lock covers the app instead of replacing it, so an open chat (and its draft) survives unlocking.
-            if (locked) {
+            val opening = app.talaria.ui.settings.rememberOpening(locked, lockKnown) // VIS-14: a moment longer, for the eye only: nothing on it is read out or works any more
+            if (locked || opening) {
                 Box(Modifier.fillMaxSize().background(T.bg).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
-                    .semantics { isTraversalGroup = true }) {
+                    .then(if (opening) Modifier.clearAndSetSemantics { } else Modifier.semantics { isTraversalGroup = true })) {
                     // Until the setting has been read, hide everything but don't ask for a fingerprint yet.
-                    if (lockKnown) app.talaria.ui.settings.LockScreen(onUnlock, lockProblem)
+                    if (lockKnown) app.talaria.ui.settings.LockScreen(onUnlock, lockProblem, opening)
                 }
             }
         }

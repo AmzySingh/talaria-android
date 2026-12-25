@@ -1,27 +1,29 @@
 package app.talaria.ui.chat
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -31,41 +33,48 @@ import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
 
 /**
- * #56, "Little wings" (the owner's choice, mock-up in docs/design/working-anim.html): small gold wings flap while a task works
- * (Talaria are Hermes's winged sandals). Still when Android's "Remove animations" is on; Compose draws no frames off screen.
- * [folded]: nothing works, as the widget draws it (VIS-4). [quiet]: open but still, only a mark.
+ * VIS-14: Talaria's mark, one wing. Open: an agent works, or something waits for the owner; [folded]: nothing new, or locked. (A ring
+ * is the phone fetching something.) It beats calmly while an agent works; [quiet]: open but still, only a mark. [opens]: from folded to
+ * open it unfolds, once. All of it still when Android's "Remove animations" is on; Compose draws no frames off screen.
+ * [size] is its width: it is exactly as high as it is drawn, so it stands level with the text beside it.
  */
 @Composable
-fun Wings(size: Dp = 18.dp, modifier: Modifier = Modifier, folded: Boolean = false, quiet: Boolean = false) {
-    val still = reduceMotion() || folded || quiet
+fun Wings(size: Dp = 18.dp, modifier: Modifier = Modifier, folded: Boolean = false, quiet: Boolean = false, opens: Boolean = false) {
+    val still = reduceMotion()
     // Read while drawing, not composing: each frame only repaints.
-    val flap = if (still) null else rememberInfiniteTransition(label = "wings").animateFloat(0f, 1f, infiniteRepeatable(tween(450, easing = LinearEasing), RepeatMode.Reverse), label = "flap")
-    val left = T.gold
-    val right = T.gold.copy(alpha = 0.85f)
+    val beat = if (still || folded || quiet) null else rememberInfiniteTransition(label = "wing").animateFloat(-5f, 9f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "beat")
+    val to = if (folded) 0f else 1f
+    val open = if (opens && !still) animateFloatAsState(to, tween(WING_OPENS_MS), label = "open") else rememberUpdatedState(to)
+    val gold = T.gold
     // Only a picture: the line beside it says what's going on.
-    Canvas(modifier.size(size).testTag(if (folded) "wingsFolded" else "wings")) {
-        val f = flap?.value ?: 0.5f
-        // The mock-up's 26 × 22 box, scaled to fit; the wings turn about their root (13, 14).
-        val k = minOf(this.size.width / 26f, this.size.height / 22f)
-        if (folded) scale(k, k, pivot = Offset.Zero) {
-            rotate(34f, pivot = Offset(13f, 14f)) { drawPath(wing(left = true), left) }
-            rotate(-34f, pivot = Offset(13f, 14f)) { drawPath(wing(left = false), right) }
-        } else scale(k, k, pivot = Offset.Zero) {
-            translate(top = 1f - 3f * f) {
-                rotate(8f - 30f * f, pivot = Offset(13f, 14f)) { drawPath(wing(left = true), left) }
-                rotate(-8f + 30f * f, pivot = Offset(13f, 14f)) { drawPath(wing(left = false), right) }
-            }
-        }
-    }
+    Spacer(modifier.size(size, size * (WING_HIGH / WING_WIDE)).testTag(if (folded) "wingsFolded" else "wings").drawWithCache {
+        val k = this.size.width / WING_WIDE; val wing = wing(open.value, k)
+        onDrawBehind { rotate(beat?.value ?: 0f, pivot = Offset(3f * k, 20f * k)) { drawPath(wing, gold) } } // about its root
+    })
 }
 
-private fun wing(left: Boolean) = Path().apply {
-    // M13 14 C8 13 3 10 1 4 C5 6 8 6 10 5 C9 8 11 11 13 14Z, mirrored for the right wing.
-    fun x(v: Float) = if (left) v else 26f - v
-    moveTo(13f, 14f)
-    cubicTo(x(8f), 13f, x(3f), 10f, x(1f), 4f)
-    cubicTo(x(5f), 6f, x(8f), 6f, x(10f), 5f)
-    cubicTo(x(9f), 8f, x(11f), 11f, 13f, 14f)
+/** How long it takes to unfold, on the lock screen. */
+const val WING_OPENS_MS = 220
+
+private const val WING_WIDE = 26f
+private const val WING_HIGH = 22f
+
+// The two drawings, in a box of 26 x 22: where they start, then curves of three points each: the front edge to the tip (two), four feathers,
+// and back to the root. The same parts in the same order, so one can turn into the other. The widget has them as pictures (widget_wings_*.xml).
+private val OPEN = floatArrayOf(
+    3f, 20f, 2.25f, 15.5f, 3.5f, 11.125f, 7.0625f, 7.75f, 10.625f, 4.375f, 16.5f, 2f, 25f, 1.5f, 23.5f, 5.8f, 20f, 8f, 15.5f, 8.4f, 18.5f, 8.9f, 20.5f, 8.8f, 22f, 8.2f,
+    20.4f, 12f, 17f, 13.8f, 12.6f, 13.8f, 15f, 14.6f, 17f, 14.6f, 18.4f, 14f, 16f, 18f, 10f, 20f, 3f, 20f,
+)
+private val FOLDED = floatArrayOf(
+    2f, 8f, 4f, 3.6f, 9.6f, 3.4f, 13.6f, 7.4f, 17f, 10.8f, 20.6f, 14.4f, 25f, 17.6f, 21.6f, 18.4f, 18.2f, 17.8f, 15.4f, 15.8f, 16.8f, 17.6f, 18.4f, 18.8f, 20.2f, 19.6f,
+    16.4f, 20.6f, 12.8f, 19.2f, 10.4f, 16.4f, 11.2f, 18f, 12.2f, 19.2f, 13.6f, 20.2f, 7.4f, 20.4f, 1.4f, 14.6f, 2f, 8f,
+)
+
+/** The wing, [open] from 0 (folded) to 1, drawn [k] times as large. */
+private fun wing(open: Float, k: Float) = Path().apply {
+    fun at(i: Int) = (FOLDED[i] + (OPEN[i] - FOLDED[i]) * open) * k
+    moveTo(at(0), at(1))
+    for (i in 2 until OPEN.size step 6) cubicTo(at(i), at(i + 1), at(i + 2), at(i + 3), at(i + 4), at(i + 5))
     close()
 }
 

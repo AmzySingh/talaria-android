@@ -109,12 +109,23 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onColours: () -> Unit = 
     }
 }
 
+/**
+ * VIS-14: true for the moment after unlocking in which the wing opens and the lock screen still covers the app. Only if it was
+ * [shown] (the lock is on, and has been read), and never with "Remove animations". On a clock of its own: no frame has to come for it to end.
+ */
 @Composable
-fun LockScreen(onUnlock: () -> Unit, problem: Boolean = false) {
+fun rememberOpening(locked: Boolean, shown: Boolean): Boolean {
+    var up by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(locked, shown) { if (locked) up = shown else if (up) { kotlinx.coroutines.delay(app.talaria.ui.chat.WING_OPENS_MS.toLong()); up = false } }
+    return up && !locked && !app.talaria.ui.common.reduceMotion()
+}
+
+@Composable
+fun LockScreen(onUnlock: () -> Unit, problem: Boolean = false, /** Unlocked just now: the wing opens, and nothing here can be tapped any more. */ opening: Boolean = false) {
     androidx.compose.runtime.LaunchedEffect(Unit) { onUnlock() }
     val ctx = LocalContext.current
     CentredPage(Alignment.CenterHorizontally) {
-        Text("☤", color = T.gold, fontSize = 40.sp)
+        app.talaria.ui.chat.Wings(56.dp, folded = !opening, quiet = true, opens = true)
         Text("Talaria is locked", color = T.text, fontFamily = Inter, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         if (problem) {
             Text(
@@ -125,6 +136,6 @@ fun LockScreen(onUnlock: () -> Unit, problem: Boolean = false) {
                 ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             }, height = 44.dp)
         }
-        Box(Modifier.padding(horizontal = 24.dp)) { GoldButton("Unlock", onUnlock, Modifier.testTag("unlock")) }
+        Box(Modifier.padding(horizontal = 24.dp)) { GoldButton("Unlock", { if (!opening) onUnlock() }, Modifier.testTag("unlock")) }
     }
 }
