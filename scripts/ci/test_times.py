@@ -14,7 +14,8 @@ for run in sys.argv[1:]:
     for f in pathlib.Path(run).rglob("*.xml"):
         # The test cases' own times: a suite's total also counts the wait between a failure and its retry.
         for c in ET.parse(f).getroot().iter("testcase"):
-            one[c.get("classname")] += float(c.get("time", 0))
+            # A nested class counts with its outer class: they always run in the same part.
+            one[c.get("classname").split("$")[0]] += float(c.get("time", 0))
     for name, seconds in one.items():
         times[name].append(seconds)
 if not times:

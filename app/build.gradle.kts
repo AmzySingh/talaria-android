@@ -95,8 +95,8 @@ android {
                 val (i, n) = part.split("/").map(String::toInt)
                 require(i in 1..n) { "TALARIA_SHARD=$part" }
                 val sums = DoubleArray(n)
-                val partOf = rootProject.file("scripts/ci/test-times.txt").readLines().filter { l -> l.isNotBlank() && !l.startsWith("#") }
-                    .map { l -> l.substringBefore(' ') to l.substringAfter(' ').toDouble() }
+                val partOf = rootProject.file("scripts/ci/test-times.txt").readLines().map(String::trim).filter { l -> l.isNotEmpty() && !l.startsWith("#") }
+                    .map { l -> l.split(Regex("\\s+")).let { w -> w[0] to w[1].toDouble() } }
                     .sortedWith(compareByDescending<Pair<String, Double>> { c -> c.second }.thenBy { c -> c.first })
                     .associate { (name, seconds) -> name to sums.indices.minBy { p -> sums[p] }.also { p -> sums[p] += seconds } }
                 it.exclude(Spec<FileTreeElement> { f ->

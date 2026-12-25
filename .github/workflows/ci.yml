@@ -58,13 +58,12 @@ jobs:
             tasks: ":app:assembleDebug"
           - name: debug lint
             tasks: ":app:lintDebug"
-          # Release code, shrunk: staging, so it needs no signing key. Its own quick lint (only the fatal checks) is left out,
-          # as the full lint below runs those checks too, on the same code.
+          # Release code, shrunk: staging, so it needs no signing key. Its own quick lint runs in the job below, beside the R8 step's.
           - name: shrunk app
             tasks: ":app:assembleStaging -x :app:lintVitalStaging"
-          # Lint on the release itself, and HTTPS only in the merged network rules.
+          # Lint on the release itself, staging's quick lint (its own network rules and build settings), and HTTPS only in the merged network rules.
           - name: release lint
-            tasks: ":app:lintRelease :app:checkReleaseNetwork"
+            tasks: ":app:lintRelease :app:lintVitalStaging :app:checkReleaseNetwork"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -88,6 +87,9 @@ jobs:
     needs: [test, build]
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -101,8 +103,18 @@ jobs:
       # One budget for all the parts together.
       - name: Tests that only passed on a retry
         run: python3 scripts/flaky.py results
+      # Each job by itself: a matrix's summary in `needs` can read success when one of its jobs was cancelled.
       - name: Every job passed
         if: always()
         env:
+          GH_TOKEN: ${{ github.token }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: echo "$RESULTS"; [ "$RESULTS" = "success success" ]
+        run: |
+          echo "groups: $RESULTS"; [ "$RESULTS" = "success success" ] || exit 1
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name != "all-checks") | "\(.conclusion) \(.name)"' > jobs.txt
+          cat jobs.txt
+          # The test parts (the matrix above) and the four build jobs.
+          want=$(( $(grep -oP '^\s+part: \[\K[^\]]+' .github/workflows/ci.yml | tr ',' '\n' | wc -l) + 4 ))
+          [ "$(wc -l < jobs.txt)" -eq "$want" ] || { echo "expected $want jobs"; exit 1; }
+          ! grep -v '^success ' jobs.txt
