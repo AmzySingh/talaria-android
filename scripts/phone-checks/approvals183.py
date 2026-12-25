@@ -95,6 +95,7 @@ check("copy_offered", has(rid="copyCommand"))
 
 # ---- Deny, then "Write it myself": the user's words go from the message box as an addition ----
 before = reqs("/steer")
+check("broken_on_purpose", False)
 check("no_deny_and_explain", not has(contains="Deny and explain"))
 tap(rid="choice-deny")
 try: wait(rid="denyFollowUpWrite", timeout=15); told = True
