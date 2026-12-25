@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [1]
+        run: [2, 3] # run 1 was the push before
         android: ["34", "36.1"]
         script: [send151, approvals183, attach16]
     steps:
