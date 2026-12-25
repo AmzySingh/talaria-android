@@ -219,7 +219,7 @@ internal fun Composer(
             // WRITE-1: the left end: Stop while a task runs (nothing can be attached to it), else +.
             val left: @Composable () -> Unit = {
                 // A message that waits for Undo was for the task as it ran: stopped, the words stay in the box.
-                if (busy) IconTap(onClick = { if (!stopHold && !leftHold) { model.undoSend(); onStop() } }, label = if (stopping) "Stopping" else "Stop task", background = T.text, enabled = !stopping, modifier = Modifier.testTag("stop")) {
+                if (busy) IconTap(onClick = { if (!stopHold && !leftHold) { model.undoSend(); onStop() } }, label = if (stopping) "Stopping" else "Stop task", background = T.text, enabled = !stopping, saysName = false, modifier = Modifier.testTag("stop")) {
                     if (stopping) Spinner(T.bg, 16.dp) else Box(Modifier.background(T.bg, androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).padding(6.5.dp))
                 } else if (target == null) IconTap(onClick = { if (!leftHold) onAttach() }, label = "Attach", enabled = holding == null) { StrokeIcon(Ico.plus, T.text2, 22.dp) }
             }
@@ -239,7 +239,7 @@ internal fun Composer(
                         Text("Undo", color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                     // WRITE-1: always there, faded with nothing to send. Off because something has to be answered first, it still says why when it is tapped.
-                    else -> Box { IconTap(onClick = sendTap, label = "Send", background = if (sendOff || empty) T.surface3 else T.gold, enabled = !empty,
+                    else -> Box { IconTap(onClick = sendTap, label = "Send", background = if (sendOff || empty) T.surface3 else T.gold, enabled = !empty, saysName = false,
                         modifier = Modifier.testTag("send").then(if (sendOff) Modifier.semantics { stateDescription = "Off. Answer $agentName first" } else if (waits != null) Modifier.semantics { stateDescription = waits } else Modifier)) {
                         StrokeIcon(Ico.send, if (sendOff || empty) T.text3 else T.onGold, 20.dp) }
                         if (waits != null) Box(Modifier.align(Alignment.BottomEnd).size(20.dp).background(T.bg, androidx.compose.foundation.shape.CircleShape).testTag("sendsLater"), contentAlignment = Alignment.Center) { StrokeIcon(Ico.clock, T.gold, 14.dp) }

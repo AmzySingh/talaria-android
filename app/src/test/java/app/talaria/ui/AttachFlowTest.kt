@@ -498,10 +498,11 @@ class AttachFlowTest : UiTest() {
         for (t in listOf("application/*", "application/pdf")) assertTrue(t, ctx.packageManager.queryIntentActivities(Intent(Intent.ACTION_SEND_MULTIPLE).setType(t), 0).any { it.activityInfo.packageName == ctx.packageName })
         for (t in listOf("application/octet-stream", "application/zip", "video/mp4", "application/vnd.android.package-archive")) assertFalse(t, offered(t))
     }
-    @Test fun nothingIsOpenedBeforeAnAgentIsChosen() {
+    /** Since 0.0.2 the sheet shows what is shared, so it is looked at then; behind the lock nothing is. */
+    @Test fun nothingIsOpenedBehindTheLock() {
         harness("Homelab" to local, "AtomGPU" to other); show(); var opened = 0; val u = Uri.parse("content://other.app/9"); Shadows.shadowOf(ctx.contentResolver).registerInputStreamSupplier(u) { opened++; jpg().inputStream() }
-        h.graph.locked.value = true; h.graph.shared.value = SharedText("", files = listOf(u.toString())); idle(); assertFalse(has("1 file")); h.graph.locked.value = false; until { has("1 file") }; idle(); assertEquals(0, opened)
-        tapTag("share-agent-0"); until { h.graph.drafts[Drafts.newChat("agent-0")].files.size == 1 && hasTag("attached") }; assertEquals(1, opened); assertTrue(local.runs.isEmpty() && other.runs.isEmpty())
+        h.graph.locked.value = true; h.graph.shared.value = SharedText("", files = listOf(u.toString())); idle(); assertFalse(has("1 file")); assertEquals(0, opened); h.graph.locked.value = false; until { has("1 file") }; idle()
+        tapTag("share-agent-0"); until { h.graph.drafts[Drafts.newChat("agent-0")].files.size == 1 && hasTag("attached") }; assertTrue(local.runs.isEmpty() && other.runs.isEmpty())
     }
     @Test fun dismissedNothingIsLeft() { harness(); show(); h.graph.shared.value = SharedText("", files = listOf(uri(jpg()).toString())); until { has("1 file") }; compose.runOnUiThread { h.graph.shared.value = null }; idle(); assertEquals(0, onDisk()); assertTrue(h.graph.drafts[Drafts.newChat("agent-0")].isEmpty) }
 

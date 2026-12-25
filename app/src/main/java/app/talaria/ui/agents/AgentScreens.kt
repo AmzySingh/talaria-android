@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +42,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -56,7 +58,6 @@ import app.talaria.data.AgentConfig
 import app.talaria.data.KeyRefused
 import app.talaria.ui.common.CentredPage
 import app.talaria.ui.common.ConfirmDialog
-import app.talaria.ui.common.Dot
 import app.talaria.ui.common.Field
 import app.talaria.ui.common.GoldButton
 import app.talaria.ui.common.Ico
@@ -64,6 +65,8 @@ import app.talaria.ui.common.IconTap
 import app.talaria.ui.common.LocalToaster
 import app.talaria.ui.common.PillButton
 import app.talaria.ui.common.SectionLabel
+import app.talaria.ui.common.Signature
+import app.talaria.ui.common.Signatures
 import app.talaria.ui.common.Spinner
 import app.talaria.ui.common.StrokeIcon
 import app.talaria.ui.common.SwitchRow
@@ -87,9 +90,10 @@ private fun TopBar(title: String, onBack: (() -> Unit)?) {
 
 /** §5.6: the list of agents, with status and Add. */
 @Composable
-fun AgentsScreen(graph: AppGraph, onBack: () -> Unit, onEdit: (String?) -> Unit, onSettings: () -> Unit, onJobs: (String) -> Unit = {}) {
+fun AgentsScreen(graph: AppGraph, onBack: () -> Unit, onEdit: (String?) -> Unit, onJobs: (String) -> Unit = {}) {
     val agents by graph.agents.collectAsState()
     val health by graph.health.status.collectAsState()
+    val marks = remember(agents) { Signatures.of(agents) }
     LaunchedEffect(agents.map { it.id to it.baseUrl }) { graph.health.refresh(agents.map { it.id }) }
     ShowsReach(graph, agents.map { it.id }) // #203
     Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding()) {
@@ -101,7 +105,7 @@ fun AgentsScreen(graph: AppGraph, onBack: () -> Unit, onEdit: (String?) -> Unit,
                         .clickable(role = Role.Button) { onEdit(a.id) }.padding(horizontal = 14.dp, vertical = 10.dp).testTag("agentRow-${a.id}"),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Dot(dotColor(a, health[a.id]), 10.dp)
+                    Signature(marks[a.id], dotColor(a, health[a.id]), 13.dp)
                     Column(Modifier.weight(1f)) {
                         Text(a.name, color = T.text, fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         val st = health[a.id]
@@ -125,7 +129,6 @@ fun AgentsScreen(graph: AppGraph, onBack: () -> Unit, onEdit: (String?) -> Unit,
             Spacer(Modifier.height(4.dp))
             PillButton("Add an agent", { onEdit(null) }, modifier = Modifier.fillMaxWidth().testTag("addAgent"), height = 48.dp, shape = T.row)
             Spacer(Modifier.height(16.dp))
-            PillButton("App settings", onSettings, modifier = Modifier.fillMaxWidth(), height = 48.dp, shape = T.row)
         }
     }
 }
@@ -210,8 +213,9 @@ suspend fun testConnection(graph: AppGraph, url: String, key: String?, existingI
  * What is typed in an agent's form, kept by its screen ([app.talaria.ui.Screen.AgentEdit.form]) and there as it is typed, not when it is
  * drawn next: a tap on the widget can come in between. Never in saved instance state: the key.
  */
-internal class AgentForm(existing: AgentConfig?, agents: Int) {
-    private val savedColor = existing?.color ?: T.agentPalette[agents % T.agentPalette.size]
+internal class AgentForm(existing: AgentConfig?, agents: List<AgentConfig>) {
+    // A new agent's isn't asked: the first that no other has, and the next in turn once all are taken.
+    private val savedColor = existing?.color ?: T.agentPalette.firstOrNull { c -> agents.none { it.color == c } } ?: T.agentPalette[agents.size % T.agentPalette.size]
     private val savedMinutes = (existing?.approvalTimeoutMinutes?.takeIf { it in APPROVAL_TIMEOUT_MINUTES } ?: DEFAULT_APPROVAL_TIMEOUT_MINUTES).toString()
     private val savedName = existing?.name.orEmpty()
     private val savedUrl = existing?.baseUrl ?: "https://"
@@ -235,7 +239,7 @@ internal class AgentForm(existing: AgentConfig?, agents: Int) {
 @Composable
 internal fun AgentEditScreen(graph: AppGraph, agentId: String?, firstRun: Boolean, onDone: () -> Unit, onBack: (() -> Unit)?, held: app.talaria.ui.Screen.AgentEdit? = null) {
     val existing = remember(agentId) { graph.agents.value.firstOrNull { it.id == agentId } }
-    val form = remember(agentId) { held?.form ?: AgentForm(existing, graph.agents.value.size).also { held?.form = it } }
+    val form = remember(agentId) { held?.form ?: AgentForm(existing, graph.agents.value).also { held?.form = it } }
     var name by form::name
     var url by form::url
     var key by form::key
@@ -277,7 +281,6 @@ internal fun AgentEditScreen(graph: AppGraph, agentId: String?, firstRun: Boolea
                     color = T.text2, fontFamily = Inter, fontSize = 15.sp, lineHeight = 22.sp,
                 )
             }
-            Field("Name", name, { edit { name = it } }, placeholder = "What you call this agent", modifier = Modifier.testTag("fieldName"))
             Field("Address", url, { edit { url = it.trim(); changed() } }, placeholder = "https://machine.tailnet.ts.net:8443", keyboard = KeyboardType.Uri,
                 hint = "The agent's Tailscale address, with https://", modifier = Modifier.testTag("fieldUrl"))
             agents.firstOrNull { it.id != existing?.id && it.baseUrl == address.trimEnd('/') }?.let {
@@ -288,30 +291,8 @@ internal fun AgentEditScreen(graph: AppGraph, agentId: String?, firstRun: Boolea
                 placeholder = if (hasKey) "Saved. Type a new key to replace it." else "API_SERVER_KEY from the agent",
                 hint = "It can't be shown again once saved.", modifier = Modifier.testTag("fieldKey"),
             )
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel("Colour", Modifier.padding(horizontal = 4.dp))
-                T.agentPalette.zip(COLOUR_NAMES).chunked(4).forEach { rowColours ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        rowColours.forEach { (c, name) ->
-                            val sel = c == color
-                            Box(
-                                Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.RadioButton) { edit { color = c } }
-                                    .border(2.dp, if (sel) T.text else Color.Transparent, CircleShape)
-                                    .padding(6.dp).background(T.agent(c), CircleShape)
-                                    .semantics { selected = sel; contentDescription = name },
-                            )
-                        }
-                    }
-                }
-            }
-            // #57: a few seconds to take a message back before it leaves the phone
-            SwitchRow("Undo send", "Wait 5 seconds before a message goes, with Undo.", undoSend, "undoSendSwitch") { edit { undoSend = it } }
-            if (existing != null) {
-                Field("Approval time estimate (minutes)", approvalMinutes, { edit { approvalMinutes = it.filter(Char::isDigit).take(2) } },
-                    keyboard = KeyboardType.Number,
-                    hint = "1 to 60 minutes. Used when this agent doesn't send a time limit.",
-                    modifier = Modifier.testTag("approvalTimeEstimate"))
-            }
+            WhereToFind()
+            Field("Name", name, { edit { name = it } }, placeholder = "What you call this agent", modifier = Modifier.testTag("fieldName"))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillButton("Test connection", {
                     test = TestResult.Running
@@ -326,7 +307,30 @@ internal fun AgentEditScreen(graph: AppGraph, agentId: String?, firstRun: Boolea
                 }
                 if (r.tailscaleOff) PillButton(Tailscale.OPEN, { Tailscale.openOr(ctx, toaster) }, height = 48.dp, modifier = Modifier.testTag("openTailscale"))
             }
+            // Picked for a new agent: a colour no other agent has, and no wait. Changed here, once it is known to work.
             if (existing != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionLabel("Colour", Modifier.padding(horizontal = 4.dp))
+                    T.agentPalette.zip(COLOUR_NAMES).chunked(4).forEach { rowColours ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            rowColours.forEach { (c, name) ->
+                                val sel = c == color
+                                Box(
+                                    Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.RadioButton) { edit { color = c } }
+                                        .border(2.dp, if (sel) T.text else Color.Transparent, CircleShape)
+                                        .padding(6.dp).background(T.agent(c), CircleShape)
+                                        .semantics { selected = sel; contentDescription = name },
+                                )
+                            }
+                        }
+                    }
+                }
+                // #57: a few seconds to take a message back before it leaves the phone
+                SwitchRow("Undo send", "Wait 5 seconds before a message goes, with Undo.", undoSend, "undoSendSwitch") { edit { undoSend = it } }
+                Field("Approval time estimate (minutes)", approvalMinutes, { edit { approvalMinutes = it.filter(Char::isDigit).take(2) } },
+                    keyboard = KeyboardType.Number,
+                    hint = "1 to 60 minutes. Used when this agent doesn't send a time limit.",
+                    modifier = Modifier.testTag("approvalTimeEstimate"))
                 Text("Remove this agent", color = T.fail, fontFamily = Inter, fontSize = 15.sp,
                     modifier = Modifier.clip(T.small).clickable(role = Role.Button) { confirmRemove = true }.padding(vertical = 12.dp, horizontal = 4.dp))
             }
@@ -379,9 +383,26 @@ internal fun AgentEditScreen(graph: AppGraph, agentId: String?, firstRun: Boolea
     }
 }
 
+/** Under the two boxes a new owner has to look for: the README's own answer. */
+@Composable
+private fun WhereToFind() {
+    var open by remember { mutableStateOf(false) }
+    Column {
+        Text("Where do I find these?", color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.heightIn(min = 48.dp).clip(T.small).clickable(role = Role.Button) { open = !open }
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }.wrapContentHeight().padding(horizontal = 4.dp).testTag("whereToFind"))
+        if (open) Column(Modifier.padding(horizontal = 4.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.testTag("whereToFindWords"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (words in listOf(
+                "Address: one that starts with https:// and that your phone can reach, for example https://agent.example.ts.net:8443. Tailscale with “tailscale serve” is the easy way.",
+                "API key: API_SERVER_KEY in the agent's environment, often in ~/.hermes/.env.",
+            )) Text(words, color = T.text2, fontFamily = Inter, fontSize = 14.sp, lineHeight = 20.sp)
+        }
+    }
+}
+
 @Composable
 fun FirstRunScreen(onStart: () -> Unit) = CentredPage {
-    Text("☤", color = T.gold, fontSize = 40.sp)
+    app.talaria.ui.chat.Wings(56.dp, quiet = true)
     Text("Talaria", style = TextStyle(fontFamily = Inter, fontSize = 32.sp, fontWeight = FontWeight.SemiBold, color = T.text, letterSpacing = (-0.6).sp))
     Text("Chat with your own Hermes agents. Chats live on your agents. This phone keeps recent ones so they open fast.", color = T.text2, fontFamily = Inter, fontSize = 16.sp, lineHeight = 24.sp)
     Spacer(Modifier.height(8.dp))

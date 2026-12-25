@@ -232,9 +232,9 @@ class ColoursSmallTest : ColoursScreens(androidx.compose.ui.test.junit4.createCo
     // ---- small screens ----
 
     @Test fun whatIsChosenAppliesAtOnceAndIsKept() {
-        show(); compose.fromListMenu("Agents"); idle()
-        compose.onNodeWithText("App settings").performScrollTo().performClick(); idle()
-        assertTrue("says what is on", has("Night Gold or Marble")); tap("colours")
+        show(); compose.fromListMenu("Agents"); idle(); assertFalse("only in the list's menu", has("App settings"))
+        compose.onNodeWithContentDescription("Back").performClick(); idle(); compose.fromListMenu("App settings"); idle()
+        assertTrue("says what is on, and when", has("Follows your phone: Night Gold when dark, Marble when light")); tap("colours")
         assertTrue(selected("mode-System")); assertTrue(selected("look-Night Gold")); assertTrue(selected("look-Marble")); assertFalse(selected("look-Ember"))
         tap("look-Ember"); until { T.palette === Palettes.Ember }; assertTrue(selected("look-Ember")); assertFalse(selected("look-Night Gold"))
         tap("look-Daylight"); until { selected("look-Daylight") }; assertEquals("it's dark now", Palettes.Ember, T.palette)
