@@ -77,6 +77,7 @@ internal fun JobFormScreen(graph: AppGraph, f: JobForm, onAway: () -> Unit) {
     val base = f.base; val t = f.text
     val who = agent?.name ?: "the agent"
     var leaving by remember(f) { mutableStateOf(false) }
+    val marks = remember(agents) { app.talaria.ui.common.Signatures.of(agents) }
     val scroll = rememberScrollState()
     fun edit(change: JobText.() -> JobText) { if (!f.saving) { f.text = f.text.change(); if (f.newer == null) f.clearProblem() } }
     fun leave() { if (f.saving) onAway() else if (f.dirty) leaving = true else graph.jobForms.open = null }
@@ -105,7 +106,7 @@ internal fun JobFormScreen(graph: AppGraph, f: JobForm, onAway: () -> Unit) {
                     agents.forEach { a -> SelectChip(a.name, a.id == f.agentId, {
                         // Its skills are the other agent's: they go.
                         if (a.id != f.agentId) edit { f.agentId = a.id; copy(skills = emptyList()) }
-                    }, height = 48.dp, dot = T.agent(a.color), modifier = Modifier.testTag("formAgent-${a.id}")) }
+                    }, height = 48.dp, leading = { app.talaria.ui.common.Signature(marks[a.id], T.agent(a.color), 11.dp) }, modifier = Modifier.testTag("formAgent-${a.id}")) }
                 }
             }
             // Longer than Hermes takes from the app, made elsewhere: it can still be shortened.

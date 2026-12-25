@@ -27,7 +27,7 @@ object Share {
         return clean(text).copy(files = files)
     }
 
-    /** Only their addresses: nothing is opened until the owner has chosen an agent. What they are is decided by their bytes ([app.talaria.attach.Reader]). */
+    /** Only their addresses: nothing is opened until the app is unlocked and the owner sees what was shared ([app.talaria.attach.Importer.look]). What they are is decided by their bytes ([app.talaria.attach.Reader]). */
     @Suppress("DEPRECATION")
     private fun files(intent: Intent): List<String> = runCatching {
         val all = if (intent.action == Intent.ACTION_SEND_MULTIPLE) intent.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM).orEmpty() else listOfNotNull(intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM))

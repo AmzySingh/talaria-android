@@ -76,6 +76,28 @@ class Importer(private val ctx: Context, private val scope: CoroutineScope, priv
         }
     }
 
+    // ---- 0.0.2 (OUT-13): shared pictures, for the sheet that asks where they go and for Saved. Not behind [one]: a question about a PDF can hold that for as long as it is open. ----
+
+    private val shares = Mutex() // these two hold one whole file at a time between them
+    /** What the other app calls it, and whether it is a picture; null: it couldn't be looked at. */
+    suspend fun look(uri: Uri): Reader.Look? = try { Guarded.run("", quietMs) { Reader.look(ctx, uri) } } catch (_: Refused) { null }
+    /** It as a small picture, only to be shown; null: it can't be read. */
+    suspend fun thumbnail(uri: Uri): android.graphics.Bitmap? = try { shares.withLock { val f = read(uri); guarded(f.name) { Reader.small(f, 256) } } } catch (_: Refused) { null }
+    /** Each made small and stripped, as every picture is ([Reader.picture]). One that can't be: [Refused], and none of them. */
+    suspend fun pictures(uris: List<Uri>): List<ByteArray> = uris.map { uri -> shares.withLock { val f = read(uri); guarded(f.name) { Reader.picture(f) } } }
+
+    /** The share that is being put in Saved. Known here, not by the sheet: the lock hides that, and then nothing starts it twice. */
+    var saving by mutableStateOf<Any?>(null)
+        private set
+    private var savingJob: kotlinx.coroutines.Job? = null
+    fun save(share: Any, work: suspend () -> Unit) {
+        if (saving != null) return
+        saving = share
+        savingJob = scope.launch { try { work() } finally { saving = null } }
+    }
+    /** Dismissed, or sent to a chat instead: what isn't in Saved yet doesn't go there. */
+    fun dontSave(share: Any) { if (saving === share) savingJob?.cancel() }
+
     /** What is still being read for this box isn't wanted any more. */
     fun cancel(key: String) = jobs.filter { it.key == key }.forEach { it.run?.cancel() }
 

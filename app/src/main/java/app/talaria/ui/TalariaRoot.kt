@@ -398,7 +398,7 @@ fun TalariaRoot(
                         onTasks = { graph.tasksOpen.value = true },
                     )
                 }
-                Screen.Agents -> AgentsScreen(graph, onBack = { nav.pop() }, onEdit = { nav.push(Screen.AgentEdit(it)) }, onSettings = { nav.push(Screen.Settings) }, onJobs = { nav.push(Screen.Jobs(it)) })
+                Screen.Agents -> AgentsScreen(graph, onBack = { nav.pop() }, onEdit = { nav.push(Screen.AgentEdit(it)) }, onJobs = { nav.push(Screen.Jobs(it)) })
                 is Screen.Jobs -> key(s) { app.talaria.ui.jobs.JobsScreen(graph, s.agentId, onBack = { nav.pop() }, onAsk = { a, text -> open(Screen.Chat(a, null, text)) }, onEditAgent = { nav.push(Screen.AgentEdit(it)) }) }
                 is Screen.AgentEdit -> key(s) {
                     AgentEditScreen(

@@ -185,7 +185,7 @@ class AllJobsTest : UiTest() {
 
         // Run now confirmation safeguard stays intact.
         compose.openJob("aaaaaaaaaaa1"); compose.onNodeWithTag("run-aaaaaaaaaaa1").performClick()
-        until { has("Run this job now?") }
+        until { has("Run “Backup” now?") }
         compose.onNodeWithText("Cancel").performClick()
         compose.waitForIdle()
         assertTrue("Cancel sends nothing", local.jobActions.isEmpty())
@@ -294,7 +294,7 @@ class AllJobsTest : UiTest() {
             compose.onNodeWithTag("jobList").performScrollToNode(hasTestTag("allJob-agent-0-aaaaaaaaaaa1"))
             compose.openJob("aaaaaaaaaaa1")
             compose.onNodeWithTag("run-aaaaaaaaaaa1").performScrollTo().performClick()
-            until { has("Run this job now?") }
+            until { has("Run “Alpha backup” now?") }
             compose.onNodeWithText("Cancel").performClick()
             compose.waitForIdle()
 

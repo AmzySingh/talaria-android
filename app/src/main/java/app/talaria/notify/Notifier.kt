@@ -284,12 +284,12 @@ object Notifier {
             }
             .apply {
                 if (sessionId == null || deny == null) return@apply
-                // Never Allow: that is decided with the whole request on screen. With app lock on, only Open.
+                // Never Allow: that is decided with the whole request on screen. With app lock on, only Review.
                 if (!private) {
                     // Before Android 12 the phone would take the tap without being unlocked.
                     if (Build.VERSION.SDK_INT >= 31) addAction(NotificationCompat.Action.Builder(0, "Deny", denyIntent(ctx, deny, agentId, sessionId)).setAuthenticationRequired(true).setShowsUserInterface(false).build())
                 }
-                addAction(0, "Open", openChat(ctx, agentId, sessionId, id))
+                addAction(0, "Review", openChat(ctx, agentId, sessionId, id))
             }
             .build()
         // A new main-slot notice (Deny result, question, done, restarted) or a newer approval replaces any prior tagged approval for this chat;

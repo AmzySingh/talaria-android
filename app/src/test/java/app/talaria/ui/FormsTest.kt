@@ -32,6 +32,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -59,6 +62,7 @@ class FormsTest : UiTest() {
     private lateinit var h: UiHarness
     private val toaster = Toaster()
     private var done = false
+    private var formShown by androidx.compose.runtime.mutableStateOf(true)
     @After fun close() { local.close(); other.close() }
 
     private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
@@ -73,7 +77,7 @@ class FormsTest : UiTest() {
     private fun form(vararg agents: Pair<String, FakeHermes>, edit: String? = null, wrap: (androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>) -> androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> = { it }, wrapCipher: (app.talaria.data.SecretCipher) -> app.talaria.data.SecretCipher = { it }) {
         h = UiHarness(*agents, wrap = wrap, wrapCipher = wrapCipher)
         until { h.graph.agents.value.size == agents.size }
-        compose.setContent { CompositionLocalProvider(LocalToaster provides toaster) { TalariaTheme { AgentEditScreen(h.graph, edit, firstRun = false, onDone = { done = true }, onBack = {}) } } }
+        compose.setContent { CompositionLocalProvider(LocalToaster provides toaster) { TalariaTheme { if (formShown) AgentEditScreen(h.graph, edit, firstRun = false, onDone = { done = true }, onBack = {}) } } }
         until { hasTag("saveAgent") }; compose.waitForIdle()
     }
 
@@ -233,6 +237,35 @@ class FormsTest : UiTest() {
         compose.setContent { TalariaTheme { Field("", "Old", {}, name = "Rename chat") } }
         assertTrue(named("Rename chat"))
     }
+    /** 0.0.2 (EYES-15): what is needed comes first; what can wait is only in Edit. */
+    @Test fun aNewAgentIsAskedOnlyWhatIsNeeded() {
+        form(); fun top(t: String) = compose.onNodeWithTag(t).fetchSemanticsNode().boundsInRoot.top
+        assertEquals(listOf("fieldUrl", "fieldKey", "fieldName", "testConnection", "saveAgent"), listOf("testConnection", "saveAgent", "fieldName", "fieldUrl", "fieldKey").sortedBy(::top))
+        assertFalse(has("COLOUR")); assertFalse(hasTag("undoSendSwitch"))
+        // Where they are is said on a tap.
+        assertFalse(has("API_SERVER_KEY")); compose.onNodeWithText("Where do I find these?").performClick(); compose.waitForIdle()
+        assertTrue(has("API_SERVER_KEY in the agent"))
+        assertTrue(has("tailscale serve"))
+    }
+    /** It isn't asked any more, so it mustn't be another agent's: with the first of two removed, the second keeps its own. */
+    @Test fun aNewAgentHasAColourNoOtherHas() {
+        val palette = app.talaria.ui.theme.T.agentPalette
+        fun agent(i: Int, c: Long) = app.talaria.data.AgentConfig("a$i", "A$i", "http://10.0.0.$i:8642", c)
+        assertEquals("the first is gone, the second is there", palette[0], app.talaria.ui.agents.AgentForm(null, listOf(agent(2, palette[1]))).color)
+        assertEquals(palette[1], app.talaria.ui.agents.AgentForm(null, listOf(agent(1, palette[0]), agent(3, palette[2]))).color)
+        assertEquals("all taken: in turn", palette[0], app.talaria.ui.agents.AgentForm(null, palette.mapIndexed { i, c -> agent(i, c) }).color)
+    }
+    /** The same through the app: add two, remove the first, add another. */
+    @Test fun anAgentAddedAfterOneWasRemovedLooksLikeNoOther() {
+        form("Local" to local, "Cloud" to other); val palette = app.talaria.ui.theme.T.agentPalette; val third = FakeHermes()
+        try {
+            var gone = false; h.scope.launch { h.graph.store.removeAgent("agent-0"); gone = true }; until { gone && h.graph.agents.value.size == 1 }
+            formShown = false; compose.waitForIdle(); formShown = true; until { hasTag("saveAgent") }; compose.waitForIdle()
+            fill("Third", third.baseUrl, third.apiKey); save(); until { done && h.graph.agents.value.size == 2 }
+            val colours = h.graph.agents.value.map { it.color }; assertEquals("$colours", 2, colours.toSet().size); assertTrue(colours.all { it in palette })
+        } finally { third.close() }
+    }
+    @Test fun editKeepsColourAndUndoSend() { form("Local" to local, edit = "agent-0"); assertTrue(has("COLOUR") && hasTag("undoSendSwitch") && has("Where do I find these?")) }
     @Test fun undoSendIsOneNamedSwitch() {
         form("Local" to local, edit = "agent-0")
         compose.onNodeWithText("Undo send").performClick(); compose.waitForIdle()
