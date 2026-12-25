@@ -285,6 +285,18 @@ class HelperEndTest : AwayPhone() {
         full.set(false); check(); assertEquals(listOf("Helper reported back · Photo backup"), saidTitles())
     }
 
+    /** Found among the summarised rows while the phone was full: it is looked for again, not only after the app was started again. */
+    @Test fun aStepThatCouldntBeKeptIsLookedForAgain() {
+        val full = java.util.concurrent.atomic.AtomicBoolean()
+        away(wrap = { inner -> object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> by inner {
+            override suspend fun updateData(transform: suspend (t: androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) = if (full.get()) throw java.io.IOException("No space left") else inner.updateData(transform)
+        } })
+        chat = home.newSession("Photo backup"); named(); val f = FakeHelpers(home, chat, listOf("Wait for the copy"), at = 1_500.0, rows = false); chat.compacted += f.sent
+        fun look() { val done = h.scope.launch { h.graph.openHelpers.lookBack("agent-0", chat.id, emptyList()) }; until("looked") { done.isCompleted } }
+        full.set(true); look(); assertEquals(emptyList<Any>(), book().open); assertEquals(1, readBack().size)
+        full.set(false); look(); assertEquals(listOf(f.id), book().open.map { it.id }); look(); assertEquals("kept: not again", 2, readBack().size)
+    }
+
     @Test fun nothingIsKeptOrSaidOfADeletedChatOrARemovedAgent() {
         away(); val f = sentOff(); h.graph.cache.markDeleted("agent-0", chat.id); h.graph.openHelpers.drop(key); until("gone") { book().open.isEmpty() }
         f.finishes(f.one, "Copied."); check(); assertEquals(emptyList<String>(), saidTitles())
