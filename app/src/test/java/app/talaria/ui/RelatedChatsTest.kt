@@ -94,7 +94,8 @@ class RelatedChatsTest : UiTest() {
     @Test fun leavingInBetweenStillFindsTheCopy() {
         chat("Web server", "Hello from the web server.")
         show("Web server", "Hello from the web server.")
-        local.forkDropsReply.set(1); local.sessionGetDropsReply.set(5); branch()
+        // Every look for it: one look is tried again on each connection left open, and how many those are differs.
+        local.forkDropsReply.set(1); local.sessionGetDropsReply.set(1_000); branch()
         until { has("may have been made") }
         // The copy was made but isn't on the chat list the owner comes back to (say, past its first page): only the saved id
         // can find it. A copy the list does show is known to be there, and a later /branch makes a new one (Forks.listed);

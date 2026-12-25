@@ -44,12 +44,14 @@ object HelperRows {
     fun early(m: MessageDto) = m.display_kind == KIND && m.text.startsWith(EARLY)
 
     /** The steps a row of the chat ends. By its title; a row written in another way ends those it names. */
-    fun ended(m: MessageDto): Set<String> = if (m.display_kind != KIND || early(m)) emptySet() else m.text.let { t -> TITLE.find(t)?.let { setOf(it.groupValues[1]) } ?: ID.findAll(t).mapTo(HashSet()) { it.value } }
+    fun ended(m: MessageDto): Set<String> = if (m.role == "user" && m.display_kind == null) JOINED.findAll(m.text).mapNotNullTo(HashSet()) { TITLE.find(m.text.substring(it.range.last + 1).trimStart())?.groupValues?.get(1) } // not told apart from the owner's words ([apart])
+        else if (m.display_kind != KIND || early(m)) emptySet() else m.text.let { t -> TITLE.find(t)?.let { setOf(it.groupValues[1]) } ?: ID.findAll(t).mapTo(HashSet()) { it.value } }
     fun ended(rows: List<MessageDto>): Set<String> = rows.flatMap(::apart).flatMapTo(HashSet()) { ended(it) }
 
     /**
      * A chat that Hermes shortens has a report and the owner's next words in one row, as if the owner had written it all (seen on v1.0.0
-     * and v1.0.8): two rows again. The last part keeps the row's id. Where a report's end can't be told, the rest stays with it.
+     * and v1.0.8): two rows again. The last part keeps the row's id. Where a report's end can't be told it stays as Hermes has it, one with what
+     * follows: the owner's words are never hidden in a helper's card.
      */
     fun apart(m: MessageDto): List<MessageDto> {
         val all = if (m.role != "user" || m.display_kind != null) null else (m.content as? JsonPrimitive)?.contentOrNull
@@ -60,14 +62,23 @@ object HelperRows {
             parts += left.substring(0, at.range.first) to null
             val report = left.substring(left.indexOf('[', at.range.first)); val next = JOINED.find(report, 1)?.range?.first ?: report.length
             val body = report.substring(0, next); val task = Transcript.taskLine.findAll(body).lastOrNull()?.range?.last ?: 0
-            val end = LAST_LINE.find(body, task)?.let { body.indexOf("\n\n", it.range.last) }?.takeIf { it >= 0 } ?: body.length
-            parts += report.substring(0, end) to KIND; left = report.substring(end)
+            val last = (if (body.startsWith(EARLY)) EARLY_LAST else LAST_LINE).find(body, task)
+            val end = last?.let { body.indexOf("\n\n", it.range.last) }?.takeIf { it >= 0 } ?: body.length
+            parts += report.substring(0, end) to KIND.takeIf { last != null }; left = report.substring(end)
         }
-        val shown = (parts + (left to null)).map { it.first.trim() to it.second }.filter { it.first.isNotEmpty() }
+        val shown = ArrayList<Pair<String, String?>>()
+        for ((text, kind) in parts + (left to null)) { // words that weren't told apart stay one, as they were
+            if (text.isBlank()) continue
+            if (kind == null && shown.isNotEmpty() && shown.last().second == null) shown += shown.removeAt(shown.lastIndex).first + "\n\n" + text.trim() to null else shown += text.trim() to kind
+        }
         return shown.mapIndexed { i, (text, kind) -> m.copy(id = if (i == shown.lastIndex) m.id else JsonPrimitive("${m.key}-part$i"), content = JsonPrimitive(text), display_kind = kind) }
     }
+    /** The words of [m] begin with a report: the time of the row is the report's. */
+    fun reportFirst(m: MessageDto) = JOINED.matchesAt(m.text, 0)
     private val JOINED = Regex("""(?:^|\n\n)(?=\[ASYNC DELEGATION [A-Z ]*(?:COMPLETE|FAILED) — deleg_)""")
     private val LAST_LINE = Regex("""(?m)^(?:Full live transcript|Live transcript: |The batch did not complete successfully: )""")
+    /** An early failure has nothing with an empty line in it after this one, and not always the line about its log. */
+    private val EARLY_LAST = Regex("""(?m)^(?:Status: .*   Duration: |Live transcript: )""")
 
     /** A helper that ended by itself; whether its work went well is only in its words. Else it gave up or was stopped. [last]: its last message. */
     fun finished(last: MessageDto) = last.finish_reason == "stop" && !last.failedTurn && !last.hidden
