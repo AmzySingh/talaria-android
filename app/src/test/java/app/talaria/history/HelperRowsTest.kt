@@ -116,6 +116,26 @@ class HelperRowsTest {
         val own = row("What does [ASYNC DELEGATION mean?"); assertEquals(listOf(own), HelperRows.apart(own))
     }
 
+    private fun joined(text: String) = app.talaria.api.MessageDto(id = kotlinx.serialization.json.JsonPrimitive(352), role = "user", content = kotlinx.serialization.json.JsonPrimitive(text), timestamp = 1_798_153_391.6)
+    private val whole = "[ASYNC DELEGATION BATCH COMPLETE — deleg_00000005]\nA background fan-out unit.\n\nDispatched: 2026-12-24 23:02:10 (1m ago)\nRole: leaf   Total duration: 60.63s\n\n--- ✓ TASK 1/1: Wait  (status=completed, api_calls=2, 60.51s) ---\nAll copied.\n\nNone failed."
+
+    /** Without its last line nobody can tell where it ends: the owner's words are not put away in the helper's card. */
+    @Test fun aReportWithoutItsEndNeverHidesTheOwnersWords() {
+        val row = joined("Is it done?\n\n$whole\n\nList them again"); val t = Transcript.turns(listOf(row))
+        assertEquals("one, as Hermes has it", listOf("Is it done?\n\n$whole\n\nList them again"), t.map { it.userText }); assertFalse(t[0].machine); assertEquals("352", t[0].key)
+        assertEquals("its step is over all the same", setOf("deleg_00000005"), HelperRows.ended(listOf(row)))
+        val log = "Full live transcript (complete tool/assistant trace): /root/x.log"
+        val two = Transcript.turns(listOf(joined("$whole\n$log\n\n${whole.replace("0005", "0006")}\n\nThanks"))); assertEquals("the first is told apart as before", listOf(true, false), two.map { it.machine }); assertTrue(two[1].userText!!.endsWith("Thanks"))
+    }
+
+    /** One of several failed early: it ends with how it went when there is no log, and with its log when there is. */
+    @Test fun anEarlyFailureWithoutItsLogIsToldApart() {
+        val early = "[ASYNC DELEGATION TASK FAILED — deleg_00000007]\nOne task failed while the others go on.\n\nTask: Check the disks\nStatus: failed   Duration: 3.2s\nError: no model is set."
+        for (e in listOf(early, "$early\nLive transcript: /root/x.log", early.substringBefore("\nError"))) {
+            val row = joined("$e\n\nList them again\n\nand sort them"); assertEquals(e, listOf("List them again\n\nand sort them"), Transcript.turns(listOf(row)).map { it.userText }); assertEquals("the step goes on", emptySet<String>(), HelperRows.ended(listOf(row)))
+        }
+    }
+
     @Test fun whatTheAgentToldItBeforehandIsNotItsTask() {
         assertEquals("Watch the copy", HelperRows.asked("CONTEXT:\nThe drive is full of TASK: notes\n\nTASK:\nWatch the copy")); assertEquals("Watch the copy", HelperRows.asked("Watch the copy"))
         // The list has one line of 60 characters: the task isn't in it, its title has it.

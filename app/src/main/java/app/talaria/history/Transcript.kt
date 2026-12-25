@@ -131,12 +131,13 @@ object Transcript {
                     if (HelperRows.early(m)) continue // #222: the helpers' list says it now, and the full report again
                     val steer = AddedRows.words(m) // #223: without Hermes's marker around it
                     val read = app.talaria.attach.Parts.read(steer ?: JobWords.asked(m.text)) // the owner's own words, without the files' contents and the agent's paths
+                    val ended = HelperRows.ended(m)
                     val machine = m.display_kind == "async_delegation_complete" || m.display_kind == "process_complete"
                     // #159: a row can hold a picture and also name where the agent keeps it: that is one picture.
                     // A result ends the task before it as a new question would, and is nobody's question. #185: a helper's is an agent's reply.
-                    cur = (if (machine) Builder(m.key, m.key, null, 0, m.timestamp).also { it.lost = m.display_kind == HelperRows.KIND && HelperRows.lost(m.text); it.report = HelperRows.ended(m).firstOrNull(); it.result = if (m.display_kind == HelperRows.KIND) ReplyMarkers.clean(helperResult(m.text)) else m.text.trim(); it.startsTask = true; it.machine = true }
+                    cur = (if (machine) Builder(m.key, m.key, null, 0, m.timestamp).also { it.lost = m.display_kind == HelperRows.KIND && HelperRows.lost(m.text); it.report = ended.firstOrNull(); it.result = if (m.display_kind == HelperRows.KIND) ReplyMarkers.clean(helperResult(m.text)) else m.text.trim(); it.startsTask = true; it.machine = true }
                         else Builder(m.key, m.key, read.text, maxOf(m.imageCount, read.pictures), m.timestamp, read.files).also { it.startsTask = m.display_kind == "internal_notification"; if (!(it.startsTask && hermesOwn(m.text))) it.sent = m.timestamp; it.added = steer != null; it.fromHermes = steer == null && byHermes(m, read.text) })
-                    if (machine) done += HelperRows.ended(m)
+                    done += ended
                 }
                 "assistant" -> {
                     val b = cur ?: Builder("a-${m.key}", null, null, 0, m.timestamp).also { cur = it }
