@@ -117,8 +117,11 @@ internal fun ColoursRow(look: Look, onOpen: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(look.mode.name, color = T.text, fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Text(when (look.mode) { Look.Mode.System -> "${look.dark.name} or ${look.light.name}"; Look.Mode.Dark -> look.dark.name; Look.Mode.Light -> look.light.name }, color = T.text3, fontFamily = Inter, fontSize = 13.sp)
+            if (look.mode == Look.Mode.System) Text("Follows your phone: ${look.dark.name} when dark, ${look.light.name} when light", color = T.text, fontFamily = Inter, fontSize = 15.sp, lineHeight = 21.sp)
+            else {
+                Text(look.mode.name, color = T.text, fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(if (look.mode == Look.Mode.Dark) look.dark.name else look.light.name, color = T.text3, fontFamily = Inter, fontSize = 13.sp)
+            }
         }
         Text("Change", color = T.text2, fontFamily = Inter, fontSize = 14.sp)
     }

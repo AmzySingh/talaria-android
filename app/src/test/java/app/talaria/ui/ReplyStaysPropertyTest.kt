@@ -31,9 +31,52 @@ class ReplyStaysPropertyTest {
     private val timing = Timing(answerGapsMs = listOf(40, 80, 160), endedGapsMs = listOf(40), reconnectBackoffMs = listOf(20, 40, 80))
 
     @Test fun whatWasReadIsNeverTakenAway() {
-        val bad = (0 until 40).mapNotNull { seed -> FakeHermes().use { Scene(it, Random(seed.toLong())).play()?.let { why -> "seed $seed: $why" } } }
+        val bad = (0 until 40).mapNotNull { seed -> FakeHermes().use { it.atOnce = true; Scene(it, Random(seed.toLong())).play()?.let { why -> "seed $seed: $why" } } }
         assertEquals(bad.joinToString("\n"), 0, bad.size)
     }
+
+    /** A notice opened the chat again, and the screen under it is the first to read that the agent has the reply now: the one on top still shows it. */
+    @Test fun whatTheScreenUnderneathReadsTakesNothingFromTheOneOnTop() = FakeHermes().use { local -> Scene(local, Random(1)).run {
+        until("first load") { !screen.model.refreshing && !screen.model.loadingFirst }
+        val reply = "Reply number 1 is this one."; val key = app.talaria.data.chatKey("agent-0", s.id); asked += "question 1"; replies["question 1"] = AnswerCheck.plain(reply)
+        local.finalRowDelayMs = -1; screen.model.resend("question 1"); until("the task") { local.runs.isNotEmpty() && h.graph.runs.trackers.value.any { it.state.value.runId != null } }
+        local.latestRun().let { it.delta(reply); it.finish(output = reply) }; until("kept") { h.graph.keptReplies.of(key).isNotEmpty() && h.graph.runs.trackers.value.isEmpty() && !screen.model.refreshing }
+        val under = screen; val held = java.util.concurrent.CountDownLatch(1); local.messagesHeld.set(held); screen = Screen(); until("its rows are on their way") { local.messagesHeld.get() == null }
+        with(local) { s.addMessage(msg("assistant", reply)) }; under.model.refreshLatest(); until("read underneath") { !under.model.refreshing && under.model.history.any { it.role == "assistant" } }; spin(100)
+        assertEquals(null, failure)
+        held.countDown(); until("read on top") { !screen.model.refreshing && screen.model.history.any { it.role == "assistant" } }; spin(100)
+        assertEquals(null, failure); assertEquals("there once", 1, seen.getValue("question 1").let { AnswerCheck.plain(it).split(AnswerCheck.plain(reply)).size - 1 }); assertEquals("nothing is kept any more", 0, h.graph.keptReplies.of(key).size)
+        under.job.cancel(); screen.job.cancel(); h.scope.cancel()
+    } }
+
+    /** The same, but the screen underneath hasn't taken in the task's end yet: the rows it reads first have the reply. */
+    @Test fun norDoesTheTasksEndTakenInUnderneath() = FakeHermes().use { local -> Scene(local, Random(1)).run {
+        until("first load") { !screen.model.refreshing && !screen.model.loadingFirst }
+        val reply = "Reply number 1 is this one."; val key = app.talaria.data.chatKey("agent-0", s.id); asked += "question 1"; replies["question 1"] = AnswerCheck.plain(reply)
+        local.finalRowDelayMs = -1; screen.model.resend("question 1"); until("the task") { local.runs.isNotEmpty() && h.graph.runs.trackers.value.any { it.state.value.runId != null } }
+        val under = screen; val held = java.util.concurrent.CountDownLatch(1); local.messagesHeld.set(held); under.model.refreshLatest(); until("its rows are on their way") { local.messagesHeld.get() == null }
+        screen = Screen(); until("read on top") { !screen.model.refreshing && !screen.model.loadingFirst }
+        local.latestRun().let { it.delta(reply); it.finish(output = reply) }
+        until("kept on top") { h.graph.keptReplies.of(key).isNotEmpty() && screen.model.liveRuns(h.graph.runs.trackers.value).isEmpty() && !screen.model.refreshing }; spin(100); assertEquals(null, failure)
+        with(local) { s.addMessage(msg("assistant", reply)) }; held.countDown(); until("read underneath") { !under.model.refreshing && under.model.history.any { it.role == "assistant" } && under.model.liveRuns(h.graph.runs.trackers.value).isEmpty() }; spin(200)
+        assertEquals(null, failure)
+        screen.model.refreshLatest(); until("nothing is kept any more") { h.graph.keptReplies.of(key).isEmpty() }; spin(50); assertEquals(null, failure)
+        under.job.cancel(); screen.job.cancel(); h.scope.cancel()
+    } }
+
+    /** What waited only for the screen underneath goes as that closes: not at the next read, when Hermes may have shortened the chat and nothing says any more that the agent has it. */
+    @Test fun whatWaitedForAScreenGoesAsItCloses() = FakeHermes().use { local -> Scene(local, Random(1)).run {
+        until("first load") { !screen.model.refreshing && !screen.model.loadingFirst }
+        val reply = "Reply number 1 is this one."; val key = app.talaria.data.chatKey("agent-0", s.id); asked += "question 1"
+        local.finalRowDelayMs = -1; screen.model.resend("question 1"); until("the task") { local.runs.isNotEmpty() && h.graph.runs.trackers.value.any { it.state.value.runId != null } }
+        local.latestRun().let { it.delta(reply); it.finish(output = reply) }; until("kept") { h.graph.keptReplies.of(key).isNotEmpty() && h.graph.runs.trackers.value.isEmpty() && !screen.model.refreshing }
+        val under = screen; with(local) { s.addMessage(msg("assistant", reply)) }; screen = Screen(); until("read on top") { !screen.model.refreshing && screen.model.history.any { it.role == "assistant" } }; spin(100)
+        assertEquals("it waits", 1, h.graph.keptReplies.of(key).size)
+        under.model.close(); under.job.cancel(); until("gone") { h.graph.keptReplies.of(key).isEmpty() }; spin(50); assertEquals(null, failure)
+        with(local) { s.addMessage(msg("user", "question 2")); s.addMessage(msg("assistant", "Two.")) }; local.compact(s, 2); screen.model.close(); screen.job.cancel(); asked.clear(); seen.clear() /* question 1 is summarised now: it may go */; screen = Screen(); until("opened anew") { !screen.model.refreshing && screen.model.history.singleOrNull { it.role == "user" }?.text == "question 2" }
+        spin(50); assertEquals(null, failure); assertEquals("nothing of before stands there by itself", listOf("question 2"), screen.model.shownTurns(emptyList()).map { it.userText })
+        screen.job.cancel(); h.scope.cancel()
+    } }
 
     private inner class Scene(val local: FakeHermes, val r: Random) {
         val s = local.newSession("Web server")

@@ -14,8 +14,8 @@ import app.talaria.ui.common.trackedTasks
 data class HomeFace(val private: Boolean = true, val needYou: Int = 0, val working: Int = 0, val toRead: Int = 0, val toCheck: Int = 0) {
     /** What waits for a look: a question or an approval, a task nobody knows the state of ([toCheck]), and chats with news. */
     val toReview: Int get() = if (private) 0 else needYou + toCheck + toRead
-    /** The wings are open while something waits for a look, folded when there's nothing new. */
-    val wingsOpen: Boolean get() = toReview > 0
+    /** The wing is open while something waits for a look or an agent works, folded when there's nothing new (VIS-14: the same beside "Chats"). */
+    val wingsOpen: Boolean get() = !private && toReview + working > 0
     /** It says that something waits or works: a tap goes there ([homeTarget]). */
     val announces: Boolean get() = !private && toReview + working > 0
 

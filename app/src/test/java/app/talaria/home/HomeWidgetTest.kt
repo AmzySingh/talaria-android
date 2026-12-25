@@ -95,7 +95,7 @@ class HomeWidgetTest {
 
     @Test fun nothingNewFoldsTheWings() {
         val working = show(HomeWidget.views(ctx, HomeFace(private = false, working = 2), HomeWidget.Size.Medium))
-        assertEquals("one line, not twice (review r1)", listOf("2 working"), texts(working)); assertFalse(working.shown(R.id.widgetWingsOpen))
+        assertEquals("one line, not twice (review r1)", listOf("2 working"), texts(working)); assertTrue("an agent at work opens it too (VIS-14)", working.shown(R.id.widgetWingsOpen))
         assertEquals(HomeSurfaces.ACTION_HOME_TASKS, opened(HomeFace(private = false, working = 2)).action)
         val quiet = show(HomeWidget.views(ctx, HomeFace(private = false), HomeWidget.Size.Medium))
         assertEquals(listOf("Nothing new"), texts(quiet)); assertTrue(quiet.shown(R.id.widgetWingsFolded))

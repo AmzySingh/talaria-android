@@ -26,13 +26,25 @@ class RawFile(val name: String, val bytes: ByteArray)
 object Reader {
     /** Once, with the permission that came with it. Only `content:` and never our own files: another app could name them. */
     fun raw(ctx: Context, uri: Uri, beat: () -> Unit = {}): RawFile {
-        if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.orEmpty().substringAfter('@').startsWith(ctx.packageName)) throw Refused("That can't be read.")
-        val name = runCatching {
-            ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-        }.getOrNull()
+        notOurs(ctx, uri)
+        val name = nameOf(ctx, uri)
         val bytes = try { ctx.contentResolver.openInputStream(uri)?.use { s -> readAll(s, beat = beat) } } catch (e: Refused) { throw e } catch (e: Exception) { null }
             catch (_: OutOfMemoryError) { throw Refused("That's too big for this phone to read.") }
         return RawFile(cleanName(name), bytes ?: throw Refused("That couldn't be read."))
+    }
+
+    private fun notOurs(ctx: Context, uri: Uri) { if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.orEmpty().substringAfter('@').startsWith(ctx.packageName)) throw Refused("That can't be read.") }
+    private fun nameOf(ctx: Context, uri: Uri): String? = runCatching {
+        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }.getOrNull()
+
+    /** 0.0.2 (OUT-13): what the other app calls a file (null: it doesn't say), and whether it starts as a picture does. Only that start is read. */
+    class Look(val name: String?, val picture: Boolean)
+    fun look(ctx: Context, uri: Uri): Look {
+        notOurs(ctx, uri)
+        val start = ByteArray(32)
+        val n = try { ctx.contentResolver.openInputStream(uri)?.use { s -> var at = 0; while (at < start.size) { val r = s.read(start, at, start.size - at); if (r < 0) break; at += r }; at } } catch (_: Exception) { null } ?: 0
+        return Look(nameOf(ctx, uri)?.takeIf { it.isNotBlank() }?.let(::cleanName), type(start.copyOf(n)) == Type.Picture)
     }
 
     /**
@@ -145,19 +157,20 @@ object Reader {
     }
 
     /** Upright, at most [Limits.EDGE] on the long side, a new JPEG without anything the original carried (place, camera, time). */
-    fun picture(f: RawFile): ByteArray {
-        val bmp = try {
+    fun picture(f: RawFile): ByteArray = jpeg(small(f, Limits.EDGE))
+
+    /** It drawn at most [edge] long, never larger than it is. */
+    fun small(f: RawFile, edge: Int): Bitmap =
+        try {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(f.bytes))) { d, info, _ ->
                 val (w, h) = info.size.width to info.size.height
                 if (w <= 0 || h <= 0 || w.toLong() * h > Limits.PIXELS) throw Refused("“${f.name}” has too many pixels.")
-                val scale = minOf(1f, Limits.EDGE.toFloat() / maxOf(w, h))
+                val scale = minOf(1f, edge.toFloat() / maxOf(w, h))
                 d.setTargetSize(maxOf(1, (w * scale).toInt()), maxOf(1, (h * scale).toInt()))
                 d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 d.isMutableRequired = false
             }
         } catch (e: Exception) { throw refused(e) ?: Refused("“${f.name}” isn't a picture this phone can read.") } catch (e: OutOfMemoryError) { throw Refused("“${f.name}” is too big for this phone.") }
-        return jpeg(bmp)
-    }
 
     private fun refused(e: Throwable): Refused? = generateSequence(e) { it.cause }.take(6).filterIsInstance<Refused>().firstOrNull()
 

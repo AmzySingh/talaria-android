@@ -41,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.input.key.key
@@ -368,28 +367,14 @@ fun ChatScreen(
                 if (!bare) Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconTap(onClick = onBack, label = backLabel) { StrokeIcon(Ico.back, T.text, 22.dp) }
                     if (onToggleList != null) IconTap(onClick = onToggleList, label = if (listHidden) "Show chats" else "Hide chats", modifier = Modifier.testTag("toggleList")) { StrokeIcon(Ico.panel, if (listHidden) T.text3 else T.text, 20.dp) }
-                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) { val width = minOf(maxWidth, 400.dp); Row(
-                        Modifier.heightIn(min = 44.dp).widthIn(max = width).background(T.surface, T.chip).border(1.dp, T.line, T.chip)
-                            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Change agent or model") { overlay = ChatOverlay.Picker }.padding(horizontal = 8.dp).testTag("picker"),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (agent != null && mark != null) app.talaria.ui.common.Signature(mark, T.agent(agent.color), 11.dp) else app.talaria.ui.common.Dot(T.grey, 8.dp) // its agent is gone
-                        // #191: the model that answers, and the effort if one is chosen; the picker's own reading of the agent's list. Fast only if it would go along.
-                        AgentAndModel(agent?.name ?: "Agent", if (model.choiceKnown) ModelCatalog.selected(modelOptions[model.agentId], model.choice.model, model.choice.provider).model else null,
-                            unknown = if (model.choiceKnown) "Agent's own model" else "This chat's model", unknownShort = if (model.choiceKnown) "Own model" else "Its model", model.choice.effort.takeIf { model.choiceKnown }, fast = model.choiceKnown && model.sendChoice().fast, room = width - 51.dp) // less the sides (16), the mark (11), the arrow (16) and what is between (8)
-                        StrokeIcon(Ico.chevronDown, T.text3, 16.dp)
-                    } }
+                    // #191: the model that answers, and the effort if one is chosen; the picker's own reading of the agent's list. Fast only if it would go along.
+                    ChatNameAndAgent(model.session?.title, agent?.name ?: "Agent", mark?.takeIf { agent != null }, agent?.let { T.agent(it.color) } ?: T.grey,
+                        if (model.choiceKnown) ModelCatalog.selected(modelOptions[model.agentId], model.choice.model, model.choice.provider).model else null,
+                        unknown = if (model.choiceKnown) "Agent's own model" else "This chat's model", unknownShort = if (model.choiceKnown) "Own model" else "Its model", model.choice.effort.takeIf { model.choiceKnown }, fast = model.choiceKnown && model.sendChoice().fast,
+                        modifier = Modifier.weight(1f)) { overlay = ChatOverlay.Picker }
                     IconTap(onClick = { boardsOpen = true }, label = "Saved answers") { StrokeIcon(Ico.playbook, T.text3, 18.dp) }
                     IconTap(onClick = { overlay = ChatOverlay.Menu }, label = "Chat options", enabled = model.sessionId != null) { StrokeIcon(Ico.dots, T.text, 20.dp) }
                 }
-                // #56: which chat this is, under the agent and model. Not when the screen has little room for text this large
-                // (a question's buttons need it more).
-                val room = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp / androidx.compose.ui.platform.LocalDensity.current.fontScale
-                if (room >= TITLE_ROOM_DP) model.session?.title?.takeIf { it.isNotBlank() }?.let { title ->
-                    Text(title, color = T.text2, fontFamily = Inter, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(start = 56.dp, end = 56.dp, bottom = 4.dp).testTag("chatTitle").semantics { heading() })
-                }
-
                 // 1.10.0: the chat this one was opened over, one tap away (Back goes there too).
                 if (returnTo != null && !bare) Text(returnTo, color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 44.dp).clip(T.small).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onReturn)

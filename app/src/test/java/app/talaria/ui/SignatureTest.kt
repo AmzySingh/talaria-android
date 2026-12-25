@@ -121,6 +121,23 @@ class SignatureTest {
         assertEquals(listOf(homelab), marksIn("picker"))
     }
 
+    /** 0.0.2 (EYES-11): and wherever else an agent is named: no plain dots. */
+    @Test fun theSameMarkShowsInTheShareSheetTheAgentsProjectsAndJobs() {
+        local.newSession("Packages"); cloud.newSession("Weather")
+        h = UiHarness("Local" to local, "Cloud" to cloud, timing = timing); val nav = Navigator(Screen.List)
+        compose.setContent { TalariaTheme { TalariaRoot(h.graph, nav) } }
+        until { has("Packages") && has("Weather") }; idle()
+        val first = listOf("mark-" + Signatures.of(h.graph.agents.value).getValue("agent-0").name); val second = listOf("mark-" + Signatures.of(h.graph.agents.value).getValue("agent-1").name)
+        fun both(tag: (String) -> String) { until { hasTag(tag("agent-0")) && hasTag(tag("agent-1")) }; idle(); assertEquals(first, marksIn(tag("agent-0"))); assertEquals(second, marksIn(tag("agent-1"))) }
+        fun to(s: Screen) { compose.runOnUiThread { nav.push(s) }; idle() }
+        compose.runOnUiThread { h.graph.shared.value = app.talaria.SharedText("A link") }; both { "share-$it" }
+        compose.onNodeWithTag("shareMore").performClick(); both { "shareFilter-$it" }
+        compose.runOnUiThread { h.graph.shared.value = null }; idle()
+        to(Screen.Agents); both { "agentRow-$it" }
+        to(Screen.Projects); until { has("New project") }; compose.onNodeWithText("New project").performClick(); both { "projectAgent-$it" }
+        compose.runOnUiThread { h.graph.jobForms.new(null, listOf("agent-0", "agent-1")) }; to(Screen.Jobs()); both { "formAgent-$it" }
+    }
+
     @Test fun screenReadersSkipTheMarkTheNameIsReadInstead() {
         val s = local.newSession("Packages")
         h = UiHarness("Homelab" to local, "GPU" to cloud, timing = timing)

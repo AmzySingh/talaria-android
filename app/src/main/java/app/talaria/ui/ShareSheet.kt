@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,13 +39,17 @@ import androidx.compose.ui.unit.sp
 import app.talaria.AppGraph
 import app.talaria.data.Drafts
 import app.talaria.ui.common.ConfirmDialog
-import app.talaria.ui.common.Dot
 import app.talaria.ui.common.LocalLocked
 import app.talaria.ui.common.LocalToaster
 import app.talaria.ui.common.Sheet
+import app.talaria.ui.common.Signature
+import app.talaria.ui.common.Signatures
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Where shared text goes: a new chat with an agent, or one of the [recent] chats (#55; from what the list holds, nothing asked).
@@ -56,19 +62,34 @@ fun ShareSheet(graph: AppGraph, recent: List<app.talaria.ui.list.ChatRow>, onOpe
     var choosing by rememberSaveable(shared) { mutableStateOf(false) }
     val words = rememberSaveable(shared) { mutableStateOf("") }
     val only = rememberSaveable(shared) { mutableStateOf<String?>(null) }
+    // 0.0.2 (OUT-13): what the files are: the first one's name and a small picture of it, and whether Saved can take them all (null: not known yet).
+    var first by remember(shared) { mutableStateOf<app.talaria.attach.Reader.Look?>(null) }
+    var small by remember(shared) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var pictures by remember(shared) { mutableStateOf<Boolean?>(null) }
     if (LocalLocked.current || shared == null) return
+    // Only here, once the app is unlocked and the sheet is there.
+    LaunchedEffect(shared) {
+        val uris = shared.files.map { android.net.Uri.parse(it) }.ifEmpty { return@LaunchedEffect }
+        if (pictures == null) {
+            first = graph.importer.look(uris[0])
+            pictures = first?.picture == true && uris.size <= app.talaria.data.Collected.MAX_PHOTOS && uris.drop(1).all { graph.importer.look(it)?.picture == true }
+        }
+        if (first?.picture == true && small == null) small = graph.importer.thumbnail(uris[0])?.asImageBitmap()
+    }
     val agents by graph.agents.collectAsState()
+    val marks = remember(agents) { Signatures.of(agents) }
     val toaster = LocalToaster.current
     var addTo by remember(shared) { mutableStateOf<String?>(null) }
     // The chats offered stay as they were when this share arrived: a list refreshing meanwhile doesn't move them under a tap.
     // Shared as the app starts, the lists aren't there yet: each agent's are taken when its list first has some.
     val offered = remember(shared) { FirstOfEach(RECENT_SHARE) }.take(recent)
     val every = remember(shared) { FirstOfEach(Int.MAX_VALUE) }.take(loaded)
-    fun done() { graph.shared.compareAndSet(shared, null) } // never a newer one
+    fun done() { graph.importer.dontSave(shared); graph.shared.compareAndSet(shared, null) } // never a newer one
     // 1.11.1 (#118): shared text (a link) can be saved for later instead: that needs no agent (review r1).
-    val keepable = shared.collected == null && shared.files.isEmpty() && shared.text.isNotEmpty()
-    var keeping by remember(shared) { mutableStateOf(false) }
-    if (shared.isEmpty || (agents.isEmpty() && !keepable)) {
+    // 0.0.2 (OUT-13): and so can pictures, when there is nothing else.
+    val keepable = shared.collected == null && (if (shared.files.isEmpty()) shared.text.isNotEmpty() else pictures == true)
+    val looking = shared.files.isNotEmpty() && pictures == null
+    if (shared.isEmpty || (agents.isEmpty() && !keepable && !looking)) {
         LaunchedEffect(shared) { done(); toaster.show(if (agents.isEmpty()) "Add an agent first, then share again." else "Only text, pictures and documents can be shared.") }
         return
     }
@@ -103,11 +124,11 @@ fun ShareSheet(graph: AppGraph, recent: List<app.talaria.ui.list.ChatRow>, onOpe
         androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState()).testTag("shareSheet"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(if (shared.collected != null) "Use in" else "Share with", color = T.text, fontFamily = Inter, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 4.dp))
             shared.collected?.size?.takeIf { it > 0 }?.let { n -> Text(if (n == 1) "1 photo" else "$n photos", color = T.text2, fontFamily = Inter, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp)) }
-            if (shared.files.isNotEmpty()) Text(if (shared.files.size == 1) "1 file" else "${shared.files.size} files", color = T.text2, fontFamily = Inter, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp))
+            if (shared.files.isNotEmpty()) SharedFiles(shared.files.size, first?.name, small)
             if (shared.text.isNotEmpty()) Text(shared.text, color = T.text2, fontFamily = Inter, fontSize = 14.sp, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
             if (shared.cut) Text("It was too long: only the first 20,000 characters are kept.", color = T.gold, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
             if (shared.defused) Text("It had commands for the agent in it, like @file:. They are switched off.", color = T.gold, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
-            if (agents.isEmpty()) Text("Add an agent to send it to a chat. You can keep it for later now.", color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
+            if (agents.isEmpty() && keepable) Text("Add an agent to send it to a chat. You can keep it for later now.", color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
             if (offered.isNotEmpty()) Text("New chat", color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp))
             agents.forEach { a ->
                 Row(
@@ -115,7 +136,7 @@ fun ShareSheet(graph: AppGraph, recent: List<app.talaria.ui.list.ChatRow>, onOpe
                         .padding(horizontal = 14.dp, vertical = 8.dp).testTag("share-${a.id}"),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Dot(T.agent(a.color), 9.dp)
+                    Signature(marks[a.id], T.agent(a.color), 12.dp)
                     Text(a.name, color = T.text, fontFamily = Inter, fontSize = 15.5.sp)
                 }
             }
@@ -127,7 +148,7 @@ fun ShareSheet(graph: AppGraph, recent: List<app.talaria.ui.list.ChatRow>, onOpe
                             .padding(horizontal = 14.dp, vertical = 8.dp).testTag("share-chat-${r.agent.id}-${r.session.id}"),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Dot(T.agent(r.agent.color), 9.dp)
+                        Signature(marks[r.agent.id], T.agent(r.agent.color), 12.dp)
                         Text(title(r), color = T.text, fontFamily = Inter, fontSize = 15.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         if (agents.size > 1) Text(r.agent.name, color = T.text3, fontFamily = Inter, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 110.dp))
                     }
@@ -138,19 +159,37 @@ fun ShareSheet(graph: AppGraph, recent: List<app.talaria.ui.list.ChatRow>, onOpe
                     .wrapContentHeight().padding(horizontal = 14.dp).testTag("shareMore"))
             // 1.11.1 (#118): or not now: shared text (a link) is saved for later, with no chat chosen. The share
             // stays until it is kept (review r1): refused (no room for notes) or not saved, the owner can still pick a chat or try again.
-            if (keepable) Text("Save for later", color = T.gold, fontFamily = Inter, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+            // 0.0.2 (OUT-13): shared pictures too, as the camera's are kept: made small, without what the camera wrote in them, all or none.
+            val keeping = graph.importer.saving != null
+            if (keepable) Text(if (keeping) "Saving…" else "Save for later", color = T.gold, fontFamily = Inter, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(T.small).clickable(role = Role.Button, enabled = !keeping) {
-                    keeping = true
-                    graph.scope.launch {
-                        try { graph.collected.addLink(shared.text); done(); toaster.show("Saved for 7 days.") }
-                        catch (e: IllegalArgumentException) { toaster.show(e.message ?: "That couldn't be kept.") } catch (e: java.io.IOException) { toaster.show(e.message ?: "That couldn't be kept.") }
-                        finally { keeping = false }
+                    graph.importer.save(shared) {
+                        try {
+                            val made = graph.importer.pictures(shared.files.map { android.net.Uri.parse(it) })
+                            kotlin.coroutines.coroutineContext.ensureActive()
+                            // From here on it is kept, and said, also if the share is dismissed at this very moment.
+                            withContext(NonCancellable) {
+                                if (made.isEmpty()) graph.collected.addLink(shared.text) else graph.collected.addPhotos(made)
+                                graph.shared.compareAndSet(shared, null); toaster.show("Saved for 7 days.")
+                            }
+                        }
+                        // Over the sheet, which a toast would be behind.
+                        catch (e: app.talaria.attach.Refused) { toaster.explain(e.words) } catch (e: IllegalArgumentException) { toaster.explain(e.message ?: "That couldn't be kept.") } catch (e: java.io.IOException) { toaster.explain(e.message ?: "That couldn't be kept.") }
                     }
                 }.wrapContentHeight().padding(horizontal = 14.dp).testTag("shareKeep"))
             if (agents.isNotEmpty()) Text("It goes in that chat's box. You send it.", color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
         }
     }
 }
+
+/** What the files are: the first by its name, with a small picture of it if it is one, and how many more. Until that is known, or if the other app doesn't say: how many. */
+@Composable
+private fun SharedFiles(count: Int, name: String?, small: androidx.compose.ui.graphics.ImageBitmap?) =
+    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (small != null) androidx.compose.foundation.Image(small, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.size(56.dp).clip(T.small).testTag("sharePicture"))
+        Text(if (name == null) (if (count == 1) "1 file" else "$count files") else if (count == 1) name else "$name and ${count - 1} more",
+            color = T.text2, fontFamily = Inter, fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false).testTag("shareFiles"))
+    }
 
 /**
  * #110: any chat the list holds (nothing more is fetched for it): pinned first, then the last touched; narrowed to one agent
@@ -161,6 +200,7 @@ private fun ChatChooser(
     chats: List<app.talaria.ui.list.ChatRow>, agents: List<app.talaria.data.AgentConfig>, search: androidx.compose.runtime.MutableState<String>,
     narrowed: androidx.compose.runtime.MutableState<String?>, onBack: () -> Unit, onPick: (app.talaria.ui.list.ChatRow) -> Unit,
 ) {
+    val marks = remember(agents) { Signatures.of(agents) }
     var words by search
     // An agent removed meanwhile narrows nothing: its choice is gone, so nothing could undo it.
     val only = narrowed.value?.takeIf { id -> agents.any { it.id == id } }
@@ -180,7 +220,7 @@ private fun ChatChooser(
         }
         if (agents.size > 1) app.talaria.ui.common.ButtonRow(Modifier.selectableGroup(), 8.dp) {
             app.talaria.ui.common.SelectChip("All", only == null, { narrowed.value = null }, height = 48.dp, modifier = Modifier.testTag("shareFilter-all"))
-            agents.forEach { a -> app.talaria.ui.common.SelectChip(a.name, only == a.id, { narrowed.value = a.id }, height = 48.dp, dot = T.agent(a.color), modifier = Modifier.testTag("shareFilter-${a.id}")) }
+            agents.forEach { a -> app.talaria.ui.common.SelectChip(a.name, only == a.id, { narrowed.value = a.id }, height = 48.dp, leading = { Signature(marks[a.id], T.agent(a.color), 11.dp) }, modifier = Modifier.testTag("shareFilter-${a.id}")) }
         }
         if (shown.isEmpty()) Text("No chat matches.", color = T.text3, fontFamily = Inter, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
         shown.forEach { r ->
@@ -189,7 +229,7 @@ private fun ChatChooser(
                     .padding(horizontal = 14.dp, vertical = 8.dp).testTag("share-pick-${r.agent.id}-${r.session.id}"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Dot(T.agent(r.agent.color), 9.dp)
+                Signature(marks[r.agent.id], T.agent(r.agent.color), 12.dp)
                 Text(title(r), color = T.text, fontFamily = Inter, fontSize = 15.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (r.session.pinned) Text("Pinned", color = T.text3, fontFamily = Inter, fontSize = 13.sp)
                 if (agents.size > 1) Text(r.agent.name, color = T.text3, fontFamily = Inter, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 110.dp))

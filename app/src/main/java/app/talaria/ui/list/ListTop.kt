@@ -81,12 +81,12 @@ internal class MenuEntry(val words: String, val icon: ImageVector, val go: () ->
  * always keeps its words; where even that doesn't fit (large text), Scheduled and the icons go on a line of their own.
  */
 @Composable
-internal fun TopLine(scheduled: Boolean, failedJobs: Int, menu: List<MenuEntry>, onScheduled: () -> Unit, onSearch: () -> Unit) {
+internal fun TopLine(scheduled: Boolean, failedJobs: Int, menu: List<MenuEntry>, /** Something waits for the owner, or an agent works: the wing is open. */ going: Boolean, onScheduled: () -> Unit, onSearch: () -> Unit) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     fun wide(text: String, style: TextStyle): Dp = with(density) { measurer.measure(text, style, maxLines = 1, softWrap = false).size.width.toDp() } + 1.dp
     val words = if (failedJobs > 0) "$failedJobs failed" else "Scheduled"
-    val title = wide("☤", TextStyle(fontSize = 22.sp)) + 6.dp + wide("Chats", titleStyle)
+    val title = MARK + MARK_GAP + wide("Chats", titleStyle)
     val roomy = maxOf(48.dp, wide(words, pillStyle) + PILL_PAD * 2 + PILL_ICON + 6.dp)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp)) {
         val all = maxWidth
@@ -98,9 +98,9 @@ internal fun TopLine(scheduled: Boolean, failedJobs: Int, menu: List<MenuEntry>,
             IconTap(onClick = onSearch, label = "Search chats", modifier = Modifier.testTag("openSearch")) { StrokeIcon(Ico.search, T.text2, 20.dp) }
             ListMenu(menu)
         }
-        if (oneLine) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Title(); Spacer(Modifier.weight(1f)); pill(left); icons() }
+        if (oneLine) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Title(going); Spacer(Modifier.weight(1f)); pill(left); icons() }
         else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Title()
+            Title(going)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { pill(all - 96.dp); Spacer(Modifier.weight(1f)); icons() }
         }
     }
@@ -108,11 +108,13 @@ internal fun TopLine(scheduled: Boolean, failedJobs: Int, menu: List<MenuEntry>,
 
 private val PILL_PAD = 14.dp
 private val PILL_ICON = 17.dp
+private val MARK = 26.dp
+private val MARK_GAP = 8.dp
 
 @Composable
-private fun Title() = Row(verticalAlignment = Alignment.CenterVertically) {
-    Text("☤", color = T.gold, fontSize = 22.sp, modifier = Modifier.semantics { contentDescription = "" })
-    Spacer(Modifier.width(6.dp))
+private fun Title(going: Boolean) = Row(verticalAlignment = Alignment.CenterVertically) {
+    app.talaria.ui.chat.Wings(MARK, folded = !going, quiet = true) // never moves here (VIS-14)
+    Spacer(Modifier.width(MARK_GAP))
     Text("Chats", modifier = Modifier.semantics { heading() }, maxLines = 1, softWrap = false, style = titleStyle, color = T.text)
 }
 

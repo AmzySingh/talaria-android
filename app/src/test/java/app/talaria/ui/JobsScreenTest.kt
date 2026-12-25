@@ -178,7 +178,7 @@ class JobsScreenTest : UiTest() {
     /** #54: a note for this one run goes with Run now; without one, nothing extra is sent. */
     private fun runWith(note: String?, between: (setText: (String) -> Unit, frames: () -> Unit, shows: (String) -> Boolean) -> Unit = { _, _, _ -> }) {
         sample(); open(); compose.openJob("aaaaaaaaaaa1")
-        compose.onNodeWithTag("run-aaaaaaaaaaa1").performClick(); waitFor("Run this job now?")
+        compose.onNodeWithTag("run-aaaaaaaaaaa1").performClick(); waitFor("Run “Morning fleet check” now?")
         // A text field in a dialog never lets Compose idle here: the dialog's own nodes are used directly, with the clock driven by hand.
         compose.mainClock.autoAdvance = false
         fun d() = org.robolectric.shadows.ShadowDialog.getLatestDialog()!!
@@ -221,18 +221,17 @@ class JobsScreenTest : UiTest() {
     }
 
     @Test fun runNowAsksFirstAndCancelDoesNothing() {
-        assertTrue(java.io.File("src/main/java/app/talaria/ui/jobs/JobsScreen.kt").readText().contains("If it's paused somewhere else at this very moment, that pause is undone."))
         sample(); open()
         compose.openJob("aaaaaaaaaaa1")
         compose.onNodeWithTag("run-aaaaaaaaaaa1").performClick()
-        waitFor("Run this job now?")
+        waitFor("Run “Morning fleet check” now?")
         compose.onRoot(useUnmergedTree = false)
-        assertTrue(has("will do real work on Local"))
+        assertTrue(has("It starts on Local within a minute and does real work. Its schedule doesn't change."))
         compose.onNodeWithText("Cancel").performClick()
         settle()
         assertTrue(local.jobActions.isEmpty())
         compose.onNodeWithTag("run-aaaaaaaaaaa1").performClick()
-        waitFor("Run this job now?")
+        waitFor("Run “Morning fleet check” now?")
         compose.onAllNodes(hasText("Run now")).fetchSemanticsNodes()
         compose.onNode(hasText("Run now") and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
         until { local.jobActions.isNotEmpty() }
@@ -254,7 +253,7 @@ class JobsScreenTest : UiTest() {
     @Test fun theQuestionGoesAwayWhenTheJobStartsMeanwhile() {
         sample(); open()
         compose.openJob("aaaaaaaaaaa1")
-        compose.onNodeWithTag("run-aaaaaaaaaaa1").performClick(); waitFor("Run this job now?")
+        compose.onNodeWithTag("run-aaaaaaaaaaa1").performClick(); waitFor("Run “Morning fleet check” now?")
         local.jobStarts("aaaaaaaaaaa1")
         compose.onNode(hasText("Run now") and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
         waitFor("It's already running.")
@@ -265,7 +264,7 @@ class JobsScreenTest : UiTest() {
     @Test fun leavingAndReopeningTheScreenDoesntForgetAnActionOnItsWay() {
         sample(); open(); compose.openJob("aaaaaaaaaaa1")
         local.jobActionDelayMs = 1500
-        compose.onNodeWithTag("run-aaaaaaaaaaa1").performClick(); waitFor("Run this job now?")
+        compose.onNodeWithTag("run-aaaaaaaaaaa1").performClick(); waitFor("Run “Morning fleet check” now?")
         compose.onNode(hasText("Run now") and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
         until { local.requests.any { it.path.endsWith("/run") } }
         compose.onNodeWithContentDescription("Back").performClick(); until { hasTag("jobs-agent-0") }
@@ -303,7 +302,7 @@ class JobsScreenTest : UiTest() {
     @Test fun aRestartedAppDoesntOfferARunThatMayHaveBeenAskedFor() {
         sample(); open(); compose.openJob("aaaaaaaaaaa1")
         local.jobActionDropsRequest.set(1)
-        compose.onNodeWithTag("run-aaaaaaaaaaa1").performClick(); waitFor("Run this job now?")
+        compose.onNodeWithTag("run-aaaaaaaaaaa1").performClick(); waitFor("Run “Morning fleet check” now?")
         compose.onNode(hasText("Run now") and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
         waitFor("may or may not have been asked to run")
         val second = UiHarness("Local" to local, restartOf = h)

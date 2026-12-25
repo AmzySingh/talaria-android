@@ -178,8 +178,7 @@ class OpenHelpers(
             val lost = kids.filter { it.id !in theirs && "$agentId/${it.id}" !in lookedBack }
             if (lost.isNotEmpty()) {
                 val found = sentSince(client, chat, lost.minOf { it.started_at ?: 0.0 } - 30, Int.MAX_VALUE)
-                lost.forEach { lookedBack += "$agentId/${it.id}" }
-                change { b -> noted(b, agentId, chat, found, Helpers()) }
+                if (change { b -> noted(b, agentId, chat, found, Helpers()) }) lost.forEach { lookedBack += "$agentId/${it.id}" } // not saved: looked for again
             }
         } } catch (_: ApiException) { } // looked for when the chat is opened again
     }

@@ -345,7 +345,25 @@ class BetweenScreensTest : UiTest() {
     /** #159: what a version without Fast saved, with the chat under it, still opens. */
     @Test fun whatAnOlderVersionSavedStillOpens() {
         val o = Reopen.Saver.restore(listOf("a", "s", 1L, false, haiku, "p", "high", "a", null, 2L, true, haiku, "q", null))!!.waiting!!
-        assertEquals(ModelChoice(haiku, "p", "high"), o.choice); assertEquals(2L, o.under!!.nonce); assertEquals(ModelChoice(haiku, "q", null), o.under!!.choice)
+        assertEquals(ModelChoice(haiku, "p", "high"), o.choice); assertEquals(2L, o.under!!.nonce); assertEquals(ModelChoice(haiku, "q", null), o.under!!.choice); assertTrue(o.picked && o.under!!.picked)
+        // 0.0.1: with Fast, without who chose the model; alone and with a chat under it.
+        val one = listOf("a", null, 1L, false, haiku, "p", "high", true); val under = listOf("b", "s", 2L, true, null, null, null, false)
+        for (l in listOf(one, one + under)) Reopen.Saver.restore(l)!!.waiting!!.let { assertEquals(ModelChoice(haiku, "p", "high", fast = true), it.choice); assertTrue(it.picked); assertEquals(if (l.size == 8) null else "s", it.under?.sessionId) }
+    }
+
+    /** Two first messages failed, each with its own model: after the phone built the app again the one tried again still goes with its own, not with the other's that the bar shows. */
+    @Test fun ofTwoFailedFirstMessagesEachKeepsItsModelWhenTheAppComesBack() {
+        val opus = "anthropic/claude-opus-5-5"; val r = restorable()
+        fun fails(text: String, model: String, level: String, n: Int) {
+            compose.onNodeWithTag("newChat").performClick(); until { hasTag("composer") }; until { h.graph.models.options.value["agent-0"] != null }; compose.runOnUiThread { model().pickModel(model, "openrouter"); model().pickEffort(level) }
+            local.refuseAll = 401; compose.runOnUiThread { model().draft = text; model().send() }; until(20_000) { h.graph.runs.trackers.value.let { l -> l.size == n && l.all { it.state.value.sendFailed } } }; local.refuseAll = null; settle(); compose.runOnUiThread { nav.reset(Screen.List) }; until { hasTag("newChat") }; settle()
+        }
+        fails("one", haiku, "high", 1); fails("two", opus, "low", 2)
+        compose.onNodeWithTag("newChat").performClick(); until { hasTag("composer") }; settle(); assertEquals("the last one's", listOf(opus, "low"), model().choice.let { listOf(it.model, it.effort) })
+        r.emulateSavedInstanceStateRestore(); until { hasTag("composer") }; settle(); assertEquals(listOf(opus, "low"), model().choice.let { listOf(it.model, it.effort) })
+        compose.runOnUiThread { model().retrySend(h.graph.runs.trackers.value.first { it.state.value.userText == "one" }) }; until(15_000) { local.runs.isNotEmpty() }
+        val b = local.requests.last { it.method == "POST" && it.path == "/v1/runs" }.json(); assertEquals("one", local.latestRun().input); assertEquals(haiku, b["model"].str()); assertTrue(b["model_options"].toString(), "\"high\"" in b["model_options"].toString())
+        settle(); assertEquals("the bar", listOf(haiku, "high"), model().choice.let { listOf(it.model, it.effort) })
     }
 
     /** #159: Fast chosen in a new chat that has no message yet. */

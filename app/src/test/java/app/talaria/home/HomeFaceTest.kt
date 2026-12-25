@@ -86,7 +86,7 @@ class HomeFaceTest {
 
     @Test fun theWingsFoldWhenThereIsNothingNew() {
         val working = homeFace(listOf(task("w1"), task("w2")), emptySet(), setOf("a"), false)
-        assertFalse("work alone isn't news", working.wingsOpen)
+        assertTrue("an agent at work opens it too (VIS-14)", working.wingsOpen)
         assertEquals("2 working", working.headline); assertTrue("but a tap goes to it", working.announces)
         assertEquals("not said twice (review r1)", "", working.detail); assertEquals("Talaria. 2 working", working.spoken)
         val quiet = homeFace(emptyList(), emptySet(), setOf("a"), false)

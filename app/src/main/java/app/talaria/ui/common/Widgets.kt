@@ -73,6 +73,9 @@ import app.talaria.ui.theme.T
 /** True while the app lock covers the screen: dialogs and sheets (own windows) must not draw above it. */
 val LocalLocked = androidx.compose.runtime.compositionLocalOf { false }
 
+/** The lock screen lies over the app: as long as it is locked, and the moment after in which its wing opens (VIS-14). What is under it hasn't been seen. */
+val LocalCovered = androidx.compose.runtime.compositionLocalOf { false }
+
 val Label get() = TextStyle(fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.72.sp, color = T.text3)
 
 /** [heading]: a screen reader can jump to it; false for the label above one box, which carries that name itself. */
@@ -116,7 +119,7 @@ fun PillButton(
 
 /** Selectable chip (filters, effort, steer/queue toggle): says whether it is the one chosen. A choice's row is a selectableGroup. [role]: a tab where it switches pages. */
 @Composable
-fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, height: Dp = 44.dp, dot: Color? = null, fontSize: Float = 13f, maxLines: Int = Int.MAX_VALUE, role: Role = Role.RadioButton, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null) {
+fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, height: Dp = 44.dp, fontSize: Float = 13f, maxLines: Int = Int.MAX_VALUE, role: Role = Role.RadioButton, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null) {
     Row(
         modifier.heightIn(min = height).clip(T.chip)
             .background(if (selected) T.goldTint else Color.Transparent)
@@ -125,7 +128,6 @@ fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (dot != null) Dot(dot, 7.dp)
         leading?.invoke()
         Text(
             text, color = if (selected) T.gold else if (enabled) T.text2 else T.text3, fontFamily = Inter, fontSize = fontSize.sp, fontWeight = FontWeight.Medium,

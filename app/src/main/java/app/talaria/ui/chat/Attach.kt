@@ -113,7 +113,7 @@ fun AttachBar(model: ChatModel, busy: Boolean = false) {
             model.files.forEach { a -> androidx.compose.runtime.key(a.id) { Chip(model, a) } }
             if (model.attaching > 0) {
                 Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Spinner(T.gold, 18.dp) }
-                IconTap(onClick = { model.stopAttaching() }, label = "Stop reading it", modifier = Modifier.testTag("attachStop")) { StrokeIcon(Ico.cross, T.text2, 14.dp) }
+                IconTap(onClick = { model.stopAttaching() }, label = "Stop reading it", saysName = false, modifier = Modifier.testTag("attachStop")) { StrokeIcon(Ico.cross, T.text2, 14.dp) }
             }
         }
         if (busy) Text("Attachments can be sent when this task finishes.", color = T.text2, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp).testTag("attachWaits"))

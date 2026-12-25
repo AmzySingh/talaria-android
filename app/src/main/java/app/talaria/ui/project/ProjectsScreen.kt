@@ -31,7 +31,8 @@ import app.talaria.AppGraph
 import app.talaria.data.LocalProject
 import app.talaria.data.ProjectChat
 import app.talaria.ui.common.ConfirmDialog
-import app.talaria.ui.common.Dot
+import app.talaria.ui.common.Signature
+import app.talaria.ui.common.Signatures
 import app.talaria.ui.common.Ico
 import app.talaria.ui.common.LocalLocked
 import app.talaria.ui.common.PillButton
@@ -61,6 +62,7 @@ internal fun ProjectsScreen(graph: AppGraph, rows: List<ChatRow>, onOpen: (Strin
     var removing by remember { mutableStateOf(false) }
     /** Counted up to read the projects again. */
     var again by remember { mutableIntStateOf(0) }
+    val marks = remember(agents) { Signatures.of(agents) }
     val scope = rememberCoroutineScope()
     fun leave(out: () -> Unit) { if (saving) return; if (name.isNotBlank() || chosen.isNotEmpty()) leaving = out else out() }
     LaunchedEffect(again) {
@@ -85,7 +87,7 @@ internal fun ProjectsScreen(graph: AppGraph, rows: List<ChatRow>, onOpen: (Strin
                     val agent = chats.first().agent
                     item(key = "agent:${agent.id}") {
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp).semantics(mergeDescendants = true) { heading() }.testTag("projectAgent-${agent.id}"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Dot(T.agent(agent.color), 8.dp)
+                            Signature(marks[agent.id], T.agent(agent.color), 12.dp)
                             Text(agent.name, color = T.text, fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }

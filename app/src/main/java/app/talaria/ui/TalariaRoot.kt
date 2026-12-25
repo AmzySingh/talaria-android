@@ -296,7 +296,8 @@ fun TalariaRoot(
     val activity = androidx.activity.compose.LocalActivity.current
     BackHandler(enabled = locked) { activity?.moveTaskToBack(true) }
 
-    CompositionLocalProvider(LocalToaster provides toaster, app.talaria.ui.common.LocalLocked provides locked) {
+    val opening = app.talaria.ui.settings.rememberOpening(locked, lockKnown) // VIS-14: the lock screen a moment longer, for the eye only: nothing on it is read out or works any more
+    CompositionLocalProvider(LocalToaster provides toaster, app.talaria.ui.common.LocalLocked provides locked, app.talaria.ui.common.LocalCovered provides (locked || opening)) {
         // In landscape a camera cutout is at a side: nothing is drawn under it (the screens pad only for the bars).
         Box(Modifier.fillMaxSize().background(T.bg).windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.displayCutout.only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal))) {
             // While locked, the app stays composed (so drafts and the open chat survive) but is invisible,
@@ -352,7 +353,7 @@ fun TalariaRoot(
                             // By its nonce, not the chat's record: what was saved is found by these keys, and a chat that comes back has a newer record (SEND-3).
                             if (chat == null) ChatPlaceholder() else key(chat.nonce) { saved.SaveableStateProvider(chat.nonce) {
                     val model = nav.modelFor(chat) { scope ->
-                        ChatModel(graph, scope, toaster, chat.opened?.first ?: chat.agentId, chat.session ?: chat.opened?.second, prefilled = chat.prefilled, chosen = chat.back?.choice).also { m ->
+                        ChatModel(graph, scope, toaster, chat.opened?.first ?: chat.agentId, chat.session ?: chat.opened?.second, prefilled = chat.prefilled, chosen = chat.back?.choice, chosenPicked = chat.back?.picked != false).also { m ->
                             m.onAdopted = { a, session -> chat.opened = a to session; listModel.upsertLocal(a, session) } // a new chat shows in the list (beside it, too)
                             if (chat.prefill != null) m.prefill(chat.prefill) // once: the model is made once per screen
                         }
@@ -398,7 +399,7 @@ fun TalariaRoot(
                         onTasks = { graph.tasksOpen.value = true },
                     )
                 }
-                Screen.Agents -> AgentsScreen(graph, onBack = { nav.pop() }, onEdit = { nav.push(Screen.AgentEdit(it)) }, onSettings = { nav.push(Screen.Settings) }, onJobs = { nav.push(Screen.Jobs(it)) })
+                Screen.Agents -> AgentsScreen(graph, onBack = { nav.pop() }, onEdit = { nav.push(Screen.AgentEdit(it)) }, onJobs = { nav.push(Screen.Jobs(it)) })
                 is Screen.Jobs -> key(s) { app.talaria.ui.jobs.JobsScreen(graph, s.agentId, onBack = { nav.pop() }, onAsk = { a, text -> open(Screen.Chat(a, null, text)) }, onEditAgent = { nav.push(Screen.AgentEdit(it)) }) }
                 is Screen.AgentEdit -> key(s) {
                     AgentEditScreen(
@@ -462,11 +463,11 @@ fun TalariaRoot(
             app.talaria.ui.chat.PdfPages(graph.importer)
             ToastHost(toaster)
             // The lock covers the app instead of replacing it, so an open chat (and its draft) survives unlocking.
-            if (locked) {
+            if (locked || opening) {
                 Box(Modifier.fillMaxSize().background(T.bg).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
-                    .semantics { isTraversalGroup = true }) {
+                    .then(if (opening) Modifier.clearAndSetSemantics { } else Modifier.semantics { isTraversalGroup = true })) {
                     // Until the setting has been read, hide everything but don't ask for a fingerprint yet.
-                    if (lockKnown) app.talaria.ui.settings.LockScreen(onUnlock, lockProblem)
+                    if (lockKnown) app.talaria.ui.settings.LockScreen(onUnlock, lockProblem, opening)
                 }
             }
         }
