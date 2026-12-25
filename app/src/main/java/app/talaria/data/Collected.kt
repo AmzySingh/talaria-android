@@ -81,12 +81,18 @@ class Collected(private val dir: File, private val cipher: SecretCipher, scope: 
     suspend fun addLink(text: String) = add(Captured(kind = Captured.Kind.Link, text = words(text), atMs = now()))
 
     /** A photo, already made small and stripped of what the camera put in it ([app.talaria.attach.Reader.picture]). */
-    suspend fun addPhoto(jpeg: ByteArray) = edit { old ->
-        require(jpeg.isNotEmpty()) { "That photo is empty." }
-        roomFor(old)
-        require(old.count { it.kind == Captured.Kind.Photo } < MAX_PHOTOS) { "Saved holds $MAX_PHOTOS photos at most. Remove one first." }
-        val a = try { photos.put("photo.jpg", Attached.Kind.Picture, jpeg) } catch (e: Exception) { throw IOException("Couldn't keep that photo. Is the phone full?", e) }
-        old + Captured(kind = Captured.Kind.Photo, photo = a, atMs = now())
+    suspend fun addPhoto(jpeg: ByteArray) = addPhotos(listOf(jpeg))
+
+    /** 0.0.2 (OUT-13): the same for several, all of them or none: what was written of them goes again when one can't be kept ([tidy]). */
+    suspend fun addPhotos(jpegs: List<ByteArray>) = edit { old ->
+        require(jpegs.isNotEmpty() && jpegs.all { it.isNotEmpty() }) { "That photo is empty." }
+        roomFor(old, jpegs.size)
+        val there = old.count { it.kind == Captured.Kind.Photo }
+        require(there + jpegs.size <= MAX_PHOTOS) { if (jpegs.size == 1) "Saved holds $MAX_PHOTOS photos at most. Remove one first." else "Saved holds $MAX_PHOTOS photos at most and has $there. Remove some first, or share fewer." }
+        old + jpegs.map { jpeg ->
+            val a = try { photos.put("photo.jpg", Attached.Kind.Picture, jpeg) } catch (e: Exception) { throw IOException("Couldn't keep ${if (jpegs.size == 1) "that photo" else "those photos"}. Is the phone full?", e) }
+            Captured(kind = Captured.Kind.Photo, photo = a, atMs = now())
+        }
     }
 
     /** 1.12.1 (KEEP-7): these stay until they are removed; also one whose week ended just as the owner tapped, while it is still here. */
@@ -110,7 +116,7 @@ class Collected(private val dir: File, private val cipher: SecretCipher, scope: 
         require(it.isNotEmpty()) { "Write something first." }
         require(it.length <= MAX_TEXT) { "Keep it under ${"%,d".format(MAX_TEXT)} characters." }
     }
-    private fun roomFor(old: List<Captured>) = require(old.size < MAX_ITEMS) { "Saved holds $MAX_ITEMS notes, photos and links at most. Remove some first." }
+    private fun roomFor(old: List<Captured>, more: Int = 1) = require(old.size + more <= MAX_ITEMS) { "Saved holds $MAX_ITEMS notes, photos and links at most. Remove some first." }
     private suspend fun add(c: Captured) = edit { old -> roomFor(old); old + c }
 
     /** [unread]: single things this version can't read. They hide nothing else, and every write keeps them as they were (#195). */
