@@ -110,6 +110,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
+          set -o pipefail
           echo "groups: $RESULTS"; [ "$RESULTS" = "success success" ] || exit 1
           # Every attempt, then each job's newest: re-running one job re-runs this one too, and the others stay in earlier attempts.
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" --jq '.jobs[]' \
