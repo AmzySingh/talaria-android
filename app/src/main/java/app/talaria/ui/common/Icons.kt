@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
 import kotlinx.coroutines.delay
@@ -199,6 +200,9 @@ private fun Modifier.whenHeld(on: (Boolean) -> Unit): Modifier = pointerInput(Un
     }
 }
 
+/** Taps go through it to what lies under it. */
+private val UNTOUCHED = PopupProperties(flags = android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+
 /** An icon's name, above it (the finger lies on it), or below at the top of the screen. It takes no taps and no focus, so a keyboard stays. */
 @Composable
 private fun NameLabel(name: String) {
@@ -214,7 +218,7 @@ private fun NameLabel(name: String) {
             }
         }
     }
-    Popup(popupPositionProvider = place) {
+    Popup(popupPositionProvider = place, properties = UNTOUCHED) {
         Text(name, color = T.bg, fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 260.dp).background(T.text, T.small).padding(horizontal = 10.dp, vertical = 6.dp).testTag("iconName"))
     }

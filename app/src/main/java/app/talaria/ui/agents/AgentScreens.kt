@@ -213,8 +213,9 @@ suspend fun testConnection(graph: AppGraph, url: String, key: String?, existingI
  * What is typed in an agent's form, kept by its screen ([app.talaria.ui.Screen.AgentEdit.form]) and there as it is typed, not when it is
  * drawn next: a tap on the widget can come in between. Never in saved instance state: the key.
  */
-internal class AgentForm(existing: AgentConfig?, agents: Int) {
-    private val savedColor = existing?.color ?: T.agentPalette[agents % T.agentPalette.size]
+internal class AgentForm(existing: AgentConfig?, agents: List<AgentConfig>) {
+    // A new agent's isn't asked: the first that no other has, and the next in turn once all are taken.
+    private val savedColor = existing?.color ?: T.agentPalette.firstOrNull { c -> agents.none { it.color == c } } ?: T.agentPalette[agents.size % T.agentPalette.size]
     private val savedMinutes = (existing?.approvalTimeoutMinutes?.takeIf { it in APPROVAL_TIMEOUT_MINUTES } ?: DEFAULT_APPROVAL_TIMEOUT_MINUTES).toString()
     private val savedName = existing?.name.orEmpty()
     private val savedUrl = existing?.baseUrl ?: "https://"
@@ -238,7 +239,7 @@ internal class AgentForm(existing: AgentConfig?, agents: Int) {
 @Composable
 internal fun AgentEditScreen(graph: AppGraph, agentId: String?, firstRun: Boolean, onDone: () -> Unit, onBack: (() -> Unit)?, held: app.talaria.ui.Screen.AgentEdit? = null) {
     val existing = remember(agentId) { graph.agents.value.firstOrNull { it.id == agentId } }
-    val form = remember(agentId) { held?.form ?: AgentForm(existing, graph.agents.value.size).also { held?.form = it } }
+    val form = remember(agentId) { held?.form ?: AgentForm(existing, graph.agents.value).also { held?.form = it } }
     var name by form::name
     var url by form::url
     var key by form::key
@@ -306,7 +307,7 @@ internal fun AgentEditScreen(graph: AppGraph, agentId: String?, firstRun: Boolea
                 }
                 if (r.tailscaleOff) PillButton(Tailscale.OPEN, { Tailscale.openOr(ctx, toaster) }, height = 48.dp, modifier = Modifier.testTag("openTailscale"))
             }
-            // Picked for a new agent: the next colour, and no wait. Changed here, once it is known to work.
+            // Picked for a new agent: a colour no other agent has, and no wait. Changed here, once it is known to work.
             if (existing != null) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionLabel("Colour", Modifier.padding(horizontal = 4.dp))

@@ -4,10 +4,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import app.talaria.SharedText
 import app.talaria.data.Captured
 import app.talaria.data.Collected
@@ -107,14 +110,25 @@ class SharedPictureTest : UiTest() {
         assertFalse(has("photo.jpg")); assertFalse(hasTag("shareKeep"))
         compose.runOnUiThread { h.graph.lock.unlocked() }; until { has("photo.jpg") && hasTag("shareKeep") }
     }
-    /** Dismissed while the second is still being read: none is in Saved, also not later. */
-    @Test fun dismissedHalfwayNothingIsKept() {
+    /** The second picture is being read for Saved, and stays so until [then] has been done to the sheet. */
+    private fun whileSaving(then: () -> Unit) {
         app(); val gate = CountDownLatch(1); val reading = CountDownLatch(1); var hold = false
         share(uri(jpeg()), uri(jpeg(), "slow.jpg") { if (hold) { reading.countDown(); gate.await() } }); until { hasTag("shareKeep") && hasTag("sharePicture") }
         hold = true; keep(); until { reading.count == 0L }; assertTrue(has("Saving…"))
-        val s = h.graph.shared.value!!; compose.runOnUiThread { h.graph.importer.dontSave(s); h.graph.shared.value = null }
-        gate.countDown(); until { h.graph.importer.saving == null }; idle()
+        try { then(); until { h.graph.shared.value == null } } finally { hold = false; gate.countDown() }
+        until { h.graph.importer.saving == null }; idle()
         assertEquals(0, kept().size); assertEquals(0, photoFiles())
+    }
+    /** Closed as the owner does it: none is in Saved, also not later. */
+    @Test fun dismissedHalfwayNothingIsKept() {
+        whileSaving { compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss), useUnmergedTree = true).performSemanticsAction(SemanticsActions.Dismiss) }
+        assertTrue("in no chat's box", h.graph.drafts[Drafts.newChat("agent-0")].isEmpty)
+    }
+    /** Sent to a chat after all: there, once, and not in Saved as well. */
+    @Test fun aChatChosenHalfwayGetsThemAndSavedDoesNot() {
+        whileSaving { compose.onNodeWithTag("share-agent-0").performScrollTo().performClick() }
+        until { h.graph.drafts[Drafts.newChat("agent-0")].files.size == 2 && h.graph.importer.idle }; idle()
+        assertEquals(2, h.graph.drafts[Drafts.newChat("agent-0")].files.size); assertTrue(local.runs.isEmpty())
     }
     /** The app locks itself meanwhile: the owner asked, so it is still kept, once, and nothing shows over the lock. */
     @Test fun lockedMeanwhileItIsKeptOnce() {

@@ -66,6 +66,24 @@ class IconNamesTest : UiTest() {
         compose.onNodeWithTag("send").performTouchInput { down(center) }; compose.mainClock.advanceTimeBy(900); assertFalse(hasTag("iconName"))
         compose.onNodeWithTag("send").performTouchInput { up() }; until { local.runs.size == 1 }
     }
+    /** Stop has to stop. Once: a slow press is one press. */
+    @Test fun aSlowPressOnStopStopsOnce() {
+        val h = UiHarness("Local" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
+        until { hasTag("newChat") }; compose.onNodeWithTag("newChat").performTouchInput { click() }; until { hasTag("composer") }; compose.waitForIdle()
+        compose.onNodeWithTag("composer").performTextInput("Hello"); until { hasTag("send") }; compose.onNodeWithTag("send").performTouchInput { click() }
+        until { local.runs.size == 1 && hasTag("stop") }; compose.mainClock.advanceTimeBy(1_000) // just after Send a tap there may be its double tap
+        fun stops() = local.requests.count { it.method == "POST" && it.path.endsWith("/stop") }
+        compose.onNodeWithTag("stop").performTouchInput { down(center) }; compose.mainClock.advanceTimeBy(900); assertFalse(hasTag("iconName")); assertEquals(0, stops())
+        compose.onNodeWithTag("stop").performTouchInput { up() }; until { stops() > 0 && !hasTag("stop") }; assertEquals(1, stops())
+    }
+    /** For a moment it lies over other things: a tap there is theirs. */
+    @Test fun aTapUnderTheNameGoesThrough() {
+        icon(); node().performTouchInput { down(center) }; compose.mainClock.advanceTimeBy(700); compose.waitForIdle(); assertTrue(hasTag("iconName"))
+        val views = Class.forName("android.view.WindowManagerGlobal").let { c -> c.getMethod("getInstance").invoke(null)!!.let { g -> c.getDeclaredField("mViews").apply { isAccessible = true }.get(g) as List<*> } }.map { it as android.view.View }
+        val flags = views.filter { it.javaClass.simpleName == "PopupLayout" }.map { (it.layoutParams as android.view.WindowManager.LayoutParams).flags }
+        assertEquals(1, flags.size); assertTrue(flags.single() and android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+        node().performTouchInput { up() }
+    }
     /** In the app itself: the list's menu button. */
     @Test fun theListsMenuButtonSaysItsNameAndStaysClosed() {
         val h = UiHarness("Local" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }; until { hasTag("listMenu") }; compose.waitForIdle()
