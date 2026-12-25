@@ -87,7 +87,7 @@ jobs:
   # The one result to look at: green only when all six passed. Each job by itself, by name: a matrix's summary in `needs` can read success
   # when one of its jobs was cancelled.
   result:
-    # Under another name when it wasn't asked for: a skipped check of the same name would cover up a red one.
+    # Another name when it wasn't asked for: a skipped check of the same name would cover up a red one. (GitHub then shows this line as it is.)
     name: ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'phone-checks') && 'phone checks result' || 'phone checks (not asked for)' }}
     needs: [builds, phone]
     if: always() && (github.event_name == 'workflow_dispatch' || github.event.label.name == 'phone-checks')
