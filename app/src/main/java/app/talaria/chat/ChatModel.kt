@@ -488,17 +488,18 @@ class ChatModel(
         if (all.isEmpty()) return
         val turns = turnsNow()
         val live = trackers(graph.runs.trackers.value).mapTo(HashSet()) { it.localId } // those settle when they are merged
-        // Another screen of this chat (a notice tapped over it) may not have the rows this one has just read: what it shows stays until it does.
-        val others = sessionId?.let { graph.runs.shownBy(chatKey(agentId, it)) }.orEmpty().filterIsInstance<ChatModel>().filter { it !== this }
-        KeptPlacement.settle(all, turns, live, hasOlder, ::questionsSince).forEach { (task, reply) -> if (others.none { it.wouldLose(task, reply) }) keep(task, reply) }
+        KeptPlacement.settle(all, turns, live, hasOlder, ::questionsSince).forEach { (task, reply) -> settle(all, task, reply) }
     }
+    /** Another screen of this chat may not have the rows this one has just read: a copy it shows, one of [all], stays as it is until it does. */
+    private fun settle(all: Map<String, KeptReply>, task: String, reply: KeptReply?) { if (task !in all || otherScreens().none { it.wouldLose(all, task, reply) }) keep(task, reply) }
+    private fun otherScreens() = sessionId?.let { graph.runs.shownBy(chatKey(agentId, it)) }.orEmpty().filterIsInstance<ChatModel>().filter { it !== this }
 
     /** With [reply] kept for [task] instead (null: none), this screen, by the rows it has, would no longer show what could be read. */
-    private fun wouldLose(task: String, reply: KeptReply?): Boolean {
+    private fun wouldLose(all: Map<String, KeptReply>, task: String, reply: KeptReply?): Boolean {
         if (trackers(graph.runs.trackers.value).any { it.localId == task }) return false // shown live here
         val turns = turnsNow()
         return if (reply != null) reply.turn != null && hasOlder && turns.none { it.key == reply.turn }
-        else KeptPlacement.settle(kept, turns, emptySet(), hasOlder, ::questionsSince).none { (t, r) -> t == task && r == null }
+        else KeptPlacement.settle(all, turns, emptySet(), hasOlder, ::questionsSince).none { (t, r) -> t == task && r == null }
     }
 
     private fun onRunStates() {
@@ -766,7 +767,7 @@ class ChatModel(
         val others = graph.runs.otherQuestions(s)
         val own = turns.drop(from).let { l -> l.take(1) + l.drop(1).takeWhile { t -> t.added || !t.startsTask && t.userText?.trim().let { it == null || it !in others } } }
         val text = AnswerCheck.unsaved(own, s)
-        keep(s.localId, text?.let { KeptReply(s.userText, s.startedAtMs, it, own.last().key, cut = s.outcome != RunPhase.Done, repliedAtMs = s.repliedAtMs, sentAtMs = s.sentAtMs) })
+        settle(kept, s.localId, text?.let { KeptReply(s.userText, s.startedAtMs, it, own.last().key, cut = s.outcome != RunPhase.Done, repliedAtMs = s.repliedAtMs, sentAtMs = s.sentAtMs) })
     }
 
     /**
@@ -1638,6 +1639,7 @@ class ChatModel(
 
     fun close() {
         graph.runs.hide(this) // only this screen's own mark
+        otherScreens().forEach { it.settleKept() } // a copy that stayed for this one
         // Finished runs nobody merged (screen left early) are released; live ones keep running. Another screen
         // that shows the same chat holds on to them itself.
         // Failed sends stay (with "Tap to retry") until retried or discarded.
