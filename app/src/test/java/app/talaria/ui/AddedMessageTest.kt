@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performTextInput
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
+import kotlinx.coroutines.cancel
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
@@ -78,9 +79,24 @@ class AddedMessageTest : UiTest() {
     }
     private fun ended() { wait(20_000) { h.graph.runs.trackers.value.isEmpty() }; quiet() }
     /** Its question is only in the summarised part: the phone's own copy of the task stays on the screen, as before. */
-    private fun endedAndKept() { wait(20_000) { h.graph.runs.trackers.value.all { it.state.value.outcome != null } && hasTag("copyAnswer") && has("All fine.") }; quiet() }
+    private fun endedAndKept() { wait(20_000) { h.graph.runs.trackers.value.all { it.state.value.synced } && hasTag("copyAnswer") && has("All fine.") }; quiet() }
     /** The app was closed and is opened again on the same phone. */
-    private fun reopen() { compose.runOnUiThread { graph.value = UiHarness("Homelab" to local, restartOf = h).also { h = it }.graph }; open(); until { "Is it up?" in bubbles() }; quiet() }
+    private fun reopen() { restart(); until { "Is it up?" in bubbles() }; quiet() }
+    /**
+     * Another app on the same phone: nothing of the old one runs or writes any more. What the screen shows is saved a moment later, so that is waited
+     * for ([atOnce]: not), and then until the new one has its tasks and has read the chat from the agent.
+     */
+    private fun restart(atOnce: Boolean = false) {
+        if (!atOnce) wait { saved() }
+        compose.runOnUiThread { h.graph.runs.trackers.value.forEach { it.cancel() }; h.graph.runScope.cancel(); h.scope.cancel(); graph.value = UiHarness(restartOf = h).also { h = it }.graph }
+        open(); wait { h.graph.runs.restored.isCompleted && h.graph.runs.shownBy(chatKey("agent-0", s.id)).filterIsInstance<app.talaria.chat.ChatModel>().singleOrNull()?.let { !it.refreshing && !it.loadingFirst } == true }
+    }
+    /** What the app knows of what was added, and its tasks, are in storage as they are. */
+    private fun saved(): Boolean = kotlinx.coroutines.runBlocking {
+        val key = chatKey("agent-0", s.id); val known = h.graph.added.of(key); val going = h.graph.runs.trackers.value.map { it.state.value }.filter { !it.synced }
+        h.rawStore.added()[key].orEmpty() == known && going.all { u -> known.filter { it.task == u.localId }.toSet() == u.added.toSet() } &&
+            h.rawStore.activeRuns().map { it.localId }.toSet() == going.map { it.localId }.toSet() && h.rawStore.drafts()[key]?.additions.orEmpty() == h.graph.drafts[key].additions
+    }
     private fun steps(n: Int) = wait { h.graph.runs.trackers.value.single().state.value.toolCount == n }
     private fun looks() = local.requests.count { it.path.endsWith("/messages") && it.query["limit"] == "10" }
     /** Nothing of Hermes's marker, and nothing of ours from before, anywhere. */
@@ -275,7 +291,7 @@ class AddedMessageTest : UiTest() {
         val run = start(rows = false); run.toolStart("c1", "terminal", "df -h"); wait { has("Running df -h") }; add("Also check /var")
         run.finish("failed", output = "", usage = null, error = "HTTP 401: Unauthorized", transcript = emptyList()); wait(20_000) { has("The agent may still get this with your next message.") }; quiet()
         assertTrue(top("Check the disks") < top("Also check /var"))
-        compose.runOnUiThread { graph.value = UiHarness("Homelab" to local, restartOf = h).also { h = it }.graph }; open(); wait { "Also check /var" in bubbles() }
+        restart(); wait { "Also check /var" in bubbles() }
         assertEquals(listOf("The agent may still get this with your next message."), texts("notRead"))
     }
     /** Its question isn't in the chat, and older ones are: it stands under its own. */
@@ -358,10 +374,20 @@ class AddedMessageTest : UiTest() {
         reopen(); until(15_000) { "Also check /var" in bubbles() }; assertEquals(listOf("Not read yet"), texts("notRead"))
         run.stepDone("c1"); run.step("c2", "du -sh /var"); wait { !has("Not read yet") }
         // Read while the app was closed: known when it is opened again.
-        add("And /home"); compose.runOnUiThread { h.graph.runs.trackers.value.forEach { it.cancel() } }
+        add("And /home"); wait { saved() }; compose.runOnUiThread { h.graph.runs.trackers.value.forEach { it.cancel() } }
         run.stepDone("c2"); run.step("c3", "du -sh /home"); reopen(); wait { "And /home" in bubbles() && !has("Not read yet") }
         run.stepDone("c3"); run.finish(output = "All fine."); ended()
         assertEquals(listOf("Is it up?", "Check the disks", "Also check /var", "And /home"), bubbles()); clean()
+    }
+
+    /** Closed the moment the agent has it, whatever the phone had written down by then: the words are there once, and never go a second time. */
+    @Test fun closedAtOnceItIsThereOnceAndNeverSentAgain() {
+        val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }
+        fun shown() = compose.onAllNodes(hasText("Also check /var", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size
+        compose.onNodeWithTag("composer").performTextInput("Also check /var"); compose.onNodeWithTag("send").performClick(); until { local.steers.size == 1 }
+        restart(atOnce = true); wait { shown() == 1 }; quiet(); assertEquals(1, shown())
+        run.stepDone("c1"); run.step("c2", "du -sh /var"); run.stepDone("c2"); run.finish(output = "Both are fine."); ended(); wait { !hasTag("maybeAdded") && !hasTag("notRead") }; quiet()
+        assertEquals(listOf("Is it up?", "Check the disks", "Also check /var"), bubbles()); assertFalse(hasTag("undeliveredChip")); assertEquals(listOf("Also check /var"), local.steers.toList())
     }
 
     /** Written on another phone: only the row is there, with its own time and Hermes's marker, which isn't shown. */
@@ -380,7 +406,7 @@ class AddedMessageTest : UiTest() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var"); run.stepDone("c1"); run.step("c2", "du -sh /var"); wait { !has("Not read yet") }
         local.compact(s, 1); run.stepDone("c2"); run.finish(output = "All fine."); endedAndKept()
         // After the restart it is only in the summarised part.
-        for (n in listOf(1, 0)) { wait { bubbles().count { it == "Also check /var" } == n }; assertFalse(has("Not read yet")); assertFalse(hasTag("undeliveredChip")); compose.runOnUiThread { graph.value = UiHarness("Homelab" to local, restartOf = h).also { h = it }.graph }; open(); until { has("All fine.") }; quiet() }
+        for (n in listOf(1, 0)) { wait { bubbles().count { it == "Also check /var" } == n }; assertFalse(has("Not read yet")); assertFalse(hasTag("undeliveredChip")); restart(); until { has("All fine.") }; quiet() }
     }
 
     /** Shortened before anybody could look: it is found in the whole view, so it isn't offered to be sent a second time. */
