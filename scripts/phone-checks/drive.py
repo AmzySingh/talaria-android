@@ -5,17 +5,16 @@ Controls are found by Compose test tag (exposed as resource-id) or by visible te
 Only the fake agent's test key is ever typed here: never a real one.
 
 A phone script (<fifo> <fake.log> ... <apk>) that imports this file gets, without a word of its own:
-the phone made ready first (ready()), and one more try when it stopped for a reason outside the app (_with_one_rerun()).
+the phone made ready first (ready()), an exit code that is 0 only when every check passed (_run_and_count()), and, when it stops, whether
+that was outside the app (_outside()). A stop is a failure either way: nothing is tried a second time by itself.
 """
 import glob
 import hashlib
 import os
 import re
-import shutil
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 import xml.etree.ElementTree as ET
 
@@ -27,7 +26,7 @@ FAKE_URL, SECOND_FAKE_URL = (f"http://10.0.2.2:{p}" for p in (FAKE_PORT, FAKE_PO
 
 
 class OutsideApp(RuntimeError):
-    """The phone, its network or the fake agent let the script down, not the app: the only kind of stop that is tried again."""
+    """The phone, its network or the fake agent let the script down, not the app."""
 
 
 LEAVE_PERMISSION_BOX = False  # a script that wants to see Android's own permission box sets drive.LEAVE_PERMISSION_BOX
@@ -463,7 +462,7 @@ def app_trouble(since, pkg="app.talaria"):
 
 
 def _outside(e, since, android):
-    """Why this stop is not the app's, or None. Only what can be shown counts; anything in doubt is the app's, and is not tried again."""
+    """Why this stop is not the app's, or None. Only what can be shown counts; anything in doubt is the app's."""
     try:
         trouble = app_trouble(since)
         if trouble: print(f"the app itself crashed or froze: {trouble}", flush=True); return None
@@ -482,64 +481,27 @@ def _outside(e, since, android):
     return None
 
 
-def _with_one_rerun():
-    """Runs the script that imported this file as a child, and once more when it stopped for a reason outside the app (_outside) with no
-    failed check before that. Never after a failed check, a crash or a freeze: those are results. The last line says what happened."""
-    log = sys.argv[2]
-    with tempfile.TemporaryDirectory() as d:
-        why = os.path.join(d, "why")
-
-        def once():
-            with subprocess.Popen([sys.executable, "-u", *sys.argv], env={**os.environ, "DRIVE_WHY": why}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace") as p:
-                failed, count = 0, ""
-                for line in p.stdout:
-                    print(line, end="", flush=True)
-                    failed += line.startswith("FAIL")
-                    if re.match(r"\d+/\d+ passed", line): count = line.strip()
-            return p.returncode or (1 if failed else 0), failed, count
-
-        code, failed, count = once()
-        if code == 0 or not os.path.exists(why): return code
-        with open(why) as f: reason = f.read()
-        if failed:
-            print(f"NOT RUN AGAIN: it stopped outside the app ({reason}), but {failed} check(s) had failed before that", flush=True); return code
-        os.remove(why)
-        print(f"RERUN: stopped outside the app ({reason}); once more from the start", flush=True)
-        shutil.copy(log, log + ".first")
-        if not _fresh_start(log):
-            print("NOT RUN AGAIN: the fake agent couldn't be started afresh", flush=True); return code
-        code, failed, count = once()
-        print(f"{count or 'no count'}, SECOND TRY {'passed' if code == 0 else 'FAILED'}. The first stopped outside the app: {reason}", flush=True)
-        return code
-
-
-def _fresh_start(log):
-    """The fake agent and the phone as at the start of a run: what the first try left must not count for the second."""
-    for pkg in ("app.talaria.staging", "app.talaria"): adb("shell", f"am force-stop {pkg}", check=False)  # else the first try's app still asks
-    with open(sys.argv[1], "w") as f: f.write("fresh\n")
-    end = time.time() + 30
-    while True:
-        with open(log) as f:
-            if f.read().startswith("FRESH"): break
-        if time.time() > end: return False
-        time.sleep(0.5)
-    for c in ("cmd connectivity airplane-mode disable", "svc wifi enable", "svc data enable", "dumpsys battery reset", "dumpsys deviceidle unforce", "cmd statusbar collapse",
-              "input keyevent KEYCODE_WAKEUP", "locksettings clear --old 1111", "wm dismiss-keyguard", "cmd uimode night no", "settings put system font_scale 1.0",
-              "settings put system accelerometer_rotation 0", "settings put system user_rotation 0", "wm density reset", "wm size reset"):
-        adb("shell", c, check=False)
-    return True
+def _run_and_count():
+    """Runs the script that imported this file as a child. 0 only when it came to its end, with its count, and no check failed."""
+    failed, count = 0, None
+    with subprocess.Popen([sys.executable, "-u", *sys.argv], env={**os.environ, "DRIVE_CHILD": "1"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace") as p:
+        for line in p.stdout:
+            print(line, end="", flush=True)
+            failed += line.startswith("FAIL")
+            count = re.match(r"(\d+)/(\d+) passed", line) or count
+    whole = count is not None and count.group(1) == count.group(2) != "0"
+    return p.returncode or (0 if whole and not failed else 1)
 
 
 def _start():
-    if os.environ.get("DRIVE_WHY") is None: sys.exit(_with_one_rerun())
+    if os.environ.get("DRIVE_CHILD") is None: sys.exit(_run_and_count())
     global _android
     since, _android = adb("shell", "date '+%Y-%m-%d %H:%M:%S'").strip(), _android_run()
 
     def stopped(kind, e, tb):
         sys.__excepthook__(kind, e, tb)
         reason = _outside(e, since, _android)
-        if reason:
-            with open(os.environ["DRIVE_WHY"], "w") as f: f.write(reason)
+        print(f"STOPPED outside the app: {reason}" if reason else "STOPPED, and nothing shows it was outside the app", flush=True)
 
     sys.excepthook = stopped
     ready()

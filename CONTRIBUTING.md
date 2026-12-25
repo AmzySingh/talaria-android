@@ -53,6 +53,7 @@ Keep one change per pull request, and fill in the form. The checks must be green
 
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`, and add the version to [CHANGELOG.md](CHANGELOG.md).
 2. `./gradlew :app:assembleRelease`. The signing key stays outside the repo: the build reads `~/.config/talaria/signing.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`), or the file `TALARIA_SIGNING` names. Without it the APK is unsigned.
-3. Make a GitHub release with the tag `vX.Y.Z` and attach the APK.
+3. Run the [phone checks](docs/PHONE-CHECKS.md) on the release's pull request. All six must pass.
+4. Make a GitHub release with the tag `vX.Y.Z` and attach the APK.
 
 Always use the same key: with another one, people have to uninstall the app before they can update.

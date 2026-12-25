@@ -1,0 +1,129 @@
+# Sending, approvals and attachments on real Android (an emulator), 14 and 16, updating from the release before. docs/PHONE-CHECKS.md says how to use it.
+# Only when asked: the label phone-checks on a pull request, or by hand on a branch. It takes six machines for about half an hour.
+# Both apps are test builds with a throwaway key: no secret is used here.
+name: Phone checks
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+permissions:
+  contents: read
+# Another label is another group: it must not stop a run that is under way.
+concurrency:
+  group: phone-checks-${{ github.ref }}-${{ github.event.label.name || 'phone-checks' }}
+  cancel-in-progress: true
+env:
+  # The commit asked for: a pull request's own newest one, not GitHub's try-out merge of it.
+  COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+jobs:
+  builds:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'phone-checks'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      name: ${{ steps.builds.outputs.name }}
+      old: ${{ steps.builds.outputs.old }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+          fetch-depth: 0 # with the release tags
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: This version, the release before it, and the fake agent
+        id: builds
+        env:
+          HEAP: 4g
+        run: bash scripts/phone-checks/builds.sh builds
+      - uses: actions/upload-artifact@v4
+        with:
+          name: builds
+          path: builds
+          overwrite: true
+          retention-days: 3
+  phone:
+    needs: builds
+    name: ${{ matrix.script }}, Android ${{ matrix.android }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        # The last job (WANTED) names all six again.
+        script: [send151, approvals183, attach16]
+        android: ["34", "36.1"] # Android 14 and 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/download-artifact@v4
+        with:
+          name: builds
+          path: builds
+      - name: Emulator and Android ${{ matrix.android }}
+        run: |
+          sudo chmod 666 /dev/kvm
+          yes | "$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager emulator platform-tools "system-images;android-${{ matrix.android }};google_apis;x86_64" | grep -v '%' | tail -5
+          "$ANDROID_HOME"/emulator/emulator -accel-check
+      - name: ${{ matrix.script }}
+        env:
+          WANT: ${{ needs.builds.outputs.name }}
+        run: BUILDS="$PWD/builds" bash scripts/phone-checks/run.sh ${{ matrix.script }} ${{ matrix.android }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.script }}-${{ matrix.android }}
+          path: out
+          overwrite: true
+          retention-days: 7
+  # The one result to look at: green only when all six passed. Each job by itself, by name: a matrix's summary in `needs` can read success
+  # when one of its jobs was cancelled.
+  result:
+    # Under another name when it wasn't asked for: a skipped check of the same name would cover up a red one.
+    name: ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'phone-checks') && 'phone checks result' || 'phone checks (not asked for)' }}
+    needs: [builds, phone]
+    if: always() && (github.event_name == 'workflow_dispatch' || github.event.label.name == 'phone-checks')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 5
+    steps:
+      - name: All six passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ needs.builds.outputs.name }}
+          OLD: ${{ needs.builds.outputs.old }}
+          WANTED: |
+            send151, Android 34
+            send151, Android 36.1
+            approvals183, Android 34
+            approvals183, Android 36.1
+            attach16, Android 34
+            attach16, Android 36.1
+        run: |
+          set -euo pipefail
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$COMMIT" --jq .tree.sha)
+          # Every attempt, then each job's newest: after "Re-run failed jobs" the others stay in earlier attempts.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" --jq '.jobs[]' \
+            | jq -rs 'group_by(.name) | map(max_by(.run_attempt)) | .[] | "\(.name)\t\(.conclusion)"' > jobs.txt
+          passed=0
+          while read -r job; do [ -n "$job" ] || continue
+            how=$(awk -F'\t' -v job="$job" '$1 == job { print $2 }' jobs.txt)
+            echo "- $job: ${how:-did not run}" | tee -a list.txt
+            if [ "$how" = success ]; then passed=$((passed + 1)); fi
+          done <<< "$WANTED"
+          [ "$passed" = 6 ] && verdict=PASSED || verdict="NOT PASSED"
+          said="$verdict, $passed of 6. Talaria ${NAME:-(not built)}, commit $COMMIT, updating from ${OLD:-(none)}."
+          [ "$GITHUB_RUN_ATTEMPT" = 1 ] || said="$said Attempt $GITHUB_RUN_ATTEMPT: jobs were run again by hand."
+          { echo "## $said"; cat list.txt; echo "- Files (git tree): $tree"; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$passed" = 6 ] && echo "::notice title=Phone checks::$said Files (git tree) $tree" || { echo "::error title=Phone checks::$said"; exit 1; }
