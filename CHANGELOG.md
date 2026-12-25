@@ -1,6 +1,14 @@
 # Changelog
 
-The main changes in each version. Versions before 1.12.5 came out before this repository existed.
+The main changes in each version.
+
+## 0.0 (from 25 December 2026)
+
+- **0.0.1** The first public version. It is the same app as 1.12.5, with a new number: public versions start again at 0.0.1. It installs over 1.12.5 and keeps your agents and settings.
+
+# Before the public versions
+
+Talaria was a private project up to 1.12.5. These versions are listed to show how it grew.
 
 ## 1.12 (22 to 25 December 2026)
 

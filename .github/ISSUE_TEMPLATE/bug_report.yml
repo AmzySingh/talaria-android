@@ -24,7 +24,7 @@ body:
     id: app
     attributes:
       label: Talaria version
-      placeholder: 1.12.4
+      placeholder: 0.0.1
     validations:
       required: true
   - type: input
