@@ -70,20 +70,21 @@ class TopLineTest {
         until { hasTag("composer") && has("Answer ${turns - 1}") && heard().none { "This chat" in it } }; idle()
     }
     /** All of the bar is on screen, nothing over anything else, and no line cut through. */
-    private fun whole() {
+    private fun whole(named: Boolean = true) {
         val bar = box("picker"); val back = icon("Back to chats"); val saved = icon("Saved answers"); val dots = icon("Chat options")
         assertTrue("$back $bar $saved $dots", back.left >= 0 && back.right <= bar.left && bar.right <= saved.left && saved.right <= dots.left && dots.right <= compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot.right)
         assertTrue("at least 48 dp: $bar", bar.height >= 96 && bar.width >= 96)
-        for (t in listOf("chatTitle", "pickerModel")) { val b = box(t); val l = laid(t); assertTrue("$t $b in $bar", b.top >= bar.top && b.bottom <= bar.bottom && b.left >= bar.left && b.right <= bar.right); assertTrue("$t ${l.size} in $b", b.height >= l.multiParagraph.height - 1); assertEquals(1, l.lineCount) }
-        assertTrue("the lines don't touch", box("chatTitle").bottom <= box("pickerModel").top + 1)
+        assertEquals("the name is shown", named, hasTag("chatTitle"))
+        for (t in listOfNotNull("chatTitle".takeIf { named }, "pickerModel")) { val b = box(t); val l = laid(t); assertTrue("$t $b in $bar", b.top >= bar.top && b.bottom <= bar.bottom && b.left >= bar.left && b.right <= bar.right); assertTrue("$t ${l.size} in $b", b.height >= l.multiParagraph.height - 1); assertEquals(1, l.lineCount) }
+        if (named) assertTrue("the lines don't touch", box("chatTitle").bottom <= box("pickerModel").top + 1)
         assertTrue("the conversation is below", box("conversation").top >= bar.bottom)
         marks().single().let { assertEquals("the mark is whole", 22f, it.boundsInRoot.width, 1f) }
     }
 
     @Test fun theNameComesFirstThenTheAgentTheModelAndTheLevel() {
-        open("Restart the web server")
+        open("Restart the web server", agent = "Desk")
         assertEquals("Restart the web server", words("chatTitle")); assertEquals(FontWeight.SemiBold, laid("chatTitle").layoutInput.style.fontWeight)
-        whole(); assertTrue(words("pickerModel").endsWith("sonnet-5-5 · High"))
+        whole(); assertTrue(words("pickerModel") == "claude-sonnet-5-5 · High")
         assertEquals("one left edge", box("chatTitle").left, marks().single().boundsInRoot.left, 1f)
         assertTrue("right after the arrow", box("chatTitle").left - icon("Back to chats").right <= 16)
         assertTrue("larger than the line under it", laid("chatTitle").layoutInput.style.fontSize.value > laid("pickerModel").layoutInput.style.fontSize.value)
@@ -103,6 +104,8 @@ class TopLineTest {
         open("Restart the web server"); node("pickerModel").performTouchInput { click() }; until { hasTag("pickerDone") }
     }
 
+    /** The level goes before any of the model's name does. */
+    @Test fun theLevelGoesBeforeTheFirstOfTheModelsName() { open("Fleet security review", agent = "Raspberry"); whole(); assertEquals("claude-sonnet-5-5", words("pickerModel")) }
     /** A narrow phone: the level is in the picker, and still read out. */
     @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi") fun withoutRoomTheLevelGoesFirst() {
         open("Fleet security review"); whole()
@@ -121,31 +124,44 @@ class TopLineTest {
     }
     private fun agentCut(name: String) = mutableListOf<TextLayoutResult>().also { l -> all(node("picker").fetchSemanticsNode()).single { n -> n.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == name }.config[SemanticsActions.GetTextLayoutResult].action!!(l) }.single().isLineEllipsized(0)
 
-    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun atTwiceTheTextSizeTheBarGrows() {
-        open("Move the photo backup to the new network drive", scale = 2f); whole(); assertTrue("${box("picker")}", box("picker").height > 140)
+    @Test @Config(qualifiers = "w320dp-h1000dp-night-xhdpi") fun atTwiceTheTextSizeTheBarGrows() {
+        open("Move the photo backup to the new network drive", scale = 2f); whole(); assertTrue("${box("picker")}", box("picker").height > 140); underEachOther()
+    }
+    private fun underEachOther() {
         assertTrue("both can be read: ${words("pickerModel")}", words("pickerModel").length >= 7 && !agentCut("Kitchen"))
         val agent = compose.onAllNodes(hasText("Kitchen"), useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot
         assertTrue("the model under the agent", agent.bottom <= box("pickerModel").top + 1); marks().single().boundsInRoot.center.y.let { assertTrue("the mark beside the agent", it > agent.top && it < agent.bottom) }
     }
-    @Test @Config(qualifiers = "w740dp-h360dp-land-night-xhdpi") fun sidewaysAtTwiceTheTextSizeTheNameIsThereToo() {
-        open("Move the photo backup to the new network drive", scale = 2f); whole(); assertTrue(box("conversation").height > 0)
+    @Test @Config(qualifiers = "w740dp-h360dp-land-night-xhdpi") fun sidewaysAtTwiceTheTextSizeTheChatKeepsItsRoom() {
+        open("Move the photo backup to the new network drive", scale = 2f); hiddenButHeard("Move the photo backup to the new network drive")
+        assertTrue("the bar: ${box("picker").height / 2} dp of 360", box("picker").height / 2 <= 60); assertTrue("the chat: ${box("conversation").height / 2} dp", box("conversation").height / 2 >= 120)
     }
+    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun onAScreenTooShortForItsTextOnlyTheNameIsNotShown() {
+        open("Fleet security review", scale = 2f); hiddenButHeard("Fleet security review"); underEachOther(); assertTrue("${box("picker").height / 2} dp", box("picker").height / 2 <= 90)
+        node("pickerModel").performTouchInput { click() }; until { hasTag("pickerDone") }
+    }
+    private fun hiddenButHeard(name: String) { whole(named = false); assertEquals(listOf(name, "Kitchen"), heard().take(2)); assertTrue(SemanticsProperties.Heading in compose.onNodeWithTag("picker").fetchSemanticsNode().config) }
 
     /** Nothing is made up for it: the second line alone, still a finger high. Named, the name is there at once and the conversation stays where it was. */
-    @Test fun aNameThatComesLaterIsThereAtOnceAndNothingJumps() {
-        open(null, turns = 30); assertFalse(hasTag("chatTitle")); assertFalse(SemanticsProperties.Heading in compose.onNodeWithTag("picker").fetchSemanticsNode().config)
+    @Test fun aNameThatComesLaterIsThereAtOnceAndNothingJumps() = named(1f)
+    /** Here the bar does grow by the name's line: what is read stays put all the same. */
+    @Test fun atLargeTextNothingJumpsEither() = named(1.5f)
+    private fun named(scale: Float) {
+        open(null, turns = 30, scale = scale); assertFalse(hasTag("chatTitle")); assertFalse(SemanticsProperties.Heading in compose.onNodeWithTag("picker").fetchSemanticsNode().config)
         assertTrue(box("picker").height >= 96); val bar = box("picker")
+        fun newest() = compose.onNode(hasText("Answer 29"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val end = newest(); typed("House"); assertEquals("at the end of the chat", end, newest()); val first = box("picker").height
+        if (scale > 1f) assertTrue("the bar grew", first > bar.height + 20) else assertEquals("the bar is as high as before", bar, box("picker"))
         compose.onNodeWithTag("conversation").performTouchInput { swipeDown(startY = height * 0.3f, endY = height * 0.7f) }; idle()
         val shown = (0 until 30).map { "Answer $it" }.first { a -> compose.onAllNodes(hasText(a), useUnmergedTree = true).fetchSemanticsNodes().any { it.boundsInRoot.top > bar.bottom + 100 && it.boundsInRoot.height > 0 } }
         fun at() = compose.onAllNodes(hasText(shown), useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot.top
         val before = at()
         for (name in listOf("Moving house", "Moving house, second try")) {
-            compose.onNodeWithTag("composer").performTextInput("/title $name"); compose.onNodeWithTag("send").performClick()
-            until { hasTag("chatTitle") && words("chatTitle") == name }; idle()
-            assertEquals(before, at(), 1f); assertEquals("the bar is as high as before", bar, box("picker"))
+            typed(name); assertEquals("further up", before, at(), 1f); assertEquals(first, box("picker").height)
         }
         assertTrue("nothing was sent to the agent", local.runs.isEmpty())
     }
+    private fun typed(name: String) { compose.onNodeWithTag("composer").performTextInput("/title $name"); compose.onNodeWithTag("send").performClick(); until { hasTag("chatTitle") && words("chatTitle") == name }; idle() }
 
     @Test fun namesOfEveryKindStayOnOneLine() {
         open("Two\nlines  and\ta tab"); assertEquals("Two lines and a tab", words("chatTitle")); whole()

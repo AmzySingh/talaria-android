@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -43,20 +44,22 @@ import app.talaria.ui.theme.T
 
 /**
  * The chat's name, and under it the agent's mark, agent, model and thinking level: one thing to tap, for the picker. A chat without a
- * name has the second line only. It grows with the text. [mark] null: the agent is gone.
+ * name has the second line only, and so has a screen that is short for its text size: an approval's command and buttons need the room more
+ * (#56). A screen reader hears the name there all the same. It grows with the text. [mark] null: the agent is gone.
  */
 @Composable
 internal fun ChatNameAndAgent(title: String?, agent: String, mark: Mark?, color: Color, model: String?, unknown: String, unknownShort: String, effort: String?, fast: Boolean, modifier: Modifier = Modifier, onPick: () -> Unit) {
     val name = title?.replace(SPACES, " ")?.trim()?.ifEmpty { null } // one line, also when its words came on several
+    val shown = LocalConfiguration.current.screenHeightDp / LocalDensity.current.fontScale >= TITLE_ROOM_DP
     Column(
         modifier.clip(T.small).clickable(role = Role.Button, onClickLabel = "Change agent or model", onClick = onPick).testTag("picker")
             .semantics { if (name != null) heading() }.heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 3.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        if (name != null) Text(name, color = T.text, fontFamily = Inter, fontSize = 16.5.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("chatTitle"))
+        if (name != null && shown) Text(name, color = T.text, fontFamily = Inter, fontSize = 16.5.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("chatTitle"))
         val first = Modifier.height(with(LocalDensity.current) { LINE.toDp() }) // the mark and the arrow belong to the agent's line, also where more follow
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Box(first, contentAlignment = Alignment.Center) { if (mark != null) Signature(mark, color, 11.dp) else Dot(T.grey, 8.dp) }
+            Box(if (name != null && !shown) first.semantics { text = AnnotatedString(name) } else first, contentAlignment = Alignment.Center) { if (mark != null) Signature(mark, color, 11.dp) else Dot(T.grey, 8.dp) }
             Box(Modifier.weight(1f, fill = false)) { AgentAndModel(agent, model, unknown, unknownShort, effort, fast) }
             Box(first, contentAlignment = Alignment.Center) { StrokeIcon(Ico.chevronDown, T.text3, 14.dp) }
         }
@@ -64,8 +67,8 @@ internal fun ChatNameAndAgent(title: String?, agent: String, mark: Mark?, color:
 }
 
 /**
- * #191: "Local · claude-sonnet-5-5 · High · Fast" in the room there is. Without room for all of it the model's "claude-" goes, then the
- * thinking level (it is in the picker), then the model's middle, as its end is what differs, and at last the end of the agent's name. Fast
+ * #191: "Local · claude-sonnet-5-5 · High · Fast" in the room there is. Without room for all of it the thinking level goes (it is in
+ * the picker), then the model's "claude-", then its middle, as its end is what differs, and at last the end of the agent's name. Fast
  * (#159, as chosen) is never cut: it goes on a line of its own where the names would have too little left beside it. Where they have too
  * little even so (a narrow phone with large text), the model is under the agent. [model] null: it isn't known (yet), and [unknown]
  * ([unknownShort]) says what is. A screen reader always gets all of it.
@@ -81,7 +84,7 @@ private fun AgentAndModel(agent: String, model: String?, unknown: String, unknow
         val px = room - with(density) { (GAP * 2 + 2.dp).toPx() } - wide("·")
         val short = if (model == null) unknownShort else full.removePrefix("claude-").ifEmpty { full }
         val sign = if (fast) " · Fast" else ""; val more = level?.let { " · $it" }.orEmpty()
-        listOf(full + more, short + more, full, short).firstOrNull { wide(agent) + wide(it + sign) <= px }?.let { return@remember Line(wide(agent), it + sign) }
+        listOf(full + more, full, short).firstOrNull { wide(agent) + wide(it + sign) <= px }?.let { return@remember Line(wide(agent), it + sign) }
         if (px < wide(LEAST)) return@remember (wide(short + sign) <= room).let { all -> Line(room.toFloat(), if (all) short + sign else cutMiddle(short, 0) { wide(it) <= room }, fastBelow = fast && !all, stacked = true) }
         val below = fast && px - wide(sign) < wide(LEAST)
         val left = if (below) px else px - wide(sign)
@@ -104,6 +107,8 @@ private fun AgentAndModel(agent: String, model: String?, unknown: String, unknow
 /** What there is room for: the width of the agent's name, the words after it, whether Fast is under them, and whether the model is under the agent. */
 private class Line(val name: Float, val model: String, val fastBelow: Boolean = false, val stacked: Boolean = false)
 
+/** The height, in text at its size, a screen needs before the chat's name is shown. */
+private const val TITLE_ROOM_DP = 480f
 private val LINE = 19.sp
 private val SPACES = Regex("\\s+")
 private val GAP = 3.dp // as wide as a space
