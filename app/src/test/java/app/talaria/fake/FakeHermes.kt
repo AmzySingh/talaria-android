@@ -345,6 +345,10 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
     @Volatile var steerDelayMs = 0L
     /** Delay every `/messages` response (to force overlapping page requests). */
     @Volatile var messagesDelayMs = 0L
+    /** Hold the next `/messages` until this opens. */
+    val messagesHeld = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CountDownLatch?>()
+    /** Every answer leaves at once. Else the system keeps the second half of one back for some 40 ms, which no agent does and which can hide what comes too early. */
+    @Volatile var atOnce = false
     /** The chat list is read when asked, then held this long: it can land after what changed meanwhile. */
     @Volatile var listDelayMs = 0L
     /** A chat is deleted when asked, then the answer is held this long. */
@@ -738,7 +742,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
     }
 
     private fun handle(sock: Socket) {
-        sock.soTimeout = 30_000
+        sock.soTimeout = 30_000; sock.tcpNoDelay = atOnce
         val input = BufferedInputStream(sock.getInputStream())
         val out = sock.getOutputStream()
         while (running && !sock.isClosed) {
@@ -928,6 +932,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
                     seg.getOrNull(3) == "messages" -> {
                         if (messagesFail) { respond(out, 500, err("boom", null)); return true }
                         if (messagesDelayMs > 0) Thread.sleep(messagesDelayMs)
+                        messagesHeld.getAndSet(null)?.await(20, java.util.concurrent.TimeUnit.SECONDS)
                         val limit = (r.query["limit"]?.toIntOrNull() ?: 500).coerceAtMost(500)
                         val offset = r.query["offset"]?.toIntOrNull() ?: 0
                         val latest = r.query["order"] == "latest"

@@ -31,9 +31,23 @@ class ReplyStaysPropertyTest {
     private val timing = Timing(answerGapsMs = listOf(40, 80, 160), endedGapsMs = listOf(40), reconnectBackoffMs = listOf(20, 40, 80))
 
     @Test fun whatWasReadIsNeverTakenAway() {
-        val bad = (0 until 40).mapNotNull { seed -> FakeHermes().use { Scene(it, Random(seed.toLong())).play()?.let { why -> "seed $seed: $why" } } }
+        val bad = (0 until 40).mapNotNull { seed -> FakeHermes().use { it.atOnce = true; Scene(it, Random(seed.toLong())).play()?.let { why -> "seed $seed: $why" } } }
         assertEquals(bad.joinToString("\n"), 0, bad.size)
     }
+
+    /** A notice opened the chat again, and the screen under it is the first to read that the agent has the reply now: the one on top still shows it. */
+    @Test fun whatTheScreenUnderneathReadsTakesNothingFromTheOneOnTop() = FakeHermes().use { local -> Scene(local, Random(1)).run {
+        until("first load") { !screen.model.refreshing && !screen.model.loadingFirst }
+        val reply = "Reply number 1 is this one."; val key = app.talaria.data.chatKey("agent-0", s.id); asked += "question 1"; replies["question 1"] = AnswerCheck.plain(reply)
+        local.finalRowDelayMs = -1; screen.model.resend("question 1"); until("the task") { local.runs.isNotEmpty() && h.graph.runs.trackers.value.any { it.state.value.runId != null } }
+        local.latestRun().let { it.delta(reply); it.finish(output = reply) }; until("kept") { h.graph.keptReplies.of(key).isNotEmpty() && h.graph.runs.trackers.value.isEmpty() && !screen.model.refreshing }
+        val under = screen; val held = java.util.concurrent.CountDownLatch(1); local.messagesHeld.set(held); screen = Screen(); until("its rows are on their way") { local.messagesHeld.get() == null }
+        with(local) { s.addMessage(msg("assistant", reply)) }; under.model.refreshLatest(); until("read underneath") { !under.model.refreshing && under.model.history.any { it.role == "assistant" } }; spin(100)
+        assertEquals(null, failure)
+        held.countDown(); until("read on top") { !screen.model.refreshing && screen.model.history.any { it.role == "assistant" } }; spin(100)
+        assertEquals(null, failure); assertEquals("there once", 1, seen.getValue("question 1").let { AnswerCheck.plain(it).split(AnswerCheck.plain(reply)).size - 1 }); assertEquals("nothing is kept any more", 0, h.graph.keptReplies.of(key).size)
+        under.job.cancel(); screen.job.cancel(); h.scope.cancel()
+    } }
 
     private inner class Scene(val local: FakeHermes, val r: Random) {
         val s = local.newSession("Web server")

@@ -488,7 +488,17 @@ class ChatModel(
         if (all.isEmpty()) return
         val turns = turnsNow()
         val live = trackers(graph.runs.trackers.value).mapTo(HashSet()) { it.localId } // those settle when they are merged
-        KeptPlacement.settle(all, turns, live, hasOlder, ::questionsSince).forEach { (task, reply) -> keep(task, reply) }
+        // Another screen of this chat (a notice tapped over it) may not have the rows this one has just read: what it shows stays until it does.
+        val others = sessionId?.let { graph.runs.shownBy(chatKey(agentId, it)) }.orEmpty().filterIsInstance<ChatModel>().filter { it !== this }
+        KeptPlacement.settle(all, turns, live, hasOlder, ::questionsSince).forEach { (task, reply) -> if (others.none { it.wouldLose(task, reply) }) keep(task, reply) }
+    }
+
+    /** With [reply] kept for [task] instead (null: none), this screen, by the rows it has, would no longer show what could be read. */
+    private fun wouldLose(task: String, reply: KeptReply?): Boolean {
+        if (trackers(graph.runs.trackers.value).any { it.localId == task }) return false // shown live here
+        val turns = turnsNow()
+        return if (reply != null) reply.turn != null && hasOlder && turns.none { it.key == reply.turn }
+        else KeptPlacement.settle(kept, turns, emptySet(), hasOlder, ::questionsSince).none { (t, r) -> t == task && r == null }
     }
 
     private fun onRunStates() {
