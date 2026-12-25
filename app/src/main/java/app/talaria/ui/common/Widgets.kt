@@ -73,6 +73,9 @@ import app.talaria.ui.theme.T
 /** True while the app lock covers the screen: dialogs and sheets (own windows) must not draw above it. */
 val LocalLocked = androidx.compose.runtime.compositionLocalOf { false }
 
+/** The lock screen lies over the app: as long as it is locked, and the moment after in which its wing opens (VIS-14). What is under it hasn't been seen. */
+val LocalCovered = androidx.compose.runtime.compositionLocalOf { false }
+
 val Label get() = TextStyle(fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.72.sp, color = T.text3)
 
 /** [heading]: a screen reader can jump to it; false for the label above one box, which carries that name itself. */

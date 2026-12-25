@@ -69,8 +69,8 @@ internal class Steady<T>(private var last: T) { fun of(now: T, held: Boolean): T
 /** More rows than this in NOW fold behind "Show 3 more". */
 internal const val NOW_ROWS = 6
 
-/** The second line of a row about a task: what happened ([state]), and the most useful thing known about it. */
-data class RowLine(val kind: Kind, val state: String, val detail: String? = null) { enum class Kind { Asks, Failed, Stopped, Finished, Works } }
+/** The second line of a row about a task: what happened ([state]), and the most useful thing known about it. [fetching]: the phone is busy with it now, not the agent. */
+data class RowLine(val kind: Kind, val state: String, val detail: String? = null, val fetching: Boolean = false) { enum class Kind { Asks, Failed, Stopped, Finished, Works } }
 
 internal fun rowLine(d: Doing, agentName: String): RowLine? {
     val s = d.run
@@ -88,8 +88,8 @@ internal fun rowLine(d: Doing, agentName: String): RowLine? {
         s.outcome == null && asksOwner(s) -> s.prompts.firstOrNull { it.kind == if (s.phase == RunPhase.WaitingApproval) Prompt.Kind.Approval else Prompt.Kind.Clarify }.let { p ->
             RowLine(RowLine.Kind.Asks, askWords(s), p?.let { if (it.kind == Prompt.Kind.Approval) it.description.ifBlank { it.command } else it.question }?.let(::oneLine))
         }
-        s.conn == Conn.Reconnecting && s.outcome == null -> RowLine(RowLine.Kind.Works, "Reconnecting…")
-        else -> RowLine(RowLine.Kind.Works, "Working", step(s))
+        s.conn == Conn.Reconnecting && s.outcome == null -> RowLine(RowLine.Kind.Works, "Reconnecting…", fetching = true)
+        else -> RowLine(RowLine.Kind.Works, "Working", step(s), fetching = s.outcome != null)
     }
 }
 

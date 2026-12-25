@@ -11,9 +11,9 @@ import android.widget.RemoteViews
 import app.talaria.R
 
 /**
- * 1.11.1 (#118): the home-screen widget. Narrow, a pair of wings, open while something waits for a look and folded when
- * there's nothing new; wider, what waits in words: the most urgent first ("1 needs you"), the rest under it. A tap opens what
- * it says ([homeTarget]), or the app. With the app lock on, only the folded wings and "Talaria". Home screen only (no lock-screen
+ * 1.11.1 (#118): the home-screen widget. Narrow, one wing (VIS-14), open while something waits for a look or works and folded
+ * when there's nothing new; wider, what waits in words: the most urgent first ("1 needs you"), the rest under it. A tap opens what
+ * it says ([homeTarget]), or the app. With the app lock on, only the folded wing and "Talaria". Home screen only (no lock-screen
  * category), and never updated on a timer: the app redraws it as its own tasks change ([HomeSurfaces]).
  * Any app may send it the update broadcast: that only redraws what the app already shows.
  */
@@ -26,7 +26,7 @@ class HomeWidget : AppWidgetProvider() {
     enum class Size { Tiny, Medium }
 
     companion object {
-        /** Narrower than this (dp), only the wings. */
+        /** Narrower than this (dp), only the wing. */
         const val MEDIUM_FROM_DP = 110
         private const val RC_APP = 0x7a11
         private const val RC_TASKS = 0x7a12

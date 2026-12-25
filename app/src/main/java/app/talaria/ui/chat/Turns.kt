@@ -240,7 +240,7 @@ fun WorkLog(
      * there each step has its file's whole path. The live log stays as it was: Hermes names a live read by its file name alone.
      */
     foldRepeats: Boolean = false,
-    /** VIS-4: a prompt is open: the wings are folded, and the title says it waits, so there is no live line. */
+    /** VIS-4: a prompt is open: the wing is folded, and the title says it waits, so there is no live line. */
     waiting: Boolean = false,
     /** #191: how much of the end of [liveLine] always shows: the name of the file it is about ([nameLength]). */
     liveLineEnd: Int = 0,
@@ -292,7 +292,7 @@ fun WorkLog(
                 Modifier.fillMaxWidth().background(T.surface, T.card).border(1.dp, T.lineSoft, T.card).padding(horizontal = 12.dp, vertical = 10.dp).testTag("liveLine"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Dot(T.gold, 7.dp) // still: the wings move
+                Dot(T.gold, 7.dp) // still: the wing moves
                 Column(Modifier.weight(1f)) {
                     EndKept(liveLine, liveLineEnd, TextStyle(fontFamily = Mono, fontSize = 12.5.sp, color = T.text2))
                     // Its own line, so a long step never cuts it off.

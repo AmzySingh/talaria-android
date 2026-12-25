@@ -180,6 +180,14 @@ class ApprovalReadTest {
     @Test fun behindASheetNothingCountsAsRead() = cameBehind(
         { compose.onNode(hasContentDescription("Saved answers")).performSemanticsAction(SemanticsActions.OnClick); until { has("Saved copies for this agent") }; idle() }, { tap("sheetWaiting"); until { !has("Saved copies for this agent") } })
     @Test fun behindTheAppLockNothingCountsAsRead() = cameBehind({ compose.runOnUiThread { h.graph.locked.value = true }; idle() }, { compose.runOnUiThread { h.graph.locked.value = false }; idle() })
+    /** VIS-14: its end was where it could be read only while the lock screen still lay over it, its wing opening. */
+    @Test fun behindTheOpeningLockScreenNothingCountsAsRead() {
+        tall = 844; val run = started(); compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = true }; idle(); run.approval("a1", "rm -rf build", "recursive delete"); until { h.graph.runs.states.value.single().prompts.isNotEmpty() }; idle(); aMoment(); idle()
+        fun frame() { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); ShadowLooper.idleMainLooper(); compose.mainClock.advanceTimeByFrame() }
+        compose.mainClock.autoAdvance = false; compose.runOnUiThread { h.graph.locked.value = false }; repeat(6) { frame() }; assertTrue("still covered", hasTag("unlock"))
+        tall = 250; repeat(4) { frame() }; assertTrue("still covered", hasTag("unlock")); compose.mainClock.autoAdvance = true; until { !hasTag("unlock") }; idle(); refused("choice-once")
+        tall = 844; idle(); works("choice-once", "once")
+    }
     /** Turned, split or with a keyboard: what was read stays read, and what wasn't stays unread. */
     @Test fun anotherSizeOfTheScreenChangesNothing() {
         tall = 844; waiting(); desk(); tall = 600; idle(); refused("choice-once"); toTheEnd(); until { enabled("choice-once") }

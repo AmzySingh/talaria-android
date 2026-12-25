@@ -239,6 +239,7 @@ fun ChatListScreen(
                         MenuEntry("Agents", Ico.person) { swipe.close(); onSettings() },
                         MenuEntry("App settings", Ico.gear) { swipe.close(); onAppSettings() },
                     ),
+                    going = app.talaria.home.homeFace(runs, unread, agents.mapTo(HashSet()) { it.id }, lockOn = false).wingsOpen, // as on the widget
                     onScheduled = { swipe.close(); onScheduled() }, onSearch = { swipe.close(); model.openSearch() },
                 )
                 if (agents.size > 1) AgentChips(agents, marks, health, only?.id) { model.filter = it }
@@ -428,16 +429,16 @@ private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: 
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (line != null) {
-                    val ink = when (line.kind) { RowLine.Kind.Failed -> T.fail; RowLine.Kind.Finished -> T.ok; RowLine.Kind.Stopped -> T.text2; else -> T.gold }
+                    val ink = when (line.kind) { RowLine.Kind.Failed -> T.fail; RowLine.Kind.Finished -> T.ok; RowLine.Kind.Stopped -> T.text2; RowLine.Kind.Works -> if (line.fetching) T.gold else T.text3; RowLine.Kind.Asks -> T.gold }
                     when (line.kind) {
-                        RowLine.Kind.Works -> Spinner(ink, 12.dp)
+                        RowLine.Kind.Works -> if (line.fetching) Spinner(ink, 12.dp) else app.talaria.ui.chat.Wings(14.dp) // VIS-14: a wing is an agent working, a ring the phone fetching
                         RowLine.Kind.Asks -> StrokeIcon(Ico.alert, ink, 13.dp)
                         RowLine.Kind.Failed -> StrokeIcon(Ico.cross, ink, 13.dp)
                         RowLine.Kind.Finished -> StrokeIcon(Ico.check, ink, 13.dp)
                         RowLine.Kind.Stopped -> StrokeIcon(Ico.stop, ink, 13.dp)
                     }
                     Text(buildAnnotatedString {
-                        withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold)) { append(line.state) }
+                        withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold.takeIf { ink != T.text3 })) { append(line.state) }
                         line.detail?.let { append(" · $it") }
                     }, color = T.text3, fontFamily = Inter, fontSize = 13.sp, maxLines = if (line.kind == RowLine.Kind.Asks && line.detail == null) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag("doing-${row.session.id}"))
                 } else {

@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 1.11.1 (#118): the "Little wings" (Wings.kt) spread: something waits for a look. -->
+<!-- VIS-14: Talaria's wing (Wings.kt), open: something waits for a look, or an agent works. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="36dp" android:height="32dp" android:viewportWidth="26" android:viewportHeight="22">
-    <group android:rotation="-6" android:pivotX="13" android:pivotY="14">
-        <path android:fillColor="#FFFFD700" android:pathData="M13,14 C8,13 3,10 1,4 C5,6 8,6 10,5 C9,8 11,11 13,14Z" />
-    </group>
-    <group android:rotation="6" android:pivotX="13" android:pivotY="14">
-        <path android:fillColor="#D9FFD700" android:pathData="M13,14 C18,13 23,10 25,4 C21,6 18,6 16,5 C17,8 15,11 13,14Z" />
-    </group>
+    android:width="26dp" android:height="22dp" android:viewportWidth="26" android:viewportHeight="22">
+    <path android:fillColor="#FFD700" android:pathData="M3,20C1.5,11 8,2.5 25,1.5C23.5,5.8 20,8 15.5,8.4C18.5,8.9 20.5,8.8 22,8.2C20.4,12 17,13.8 12.6,13.8C15,14.6 17,14.6 18.4,14C16,18 10,20 3,20Z" />
 </vector>
