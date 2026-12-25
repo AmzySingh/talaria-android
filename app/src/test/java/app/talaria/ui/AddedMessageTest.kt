@@ -81,7 +81,7 @@ class AddedMessageTest : UiTest() {
     /** Its question is only in the summarised part: the phone's own copy of the task stays on the screen, as before. */
     private fun endedAndKept() { wait(20_000) { h.graph.runs.trackers.value.all { it.state.value.synced } && hasTag("copyAnswer") && has("All fine.") }; quiet() }
     /** The app was closed and is opened again on the same phone. */
-    private fun reopen() { restart(); until { "Is it up?" in bubbles() }; quiet() }
+    private fun reopen(atOnce: Boolean = false) { restart(atOnce); until { "Is it up?" in bubbles() }; quiet() }
     /**
      * Another app on the same phone: nothing of the old one runs or writes any more. What the screen shows is saved a moment later, so that is waited
      * for ([atOnce]: not), and then until the new one has its tasks and has read the chat from the agent.
@@ -224,7 +224,7 @@ class AddedMessageTest : UiTest() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var"); run.stepDone("c1")
         run.finish("failed", output = "", usage = null, error = "HTTP 401: Unauthorized", transcript = run.failedTurn()); ended(); until(15_000) { has("The agent may still get this with your next message.") }; quiet()
         assertFalse(hasTag("undeliveredChip")); assertEquals(listOf("Is it up?", "Check the disks", "Also check /var"), bubbles())
-        reopen(); until { hasTag("notRead") }; assertEquals(listOf("The agent may still get this with your next message."), texts("notRead"))
+        reopen(atOnce = true); wait { texts("notRead") == listOf("The agent may still get this with your next message.") }; assertFalse(hasTag("undeliveredChip")); assertEquals(1, bubbles().count { it == "Also check /var" }) // whatever of its end was saved by then
         val next = ask("Go on"); assertEquals("still where it was sent", listOf("Is it up?", "Check the disks", "Also check /var", "Go on"), bubbles()); wait { texts("notRead") == listOf("Not read yet") } // once the new task has taken it over, which is written first
         next.step("d1", "df -h"); next.stepDone("d1"); next.step("d2", "du -sh /var"); wait { !hasTag("notRead") }; quiet()
         assertEquals("once, where it was read", listOf("Is it up?", "Check the disks", "Go on", "Also check /var"), bubbles())
@@ -429,7 +429,8 @@ class AddedMessageTest : UiTest() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; local.dropSteerAfterAccept.set(1)
         compose.onNodeWithTag("composer").performTextInput("Also check /var"); compose.onNodeWithTag("send").performClick(); until(15_000) { hasTag("maybeAdded") }
         run.stepDone("c1"); run.finish(output = "Both are fine."); ended(); wait { !hasTag("maybeAdded") }; quiet()
-        repeat(2) { assertEquals(listOf("Is it up?", "Check the disks", "Also check /var"), bubbles()); assertFalse(hasTag("maybeAdded")); assertFalse(hasTag("undeliveredChip")); clean(); reopen() }
+        // The first time it closes before all of that is saved: the new app finds it out again.
+        repeat(2) { assertEquals(listOf("Is it up?", "Check the disks", "Also check /var"), bubbles()); assertFalse(hasTag("maybeAdded")); assertFalse(hasTag("undeliveredChip")); clean(); reopen(atOnce = it == 0); wait { !hasTag("maybeAdded") }; quiet() }
         assertEquals(1, local.steers.size)
     }
 
