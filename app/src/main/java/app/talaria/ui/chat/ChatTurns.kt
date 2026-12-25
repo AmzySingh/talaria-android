@@ -244,9 +244,6 @@ internal fun NewSince(model: ChatModel, localId: String, n: Int, settled: Boolea
             .onGloballyPositioned { c -> onScreen = c.boundsInWindow().height >= c.size.height / 2f && c.size.height > 0 })
 }
 
-/** The height, in text at its size, a chat needs before its title line is shown under the top bar. */
-internal const val TITLE_ROOM_DP = 480f
-
 /** How long "N new steps since you looked" stays once the task is back and live. */
 const val NEW_SINCE_HOLD_MS = 4_000L
 
