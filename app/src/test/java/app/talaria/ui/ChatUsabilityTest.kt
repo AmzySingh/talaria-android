@@ -219,7 +219,7 @@ class ChatUsabilityTest {
         } } }
         tap("choice-once"); assertTrue("one that does nothing isn't", felt.isEmpty())
         may.value = true; tap("choice-once"); assertEquals(listOf(HapticFeedbackType.SegmentTick), felt)
-        compose.runOnUiThread { done!!(false) }; idle(); assertEquals(listOf(HapticFeedbackType.SegmentTick, HapticFeedbackType.Reject), felt)
+        compose.runOnUiThread { done!!(false) }; idle(); assertEquals("not as a Deny that arrived (VIS-12)", listOf(HapticFeedbackType.SegmentTick, HapticFeedbackType.LongPress), felt)
     }
 
     // ---- DEC-5 / WRITE-8, EYES-1 / READ-11 ----

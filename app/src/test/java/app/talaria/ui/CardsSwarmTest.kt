@@ -86,7 +86,7 @@ class CardsSwarmTest {
         run.approval("a1", "rm -rf /srv/old", "Clean up."); framesUntil { hasTag("approvalCard") }
         press(node("choice-once")); aMoment()
         assertTrue("a tap meant for what was there before", local.answers.isEmpty())
-        compose.mainClock.advanceTimeBy(700); press(node("choice-once")); compose.mainClock.autoAdvance = true
+        compose.mainClock.advanceTimeBy(900); press(node("choice-once")); compose.mainClock.autoAdvance = true
         until { local.answers.isNotEmpty() }; assertEquals("once", local.answers.single().third)
     }
     @Test fun denyStillWorksAtOnce() {
@@ -100,7 +100,7 @@ class CardsSwarmTest {
         run.clarify("q1", "Which host?", listOf("web-1", "web-2")); framesUntil { hasTag("questionCard") }
         press(compose.onNodeWithText("web-1")); aMoment()
         assertTrue(local.answers.isEmpty())
-        compose.mainClock.advanceTimeBy(700); press(compose.onNodeWithText("web-1")); compose.mainClock.autoAdvance = true
+        compose.mainClock.advanceTimeBy(900); press(compose.onNodeWithText("web-1")); compose.mainClock.autoAdvance = true
         until { local.answers.isNotEmpty() }; assertEquals("web-1", local.answers.single().third)
     }
     /** A question that was under an approval is back under the finger that answered the approval. */

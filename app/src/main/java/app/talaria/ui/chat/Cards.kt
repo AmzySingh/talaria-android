@@ -157,6 +157,13 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
     // end has been on screen (SEC-1) is kept from the card to the desk and back. Both are of one exact prompt as it looks.
     val waiting = s?.prompts?.firstOrNull { it.kind == Prompt.Kind.Approval }
     val lookWaiting = waiting?.let { s?.localId to look(it) }
+    // VIS-12: the approval or question comes into its place and leaves it gently. Until it has settled no finger on it counts, the command
+    // isn't read (SEC-1), there is no strip, and the pause before an Allow works hasn't begun.
+    val now = if (tracker == null) null else waiting ?: s?.prompts?.firstOrNull { it.kind == Prompt.Kind.Clarify }
+    val arrival = rememberArrival()
+    val coming = arrival.of(now?.let { s?.localId to asked(it) })
+    val settledIn = coming?.settled != false
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val readToEnd = remember(lookWaiting) { mutableStateOf(false) }
     val scroll = androidx.compose.runtime.key(lookWaiting) { androidx.compose.foundation.rememberScrollState() } // and is read from its top
     val place = remember(lookWaiting, onDesk) { InView() }
@@ -168,27 +175,29 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
     val held = remember(lookWaiting) { mutableStateOf(false) }
     // On the full screen it is the same strip (a short screen, where all of it scrolls as one), over that card's lower edge.
     val under = with(LocalDensity.current) { if (onDesk) DESK_MARGIN.toPx() else 0f }
-    val stripWanted by remember(place, onDesk) { derivedStateOf { held.value || place.cutBy(viewBottom - under) } }
+    val stripWanted by remember(place, onDesk, coming) { derivedStateOf { held.value || (coming?.settled != false && place.cutBy(viewBottom - under)) } }
     // Only where it fits whole, its Deny at its full size: with less room (a keyboard on a phone held sideways, a split screen) there is
     // none, and the card scrolls to its own Deny.
-    val cutOff by remember(place, onDesk) { derivedStateOf { stripWanted && stripHeight <= viewHeight - under } }
+    val cutOff by remember(place, onDesk, coming) { derivedStateOf { stripWanted && stripHeight <= viewHeight - under } }
     // Down to where the card can be seen: the strip lies over the rest (not measured yet: nothing counts as seen).
     val clearTo: () -> Float = { if (!cutOff) Float.MAX_VALUE else if (stripHeight == 0) 0f else viewBottom - under - stripHeight }
     Box(modifier.onGloballyPositioned { c -> viewTop = c.positionInWindow().y; viewBottom = viewTop + c.size.height; viewHeight = c.size.height }) {
     // Gets what the message box leaves over. A long command or question scrolls in it, so its buttons can always be reached.
     Column(Modifier.padding(horizontal = 12.dp).then(if (onDesk) Modifier.fillMaxSize().padding(vertical = DESK_MARGIN) else Modifier.verticalScroll(scroll)).testTag("aboveComposer"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (s != null && tracker != null) {
-            if (s.lost && !onDesk) RestartNotice(agentName, s.finishedSteps, waiting = model.goingOn == tracker.localId) {
+        if (!onDesk) Comes(tracker?.takeIf { s?.lost == true }?.let { it to s!!.finishedSteps }) { (t, steps) ->
+            RestartNotice(agentName, steps, waiting = model.goingOn == t.localId) {
                 closeFind() // it hides the box
-                model.goOnAfterRestart(tracker) { if (!locked.value) runCatching { focus.requestFocus() } }
+                model.goOnAfterRestart(t) { if (!locked.value) runCatching { focus.requestFocus() } }
             }
+        }
+        if (onDesk) androidx.compose.runtime.SideEffect { arrival.height = 0 } // the full screen comes and goes at once
+        if (s != null && tracker != null) {
             // A prompt comes, or comes back, under a finger that was on its way to something else (the box, another prompt, the
             // second half of a double tap): for a moment only Deny works, so nothing is answered that nobody has read.
             // #115: an explanation that fills in later moves the buttons as much, so it counts as another look.
-            val now = s.prompts.firstOrNull { it.kind == Prompt.Kind.Approval } ?: s.prompts.firstOrNull { it.kind == Prompt.Kind.Clarify }
             val lookNow = now?.let { s.localId to look(it) }
             var armedFor by remember { mutableStateOf<Any?>(null) }
-            LaunchedEffect(lookNow) { armedFor = null; if (lookNow != null) { delay(NEXT_PROMPT_MS); armedFor = lookNow } }
+            LaunchedEffect(lookNow, settledIn) { armedFor = null; if (lookNow != null && settledIn) { delay(NEXT_PROMPT_MS); armedFor = lookNow } }
             // #117 review: the writing desk opening, closing or changing size moves the cards (at full they weren't seen at all):
             // for a moment only Deny works, as for another prompt.
             // Its own pause (second review): one ending never ends the other early, so a prompt that comes just after the desk
@@ -205,7 +214,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
             var stripHold by remember { mutableStateOf(false) }
             LaunchedEffect(cutOff) { if (cutOff) stripHold = true else if (stripHold) { delay(NEXT_PROMPT_MS); stripHold = false } }
             // The screen can be a frame behind the task: a tap counts only for a prompt that still waits exactly as it is drawn (#192).
-            val mayTap: (Prompt) -> Boolean = { p -> !coverHold && deskStill && !cutOff && !stripHold && armedFor == (s.localId to look(p)) && tracker.state.value.prompts.any { look(it) == look(p) } }
+            val mayTap: (Prompt) -> Boolean = { p -> coming?.settled != false && !coverHold && deskStill && !cutOff && !stripHold && armedFor == (s.localId to look(p)) && tracker.state.value.prompts.any { look(it) == look(p) } }
             val approvals = s.prompts.filter { it.kind == Prompt.Kind.Approval }
             // #191: what was tapped on each prompt goes with it: nothing of one ever shows on another.
             LaunchedEffect(s.localId, s.prompts.map(::asked)) { model.answersOnlyFor(s.prompts.map { s.localId to asked(it) }) }
@@ -216,11 +225,12 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
                 val minutes = model.agent?.approvalTimeoutMinutes ?: DEFAULT_APPROVAL_TIMEOUT_MINUTES
                 ApprovalCard(p, agentName, index = 1, total = s.prompts.size, mayTap = { mayTap(p) }, signature = signature,
                     estimatedMinutes = minutes, next = approvals.drop(1).mapNotNull { it.approvalDeadline(minutes) }.minByOrNull { it.atElapsedMs },
-                    readToEnd = readToEnd, place = place, clearTo = clearTo, unseen = hidden, viewTop = { viewTop },
+                    readToEnd = readToEnd, place = place, clearTo = clearTo, unseen = hidden || !settledIn, viewTop = { viewTop },
                     elapsedMs = tracker::elapsedMs, answer = answerTo(p),
-                    desk = onDesk, onDesk = { open -> model.desk = if (open) p.id to p.generation else null }, modifier = if (onDesk) Modifier.weight(1f) else Modifier) { choice, done ->
+                    desk = onDesk, onDesk = { open -> model.desk = if (open) p.id to p.generation else null }, modifier = if (onDesk) Modifier.weight(1f) else coming?.let { Modifier.arrives(arrival, it) } ?: Modifier) { choice, done ->
                     scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                         val r = told(model.appScope, done) { tracker.approve(p, choice, agentName) }
+                        if (r == RunTracker.Result.Ok) haptics.performHapticFeedback(if (choice == "deny") HapticFeedbackType.Reject else HapticFeedbackType.Confirm) // VIS-12: the agent has it
                         if (r == RunTracker.Result.Ok && choice == "deny") offerFollowUps(model, tracker, p)
                         when (r) {
                             RunTracker.Result.Failed -> toaster.show("Couldn't reach $agentName. Try again.")
@@ -237,7 +247,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
                 var version by remember(p.id, p.generation) { mutableStateOf<String?>(null) }
                 LaunchedEffect(p.id, p.generation, versionNow != null) { version = versionNow?.invoke() }
                 QuestionCard(
-                    p, agentName, picked = model.ticksFor(p), answeringHere = !boxHidden && model.answering?.let { it.id == p.id && it.generation == p.generation } == true, version = version, begun = model.answerText(p).isNotBlank(), mayTap = { mayTap(p) }, sending = answerTo(p),
+                    p, agentName, picked = model.ticksFor(p), answeringHere = !boxHidden && model.answering?.let { it.id == p.id && it.generation == p.generation } == true, version = version, begun = model.answerText(p).isNotBlank(), mayTap = { mayTap(p) }, sending = answerTo(p), modifier = coming?.let { Modifier.arrives(arrival, it) } ?: Modifier,
                     onAnswer = { answer, shown, done ->
                         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                             val r = told(model.appScope, done) { tracker.answer(p, answer, shown) }
@@ -254,11 +264,15 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
                     },
                 )
             }
-            if (!onDesk) s.queued?.let { q -> QueuedChip("${queuedWords(s.queuedIfOk)}: ${q.replace("\n\n", " · ")}", onOpen = { reading = Triple(tracker, q, s.queuedIfOk) }) { scope.launch { if (!tracker.clearQueue(q)) toaster.show("Couldn't save. Try again.") } } }
         }
+        if (now == null) Left(arrival)
         if (onDesk) return@Column
+        Comes(s?.queued?.let { q -> tracker?.let { Triple(it, q, s.queuedIfOk) } }) { read ->
+            val (t, q, ifOk) = read
+            QueuedChip("${queuedWords(ifOk)}: ${q.replace("\n\n", " · ")}", onOpen = { reading = read }) { scope.launch { if (!t.clearQueue(q)) toaster.show("Couldn't save. Try again.") } }
+        }
         // #153: only after Hermes confirmed the Deny, and only while nothing else is asked.
-        if (model.deniedFollowUp != null && s?.prompts.isNullOrEmpty() && model.answering == null) DenyFollowUps(
+        Comes(Unit.takeIf { model.deniedFollowUp != null && s?.prompts.isNullOrEmpty() && model.answering == null }) { DenyFollowUps(
             onUse = { t -> model.useFollowUp(t); if (!locked.value) runCatching { focus.requestFocus() } },
             // Find hides the box: it goes first, and the cursor follows once the box is drawn. The keyboard is asked for too: a box
             // that has the cursor already (its keyboard closed with Back) wouldn't bring it up again.
@@ -267,20 +281,18 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
                 scope.launch { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; if (!locked.value) { runCatching { focus.requestFocus() }; keyboard?.show() } }
             },
             onDismiss = { model.deniedFollowUp = null },
-        )
+        ) }
         // Just re-attached after a restart: wait for the agent's word on which questions are still open.
-        if (s == null || s.outcome != null || s.lastSeq >= 0 || s.generation != null || s.runId == null) {
-            val closed = model.closedAnswers(s?.prompts.orEmpty())
-            closed.firstOrNull()?.let { a -> ClosedAnswerCard(a.text, closed.size, onUse = { model.useAsMessage(a) }, onDiscard = { model.discardAnswer(a) }) }
-        }
+        val closed = if (s == null || s.outcome != null || s.lastSeq >= 0 || s.generation != null || s.runId == null) model.closedAnswers(s?.prompts.orEmpty()) else emptyList()
+        Comes(closed.firstOrNull()) { a -> ClosedAnswerCard(a.text, closed.size, onUse = { model.useAsMessage(a) }, onDiscard = { model.discardAnswer(a) }) }
         if (settled && s == null) LaunchedEffect(model.sessionId, model.history) { model.readMissed() }
-        if (settled && s == null) model.missed?.let { (m, n) ->
+        Comes(model.missed?.takeIf { settled && s == null }) { (m, n) ->
             MissedCard(m.command, n, onAsk = { closeFind(); model.askAgain(); if (!locked.value) runCatching { focus.requestFocus() } }, onDismiss = { model.dismissMissed(m) })
         }
-        model.undelivered?.let { text ->
+        Comes(model.undelivered) { text ->
             UndeliveredChip(text, onRead = { readingUndelivered = true }, onSend = { model.sendUndelivered() }, onDismiss = { model.dismissUndelivered() })
         }
-        model.heldBack?.let { text -> HeldCard(text, onRead = { readingHeld = true }, onSend = { model.sendHeld() }, onEdit = ::editHeld, onDismiss = { model.dismissHeld() }) }
+        Comes(model.heldBack) { text -> HeldCard(text, onRead = { readingHeld = true }, onSend = { model.sendHeld() }, onEdit = ::editHeld, onDismiss = { model.dismissHeld() }) }
         // WRITE-2: now or later, one choice. "Now" is always there, off while the task can't take anything in, so the others keep their places. Not for a command of the app's own.
         // "Succeeds" is Hermes's `completed`, nothing else (#108). With something waiting already it goes with that, by that one's rule.
         val words = model.draft.isNotBlank() && model.answering == null && appCommand(model.draft) == null
@@ -786,10 +798,11 @@ private suspend fun told(app: kotlinx.coroutines.CoroutineScope, done: (ok: Bool
     try { send().also { ok = when (it) { RunTracker.Result.Failed -> false; RunTracker.Result.Busy -> null; else -> true } } } finally { done(ok) }
 }.await()
 
+/** Felt as something else than the tick of a Deny that arrived (VIS-12). */
 @Composable
 private fun AfterAFailure(a: Answering) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    LaunchedEffect(a, a.moved) { if (a.moved) { haptics.performHapticFeedback(HapticFeedbackType.Reject); delay(NEXT_PROMPT_MS); a.moved = false } }
+    LaunchedEffect(a, a.moved) { if (a.moved) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); delay(NEXT_PROMPT_MS); a.moved = false } }
 }
 
 /** The other buttons step back while one answer is on its way. */
@@ -865,7 +878,7 @@ private fun Countdown(deadline: ApprovalDeadline?, now: Long) {
 fun QuestionCard(p: Prompt, agentName: String, answeringHere: Boolean, onAnswer: (answer: String, shown: String, done: (ok: Boolean?) -> Unit) -> Unit, onOwnWords: () -> Unit, version: String? = null, /** Its answer was begun earlier. */ begun: Boolean = false, mayTap: () -> Boolean = { true },
     /** What is ticked: the screen keeps it, so a card that steps aside for an approval comes back as it was left. */
     picked: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Boolean> = remember(p.id, p.generation) { mutableStateMapOf() },
-    sending: Answering = remember(asked(p)) { Answering() }) {
+    sending: Answering = remember(asked(p)) { Answering() }, modifier: Modifier = Modifier) {
     val sent = sending.tapped != null
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     AfterAFailure(sending)
@@ -873,7 +886,7 @@ fun QuestionCard(p: Prompt, agentName: String, answeringHere: Boolean, onAnswer:
     val tapped by androidx.compose.runtime.rememberUpdatedState(mayTap); val ownWords by androidx.compose.runtime.rememberUpdatedState(onOwnWords)
     val send: (String, String, String) -> Unit = { what, answer, shown -> if (sending.tap(what, haptics)) onAnswer(answer, shown) { ok -> sending.done(ok) } }
     Column(
-        Modifier.fillMaxWidth().background(T.raised, T.card).border(1.dp, T.logRule, T.card)
+        modifier.fillMaxWidth().background(T.raised, T.card).border(1.dp, T.logRule, T.card)
             .pointerInput(answeringHere) { if (!answeringHere) detectTapGestures { if (tapped()) ownWords() } } // for a finger; TalkBack has the line below
             .padding(14.dp).testTag("questionCard"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
