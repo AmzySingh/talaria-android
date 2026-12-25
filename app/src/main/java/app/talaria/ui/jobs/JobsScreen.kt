@@ -186,7 +186,7 @@ fun JobsScreen(graph: AppGraph, agentId: String?, onAsk: (agentId: String, prefi
         val m = models.firstOrNull { it.first.id == aid }?.second
         val j = m?.jobs?.firstOrNull { it.id == id }
         if (j == null || !m.canRun(j)) { confirmRun = null; return@let }
-        RunNowDialog("“${j.name}” will do real work on ${models.firstOrNull { it.first.id == aid }?.first?.name ?: name}, usually within a minute. Its schedule doesn't change. If it's paused somewhere else at this very moment, that pause is undone.",
+        RunNowDialog("Run “${j.name}” now?", "It starts on ${models.firstOrNull { it.first.id == aid }?.first?.name ?: name} within a minute and does real work. Its schedule doesn't change.",
             runNote, writingNote, onConfirm = { note -> confirmRun = null; m.act(j, JobAction.RunNow, note = note) }, onDismiss = { confirmRun = null })
     }
     confirmDelete?.let { (aid, j) ->
@@ -462,15 +462,15 @@ private fun lastWords(j: Job): String {
     }
 }
 
-/** "Run this job now?", with an optional note for this one run (#54): it goes with the request, and the job's own words stay. */
+/** "Run “…” now?", with an optional note for this one run (#54): it goes with the request, and the job's own words stay. */
 @Composable
-private fun RunNowDialog(text: String, noteState: MutableState<String>, writingState: MutableState<Boolean>, onConfirm: (note: String?) -> Unit, onDismiss: () -> Unit) {
+private fun RunNowDialog(title: String, text: String, noteState: MutableState<String>, writingState: MutableState<Boolean>, onConfirm: (note: String?) -> Unit, onDismiss: () -> Unit) {
     if (app.talaria.ui.common.LocalLocked.current) return
     var note by noteState
     var writing by writingState
     var over by remember { mutableStateOf(false) }
     // Not an AlertDialog: at large text the keyboard covered Run now there, and nothing in it could be moved (#216).
-    FieldDialog("Run this job now?", onDismiss) {
+    FieldDialog(title, onDismiss) {
         Text(text, color = T.text2, fontFamily = Inter, fontSize = 15.sp)
         // The field only when asked for: most runs need no note.
         if (!writing) Text("Add a note for this run", color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium,
