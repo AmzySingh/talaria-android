@@ -278,22 +278,13 @@ def clear_field():
 
 
 def add_first_agent(name="Local", url=FAKE_URL, key="emulator-test-key-0123456789"):
-    """From the first-run screen to the chat list with the fake agent. One copy for every script: their own copies drifted apart.
-
-    On a busy machine the app has been seen back on the first-run screen just after the form opened (its screens are kept
-    in memory only): then it starts again from there, up to 3 times. What the system said about the app's activity is
-    printed when it gives up."""
-    for attempt in range(3):
-        try:
-            _add_first_agent_once(name, url, key)
-            return
-        except TimeoutError as e:
-            if attempt < 2 and has(rid="firstRunStart"):
-                print(f"add_first_agent: back on the first-run screen ({e}), again", flush=True)
-                continue
-            log = adb("logcat", "-d", "-s", "ActivityTaskManager", "ActivityManager", check=False).splitlines()
-            print("add_first_agent gave up; the system's last words on activities:\n" + "\n".join(log[-60:]), flush=True)
-            raise
+    """From the first-run screen to the chat list with the fake agent. When it stops, what the system said about the app's activity is printed."""
+    try:
+        _add_first_agent_once(name, url, key)
+    except TimeoutError:
+        log = adb("logcat", "-d", "-s", "ActivityTaskManager", "ActivityManager", check=False).splitlines()
+        print("add_first_agent gave up; the system's last words on activities:\n" + "\n".join(log[-60:]), flush=True)
+        raise
 
 
 def _fill(rid, s):
@@ -307,16 +298,8 @@ def _fill(rid, s):
 
 
 def _add_first_agent_once(name, url, key):
-    for _ in range(4):  # the first tap can come before the screen takes it
-        tap(rid="firstRunStart", timeout=40)
-        try:
-            wait(rid="fieldName", timeout=10)
-            break
-        except TimeoutError:
-            if not has(rid="firstRunStart"):
-                raise
-    else:
-        raise TimeoutError("wait fieldName")
+    # One tap: an app that falls back to its first screen must be seen as a failure. tap() has waited until Android passes touches on.
+    tap(rid="firstRunStart", timeout=40); wait(rid="fieldName", timeout=20)
     _fill("fieldName", name)  # Save needs a name
     _fill("fieldUrl", url)
     shell("input keyevent KEYCODE_BACK"); time.sleep(1)  # the keyboard covers the key field
@@ -490,7 +473,9 @@ def _run_and_count():
             failed += line.startswith("FAIL")
             count = re.match(r"(\d+)/(\d+) passed", line) or count
     whole = count is not None and count.group(1) == count.group(2) != "0"
-    return p.returncode or (0 if whole and not failed else 1)
+    if p.returncode or failed or not whole: return p.returncode or 1
+    print("EVERY CHECK PASSED", flush=True)  # run.sh wants this line too
+    return 0
 
 
 def _start():

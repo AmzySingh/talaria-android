@@ -81,9 +81,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ matrix.script }}-${{ matrix.android }}
+          name: ${{ matrix.script }}-${{ matrix.android }}-attempt-${{ github.run_attempt }}
           path: out
-          overwrite: true
           retention-days: 7
   # The one result to look at: green only when all six passed. Each job by itself, by name: a matrix's summary in `needs` can read success
   # when one of its jobs was cancelled.
@@ -113,9 +112,11 @@ jobs:
         run: |
           set -euo pipefail
           tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$COMMIT" --jq .tree.sha)
-          # Every attempt, then each job's newest: after "Re-run failed jobs" the others stay in earlier attempts.
+          # Every attempt, then each job's newest: after "Re-run failed jobs" the others stay in earlier attempts. But never from before the
+          # newest builds, and only when those worked: after "Re-run all jobs" an earlier pass says nothing about them.
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" --jq '.jobs[]' \
-            | jq -rs 'group_by(.name) | map(max_by(.run_attempt)) | .[] | "\(.name)\t\(.conclusion)"' > jobs.txt
+            | jq -rs 'group_by(.name) | map(max_by(.run_attempt)) | (map(select(.name == "builds"))[0] // {}) as $b
+                | .[] | select($b.conclusion == "success" and .run_attempt >= $b.run_attempt) | "\(.name)\t\(.conclusion)"' > jobs.txt
           passed=0
           while read -r job; do [ -n "$job" ] || continue
             how=$(awk -F'\t' -v job="$job" '$1 == job { print $2 }' jobs.txt)
