@@ -111,8 +111,9 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "groups: $RESULTS"; [ "$RESULTS" = "success success" ] || exit 1
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name != "all-checks") | "\(.conclusion) \(.name)"' > jobs.txt
+          # Every attempt, then each job's newest: re-running one job re-runs this one too, and the others stay in earlier attempts.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" --jq '.jobs[]' \
+            | jq -rs 'map(select(.name != "all-checks")) | group_by(.name) | map(max_by(.run_attempt)) | .[] | "\(.conclusion) \(.name)"' > jobs.txt
           cat jobs.txt
           # The test parts (the matrix above) and the four build jobs.
           want=$(( $(grep -oP '^\s+part: \[\K[^\]]+' .github/workflows/ci.yml | tr ',' '\n' | wc -l) + 4 ))
