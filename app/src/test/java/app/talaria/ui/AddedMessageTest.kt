@@ -209,7 +209,7 @@ class AddedMessageTest : UiTest() {
         run.finish("failed", output = "", usage = null, error = "HTTP 401: Unauthorized", transcript = run.failedTurn()); ended(); until(15_000) { has("The agent may still get this with your next message.") }; quiet()
         assertFalse(hasTag("undeliveredChip")); assertEquals(listOf("Is it up?", "Check the disks", "Also check /var"), bubbles())
         reopen(); until { hasTag("notRead") }; assertEquals(listOf("The agent may still get this with your next message."), texts("notRead"))
-        val next = ask("Go on"); assertEquals("still where it was sent", listOf("Is it up?", "Check the disks", "Also check /var", "Go on"), bubbles()); assertEquals(listOf("Not read yet"), texts("notRead"))
+        val next = ask("Go on"); assertEquals("still where it was sent", listOf("Is it up?", "Check the disks", "Also check /var", "Go on"), bubbles()); wait { texts("notRead") == listOf("Not read yet") } // once the new task has taken it over, which is written first
         next.step("d1", "df -h"); next.stepDone("d1"); next.step("d2", "du -sh /var"); wait { !hasTag("notRead") }; quiet()
         assertEquals("once, where it was read", listOf("Is it up?", "Check the disks", "Go on", "Also check /var"), bubbles())
         next.stepDone("d2"); next.finish(output = "Both fine."); ended()

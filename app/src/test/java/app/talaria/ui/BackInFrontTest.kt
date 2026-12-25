@@ -50,9 +50,9 @@ class BackInFrontTest {
     // ---- AND-3, AND-4: the chat was open when the app went away ----
 
     /** The chat on screen, then the app away; its task finishes and the phone says so. */
-    private fun finishedWhileAway(nav: Navigator = Navigator(Screen.List)): Pair<UiHarness, String> {
+    private fun finishedWhileAway(nav: Navigator = Navigator(Screen.List), reads: HeldReads? = null): Pair<UiHarness, String> {
         val s = with(local) { newSession("Web server").also { it.addMessage(msg("user", "hi")); it.addMessage(msg("assistant", "Hello there.")) } }
-        val h = UiHarness("Local" to local); val key = chatKey("agent-0", s.id)
+        val h = UiHarness("Local" to local, wrap = { reads?.apply { inner = it } ?: it }); val key = chatKey("agent-0", s.id)
         Shadows.shadowOf(h.context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS); Notifier.channels(h.context)
         compose.setContent { TalariaTheme { TalariaRoot(h.graph, nav) } }
         until { compose.onAllNodes(hasText("Web server")).fetchSemanticsNodes().isNotEmpty() }
@@ -168,6 +168,31 @@ class BackInFrontTest {
     }
     @Test fun aReadingAnsweredAsAnotherChatTakesItsPlaceLeavesItUnread() = answeredAsItIsLeft { nav, other -> nav.reset(Screen.List); nav.push(other) }
     @Test fun aReadingAnsweredAsAnotherChatOpensOverItLeavesItUnread() = answeredAsItIsLeft { nav, other -> nav.push(other.copy(jumped = true)) }
+
+    /** Storage whose reads, begun while [gate] is there, are only answered once it opens. */
+    private class HeldReads : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
+        lateinit var inner: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
+        @Volatile var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        override val data get() = kotlinx.coroutines.flow.flow { gate?.await(); inner.data.collect { emit(it) } }
+        override suspend fun updateData(transform: suspend (t: androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) = inner.updateData(transform)
+    }
+
+    /** Back in the app the phone has said what is new in the chat left open, but no frame has shown it yet, and another chat takes its place: an answer in that moment doesn't make it read. */
+    @Test fun leftBeforeTheFirstFrameItIsNotRead() {
+        val reads = HeldReads(); val nav = Navigator(Screen.List); val (h, key) = finishedWhileAway(nav, reads); val other = local.newSession("Backups")
+        until { key in unread(h) }
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>(); reads.gate = gate
+        compose.runOnUiThread { h.graph.foreground.value = true }; settle(500) // the chat asks what is new in it, and waits
+        assertTrue(h.graph.looking.isEmpty())
+        compose.mainClock.autoAdvance = false // no frame from here on
+        reads.gate = null; gate.complete(Unit)
+        val end = System.currentTimeMillis() + 1500
+        while (h.graph.looking.isEmpty() && System.currentTimeMillis() < end) { compose.mainClock.scheduler.runCurrent(); ShadowLooper.idleMainLooper(); Thread.sleep(5) }
+        compose.runOnUiThread { nav.reset(Screen.List); nav.push(Screen.Chat("agent-0", SessionDto(other.id))); h.graph.seen("agent-0", key.substringAfter('/'), 9) }
+        compose.mainClock.autoAdvance = true
+        until { h.graph.runs.isShown(chatKey("agent-0", other.id)) }; settle(300)
+        assertEquals(setOf(key), unread(h)); assertEquals(listOf("Web server: done"), notices(h))
+    }
 
     /** As before: in front, a chat being looked at isn't news. */
     @Test fun inFrontTheOpenChatIsNotUnread() {

@@ -1,9 +1,10 @@
 # Changelog
 
-The main changes in each version. Versions up to 1.12.4 came out before this repository was public.
+The main changes in each version. Versions before 1.12.5 came out before this repository existed.
 
-## 1.12 (22 to 24 December 2026)
+## 1.12 (22 to 25 December 2026)
 
+- **1.12.5** See helpers at work after a reply and get their report in the chat, with a notice. Send and voice stay in one place, each chat keeps its own thinking level, and finished tasks are one quiet line.
 - **1.12.4** Send documents and long PDFs as words, answer questions right in the message box, and see when each message was sent and read.
 - **1.12.3** See at a glance how your jobs are doing. Clearer notices that say less on a locked phone.
 - **1.12.2** A command can't be allowed before its end has been on screen. Long replies and their steps are easier to read.

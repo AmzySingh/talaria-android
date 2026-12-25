@@ -1,7 +1,10 @@
 package app.talaria.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -47,6 +50,9 @@ class ComposerControlsTest {
     private var stopped = false
     private var attached = false
     private var writing: Writing? = null
+    private var size by mutableStateOf(Writing.Closed)
+    private var busy by mutableStateOf(false)
+    private var task by mutableStateOf<String?>(null)
     @After fun close() = fake.close()
 
     private fun until(test: () -> Boolean) = compose.waitUntil(8_000) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); test() }
@@ -57,12 +63,13 @@ class ComposerControlsTest {
         model = ChatModel(h.graph, h.scope, Toaster(), "agent-0", null)
     }
     private fun show(scale: Float = 2f, busy: Boolean = false, desk: Writing = Writing.Closed, room: Dp = Dp.Infinity) {
+        this.busy = busy; size = desk; task = if (busy) "t1" else null
         compose.setContent { CompositionLocalProvider(LocalDensity provides Density(1f, scale)) { TalariaTheme {
             // The real chat has conversation above the composer, where the grip's touch target reaches.
             Box(Modifier.heightIn(max = room).padding(top = 40.dp)) {
-            Composer(model, "Local", busy, false, remember { FocusRequester() }, onStop = { stopped = true }, onAttach = { attached = true },
+            Composer(model, "Local", this@ComposerControlsTest.busy, false, remember { FocusRequester() }, onStop = { stopped = true }, onAttach = { attached = true },
                 onMic = { p -> micTarget = p; micCalls++; model.addSpoken(p, "and spoken words") }, onCommand = { error("Answers must not run commands") },
-                writing = desk, onWriting = { writing = it })
+                writing = size, onWriting = { writing = it }, taskId = task)
             }
         } } }
     }
@@ -187,7 +194,7 @@ class ComposerControlsTest {
     /** SEND-12: something can be said to a running task without typing a letter first. */
     @Test fun whileATaskRunsTheEmptyBoxHasVoiceAndStop() {
         setup(); show(busy = true)
-        safeControls(listOf("Stop task", "Voice input", "Attach"))
+        safeControls(listOf("Stop task", "Voice input", "Send")); compose.onNodeWithContentDescription("Attach").assertDoesNotExist() // WRITE-1
         compose.onNodeWithContentDescription("Voice input").performClick()
         compose.onNodeWithTag("composer").assertTextEquals("and spoken words")
         assertFalse(stopped)
@@ -203,35 +210,62 @@ class ComposerControlsTest {
 
     @Test fun stopRemainsReachableAndVoiceReturnsWithATypedDraft() {
         setup(); show(busy = true)
-        safeControls(listOf("Stop task", "Attach"))
+        safeControls(listOf("Stop task", "Send"))
         compose.onNodeWithTag("stop").performClick()
         assertTrue(stopped)
         compose.onNodeWithTag("composer").performTextInput("A follow-up")
-        safeControls(listOf("Send", "Voice input", "Attach"))
+        safeControls(listOf("Send", "Voice input", "Stop task"))
     }
 
-    // ---- #191: Stop where Send was; the row at the first letter ----
+    // ---- WRITE-1: Send and voice at the right in every state; Stop and + take turns at the left ----
+
+    private fun places() = compose.waitForIdle().let { box(if (tagged("writingDesk")) "writingDesk" else "composerSurface").let { s -> listOf("Send", "Voice input").map { n -> compose.onNodeWithContentDescription(n).fetchSemanticsNode().boundsInRoot.let { b -> listOf(n, s.right - b.left, s.bottom - b.top, b.width, b.height) } } } }
+    private fun sendAndVoiceNeverMove(scale: Float) {
+        setup(); show(scale); val here = places(); val left = compose.onNodeWithContentDescription("Attach").fetchSemanticsNode().boundsInRoot.left - box("composerSurface").left
+        compose.onNodeWithTag("send").assertIsNotEnabled()
+        fun same(what: String, busy: Boolean) { assertEquals(what, here, places()); assertEquals(what, left, (if (busy) box("stop") else compose.onNodeWithContentDescription("Attach").fetchSemanticsNode().boundsInRoot).left - box("composerSurface").left, 0f) }
+        val field = compose.onNodeWithTag("composer")
+        field.performTextInput("ok"); same("a word", false); compose.onNodeWithTag("send").assertIsEnabled()
+        field.performTextInput(", and then restart the web server and the other one"); same("two lines", false)
+        busy = true; task = "t1"; same("a task, two lines", true); field.performTextReplacement("ok"); same("a task, a word", true)
+        field.performTextClearance(); same("a task, nothing typed", true); compose.onNodeWithTag("send").assertIsNotEnabled()
+        safeControls(listOf("Send", "Voice input", "Stop task")); busy = false; task = null; same("over", false)
+    }
+    @Test @Config(qualifiers = "w390dp-h844dp-mdpi") fun sendAndVoiceNeverMoveOnAnOrdinaryPhone() = sendAndVoiceNeverMove(1f)
+    @Test @Config(qualifiers = "w360dp-h640dp-mdpi") fun norOnANarrowOne() = sendAndVoiceNeverMove(1f)
+    @Test fun norWithHugeText() = sendAndVoiceNeverMove(2f)
+
+    /** A finger on its way to Stop as the task ends opens no sheet, one on its way to + as a task starts stops nothing, and Stop never means the task after the one it was for. */
+    @Test @Config(qualifiers = "w390dp-h844dp-mdpi") fun stopAndPlusTakeTurnsWithAPauseBetweenThem() {
+        setup(); show(scale = 1f, busy = true); val spot = box("stop").center; compose.mainClock.autoAdvance = false
+        fun drawn() { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); ShadowLooper.idleMainLooper(); compose.mainClock.advanceTimeByFrame(); compose.mainClock.advanceTimeByFrame() }
+        fun tap() { tapAt(spot); compose.mainClock.advanceTimeByFrame() }
+        busy = false; task = null; drawn(); assertTrue("+ is there", compose.onNodeWithContentDescription("Attach").fetchSemanticsNode().boundsInRoot.contains(spot)); tap(); assertFalse("meant for Stop", attached)
+        compose.mainClock.advanceTimeBy(900); tap(); assertTrue(attached); assertFalse(stopped)
+        busy = true; task = "t2"; drawn(); tap(); assertFalse("meant for +", stopped); compose.mainClock.advanceTimeBy(900)
+        task = "t3"; drawn(); tap(); assertFalse("meant for the task before", stopped)
+        compose.mainClock.advanceTimeBy(900); tap(); assertTrue(stopped)
+    }
+    /** Stop while a message waits for Undo: that was for the task as it ran, so it stays in the box. */
+    @Test fun stopTakesAWaitingMessageBack() {
+        setup(undo = true); show(scale = 1f, busy = true); compose.onNodeWithTag("composer").performTextInput("Also check"); compose.onNodeWithTag("send").performClick(); until { tagged("undoSend") }
+        compose.mainClock.advanceTimeBy(1_000); compose.onNodeWithTag("stop").performClick(); assertTrue(stopped); assertNull(model.holding); assertEquals("Also check", model.draft)
+    }
+
+    // ---- #191: just after Send; the row at the first letter ----
 
     private fun tapAt(p: androidx.compose.ui.geometry.Offset) = compose.onRoot().performTouchInput { click(p) }
     private fun frames(done: () -> Boolean) = until { compose.mainClock.advanceTimeByFrame(); done() }
     private fun box(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
     private fun tagged(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
-    /** A second tap on Send lands where Stop has come up: it stops nothing. A moment later Stop works, there and at once. */
+    /** A second tap on Send lands on Send again, with nothing in the box. And just after a Send, Stop isn't what was meant; a moment later it works. */
     @Test @Config(qualifiers = "w390dp-h844dp-mdpi") fun theSecondHalfOfADoubleTapOnSendStopsNothing() {
         setup(); show(scale = 1f, busy = true); compose.onNodeWithTag("composer").performTextInput("Also check"); compose.waitForIdle()
         val spot = box("send").center; compose.mainClock.autoAdvance = false
-        tapAt(spot); frames { tagged("stop") }; assertTrue("the same spot", box("stop").contains(spot))
-        for (i in 1..3) { tapAt(spot); assertFalse("tap $i", stopped); compose.mainClock.advanceTimeBy(200) }
-        assertFalse(stopped); compose.mainClock.advanceTimeBy(300); tapAt(spot); compose.mainClock.advanceTimeByFrame(); assertTrue("after a moment it stops", stopped)
-    }
-    /** With Undo send the words go later: Stop comes up under a finger on its way to Undo. */
-    @Test fun stopWaitsToWhenAWaitingMessageGoes() {
-        setup(undo = true); show(scale = 1f, busy = true); compose.onNodeWithTag("composer").performTextInput("Also check"); compose.waitForIdle()
-        compose.mainClock.autoAdvance = false; compose.onNodeWithTag("send").performClick(); frames { tagged("undoSend") }
-        val end = System.currentTimeMillis() + 9_000; while (!tagged("stop") && System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); compose.mainClock.advanceTimeByFrame(); Thread.sleep(5) }
-        compose.onNodeWithTag("stop").performClick(); assertFalse(stopped)
-        compose.mainClock.advanceTimeBy(1_000); compose.onNodeWithTag("stop").performClick(); assertTrue(stopped)
+        tapAt(spot); frames { model.draft.isEmpty() }; val stop = box("stop").center; assertTrue("Send is still there", box("send").contains(spot))
+        for (i in 1..3) { tapAt(spot); tapAt(stop); assertFalse("tap $i", stopped); compose.mainClock.advanceTimeBy(200) }
+        compose.mainClock.advanceTimeBy(300); tapAt(stop); compose.mainClock.advanceTimeByFrame(); assertTrue("after a moment it stops", stopped)
     }
     /** Only a Send makes it wait: words taken out by hand leave a Stop that works at once. */
     @Test fun stopWorksAtOnceWhenNothingWasSent() {
@@ -295,11 +329,16 @@ class ComposerControlsTest {
         assertEquals("ordinary draft", model.draft)
     }
 
-    @Test fun theWritingDeskStillHasNoSendOrVoice() {
-        setup(); model.draft = "typed words"; show(desk = Writing.Half)
-        compose.onNodeWithTag("send").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Voice input").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Attach").assertDoesNotExist()
-        compose.onNodeWithTag("writingDone").assertIsDisplayed()
+    /** WRITE-6: the large box has the same buttons, at the places they have in the ordinary one, with the arrow where it was drawn from; also on a small phone with huge text. */
+    private fun theLargeBoxHasTheSameButtons(scale: Float, room: Dp) {
+        setup(); model.draft = "typed words"; show(scale, busy = true, room = room); val here = places()
+        fun words() = compose.onNodeWithTag("composerTextContent", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val line = words().height
+        size = Writing.Half; assertEquals(here, places()); safeControls(listOf("Send", "Voice input", "Stop task", "Smaller writing space")); compose.onNodeWithTag("writingClosed").performClick(); assertEquals(Writing.Closed, writing)
+        size = Writing.Full; assertEquals(here, places()); safeControls(listOf("Send", "Voice input", "Stop task", "Smaller writing space")); compose.onNodeWithTag("writingHalf").performClick(); assertEquals(Writing.Half, writing)
+        busy = false; task = null; compose.waitForIdle(); safeControls(listOf("Send", "Voice input", "Attach"))
+        assertTrue("a line of the words shows: ${words()} of $line", line > 0 && words().height >= line)
     }
+    @Test fun theLargeBoxOnASmallPhoneWithHugeText() = theLargeBoxHasTheSameButtons(2f, 500.dp)
+    @Test @Config(qualifiers = "w640dp-h360dp-mdpi") fun theLargeBoxSidewaysOverTheKeyboard() = theLargeBoxHasTheSameButtons(1f, 190.dp)
 }

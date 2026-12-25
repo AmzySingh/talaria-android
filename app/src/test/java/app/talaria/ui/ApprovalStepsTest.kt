@@ -151,9 +151,9 @@ class ApprovalStepsTest {
     @Test fun theLogSaysWhatWasTapped() {
         val run = waiting(); tap("stopAsking"); tap("choice-session"); until { posted() == listOf("session") }; until { log() == listOf("You allowed this kind in this chat") }
         run.approval("a2", "rm -rf c", "recursive delete"); until { hasTag("approvalCard") }; idle()
-        tap("stopAsking"); tap("choice-always"); assertEquals("asked once more", 1, local.answers.size); tap("confirmAlways"); until { posted() == listOf("session", "always") }
+        tap("stopAsking"); tap("choice-always"); assertEquals("asked once more", 1, local.answers.size); tap("confirmAlways"); until { posted() == listOf("session", "always") && log().size == 2 } // each line is written once its answer is back
         val script = "execute_code <<'PY'\nprint(1)\nPY"
-        run.approval("a3", script, "execute_code script execution. It can."); until { hasTag("approvalCard") }; idle(); tap("stopAsking"); tap("choice-session"); until { local.answers.size == 3 && log().size == 3 } // its line is written once the answer is back
+        run.approval("a3", script, "execute_code script execution. It can."); until { hasTag("approvalCard") }; idle(); tap("stopAsking"); tap("choice-session"); until { local.answers.size == 3 && log().size == 3 }
         run.approval("a4", script, "execute_code script execution. It can."); until { hasTag("approvalCard") }; idle(); tap("stopAsking"); tap("choice-always"); tap("confirmAlways"); until { local.answers.size == 4 }
         until { log().size == 4 }
         assertEquals(listOf("You allowed this kind in this chat", "You chose to always allow this kind on Local", "You allowed any script in this chat", "You chose to always allow any script on Local"), log())

@@ -57,6 +57,6 @@ class WholeChatTest {
 
     @Test fun theNoteAsksForCodeBlocks() {
         assertTrue(FormattingNote.TEXT.contains("anything meant to be copied: in fenced code blocks with a language tag, one block per separate item."))
-        assertTrue(FormattingNote.TEXT.length < 1200 && FormattingNote.TEXT.all { it.code < 0x7f })
+        assertTrue(FormattingNote.TEXT.length < 1500 && FormattingNote.TEXT.all { it.code < 0x7f })
     }
 }

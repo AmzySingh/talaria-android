@@ -24,8 +24,9 @@ object AskItem
 /** #117 (7): where selected words go on "Find in steps" (null: not offered, e.g. a reply whose task ran no steps). */
 val LocalShowInResults = compositionLocalOf<((String) -> Unit)?> { null }
 
-/** #118: selected text crosses a project boundary only through its preview/edit gate. */
-val LocalPassAcross = compositionLocalOf<((String) -> Unit)?> { null }
+/** #118: selected text goes to a project's other agent, [to], only through its preview/edit gate. */
+class PassAcross(val to: String, val go: (String) -> Unit)
+val LocalPassAcross = compositionLocalOf<PassAcross?> { null }
 object PassAcrossItem
 
 /** The "Find in steps" item's key in the selection menu. */
@@ -70,10 +71,10 @@ fun AskableSelection(content: @Composable () -> Unit) {
         }
         // #118: right after Ask, only inside a local project (the room's own action, so it stays ahead of the phone's ⋮ overflow);
         // it opens the editable preview gate and never sends.
-        if (pass != null) item(PassAcrossItem, "Pass across") {
+        if (pass != null) item(PassAcrossItem, "Send to ${pass.to}…") {
             val words = taken()
             close()
-            if (words.isNotBlank()) passing?.invoke(words)
+            if (words.isNotBlank()) passing?.go?.invoke(words)
         }
         if (pin != null) item(app.talaria.ui.chat.PinItem, "Save") {
             val words = taken()

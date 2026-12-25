@@ -66,6 +66,7 @@ object Ico {
     /** #110: the list beside a chat, on a tablet. */
     val panel = stroke("panel", 2f, "M5,4 h14 a2,2 0 0 1 2,2 v12 a2,2 0 0 1 -2,2 h-14 a2,2 0 0 1 -2,-2 v-12 a2,2 0 0 1 2,-2 z", "M9 4v16")
     val expand = stroke("expand", 2f, "M14 5h5v5", "M19 5l-6 6", "M10 19H5v-5", "M5 19l6-6")
+    val shrink = stroke("shrink", 2f, "M19 10h-5V5", "M14 10l6-6", "M5 14h5v5", "M10 14l-6 6")
     val cross = stroke("cross", 2.6f, "M6 6l12 12M18 6L6 18")
     val copy = stroke("copy", 2f, "M11,9 h7 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-7 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z", "M5 15V5a2 2 0 0 1 2-2h8")
     val share = stroke("share", 2f, circle(18f, 5f, 2.6f), circle(6f, 12f, 2.6f), circle(18f, 19f, 2.6f), "M8.4 10.7l7.2-4.3M8.4 13.3l7.2 4.3")

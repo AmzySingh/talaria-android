@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -64,9 +65,13 @@ class OneEightTest : UiTest() {
     private fun step(file: String) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(file, substring = true))[0].performSemanticsAction(SemanticsActions.OnClick); idle() }
 
     @Test fun thePlanIsThereAndOpensOnATap() {
-        open(); until { has("Plan · 1 of 3 done") }; assertFalse(has("Read the logs")); assertFalse("it finished", has("when it stopped"))
-        compose.onNodeWithTag("plan").performClick(); until { has("Read the logs") }
+        open(); plan("1 of 3"); assertFalse("it finished", has("when it stopped")); assertTrue(has("Read the logs"))
         assertEquals(listOf("done"), compose.onAllNodes(hasText("Read the logs"), useUnmergedTree = true).fetchSemanticsNodes().map { n -> generateSequence(n) { it.parent }.firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.StateDescription) } })
+    }
+    /** READ-2: its count is in the line above the answer; the plan itself is the first thing among the steps. */
+    private fun plan(count: String) {
+        until(15_000) { has(" · plan $count") }; idle(); assertFalse("no card in the chat", hasTag("plan"))
+        compose.onAllNodes(hasTestTag("logHeader") and hasText("plan", substring = true)).onLast().performSemanticsAction(SemanticsActions.OnClick); idle(); until { has("Plan · $count done") }
     }
     @Test fun aTaskThatFailedSaysSo() {
         val s = local.newSession("Fix the bug")
@@ -74,13 +79,13 @@ class OneEightTest : UiTest() {
         until { has("Fix the bug") }; idle(); compose.onNodeWithText("Fix the bug").performClick(); until { hasTag("composer") }
         compose.onNodeWithTag("composer").performTextInput("Go"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
         with(local) { local.latestRun().finish("failed", output = "", usage = null, error = "The model failed.", transcript = listOf(toolCallMsg("p", "todo_list", "{}"), toolResultMsg("p", "todo_list", plan))) }
-        until(15_000) { has("Plan · 1 of 3 done when it stopped") }
+        plan("1 of 3"); assertTrue(has("Plan · 1 of 3 done when it stopped"))
     }
     @Test fun aTaskThatEndedWithoutAnAnswerSaysSo() {
         val s = local.newSession("Half done")
         with(local) { listOf(msg("user", "Fix the bug"), toolCallMsg("p", "todo_list", "{}"), toolResultMsg("p", "todo_list", plan)).forEach { s.addMessage(it) } }
         val h = UiHarness("Homelab" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Half done") }; idle(); compose.onNodeWithText("Half done").performClick(); until { has("Plan · 1 of 3 done when it stopped") }
+        until { has("Half done") }; idle(); compose.onNodeWithText("Half done").performClick(); plan("1 of 3"); assertTrue(has("Plan · 1 of 3 done when it stopped"))
     }
     private fun openSeeded(title: String, vararg rows: kotlinx.serialization.json.JsonObject) {
         val s = local.newSession(title); with(local) { rows.forEach { s.addMessage(it) } }
@@ -94,17 +99,17 @@ class OneEightTest : UiTest() {
         with(local) { openSeeded("Steered", msg("user", "Fix the bug"), toolCallMsg("p", "todo_list", "{}"), toolResultMsg("p", "todo_list", plan),
             msg("user", "and the tests"), toolCallMsg("q", "todo_list", "{}"), toolResultMsg("q", "todo_list", plan33), msg("assistant", "All done.")) }
         until { has("All done.") }; idle()
-        assertTrue(has("Plan · 3 of 3 done")); assertFalse("no stale plan", has("1 of 3")); assertFalse(has("when it stopped"))
+        plan("3 of 3"); assertFalse("no stale plan", has("1 of 3")); assertFalse(has("when it stopped"))
     }
     /** Words after it without a plan of their own: it may have gone on under them, so no "stopped" is claimed. */
     @Test fun aTurnWithMoreAfterItMakesNoClaim() {
         with(local) { openSeeded("Then more", msg("user", "Fix the bug"), toolCallMsg("p", "todo_list", "{}"), toolResultMsg("p", "todo_list", plan), msg("user", "and quickly"), msg("assistant", "Done.")) }
-        until { has("Done.") && has("Plan · 1 of 3 done") }; assertFalse(has("when it stopped"))
+        until { has("Done.") }; plan("1 of 3"); assertFalse(has("when it stopped"))
     }
     /** An empty last reply is still an end. */
     @Test fun aSilentEndIsAnEnd() {
         with(local) { openSeeded("Quiet", msg("user", "Fix the bug"), toolCallMsg("p", "todo_list", "{}"), toolResultMsg("p", "todo_list", plan), msg("assistant", "[SILENT]")) }
-        until { has("Plan · 1 of 3 done") }; assertFalse(has("when it stopped"))
+        plan("1 of 3"); assertFalse(has("when it stopped"))
     }
     /** The agent didn't keep the reply; the phone did: after coming back to the chat, still not "stopped". */
     @Test fun aKeptReplyIsAnEnd() {
@@ -113,9 +118,9 @@ class OneEightTest : UiTest() {
         until { has("Kept") }; idle(); compose.onNodeWithText("Kept").performClick(); until { hasTag("composer") }
         compose.onNodeWithTag("composer").performTextInput("Go"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
         with(local) { local.latestRun().finish(output = "Fixed it here.", transcript = listOf(toolCallMsg("p", "todo_list", "{}"), toolResultMsg("p", "todo_list", plan))) }
-        until(15_000) { has("Fixed it here.") && has("Plan · 1 of 3 done") }; idle()
+        until(15_000) { has("Fixed it here.") && has(" · plan 1 of 3") }; idle()
         compose.onNodeWithContentDescription("Back to chats").performClick(); until { hasTag("newChat") }; idle()
-        compose.onNodeWithText("Kept").performClick(); until { has("Fixed it here.") && has("Plan · 1 of 3 done") }; idle()
+        compose.onNodeWithText("Kept").performClick(); until { has("Fixed it here.") }; plan("1 of 3")
         assertFalse(has("when it stopped"))
     }
     @Test fun aBridgedChangeIsColouredInShowAll() {

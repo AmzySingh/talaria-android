@@ -170,6 +170,13 @@ class RunTracker(
     private val asked = asksModel
     /** The agent has said the chat's model for it: [choice] is the chat's own, not something picked. */
     val toldModel: Boolean get() = asked && !asksModel
+    /** WRITE-3: tried again, it goes with what its chat shows now. Only while nothing has left: its key means one content (docs/SENDING.md, rule 2). */
+    fun goWith(now: ModelChoice) {
+        if (posted) return
+        if (now.model == null || asksModel && now.provider == null) { choice = choice.copy(effort = now.effort); return } // it asks for the chat's model and that one's provider itself
+        choice = if (now.model == choice.model) now.copy(provider = now.provider ?: choice.provider) else now; asksModel = false
+        set { it.copy(requestedModel = choice.model, requestedProvider = choice.provider) }
+    }
 
     private val _state = MutableStateFlow(initial)
     val state: StateFlow<RunUi> = _state.asStateFlow()

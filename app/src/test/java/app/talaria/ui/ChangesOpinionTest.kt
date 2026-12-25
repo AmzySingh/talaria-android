@@ -72,7 +72,7 @@ class ChangesOpinionTest : UiTest() {
 
     @Test fun theChangesAreUnderTheReplyAndOpenFileByFile() {
         open(); until { hasTag("changes") }
-        assertTrue(has("Recorded changes · 2 files"))
+        assertTrue(has("2 files"))
         compose.onNodeWithTag("changes", useUnmergedTree = true).assertHeightIsAtLeast(48.dp).performClick(); idle()
         until { has("notes.md") }
         assertFalse("a failed patch changed nothing", has("never.py"))
@@ -108,8 +108,8 @@ class ChangesOpinionTest : UiTest() {
     /** Review round 1: two addresses, in words. Two loopback ports can be two tunnels to anywhere. */
     @Test fun whereItGoesInWords() {
         assertEquals(null, app.talaria.ui.chat.elsewhere("http://10.0.0.5:8642", "http://10.0.0.5:8643"))
-        assertEquals("on another machine than", app.talaria.ui.chat.elsewhere("http://10.0.0.5:8642", "https://box.tail1.ts.net"))
-        assertEquals("which may be on another machine than", app.talaria.ui.chat.elsewhere("http://127.0.0.1:8642", "http://localhost:9000"))
+        assertEquals("On another machine than", app.talaria.ui.chat.elsewhere("http://10.0.0.5:8642", "https://box.tail1.ts.net"))
+        assertEquals("It may be on another machine than", app.talaria.ui.chat.elsewhere("http://127.0.0.1:8642", "http://localhost:9000"))
         assertEquals(null, app.talaria.ui.chat.elsewhere("http://127.0.0.1:8642", "http://localhost:8642"))
     }
 
@@ -122,7 +122,7 @@ class ChangesOpinionTest : UiTest() {
         assertFalse("no reference stays live", Regex("@(file|url):").containsMatchIn(preview))
         assertFalse("no tool output", preview.contains("secret tool output") || preview.contains("tail -n 5"))
         val where = compose.onNodeWithTag("opinionWhere", useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)!!.joinToString { it.text }
-        assertTrue("another agent first; two local ports may be two tunnels", where.startsWith("This goes to Office, which may be on another machine than Homelab."))
+        assertEquals("two local ports may be two tunnels", "It may be on another machine than Homelab. Attachments and steps are left out.", where); assertTrue("the only other agent", has("Ask Office"))
         compose.onNodeWithTag("opinionOpen", useUnmergedTree = true).assertHeightIsAtLeast(48.dp).performClick(); idle()
         until { box() == preview }
         assertTrue("nothing sent anywhere", office.runs.isEmpty() && local.runs.isEmpty())

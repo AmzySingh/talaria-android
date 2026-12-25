@@ -26,6 +26,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import androidx.datastore.preferences.core.MutablePreferences
 import app.talaria.api.HermesJson
+import app.talaria.helpers.HelperBook
 
 private val Context.store: DataStore<Preferences> by preferencesDataStore(name = "talaria")
 
@@ -82,6 +83,8 @@ class AppStore(private val ds: DataStore<Preferences>, private val cipher: Secre
     private val heldKey = stringPreferencesKey("held_v1")
     private val keptRepliesKey = stringPreferencesKey("kept_replies_v1")
     private val addedKey = stringPreferencesKey("added_v1")
+    /** #222: helpers still at work, and those whose end was said. */
+    private val helpersKey = stringPreferencesKey("helpers_v1")
     /** #181: superseded duplicate user row keys from automatic compression retries, by chat key. */
     private val deferredRowsKey = stringPreferencesKey("deferred_rows_v1")
     /** CMP-1: missed approvals the owner has dismissed, by chat key: the steps' ids, never what they were. */
@@ -158,7 +161,7 @@ class AppStore(private val ds: DataStore<Preferences>, private val cipher: Secre
     suspend fun upsertAgent(agent: AgentConfig, apiKey: String?) {
         ds.edit { p ->
             val list = decode(p[agentsKey], agentList) ?: emptyList()
-            val next = if (list.any { it.id == agent.id }) list.map { if (it.id == agent.id) agent.copy(fastChats = it.fastChats) else it } else list + agent // #159: a form holds its chats as they were when it opened
+            val next = if (list.any { it.id == agent.id }) list.map { if (it.id == agent.id) agent.copy(fastChats = it.fastChats, levels = it.levels, levelsFromMs = it.levelsFromMs, recent = it.recent) else it } else list + agent // #159: a form holds its chats as they were when it opened
             p[agentsKey] = HermesJson.encodeToString(agentList, next)
             if (!apiKey.isNullOrBlank()) p[keyFor(agent.id)] = cipher.encrypt(apiKey.trim())
         }
@@ -186,6 +189,7 @@ class AppStore(private val ds: DataStore<Preferences>, private val cipher: Secre
             if (p[lastAgentKey] == id) p.remove(lastAgentKey)
             decode(p[usesKey], countMap)?.let { u -> p[usesKey] = HermesJson.encodeToString(countMap, u - id) }
             decode(p[keptRepliesKey], keptMap)?.let { k -> p[keptRepliesKey] = HermesJson.encodeToString(keptMap, k.filterKeys { !it.startsWith("$id/") }) }
+            decode(p[helpersKey], HelperBook.serializer())?.let { b -> putHelpers(p, b.without { it.agent == id }.let { w -> w.copy(told = w.told.filterNot { it.startsWith("$id/") }) }) }
             decode(p[addedKey], addedMap)?.let { a -> p[addedKey] = HermesJson.encodeToString(addedMap, a.filterKeys { !it.startsWith("$id/") }) }
             decode(p[deferredRowsKey], stringSetMap)?.let { d -> p[deferredRowsKey] = HermesJson.encodeToString(stringSetMap, d.filterKeys { !it.startsWith("$id/") }) }
             decode(p[missedSeenKey], stringSetMap)?.let { d -> p[missedSeenKey] = HermesJson.encodeToString(stringSetMap, d.filterKeys { !it.startsWith("$id/") }) }
@@ -431,6 +435,11 @@ class AppStore(private val ds: DataStore<Preferences>, private val cipher: Secre
         p[addedKey] = HermesJson.encodeToString(addedMap, next.entries.toList().takeLast(100).associate { it.key to it.value })
     }
 
+    /** See [app.talaria.helpers.OpenHelpers]. */
+    suspend fun helperBook(): HelperBook = decode(ds.data.first()[helpersKey], HelperBook.serializer()) ?: HelperBook()
+    suspend fun setHelperBook(book: HelperBook) { ds.edit { putHelpers(it, book) } }
+    private fun putHelpers(p: MutablePreferences, b: HelperBook) { if (b == HelperBook()) p.remove(helpersKey) else p[helpersKey] = HermesJson.encodeToString(HelperBook.serializer(), b) }
+
     /** #181: superseded duplicate user row keys from automatic compression retries, by chat key. */
     suspend fun deferredRows(): Map<String, Set<String>> = decode(ds.data.first()[deferredRowsKey], stringSetMap) ?: emptyMap()
     suspend fun setDeferredRows(chat: String, keys: Set<String>) = ds.edit { p ->
@@ -516,9 +525,10 @@ class AppStore(private val ds: DataStore<Preferences>, private val cipher: Secre
             ProjectRecords.drop(p, { record -> record.chats.any { it.agentId == agent && it.sessionId == session } }, { "\"$agent\"" in it && "\"$session\"" in it })
             if (p[draftsKey] != null) putDrafts(p, draftsIn(p) - chat) { it == chat }
             if (p[runsKey] != null) putRuns(p, runsIn(p)) { e -> e.toString().let { "\"$agent\"" in it && "\"$session\"" in it } }
-            decode(p[agentsKey], agentList)?.takeIf { l -> l.any { it.id == agent && session in it.fastChats } }?.let { l -> p[agentsKey] = HermesJson.encodeToString(agentList, l.map { if (it.id == agent) it.copy(fastChats = it.fastChats - session) else it }) }
+            decode(p[agentsKey], agentList)?.takeIf { l -> l.any { it.id == agent && (session in it.fastChats || session in it.levels) } }?.let { l -> p[agentsKey] = HermesJson.encodeToString(agentList, l.map { if (it.id == agent) it.copy(fastChats = it.fastChats - session, levels = it.levels - session) else it }) }
             decode(p[forksKey], stringMap)?.takeIf { chat in it }?.let { f -> p[forksKey] = HermesJson.encodeToString(stringMap, f - chat) }
             copiesIn(p).let { c -> c.filterNot { (k, v) -> k == chat || (v == session && k.startsWith("$agent/")) }.takeIf { it.size < c.size } }?.let { p[copiesKey] = HermesJson.encodeToString(stringMap, it) }
+            decode(p[helpersKey], HelperBook.serializer())?.let { b -> putHelpers(p, b.without { it.agent == agent && it.chat == session }) }
             decode(p[deferredRowsKey], stringSetMap)?.takeIf { chat in it }?.let { d -> p[deferredRowsKey] = HermesJson.encodeToString(stringSetMap, d - chat) }
             decode(p[missedSeenKey], stringSetMap)?.takeIf { chat in it }?.let { d -> p[missedSeenKey] = HermesJson.encodeToString(stringSetMap, d - chat) }
         }

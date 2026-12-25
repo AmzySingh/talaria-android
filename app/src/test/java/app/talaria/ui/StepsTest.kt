@@ -79,6 +79,8 @@ class StepsTest : UiTest() {
         return out.single().layoutInput.style.color
     }
 
+    private fun sheetBack() { compose.runOnUiThread { (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed() }; idle() }
+
     // ---- a finished task's log, from the rows of its history ----
 
     private fun call(id: String, command: String) = local.toolCallMsg(id, "terminal", """{"command": ${j(command)}}""")
@@ -205,10 +207,12 @@ class StepsTest : UiTest() {
             for ((title, end) in listOf("Good one" to msg("assistant", "All done."), "Bad one" to JsonObject(msg("assistant", "Your request was not processed.") + ("display_kind" to JsonPrimitive("failed_turn")))))
                 newSession(title).also { s -> listOf(msg("user", "Go $title"), call("c1", "apt-get update"), result("c1", "", 100, "No lock"), end).forEach { s.addMessage(it) } }
         }
-        setUp(); openChat("Good one", "All done."); until { hasTag("failedSteps") }
-        assertTrue(texts(), compose.onAllNodes(hasText("1 step failed", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        setUp(); openChat("Good one", "All done."); until { hasTag("steps") }
         var fail = androidx.compose.ui.graphics.Color.Unspecified; compose.runOnUiThread { fail = T.fail }
-        assertNotEquals("the task did its job", fail, colour("failedSteps"))
+        // READ-2: with an answer it is said under it, and opens from there.
+        val pill = compose.onNodeWithTag("steps").fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        assertEquals("1 step · 1 failed", pill.text); assertTrue("the task did its job", pill.spanStyles.none { it.item.color == fail })
+        press("steps"); assertNotEquals("the task did its job", fail, colour("failedSteps")); sheetBack()
         compose.onNodeWithContentDescription("Back to chats").performClick(); openChat("Bad one", "Your request was not processed."); until { hasTag("failedSteps") }
         assertEquals(fail, colour("failedSteps"))
     }
@@ -308,7 +312,7 @@ class StepsTest : UiTest() {
         fun result(vararg tasks: String) = Transcript.helperResult("[ASYNC DELEGATION BATCH COMPLETE — deleg_1]\nA background unit has finished.\n\n" + tasks.joinToString("\n\n"))
         assertEquals("There are 42 files.", result("--- ✓ TASK 1/1: count the files  (status=completed, api_calls=1, 6.26s) ---\nThere are 42 files."))
         assertEquals("Didn't finish\n\nPartial output:\n12 so far.", result("--- ✗ TASK 1/1: count the files  (status=interrupted) ---\nPartial output:\n12 so far."))
-        assertEquals("1 of 3 · count the files\n\n42.\n\n2 of 3 · size them · Didn't finish\n\n(no summary — status=error)",
+        assertEquals("1 of 3 · count the files\n\n42.\n\n2 of 3 · size them · Didn't finish",
             result("--- ✓ TASK 1/3: count the files  (status=completed) ---\n42.", "--- ✗ TASK 2/3: size them  (status=error, 3s) ---\n(no summary — status=error)"))
     }
 

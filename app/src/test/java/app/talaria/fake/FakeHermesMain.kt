@@ -22,6 +22,8 @@ import java.io.File
  * in the saved history (the first as a script of three lines, those of `toolexit` with exit code 1), then a step that timed out and changes to two files.
  * 1.12.4 (#192): an answer to a question (ANSWER) and words added to a task (ADDED) are logged with what was sent.
  * 1.12.4 (#221): `dated`: a chat "Old plans" whose question was sent at 1608645900 (22 Dec 2020) and answered two minutes later.
+ * 1.12.5 (#222): `helpers <task>|<task>…`: the reply ends with helpers sent off, as a real agent has them. Then `helperstep <n> <command>`, `helperends <n> <words>`,
+ * `helperbreaks <n>` (from 1), `helperreport` (their report comes into the chat), `helperskilled` (the agent was killed), `helpersunknown` (and says so in the chat).
  * Every request is appended to the log file (method, path, Last-Event-ID) so tests can check traffic.
  */
 fun main(args: Array<String>) {
@@ -44,6 +46,7 @@ private fun serve(port: Int, key: String, log: File): Boolean {
     val reads = mutableListOf<Triple<String, String, Boolean>>() // 1.11.0 (#117): the newest run's reads (call id, path, failed), for its saved history
     local.onRunStarted = { run -> java.io.File(log.path + ".input").writeText(run.input); run.pictures.firstOrNull()?.let { java.io.File(log.path + ".jpg").writeBytes(it) } // #214: all of it, and its first picture, for docs1123.py
         log.appendText("RUN ${run.id} ${run.input.replace("\n", " / ").take(300)} PICTURES ${run.pictures.size} LIST ${run.asList} BYTES ${run.pictures.maxOfOrNull { it.size } ?: 0}\n") }
+    var sentOff: FakeHelpers? = null // #222
     val over = java.util.concurrent.atomic.AtomicBoolean(false)
     val logger = Thread {
         var seen = 0
@@ -51,6 +54,8 @@ private fun serve(port: Int, key: String, log: File): Boolean {
         while (!over.get()) {
             val r = local.requests.toList()
             r.drop(seen).forEach { log.appendText("REQ ${System.currentTimeMillis()} ${it.method} ${it.path} lei=${it.header("last-event-id") ?: "-"}" + (if (it.method == "POST" && it.path == "/v1/runs") " NOTE ${if ("instructions" in it.json()) "yes" else "no"}" else "") +
+                // 1.12.5 (#196): the model and the thinking level a message asks for.
+                (if (it.method == "POST" && it.path == "/v1/runs") it.json().let { b -> " CHOSE ${b["model"].str() ?: "-"} ${(b["model_options"] as? kotlinx.serialization.json.JsonObject)?.get("reasoning")?.let { r -> (r as kotlinx.serialization.json.JsonObject)["effort"].str() } ?: "-"}" } else "") +
                 (if (it.method == "POST" && it.path.startsWith("/api/jobs/") && it.path.endsWith("/run")) " RUNNOTE ${it.json()["prompt"]?.toString()?.replace("\n", "\\n") ?: "-"}" else "") +
                 (if (it.method == "POST" && it.path.endsWith("/approval")) " CHOICE ${it.json()["choice"].toString().trim('"')}" else "") +
                 // 1.12.4 (#192): what a question was answered with, and what was added to a task.
@@ -181,6 +186,15 @@ private fun serve(port: Int, key: String, log: File): Boolean {
                 toolResultMsg("h1", "delegate_task", "{\"status\": \"dispatched\", \"delegation_id\": \"deleg_0a1b2c3d\", \"goals\": [\"count the files\"]}"), msg("assistant", "A helper is on it."))) } }
             "result" -> run?.let { r -> with(local) { sessions[r.sessionId]?.addMessage(msg("user", "[ASYNC DELEGATION BATCH COMPLETE — deleg_0a1b2c3d]\nA background unit has finished.\n\n--- TASK 1/1: count the files (status=completed) ---\nThere are 42 files.\nFull live transcript (complete tool/assistant trace): /root/.hermes/delegations/deleg_0a1b2c3d.jsonl",
                 kotlinx.serialization.json.buildJsonObject { put("display_kind", kotlinx.serialization.json.JsonPrimitive("async_delegation_complete")) })) } }
+            // #222: helpers1125.py.
+            "helpers" -> run?.let { r -> val say = "It runs. A helper will report here."
+                sentOff = FakeHelpers(local, local.sessions[r.sessionId]!!, arg.split('|').map { it.trim() }, id = "deleg_" + "%08x".format(System.nanoTime().toInt()), say = say, rows = false).also { r.finish(output = say, transcript = it.sent) } }
+            "helperstep" -> sentOff?.let { it.step(it.all[arg.substringBefore(' ').toInt() - 1], arg.substringAfter(' ')) }
+            "helperends" -> sentOff?.let { it.finishes(it.all[arg.substringBefore(' ').toInt() - 1], arg.substringAfter(' ')) }
+            "helperbreaks" -> sentOff?.let { it.breaks(it.all[arg.toInt() - 1]) }
+            "helperreport" -> sentOff?.reports()
+            "helperskilled" -> sentOff?.killed()
+            "helpersunknown" -> sentOff?.unknown()
             // #117 (7): a finished task with a `df -h` step whose result has a line with 87% in it, and the reply "87%".
             // "evidence cut": the result is 9,000 characters with that line at the end (the phone's own copy keeps the start).
             "evidence" -> run?.let { r -> with(local) {

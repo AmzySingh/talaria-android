@@ -28,8 +28,8 @@ android {
         applicationId = "app.talaria"
         minSdk = 29
         targetSdk = 36
-        versionCode = 69
-        versionName = "1.12.4"
+        versionCode = 70
+        versionName = "1.12.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -89,7 +89,7 @@ android {
                 maxFailures.set(10)
             }
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
-            // CI runs the tests in parts side by side: TALARIA_SHARD=1/2 and 2/2. Each test class is in exactly one part; unset, all run.
+            // CI runs the tests in parts side by side: TALARIA_SHARD=1/3 to 3/3. Each test class is in exactly one part; unset, all run.
             System.getenv("TALARIA_SHARD")?.takeIf { part -> part.isNotBlank() }?.let { part ->
                 val (i, n) = part.split("/").map(String::toInt)
                 require(i in 1..n) { "TALARIA_SHARD=$part" }

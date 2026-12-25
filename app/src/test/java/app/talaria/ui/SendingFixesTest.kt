@@ -65,7 +65,7 @@ class SendingFixesTest : UiTest() {
     private fun flushed() { var ok = false; until { if (!ok) h.scope.launch { ok = h.graph.drafts.flush() }; ok } }
     private fun agent() = h.graph.agents.value.single()
     private fun trackers() = h.graph.runs.trackers.value
-    private fun edit(change: (app.talaria.data.AgentConfig) -> app.talaria.data.AgentConfig) { val before = agent(); h.scope.launch { h.graph.store.updateAgent("agent-0", change) }; until { agent() != before } }
+    private fun edit(change: (app.talaria.data.AgentConfig) -> app.talaria.data.AgentConfig) { h.scope.launch { h.graph.store.updateAgent("agent-0", change) }; until { change(agent()) == agent() } }
     /** A chat's screen, once the agent's models are in. */
     private fun model(s: FakeHermes.Session, name: String? = s.model) = ChatModel(h.graph, h.scope, Toaster(), "agent-0", SessionDto(s.id, model = name)).also { until { h.graph.models.options.value["agent-0"] != null } }
     private fun ui(f: () -> Unit) = compose.runOnUiThread(f)
@@ -137,8 +137,8 @@ class SendingFixesTest : UiTest() {
 
     /** Review r1 (S1): the chat opened again shows what its queued message goes out with, whatever was picked in another chat meanwhile. */
     @Test fun aChatOpenedAgainKeepsWhatItsQueuedMessageGoesOutWith() {
-        val m = queued(); ui { m.pickEffort("high") }; until { agent().lastEffort == "high" }; val q = local.sessions.values.single()
-        val b = model(local.newSession("B").also { it.model = claude }); ui { b.pickModel(haiku, "openrouter"); b.pickEffort("low") }; until { agent().lastEffort == "low" && agent().lastModel == haiku }
+        val m = queued(); ui { m.pickEffort("high") }; val q = local.sessions.values.single(); until { agent().levels[q.id] == "high" }
+        val b = model(local.newSession("B").also { it.model = claude }); ui { b.pickModel(haiku, "openrouter"); b.pickEffort("low") }; until { agent().levels.size == 2 && agent().lastModel == haiku }
         ui { m.close() }; val again = model(q); assertEquals(ModelChoice(claude, "openrouter", "high"), again.choice)
         ui { again.mode = ComposeMode.Queue; again.draft = "more"; again.send() }; until { trackers().single().state.value.queued == "then\n\nmore" }
         local.latestRun().finish(output = "Done."); until(15_000) { local.runs.size == 2 }
@@ -215,8 +215,8 @@ class SendingFixesTest : UiTest() {
     }
     /** The same turn's words while they are handed from the queue to their own task, and while that is at work; once it has ended they can go again. */
     @Test fun wordsOnTheirWayFromTheQueueAreNotSentAgain() {
-        harness(); val m = model(local.newSession("x")); say(m, "Other work"); accepted(); local.runPostDelayMs = 900
-        ui { m.mode = ComposeMode.Queue; m.resend("Again", "turn") }; until { live()?.state?.value?.queued == "Again" }; ui { m.resend("Again", "turn") }; settle(300); assertEquals("Again", live()?.state?.value?.queued)
+        harness(); local.runPostDelayMs = 900; val m = model(local.newSession("x")); say(m, "Other work"); until { live() != null }
+        ui { m.resend("Again", "turn") }; until { live()?.state?.value?.queued == "Again" }; ui { m.resend("Again", "turn") }; settle(300); assertEquals("Again", live()?.state?.value?.queued); accepted()
         local.latestRun().finish(output = "Other done."); until(15_000) { live()?.state?.value?.userText == "Again" }; ui { m.resend("Again", "turn") }; settle(200); sentOnce(1)
         accepted(); ui { m.resend("Again", "turn") }; settle(400); sentOnce(2)
         local.latestRun().finish(output = "Done."); until(15_000) { live() == null }; ui { m.resend("Again", "turn") }; until { local.runs.size == 3 }

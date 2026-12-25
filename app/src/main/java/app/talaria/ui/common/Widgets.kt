@@ -116,19 +116,19 @@ fun PillButton(
 
 /** Selectable chip (filters, effort, steer/queue toggle): says whether it is the one chosen. A choice's row is a selectableGroup. [role]: a tab where it switches pages. */
 @Composable
-fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, height: Dp = 44.dp, dot: Color? = null, fontSize: Float = 13f, maxLines: Int = Int.MAX_VALUE, role: Role = Role.RadioButton, leading: (@Composable () -> Unit)? = null) {
+fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, height: Dp = 44.dp, dot: Color? = null, fontSize: Float = 13f, maxLines: Int = Int.MAX_VALUE, role: Role = Role.RadioButton, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null) {
     Row(
         modifier.heightIn(min = height).clip(T.chip)
             .background(if (selected) T.goldTint else Color.Transparent)
             .border(1.dp, if (selected) T.gold else T.line, T.chip)
-            .selectable(selected = selected, role = role, onClick = onClick)
+            .selectable(selected = selected, enabled = enabled, role = role, onClick = onClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (dot != null) Dot(dot, 7.dp)
         leading?.invoke()
         Text(
-            text, color = if (selected) T.gold else T.text2, fontFamily = Inter, fontSize = fontSize.sp, fontWeight = FontWeight.Medium,
+            text, color = if (selected) T.gold else if (enabled) T.text2 else T.text3, fontFamily = Inter, fontSize = fontSize.sp, fontWeight = FontWeight.Medium,
             maxLines = maxLines, overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
         )
     }

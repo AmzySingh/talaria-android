@@ -115,6 +115,7 @@ class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
             graph.deferredRows.drop(app.talaria.data.chatKey(agent.id, s.id))
             graph.added.drop(app.talaria.data.chatKey(agent.id, s.id))
             val key = app.talaria.data.chatKey(agent.id, s.id)
+            graph.helpers.forget(key); graph.openHelpers.drop(key)
             graph.runs.forChat(agent.id, s.id).filter { it.state.value.sendFailed }.forEach { graph.runs.discard(it) }
             graph.importer.free(theirs)
             app.talaria.notify.Notifier.cancel(graph.context, agent.id, s.id) // what it showed of the chat goes with it

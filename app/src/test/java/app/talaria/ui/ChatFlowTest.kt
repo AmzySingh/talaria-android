@@ -167,6 +167,7 @@ class ChatFlowTest {
         compose.onNodeWithTag("composer").performTextInput("first")
         compose.onNodeWithTag("send").performClick()
         compose.onNodeWithTag("composer").performTextInput("second")
+        compose.waitForIdle(); compose.mainClock.advanceTimeBy(900); compose.waitForIdle() // accepted just now, Send waits 0.8 s (1.12.5)
         compose.onNodeWithTag("send").performClick()
         waitFor("ok second", 15000)
         assertEquals(1, local.sessions.size) // one chat, not two

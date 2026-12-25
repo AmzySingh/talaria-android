@@ -12,19 +12,43 @@ data class AgentConfig(
     val color: Long,
     val lastModel: String? = null,
     val lastProvider: String? = null,
+    /** Until 1.12.4 the thinking level picked last, for all its chats. Only read now: see [levelOf]. */
     val lastEffort: String? = null,
     /** #159: its chats in which Fast has been on, by chat id: the model, provider and Fast (on or off) last chosen there. Never carried to another chat, as the last model and effort are. */
     val fastChats: Map<String, app.talaria.run.ModelChoice> = emptyMap(),
+    /** #196 (WRITE-3): the thinking level of each of its chats, by chat id, as last picked or sent there. "": the agent's own. */
+    val levels: Map<String, String> = emptyMap(),
+    /** Since when each chat has its own; null: [lastEffort] hasn't been looked at since the update. */
+    val levelsFromMs: Long? = null,
+    /** #196 (WRITE-4): the models messages went to last, each with its thinking level, the newest first. */
+    val recent: List<app.talaria.run.ModelChoice> = emptyList(),
     /** #57: a few seconds to take a message back before it leaves the phone (off by default). */
     val undoSend: Boolean = false,
     /** #133: display-only estimate when this agent doesn't send an approval timeout. */
     val approvalTimeoutMinutes: Int = DEFAULT_APPROVAL_TIMEOUT_MINUTES,
 ) {
-    /** A chat on [model], as this phone last had it there; null: with the model used last. */
-    fun choiceOf(chat: String?, model: String?): app.talaria.run.ModelChoice {
-        fastChats[chat]?.takeIf { it.model == model }?.let { return it.copy(effort = lastEffort) } // the model it still has
-        return if (model != null) app.talaria.run.ModelChoice(model, lastProvider?.takeIf { lastModel == model }, lastEffort) else app.talaria.run.ModelChoice(lastModel, lastProvider, lastEffort)
+    /** A chat on [model], as this phone last had it there; null: with the model used last. [startedAt]: see [levelOf]. */
+    fun choiceOf(chat: String?, model: String?, startedAt: Double? = null): app.talaria.run.ModelChoice {
+        val level = levelOf(chat, startedAt)
+        fastChats[chat]?.takeIf { it.model == model }?.let { return it.copy(effort = level) } // the model it still has
+        return if (model != null) app.talaria.run.ModelChoice(model, lastProvider?.takeIf { lastModel == model }, level) else app.talaria.run.ModelChoice(lastModel, lastProvider, level)
     }
+
+    /**
+     * WRITE-3: the thinking level a chat has; null: the agent's own, as every new chat. One from before the update has the level that
+     * all chats had then, until another is picked in it: it neither gains nor loses one unasked. So has one whose start ([startedAt],
+     * in seconds) isn't known.
+     */
+    fun levelOf(chat: String?, startedAt: Double?): String? {
+        levels[chat ?: return null]?.let { return it.ifEmpty { null } }
+        return lastEffort.takeUnless { levelsFromMs != null && startedAt != null && startedAt * 1000 >= levelsFromMs }
+    }
+    /** A message goes to [c]. Twice what is shown of them: a model the agent doesn't list any more leaves room for the ones before. */
+    fun used(c: app.talaria.run.ModelChoice): AgentConfig = if (c.model == null) this else c.copy(fast = false).let { now -> copy(recent = (listOf(now) + recent.filter { it != now }).take(6)) }
+    /** The level [chat] has from now on. Not kept where it changes nothing; of very many chats, those used longest ago are forgotten. */
+    fun withLevel(chat: String, effort: String?): AgentConfig =
+        if (effort == null && lastEffort == null && chat !in levels) this
+        else copy(levels = (levels - chat + (chat to effort.orEmpty())).entries.toList().takeLast(1_000).associate { it.key to it.value })
 
     /** [c] was chosen last in [chat] (null: not known). A chat that never had Fast on isn't kept; the oldest of very many are forgotten, which is off. */
     fun withChosen(chat: String, c: app.talaria.run.ModelChoice?): AgentConfig = when {

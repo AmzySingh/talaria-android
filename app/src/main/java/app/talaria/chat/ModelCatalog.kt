@@ -122,6 +122,19 @@ class ModelCatalog(private val now: () -> Long = { System.nanoTime() / 1_000_000
             return Selected(id, slug?.let { s -> o?.providers?.firstOrNull { it.slug == s }?.name ?: s }, chosen == null)
         }
 
+        /**
+         * WRITE-4: of the models used last ([AgentConfig.recent][app.talaria.data.AgentConfig.recent]) the first three that the agent lists now, each with its provider's name where
+         * another one has that model too. A model without thinking has no level.
+         */
+        fun recent(o: ModelOptions?, used: List<app.talaria.run.ModelChoice>): List<Recent> = entries(o).let { all ->
+            used.mapNotNull { c ->
+                val same = all.filter { it.model == c.model }
+                val e = if (c.provider != null) same.firstOrNull { it.provider == c.provider } else same.singleOrNull()
+                e?.let { Recent(c.copy(provider = it.provider, effort = c.effort.takeIf { _ -> it.reasoning }), it.reasoning, it.providerName.takeIf { same.size > 1 }) }
+            }.distinctBy { it.choice }.take(3)
+        }
+        data class Recent(val choice: app.talaria.run.ModelChoice, val reasoning: Boolean, val providerName: String?)
+
         /** Authenticated providers' models, the agent's current provider first. */
         fun entries(o: ModelOptions?): List<Entry> {
             o ?: return emptyList()

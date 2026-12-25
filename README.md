@@ -17,7 +17,7 @@ Talaria is named after the winged sandals of Hermes. It is an independent, unoff
 ## What it does
 
 - **Several agents in one app.** Pick the agent and the model for each chat.
-- **Built for long tasks.** Lose the connection and it picks up where it was. You see each step, the plan and the files changed.
+- **Built for long tasks.** Lose the connection and it picks up where it was. You see each step, the plan and the files changed. Helpers that work on after a reply are shown too, and their report comes into the chat.
 - **You stay in charge.** Approve or deny commands, answer questions, add to a running task or stop it. A command can only be allowed once you have seen the end of it.
 - **Tells you when it matters.** Notifications, a home-screen widget and Quick Settings tiles show what needs you.
 - **Files.** Attach pictures, PDFs, Office documents, e-books and text files, or share them in from another app.

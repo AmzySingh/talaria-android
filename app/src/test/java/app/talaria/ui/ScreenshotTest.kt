@@ -10,7 +10,9 @@ import androidx.compose.ui.test.performClick
 import app.talaria.fake.FakeHermes
 import app.talaria.fake.MockupSeed
 import app.talaria.ui.theme.TalariaTheme
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -35,6 +37,10 @@ class ScreenshotTest {
 
     private fun shot(name: String) = compose.onRoot().captureRoboImage("../docs/screenshots/$name.png")
 
+    /** With the sheet that is open over the screen: a window of its own. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun wholeScreen(name: String) = captureScreenRoboImage("../docs/screenshots/$name.png")
+
     @Test fun chatList() {
         MockupSeed.seed(local, cloud)
         val h = UiHarness("Local" to local, "Cloud" to cloud)
@@ -55,8 +61,9 @@ class ScreenshotTest {
         compose.mainClock.advanceTimeBy(500)
         shot("02-chat-done")
         compose.onNodeWithTag("logHeader").performClick()
-        compose.mainClock.advanceTimeBy(500)
-        shot("03-chat-log-open")
+        compose.waitUntil(8000) { compose.onAllNodes(hasTestTag("stepsSheet")).fetchSemanticsNodes().isNotEmpty() }
+        compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
+        wholeScreen("03-chat-log-open")
     }
 
     @Test fun newChatEmptyState() {

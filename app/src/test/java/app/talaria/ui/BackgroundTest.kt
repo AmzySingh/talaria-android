@@ -144,7 +144,7 @@ class BackgroundTest : UiTest() {
     @Test fun backInTheChatItsResultShows() {
         h = UiHarness("Homelab" to local); val s = chat(); show(); open(s); assertFalse(hasTag("helperResult"))
         away(); later(s); val asks = local.requests.size; back(); until { hasTag("helperResult") }
-        assertTrue(has("Result from a helper")); assertFalse(has("/.hermes/")); assertTrue("one look, not a loop", local.requests.drop(asks).count { "/messages" in it.path } <= 2)
+        assertTrue(has("Report from a helper")); assertFalse(has("/.hermes/")); assertTrue("one look, not a loop", local.requests.drop(asks).count { "/messages" in it.path } <= 2)
         idle(); compose.mainClock.advanceTimeBy(120_000); idle(); assertTrue("nothing on a timer", local.requests.drop(asks).count { "/messages" in it.path } <= 2)
     }
     @Test fun aChatThatGotAResultIsUnreadOnTheList() {

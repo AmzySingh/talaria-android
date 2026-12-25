@@ -29,7 +29,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -64,7 +63,7 @@ import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
 import kotlinx.coroutines.launch
 
-/** §5.4: agent section, model section for that agent, thinking effort, Fast, Done. */
+/** §5.4: (in a new chat the agents,) the models used last, all of the agent's, whom else to ask, thinking, Fast, Done. */
 @Composable
 fun PickerSheet(
     graph: AppGraph, model: ChatModel, agents: List<AgentConfig>, health: Map<String, AgentStatus>,
@@ -95,7 +94,7 @@ fun PickerSheet(
     val innerScroll = rememberScrollState()
 
     Sheet(onDismiss) {
-        // Pin Thinking effort + Done when enough vertical room remains for a usable model viewport;
+        // Pin Thinking + Done when enough vertical room remains for a usable model viewport;
         // on short screens (landscape, 2x font, keyboard visible), collapse to a single outer scroll.
         BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 620.dp)) {
             val roomPx = constraints.maxHeight
@@ -105,12 +104,13 @@ fun PickerSheet(
                 val footer = subcompose("footer") {
                     Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("pickerFooter"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.fillMaxWidth().height(1.dp).background(T.lineSoft))
+                        if (locked) OtherAgents(current, agents, onAskOther)
                         if (reasoning) {
                             app.talaria.ui.common.ButtonRow(Modifier.padding(horizontal = 4.dp).selectableGroup(), 8.dp) {
-                                Text("Thinking effort", color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, end = 8.dp))
+                                Text("Thinking", color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp, end = 8.dp))
                                 // Nothing chosen: nothing is sent, and the agent uses its own setting.
-                                listOf(null to "Agent's own", "low" to "Low", "medium" to "Medium", "high" to "High").forEach { (v, label) ->
-                                    SelectChip(label, model.choice.effort == v, { model.pickEffort(v) })
+                                LEVELS.forEach { (v, label) ->
+                                    SelectChip(label, model.choice.effort == v, { model.pickEffort(v) }, height = 48.dp)
                                 }
                             }
                         }
@@ -127,16 +127,20 @@ fun PickerSheet(
                             .testTag("pickerScroll"),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (locked) Column(Modifier.padding(horizontal = 4.dp)) {
+                            Text("Model for this chat", color = T.text, fontFamily = Inter, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+                            Warnings(model.agentId, readiness[model.agentId])
+                        }
+                        if (!locked) Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             SectionLabel("Agent", Modifier.padding(horizontal = 4.dp))
                             val marks = remember(agents) { app.talaria.ui.common.Signatures.of(agents) }
                             agents.forEach { a ->
                                 val sel = a.id == model.agentId
                                 Row(
-                                    Modifier.fillMaxWidth().heightIn(min = 60.dp).alpha(if (locked && !sel) (if (T.palette.light) T.palette.fade else 0.45f) else 1f).clip(T.row)
+                                    Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(T.row)
                                         .background(if (sel) T.chosen else Color.Transparent)
                                         .border(1.dp, if (sel) T.goldBorder else T.lineCard, T.row)
-                                        .selectable(sel, enabled = !locked || sel, role = Role.RadioButton) { if (!locked) model.pickAgent(a.id) }
+                                        .selectable(sel, role = Role.RadioButton) { model.pickAgent(a.id) }
                                         .padding(horizontal = 12.dp, vertical = 10.dp).testTag("agent-${a.id}"),
                                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
@@ -144,55 +148,40 @@ fun PickerSheet(
                                     Column(Modifier.weight(1f)) {
                                         Text(a.name, color = T.text, fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                                         Text("${hostOf(a.baseUrl)} · ${reachLine(a, health[a.id]).short}", color = T.text3, fontFamily = Inter, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        readiness[a.id]?.warnings?.takeIf { it.isNotEmpty() }?.let { w ->
-                                            Text(w.joinToString(" · "), color = T.gold, fontFamily = Inter, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("agentWarning-${a.id}"))
-                                        }
+                                        Warnings(a.id, readiness[a.id])
                                     }
                                     if (sel) StrokeIcon(Ico.check, T.gold, 18.dp)
                                 }
                             }
-                            val others = if (locked && current != null) agents.filter { it.id != current.id } else emptyList()
-                            if (others.isNotEmpty() && current != null) {
-                                Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("This chat lives on ${current.name}.", color = T.text3, fontFamily = Inter, fontSize = 13.sp)
-                                    if (others.size == 1) {
-                                        val other = others.single()
-                                        PillButton("Ask ${other.name} instead", { onAskOther(other.id) }, height = 48.dp, fontSize = 13f, modifier = Modifier.testTag("askOther-${other.id}"))
-                                    } else {
-                                        Text("Ask another agent instead", color = T.text2, fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                        app.talaria.ui.common.ButtonRow(gap = 8.dp) {
-                                            others.forEach { other ->
-                                                Row(
-                                                    Modifier.heightIn(min = 48.dp).clip(T.chip)
-                                                        .border(1.dp, T.lineStrong, T.chip)
-                                                        .clickable(role = Role.Button, onClickLabel = "Start a new chat with ${other.name}") { onAskOther(other.id) }
-                                                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                                                        .testTag("askOther-${other.id}"),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                ) {
-                                                    app.talaria.ui.common.Signature(marks[other.id], dotColor(other, health[other.id]), 12.dp)
-                                                    Text(other.name, color = T.text, fontFamily = Inter, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                }
-                                            }
-                                        }
-                                    }
+                        }
+
+                        // WRITE-4: one tap, model and thinking together, and the sheet closes. Under All models it stays open.
+                        val recent = ModelCatalog.recent(o, current?.recent.orEmpty())
+                        if (recent.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SectionLabel("Recent", Modifier.padding(horizontal = 4.dp))
+                            Column(Modifier.selectableGroup().testTag("recentModels")) {
+                                recent.forEachIndexed { i, r ->
+                                    val on = model.choiceKnown && model.choice.model == r.choice.model && activeProvider == r.choice.provider && (!r.reasoning || model.choice.effort == r.choice.effort)
+                                    val after = listOfNotNull(if (r.reasoning) LEVELS.firstOrNull { it.first == r.choice.effort }?.second ?: r.choice.effort else null, r.providerName).joinToString("") { " · $it" }
+                                    if (i > 0) Line()
+                                    ModelRow(ModelCatalog.shortName(r.choice.model!!), after, on, Modifier.testTag("recent-$i")) { model.pickRecent(r.choice); onDismiss() }
                                 }
                             }
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                SectionLabel("Model on ${current?.name ?: ""}", Modifier.padding(horizontal = 4.dp).weight(1f))
+                                SectionLabel("All models", Modifier.padding(horizontal = 4.dp).weight(1f))
                                 Text(
-                                    if (refreshing) "Refreshing…" else "Refresh models", color = T.text3, fontFamily = Inter, fontSize = 12.5.sp,
-                                    modifier = Modifier.clip(T.chip).clickable(enabled = !refreshing, role = Role.Button) {
+                                    if (refreshing) "Refreshing…" else "Refresh", color = T.text3, fontFamily = Inter, fontSize = 12.5.sp,
+                                    modifier = Modifier.clip(T.chip).clickable(enabled = !refreshing, role = Role.Button, onClickLabel = "Read the list of models again") {
                                         refreshing = true
                                         scope.launch { graph.models.load(model.agentId, refresh = true); refreshing = false }
                                     }.heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp),
                                 )
                             }
-                            Column(
+                            // Its row in the list says it, if it has one there; else, also while loading or after a failure, it is said here.
+                            if (selected.model == null || entries.none { it.model == selected.model && it.provider == activeProvider }) Column(
                                 Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(T.row).background(T.chosen).border(1.dp, T.goldBorder, T.row)
                                     .semantics(mergeDescendants = true) {}
                                     .padding(horizontal = 12.dp, vertical = 10.dp).testTag("currentModel"),
@@ -203,7 +192,7 @@ fun PickerSheet(
                                 if (note.isNotEmpty()) Text(note, color = T.text3, fontFamily = Inter, fontSize = 13.sp)
                             }
                             if (o == null && model.agentId in failedModels) {
-                                Text("Couldn't load the models from ${current?.name ?: "this agent"}. Tap Refresh models to try again. Sending still uses the chat's model.",
+                                Text("Couldn't load the models from ${current?.name ?: "this agent"}. Tap Refresh to try again. Sending still uses the chat's model.",
                                     color = T.text3, fontFamily = Inter, fontSize = 13.5.sp, modifier = Modifier.padding(horizontal = 4.dp))
                             } else if (o == null) {
                                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { Spinner(T.text3, 16.dp) }
@@ -213,11 +202,12 @@ fun PickerSheet(
                                 // Agents with many providers list dozens of models: a search box finds one fast.
                                 if (entries.size > SEARCH_FROM) {
                                     Row(
-                                        Modifier.fillMaxWidth().heightIn(min = 44.dp).background(T.surface2, T.small).border(1.dp, T.lineSoft, T.small)
+                                        Modifier.fillMaxWidth().heightIn(min = 48.dp).background(T.surface2, T.small).border(1.dp, T.lineSoft, T.small)
                                             .padding(start = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Box(Modifier.weight(1f).padding(end = if (query.isEmpty()) 12.dp else 0.dp), contentAlignment = Alignment.CenterStart) {
+                                        StrokeIcon(Ico.search, T.text3, 16.dp)
+                                        Box(Modifier.weight(1f).padding(start = 8.dp, end = if (query.isEmpty()) 12.dp else 0.dp), contentAlignment = Alignment.CenterStart) {
                                             if (query.isEmpty()) Text("Search models", color = T.placeholder, fontFamily = Inter, fontSize = 14.5.sp, modifier = Modifier.clearAndSetSemantics { })
                                             androidx.compose.foundation.text.BasicTextField(
                                                 query, { query = it }, singleLine = true,
@@ -254,17 +244,10 @@ fun PickerSheet(
                                         Text(if (single && (byProvider.size > 1 || q.isNotEmpty())) "${list.first().providerName}: $line" else line, color = T.text3, fontFamily = Inter, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 12.dp).testTag("limit-$prov"))
                                     }
                                     if (open) Column(Modifier.selectableGroup().testTag("provider-$prov")) {
-                                        list.forEach { e ->
+                                        list.forEachIndexed { i, e ->
                                             val sel = selected.model != null && activeProvider == e.provider && e.model == selected.model
-                                            Row(
-                                                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(T.small).background(if (sel) T.chosenRow else Color.Transparent)
-                                                    .selectable(selected = sel, role = Role.RadioButton) { model.pickModel(e.model, e.provider) }.padding(horizontal = 12.dp)
-                                                    .testTag("model-${e.model}"),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text(ModelCatalog.shortName(e.model), color = T.text, fontFamily = Inter, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                if (sel) StrokeIcon(Ico.check, T.gold, 18.dp, Modifier.testTag("modelCheck-${e.model}"))
-                                            }
+                                            if (i > 0) Line()
+                                            ModelRow(ModelCatalog.shortName(e.model), if (sel && selected.isDefault) " · Default" else "", sel, Modifier.testTag("model-${e.model}"), checkTag = "modelCheck-${e.model}") { model.pickModel(e.model, e.provider) }
                                         }
                                     }
                                 }
@@ -277,6 +260,47 @@ fun PickerSheet(
                     footer.place(0, body.height)
                 }
             }
+        }
+    }
+}
+
+private val LEVELS = listOf(null to "Agent's own", "low" to "Low", "medium" to "Medium", "high" to "High")
+
+@Composable
+private fun Line() = Box(Modifier.fillMaxWidth().height(1.dp).background(T.lineSoft))
+
+/** A model to pick; [after]: what is said of it, quieter. */
+@Composable
+private fun ModelRow(name: String, after: String, on: Boolean, modifier: Modifier, checkTag: String? = null, onPick: () -> Unit) = Row(
+    modifier.fillMaxWidth().heightIn(min = 48.dp).clip(T.small).background(if (on) T.chosenRow else Color.Transparent)
+        .selectable(selected = on, role = Role.RadioButton, onClick = onPick).padding(horizontal = 12.dp, vertical = 6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Text(androidx.compose.ui.text.buildAnnotatedString {
+        append(name)
+        if (after.isNotEmpty()) { pushStyle(androidx.compose.ui.text.SpanStyle(color = T.text3)); append(after); pop() }
+    }, color = T.text, fontFamily = Inter, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    if (on) StrokeIcon(Ico.check, T.gold, 18.dp, if (checkTag != null) Modifier.testTag(checkTag) else Modifier)
+}
+
+@Composable
+private fun Warnings(agent: String, r: app.talaria.ui.agents.Readiness?) {
+    r?.warnings?.takeIf { it.isNotEmpty() }?.let { w ->
+        Text(w.joinToString(" · "), color = T.gold, fontFamily = Inter, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("agentWarning-$agent"))
+    }
+}
+
+/** A chat stays with its agent: another one is asked in a chat of its own. */
+@Composable
+private fun OtherAgents(current: AgentConfig?, agents: List<AgentConfig>, onAskOther: (String) -> Unit) {
+    val others = agents.filter { it.id != current?.id }
+    if (current == null || others.isEmpty()) return
+    app.talaria.ui.common.ButtonRow(Modifier.padding(horizontal = 4.dp), 0.dp) {
+        Text("This chat is with ${current.name}.", color = T.text3, fontFamily = Inter, fontSize = 13.5.sp, modifier = Modifier.heightIn(min = 48.dp).wrapContentHeight().padding(end = 6.dp))
+        others.forEach { o ->
+            Text("Ask ${o.name} instead", color = T.gold, fontFamily = Inter, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.heightIn(min = 48.dp).clip(T.small).clickable(role = Role.Button, onClickLabel = "Start a new chat with ${o.name}") { onAskOther(o.id) }
+                    .wrapContentHeight().padding(horizontal = 6.dp).testTag("askOther-${o.id}"))
         }
     }
 }

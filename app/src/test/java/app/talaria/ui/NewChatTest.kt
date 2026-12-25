@@ -118,7 +118,7 @@ class NewChatTest : UiTest() {
         until { has("A local chat") }
         compose.onNodeWithText("A local chat").performClick(); until { has("Reply") }
         compose.onNodeWithTag("picker").performClick(); until { has("Ask Cloud instead") }
-        compose.onNodeWithText("Ask Cloud instead").performClick(); until { has("Cloud is ready") }; settle()
+        compose.onNodeWithText("Ask Cloud instead").performClick(); until { hasTag("opinionOpen") }; settle(); compose.onNodeWithTag("opinionOpen").performClick(); until { has("Cloud is ready") }; settle()
         chosen(1); box("Original")
     }
 
@@ -155,8 +155,8 @@ class NewChatTest : UiTest() {
         assertEquals("for the cloud", cloud.runs.values.single().input)
         assertTrue(local.runs.isEmpty() && local.requests.none { it.method == "POST" && it.path.startsWith("/api/sessions") })
         val lock = cloud.requests.first { it.path.endsWith("/model") }.json()
-        assertEquals("anthropic/claude-haiku-5-5", lock["model"].str()) // model and effort follow the agent
-        assertTrue("high" in lock["model_options"].toString())
+        assertEquals("anthropic/claude-haiku-5-5", lock["model"].str()) // the model follows the agent
+        assertFalse("the level picked in another chat doesn't come along (WRITE-3)", "high" in lock["model_options"].toString())
         until { !hasTag("agentChoice") }
     }
 

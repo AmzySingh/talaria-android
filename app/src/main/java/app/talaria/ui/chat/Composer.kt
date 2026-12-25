@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.composed
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
@@ -59,7 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.talaria.chat.ChatModel
-import app.talaria.chat.ComposeMode
+import app.talaria.chat.Goes
 import app.talaria.ui.common.Ico
 import app.talaria.ui.common.IconTap
 import app.talaria.ui.common.Spinner
@@ -77,6 +78,10 @@ internal fun Composer(
     model: ChatModel, agentName: String, busy: Boolean, stopping: Boolean, focus: FocusRequester,
     onStop: () -> Unit, onAttach: () -> Unit, onMic: (Prompt?) -> Unit, onCommand: (String) -> Unit,
     writing: Writing = Writing.Closed, onWriting: (Writing) -> Unit = {}, waiting: Boolean = false,
+    /** WRITE-2: what Send does with a message now. */
+    plan: ChatModel.Plan = ChatModel.Plan(Goes.Message),
+    /** WRITE-1: the task Stop is for, while [busy]. */
+    taskId: String? = null,
 ) {
     // Which question the box answers (null = the ordinary message). Typing and Send below are tied to this
     // value, so a question closing at that very moment can't turn an answer into a message, or the reverse.
@@ -95,75 +100,107 @@ internal fun Composer(
     // question closed still waits its whole moment).
     var questionHold by remember { mutableStateOf(false) }
     var doneHold by remember { mutableStateOf(false) }
-    // #191: Stop comes up exactly where Send (or Undo) was. From a Send until a moment after the box has emptied, a tap on it is the
-    // second half of a double tap: it doesn't stop the task just started or added to. Only this button; and only after a Send.
+    // #191: for a moment after a Send, a tap on Stop doesn't stop the task just started or added to. Only this button.
     var stopHold by remember { mutableStateOf(false) }
+    var sendTaps by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(sendTaps) { if (stopHold) { delay(800); stopHold = false } }
+    // WRITE-1: Stop and + take turns at the left end. The one that has just come up (or Stop, now for another task) is under a finger that
+    // was on its way to the one before it: for the same moment it does nothing. On from the very frame it is drawn in; not as the chat opens.
+    val leftHold by pausedAfter(busy to taskId)
     var lastTarget by remember { mutableStateOf<Prompt?>(null) }
     LaunchedEffect(target) {
         val closed = lastTarget != null && target != lastTarget
         lastTarget = target
-        // Send comes up where Stop was with an answer begun earlier: also not under a finger on its way.
+        // An answer begun earlier comes up by itself, with a Send that works: also not under a finger on its way.
         questionHold = closed || target != null && draft.isNotBlank() // also released when another question takes the box before the wait is over
         if (questionHold) { delay(800); questionHold = false }
     }
     val empty = draft.isBlank() && (target != null || model.files.isEmpty())
-    LaunchedEffect(empty, stopHold) { if (empty && stopHold) { delay(800); stopHold = false } }
+    // WRITE-2: what Send does with these words has changed by itself (its task was accepted, ended, failed to go, or is the next one).
+    val goes = plan.goes
+    val planHold by pausedAfter(goes to plan.task.takeIf { goes != Goes.Message }, own = model.choices to empty, on = !empty && target == null)
     val cmd = draft.trim().split(' ').first().let { w -> BUILT_INS.firstOrNull { it.equals(w, ignoreCase = true) } } // phone keyboards like a capital
     // DEC-10: something else has to be answered first. A command of the app's own isn't for the task.
-    val sendOff = answerFirst && (target != null || cmd == null || cmd != "/title" && draft.trim().length != cmd.length)
+    val sendOff = answerFirst && (target != null || appCommand(draft) == null)
+    /** What Send says of a message that doesn't go now: its clock, in words. (With something attached it doesn't go at all while a task runs.) */
+    val waits = goes.words?.takeIf { !empty && !sendOff && target == null && appCommand(draft) == null && model.files.isEmpty() }
+    val open = writing != Writing.Closed
+    /** WRITE-6: sent from the large box: once the words have gone it makes room again. Not sent after all, it stays. */
+    var sentOpen by remember { mutableStateOf(false) }
     /** Send, from the button or Ctrl+Enter on a keyboard (#57). */
     val sendTap: () -> Unit = {
-        if (questionHold || doneHold) Unit // read when tapped, not when drawn (re-check: a tap in the frame after Done)
+        if (questionHold || doneHold || planHold) Unit // read when tapped, not when drawn (re-check: a tap in the frame after Done)
+        // WRITE-6: at full size what waits for the owner is out of sight: seen first, and nothing goes with that tap.
+        else if (writing == Writing.Full && waiting) onWriting(Writing.Half)
+        // The title says what Send does: a frame behind the task, it isn't true any more.
+        else if (open && target == null && plan != model.plan()) Unit
         else if (sendOff) toaster.show("Answer $agentName first. Your words are kept.")
         else {
-            stopHold = true
+            stopHold = true; sendTaps++; sentOpen = open
             if (target != null) model.sendAnswer(target)
             else if (cmd != null && draft.trim().length == cmd.length) { model.draft = ""; onCommand(cmd) }
             else if (cmd == "/title") onCommand(cmd + " " + draft.trim().drop(cmd.length).trim().replace(Regex("\\s+"), " ")) // the name after it: the screen empties the box if it can be used
-            else model.send()
+            else model.send(plan)
         }
     }
     val placeholder = when {
         answerFirst -> "Answer $agentName first…"
         target != null -> if (target.choices.isEmpty()) "Type your answer…" else "Or type your own answer…"
-        busy && model.mode == ComposeMode.Steer && !stopping -> "Add to the current task…"
-        busy -> "Send after it finishes…"
+        busy -> if (stopping) "Waits until it's done…" else "Add to the task…"
         else -> "Ask $agentName…"
     }
-    // #117 the writing desk: the same box pulled up, the same text and cursor (no copy). Open, it can't send: Done gives the
-    // ordinary box back. It belongs to what is being written (the screen keys it): a question that closes closes it too.
+    // #117 the writing desk: the same box pulled up, the same text and cursor (no copy), with the same buttons in the same places (WRITE-6).
+    // It belongs to what is being written (the screen keys it): a question that closes closes it too.
     val holding = model.holding // #57: Send tapped, waiting to go: the box can't change until it goes or is taken back
-    val open = writing != Writing.Closed
     if (open) androidx.activity.compose.BackHandler(enabled = !app.talaria.ui.common.LocalLocked.current) { onWriting(Writing.Closed) }
     LaunchedEffect(open) { if (open) runCatching { focus.requestFocus() } }
-    // #117 review: Done and Send are near each other; the box just closed under the owner's finger: Send waits a moment, as when
-    // a question closes. The box doesn't animate its size, so nothing slides under the finger meanwhile.
-    var wasOpen by remember { mutableStateOf(open) }
-    LaunchedEffect(open) {
-        val closed = wasOpen && !open
-        wasOpen = open
-        if (closed) { doneHold = true; delay(800); doneHold = false }
+    val going = empty || holding != null
+    LaunchedEffect(going, sentOpen) { if (going && sentOpen) { sentOpen = false; onWriting(Writing.Closed) } } // also while it waits for Undo: that gives the ordinary box back, with the words
+    // #117 review: the box just got smaller under the owner's finger: Send waits a moment, as when a question closes. The box doesn't
+    // animate its size, so nothing slides under the finger meanwhile.
+    var wasSize by remember { mutableStateOf(writing) }
+    LaunchedEffect(writing) {
+        val smaller = writing < wasSize
+        wasSize = writing
+        if (smaller) { doneHold = true; delay(800); doneHold = false }
+    }
+    val title = when {
+        sendOff -> "Answer $agentName first"
+        target != null -> "Your answer"
+        appCommand(draft) != null -> appCommand(draft)!!
+        goes == Goes.Message || model.files.isNotEmpty() -> "Message to $agentName"
+        goes == Goes.Now -> "Adds to the running task"
+        goes == Goes.IfOk -> "Waits until it succeeds"
+        goes == Goes.Waiting -> "Adds to what's waiting"
+        else -> "Waits until it's done"
+    }
+    // #117 review: at full a question or approval that comes is out of sight: said here, one tap back to half to see it.
+    val lookFirst: @Composable (Modifier) -> Unit = { m ->
+        Text("Waiting for you · tap to see", color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = m.heightIn(min = 48.dp).clip(T.chip)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) { onWriting(Writing.Half) }
+            .wrapContentHeight().padding(horizontal = 6.dp).testTag("deskWaiting").semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+    }
+    val titled: @Composable (Modifier) -> Unit = { m ->
+        Text(title, color = T.text2, fontFamily = Inter, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = m.testTag("deskTitle").semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+    }
+    val smaller: @Composable () -> Unit = {
+        val to = if (writing == Writing.Full) Writing.Half else Writing.Closed
+        IconTap(onClick = { onWriting(to) }, label = "Smaller writing space", modifier = Modifier.testTag("writing$to")) { StrokeIcon(Ico.shrink, T.text2, 18.dp) }
     }
     val shape = if (open) T.card else T.pill
-    Box(
-        Modifier.then(if (open) Modifier.fillMaxHeight(if (writing == Writing.Full) 1f else HALF) else Modifier)
+    BoxWithConstraints(
+        Modifier.then(when (writing) { Writing.Full -> Modifier.fillMaxHeight(); Writing.Half -> Modifier.half(); Writing.Closed -> Modifier })
             .pullSteps(writing, holding == null, onWriting).zIndex(-1f)
             .testTag("composerContainer").padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (WindowInsets.isImeVisible) 6.dp else 22.dp), // #191: on the keyboard it needs no gap
     ) {
+        val short = open && maxHeight < SHORT // sideways with the keyboard up: the title and its arrow share the line of the buttons, or no line of the words would show
         androidx.compose.foundation.layout.Column(
             Modifier.fillMaxWidth().then(if (open) Modifier.fillMaxHeight() else Modifier).testTag(if (open) "writingDesk" else "composerSurface").background(T.surface2, shape).border(1.dp, if (target != null) T.gold else T.line, shape),
         ) {
-        if (open) Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (target != null) "Your answer" else "Message to $agentName", color = T.text2, fontFamily = Inter, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (writing == Writing.Full) IconTap(onClick = { onWriting(Writing.Half) }, label = "Half screen", modifier = Modifier.testTag("writingHalf")) { StrokeIcon(Ico.chevronDown, T.text2, 18.dp) }
-            else IconTap(onClick = { onWriting(Writing.Full) }, label = "Full screen", modifier = Modifier.testTag("writingFull")) { StrokeIcon(Ico.expand, T.text2, 18.dp) }
-            app.talaria.ui.common.PillButton("Done", { onWriting(Writing.Closed) }, filled = true, height = 48.dp, modifier = Modifier.testTag("writingDone"))
+        if (open && !short) Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            titled(Modifier.weight(1f)); smaller()
         }
-        // #117 review: at full a question or approval that comes is out of sight: said here, one tap back to half to see it.
-        if (writing == Writing.Full && waiting) Text("Waiting for you · tap to see", color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp).heightIn(min = 48.dp).clip(T.chip)
-                .clickable(role = androidx.compose.ui.semantics.Role.Button) { onWriting(Writing.Half) }
-                .wrapContentHeight().padding(horizontal = 6.dp).testTag("deskWaiting").semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+        if (writing == Writing.Full && waiting && !short) lookFirst(Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp))
         BoxWithConstraints(Modifier.fillMaxWidth().then(if (open) Modifier.weight(1f) else Modifier)) {
             // Leave the draft its own line where the controls would crowd it. The controls keep their full touch targets;
             // Undo can wrap too, rather than stealing the draft's width at large text sizes.
@@ -172,25 +209,23 @@ internal fun Composer(
             // #191: not at the first letter, but once the words need a second line; then it stays so until the box is empty.
             val style = TextStyle(fontFamily = Inter, fontSize = 16.sp, lineHeight = 22.sp, color = T.text)
             val measurer = rememberTextMeasurer(); val density = LocalDensity.current
-            val beside = with(density) { (maxWidth - (if (target == null) 176.dp else 132.dp) - if (sendOff && busy) 52.dp else 0.dp).roundToPx() } // what +, voice, Send and the room between them leave of one row
+            val beside = with(density) { (maxWidth - (if (target == null || busy) 176.dp else 132.dp)).roundToPx() } // what + or Stop, voice, Send and the room between them leave of one row
             var twoRows by remember(target) { mutableStateOf(false) }
             if (empty) twoRows = false
             else if (!open && maxWidth < minRowWidth && !twoRows) twoRows = hasExpand || measurer.measure(draft, style, softWrap = false, maxLines = 1).size.width > beside
-            val below = !open && ((!empty && (twoRows && maxWidth < 420.dp || density.fontScale >= 1.5f)) || holding != null)
+            // WRITE-1: the controls stand along the lower edge either way, so none of them moves when this changes. Large text always gets its own line.
+            val below = !open && (twoRows && maxWidth < 420.dp || density.fontScale >= 1.5f || holding != null)
             val undoWidth = (maxWidth - 64.dp).coerceAtLeast(48.dp)
-            val stop: @Composable (wait: () -> Boolean) -> Unit = { wait ->
-                IconTap(onClick = { if (!wait()) onStop() }, label = if (stopping) "Stopping" else "Stop task", background = T.text, enabled = !stopping, modifier = Modifier.testTag("stop")) {
+            // WRITE-1: the left end: Stop while a task runs (nothing can be attached to it), else +.
+            val left: @Composable () -> Unit = {
+                // A message that waits for Undo was for the task as it ran: stopped, the words stay in the box.
+                if (busy) IconTap(onClick = { if (!stopHold && !leftHold) { model.undoSend(); onStop() } }, label = if (stopping) "Stopping" else "Stop task", background = T.text, enabled = !stopping, modifier = Modifier.testTag("stop")) {
                     if (stopping) Spinner(T.bg, 16.dp) else Box(Modifier.background(T.bg, androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).padding(6.5.dp))
-                }
+                } else if (target == null) IconTap(onClick = { if (!leftHold) onAttach() }, label = "Attach", enabled = holding == null) { StrokeIcon(Ico.plus, T.text2, 22.dp) }
             }
+            val hasLeft = busy || target == null
             val actions: @Composable () -> Unit = {
-                // DEC-10: with nothing to send, the task can still be stopped. First in the row: what was there stays where it was.
-                if (sendOff && busy && !empty && holding == null) {
-                    var came by remember { mutableStateOf(true) } // where the words were a moment ago: a finger on its way to them stops nothing
-                    LaunchedEffect(Unit) { delay(800); came = false }
-                    stop { came } // not [stopHold]: it isn't where Send was
-                }
-                if (hasExpand) IconTap(onClick = { onWriting(Writing.Half) }, label = "Larger writing space", modifier = Modifier.testTag("expand")) { StrokeIcon(Ico.expand, T.text2, 18.dp) }
+                if (hasExpand && !open) IconTap(onClick = { onWriting(Writing.Half) }, label = "Larger writing space", modifier = Modifier.testTag("expand")) { StrokeIcon(Ico.expand, T.text2, 18.dp) }
                 if (holding == null) IconTap(onClick = { onMic(target) }, label = "Voice input") { StrokeIcon(Ico.mic, T.text2, 21.dp) }
                 when {
                     holding != null && target == null -> Row(
@@ -203,11 +238,12 @@ internal fun Composer(
                         Text("Sending in ${(holding + 999) / 1000} s", color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.weight(1f, fill = false))
                         Text("Undo", color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    // Off, it still says why when it is tapped.
-                    !empty -> IconTap(onClick = sendTap, label = "Send", background = if (sendOff) T.surface3 else T.gold,
-                        modifier = Modifier.testTag("send").then(if (sendOff) Modifier.semantics { stateDescription = "Off. Answer $agentName first" } else Modifier)) { StrokeIcon(Ico.send, if (sendOff) T.text3 else T.onGold, 20.dp) }
-                    busy -> stop { stopHold }
-                    else -> Unit
+                    // WRITE-1: always there, faded with nothing to send. Off because something has to be answered first, it still says why when it is tapped.
+                    else -> Box { IconTap(onClick = sendTap, label = "Send", background = if (sendOff || empty) T.surface3 else T.gold, enabled = !empty,
+                        modifier = Modifier.testTag("send").then(if (sendOff) Modifier.semantics { stateDescription = "Off. Answer $agentName first" } else if (waits != null) Modifier.semantics { stateDescription = waits } else Modifier)) {
+                        StrokeIcon(Ico.send, if (sendOff || empty) T.text3 else T.onGold, 20.dp) }
+                        if (waits != null) Box(Modifier.align(Alignment.BottomEnd).size(20.dp).background(T.bg, androidx.compose.foundation.shape.CircleShape).testTag("sendsLater"), contentAlignment = Alignment.Center) { StrokeIcon(Ico.clock, T.gold, 14.dp) }
+                    }
                 }
             }
             androidx.compose.foundation.layout.Column(Modifier.then(if (open) Modifier.fillMaxHeight() else Modifier)) {
@@ -217,10 +253,10 @@ internal fun Composer(
                         below -> Modifier.weight(1f, fill = false)
                         else -> Modifier.heightIn(min = 56.dp)
                     }).padding(6.dp),
-                    verticalAlignment = if (open) Alignment.Top else Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = if (open) Alignment.Top else Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    if (target == null && !open && !below) IconTap(onClick = onAttach, label = "Attach", enabled = holding == null) { StrokeIcon(Ico.plus, T.text2, 22.dp) }
-                    Box(Modifier.weight(1f).then(if (open) Modifier.fillMaxHeight() else Modifier).padding(start = if (target == null && !open && !below) 4.dp else 12.dp, end = if (!open && !below) 4.dp else 12.dp)) {
+                    if (!open && !below) left()
+                    Box(Modifier.weight(1f).then(if (open) Modifier.fillMaxHeight() else Modifier).padding(start = if (hasLeft && !open && !below) 4.dp else 12.dp, end = if (!open && !below) 4.dp else 12.dp)) {
                         key(target?.id, target?.generation) {
                             // Text set by the app (a picked skill, a restored answer) puts the cursor at the end.
                             var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(draft, androidx.compose.ui.text.TextRange(draft.length))) }
@@ -228,7 +264,7 @@ internal fun Composer(
                             BasicTextField(
                                 value = field,
                                 // The keyboard may report the same words once more after Send has emptied the box (only the cursor or its underline changed): nothing was written.
-                                onValueChange = { if (it.text != field.text) { stopHold = false; setText(it.text) }; field = it }, readOnly = holding != null,
+                                onValueChange = { if (it.text != field.text) { sentOpen = false; setText(it.text) }; field = it }, readOnly = holding != null,
                                 textStyle = style,
                                 cursorBrush = SolidColor(T.gold), maxLines = if (open) Int.MAX_VALUE else 6,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -236,7 +272,7 @@ internal fun Composer(
                                     // #57: with a keyboard, Ctrl+Enter sends (Enter alone is a new line, as before)
                                     .onPreviewKeyEvent { e ->
                                         val ctrlEnter = e.isCtrlPressed && (e.key == androidx.compose.ui.input.key.Key.Enter || e.key == androidx.compose.ui.input.key.Key.NumPadEnter)
-                                        if (ctrlEnter && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && !empty && !open && e.nativeKeyEvent.repeatCount == 0) sendTap()
+                                        if (ctrlEnter && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && !empty && e.nativeKeyEvent.repeatCount == 0) sendTap()
                                         ctrlEnter // never a new line; held down, it sends once
                                     }
                                     .testTag("composer").semantics { contentDescription = if (target != null) "Your answer" else "Message" },
@@ -259,8 +295,9 @@ internal fun Composer(
                     }
                     if (!open && !below) actions()
                 }
-                if (below) Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (target == null) IconTap(onClick = onAttach, label = "Attach", enabled = holding == null) { StrokeIcon(Ico.plus, T.text2, 22.dp) } // where it was
+                if (below || open) Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    left() // where it was
+                    if (short) { val m = Modifier.weight(1f).padding(start = 6.dp); if (writing == Writing.Full && waiting) lookFirst(m) else titled(m); smaller(); actions() } else
                     FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(4.dp)) { actions() }
                 }
             }
@@ -272,7 +309,7 @@ internal fun Composer(
             Box(
                 Modifier.align(Alignment.TopCenter).offset(y = (-24).dp).size(width = 72.dp, height = 48.dp).zIndex(-1f).testTag("deskGrip")
                     .pullSteps(writing, true, onWriting)
-                    .then(if (!open) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Larger writing space") { onWriting(Writing.Half) }
+                    .then(if (writing != Writing.Full) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Larger writing space") { onWriting(if (open) Writing.Full else Writing.Half) }
                         .semantics { contentDescription = "Pull up for more room to write" } else Modifier),
             )
             Box(Modifier.align(Alignment.TopCenter).size(width = 36.dp, height = 4.dp).testTag("deskGripHandle").background(T.lineStrong, T.chip))
@@ -280,11 +317,32 @@ internal fun Composer(
     }
 }
 
+/**
+ * What a finger may be on its way to has changed by itself: for a moment a tap there does nothing, from the very frame it is drawn in. [own]: what
+ * the owner does; changed along with it, it is no surprise. Each such change starts the moment anew, and only its own time ends it.
+ */
+@Composable
+internal fun pausedAfter(what: Any?, own: Any? = null, on: Boolean = true): androidx.compose.runtime.State<Boolean> {
+    val was = remember { arrayOf(what, own) }
+    val times = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val paused = remember { mutableStateOf(false) }
+    if (on && what != was[0] && own == was[1]) { paused.value = true; times.intValue++ }
+    was[0] = what; was[1] = own
+    LaunchedEffect(times.intValue) { if (paused.value) { delay(800); paused.value = false } }
+    return paused
+}
+
 /** #117: how far the box is pulled up. Closed is the ordinary box; Half leaves the conversation above it; Full has the screen. */
 enum class Writing { Closed, Half, Full }
 
 /** The desk's share of the room above the keyboard (under the top bar) when half open. */
 private const val HALF = 0.5f
+/** Half of that, but never too small for a line of words between its buttons. */
+private fun Modifier.half() = layout { m, c ->
+    val h = maxOf((c.maxHeight * HALF).toInt(), 150.dp.roundToPx()).coerceAtMost(c.maxHeight)
+    val p = m.measure(c.copy(minHeight = h, maxHeight = h)); layout(p.width, p.height) { p.place(0, 0) }
+}
+private val SHORT = 200.dp
 
 /** #117: a slide up or down moves the desk one step, past [STEP_DP]; past [FAR_DP], two. Counted when the finger lifts (the box
  *  moving under a finger that is still down would count twice), so the desk settles at one of its two points. Only the view changes. */
@@ -304,5 +362,8 @@ private fun Modifier.pullSteps(now: Writing, enabled: Boolean, then: (Writing) -
 }
 private const val STEP_DP = 40
 private const val FAR_DP = 200
+
+/** The command of the app's own that [draft] is, whole (or a /title and its name). Other words with one in front are a message. */
+internal fun appCommand(draft: String): String? = draft.trim().let { d -> BUILT_INS.firstOrNull { it.equals(d.substringBefore(' '), ignoreCase = true) }?.takeIf { it == "/title" || d.length == it.length } }
 
 val BUILT_INS = listOf("/new", "/model", "/stop", "/retry", "/title", "/branch")

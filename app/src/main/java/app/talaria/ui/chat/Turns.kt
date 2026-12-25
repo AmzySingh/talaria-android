@@ -246,11 +246,13 @@ fun WorkLog(
     liveLineEnd: Int = 0,
     /** READ-8: the task itself failed or was cut: only then are its failed steps in red. */
     endedBadly: Boolean = false,
+    /** READ-2: a finished task's steps open in a sheet (true: only the failed ones), not here. One left open here while it ran stays so until it is closed. */
+    onSteps: ((failedOnly: Boolean) -> Unit)? = null,
 ) {
     val failed = items.count { it is LogItem.Tool && it.status == StepStatus.Fail }
     val failWords = failedWords(failed)
     // Closing the log ends the filter: opened again from the header, it shows every step.
-    val toggle = { if (failedOnly) onFailedOnly?.invoke(false); onToggle() }
+    val toggle = { if (onSteps != null && !open) onSteps(false) else { if (failedOnly) onFailedOnly?.invoke(false); onToggle() } }
     Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // 1.10.0: "1 step failed" is a button beside the header, not inside it: one tap lists only those steps (the task may still have
         // done its job). Apart, each is its own target, for a finger and for TalkBack. It reads as part of the title (READ-8).
@@ -262,8 +264,8 @@ fun WorkLog(
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         if (items.isNotEmpty() || running) androidx.compose.foundation.layout.FlowRow(Modifier.marksLog(), itemVerticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = toggle).padding(vertical = 6.dp)
-                    .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }.testTag("logHeader"),
+                Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClickLabel = "Show the steps".takeIf { onSteps != null && !open }, onClick = toggle).padding(vertical = 6.dp)
+                    .semantics { if (onSteps == null || open) stateDescription = if (open) "Expanded" else "Collapsed" }.testTag("logHeader"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (running) Wings(18.dp, folded = waiting)
@@ -278,7 +280,7 @@ fun WorkLog(
             if (failedButton) {
                 Text("·" + failWords.removePrefix(" ·"), color = if (endedBadly) T.fail else T.text2, fontFamily = Inter, fontSize = 14.sp, fontWeight = if (endedBadly) FontWeight.Medium else null,
                     modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-                        .clickable(role = Role.Button, onClickLabel = "Show only the failed steps") { onFailedOnly?.invoke(true); if (!open) onToggle() }
+                        .clickable(role = Role.Button, onClickLabel = "Show only the failed steps") { if (onSteps != null && !open) onSteps(true) else { onFailedOnly?.invoke(true); if (!open) onToggle() } }
                         .semantics { contentDescription = failWords.removePrefix(" · ") }
                         .wrapContentHeight().padding(horizontal = 4.dp).testTag("failedSteps"))
                 // For a finger only: a screen reader has the header for it.
@@ -300,39 +302,45 @@ fun WorkLog(
             }
         }
         val filtered = failedOnly && failed > 0
-        if (open && filtered) Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (failed == 1) "Only the failed step" else "Only the $failed failed steps", color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            Text("All steps", color = T.gold, fontFamily = Inter, fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { onFailedOnly?.invoke(false) }.padding(horizontal = 10.dp, vertical = 12.dp).testTag("allSteps"))
-        }
-        // READ-5: a finished task's log with two notes or more reads as chapters. Only the failed steps are asked for: as before.
-        val chapters = remember(items, filtered, foldRepeats) { if (foldRepeats && !running && !filtered) Chapters.of(items) else null }
-        if (open && chapters != null) ChapterRows(chapters, isStepOpen, onToggleStep) { line ->
-            when (line) {
-                is Typeset.One -> LogRow(line.item, isStepOpen(line.item.id), onShowAll) { onToggleStep(line.item.id) }
-                is Typeset.Fold -> FoldRows(line, isStepOpen(line.id), { onToggleStep(line.id) }) { t -> LogRow(t, isStepOpen(t.id), onShowAll) { onToggleStep(t.id) } }
-            }
-        } else if (open && items.isNotEmpty()) {
-            Column(
-                Modifier.padding(start = 6.dp).drawBehind {
-                    drawLine(T.logRule, Offset(0f, 0f), Offset(0f, size.height), strokeWidth = 1.dp.toPx())
-                }.padding(start = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                // 1.11.0 (#117): in history, repeated steps fold under their folder; everything else, as before, in its own order.
-                remember(items, filtered, foldRepeats) {
-                    val shown = if (filtered) items.filter { it is LogItem.Tool && it.status == StepStatus.Fail } else items
-                    if (foldRepeats) Typeset.lines(shown) else shown.map(Typeset::One)
-                }.forEach { line ->
-                    when (line) {
-                        is Typeset.One -> LogRow(line.item, isStepOpen(line.item.id), onShowAll) { onToggleStep(line.item.id) }
-                        is Typeset.Fold -> FoldRows(line, isStepOpen(line.id), { onToggleStep(line.id) }) { t -> LogRow(t, isStepOpen(t.id), onShowAll) { onToggleStep(t.id) } }
-                    }
-                }
-            }
+        if (open && filtered) OnlyFailed(failed, Modifier.padding(start = 6.dp)) { onFailedOnly?.invoke(false) }
+        if (open && items.isNotEmpty()) {
+            val log = remember(items, filtered, foldRepeats, running) { LogLayout.of(items, filtered, foldRepeats, running) }
+            if (log.chapters != null) ChapterRows(log.chapters, isStepOpen, onToggleStep) { LogLine(it, isStepOpen, onToggleStep, onShowAll) }
+            else Column(Modifier.logRule(), verticalArrangement = Arrangement.spacedBy(2.dp)) { log.lines.forEach { LogLine(it, isStepOpen, onToggleStep, onShowAll) } }
         }
     }
 }
+
+/** 1.10.0: over a log that lists only the failed steps: says so, and the way back to all of them. */
+@Composable
+internal fun OnlyFailed(failed: Int, modifier: Modifier = Modifier, onAll: () -> Unit) = Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Text(if (failed == 1) "Only the failed step" else "Only the $failed failed steps", color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.weight(1f))
+    Text("All steps", color = T.gold, fontFamily = Inter, fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onAll).padding(horizontal = 10.dp, vertical = 12.dp).testTag("allSteps"))
+}
+
+/** How an open log is laid out, in the chat or in its sheet: in chapters, or (null) in [lines]. [filtered]: only the failed steps. */
+internal class LogLayout(val chapters: List<Chapters.Chapter>?, val lines: List<Typeset.Line>) {
+    companion object {
+        // READ-5: a finished task's log with two notes or more reads as chapters. Only the failed steps are asked for: as before.
+        // 1.11.0 (#117): in history, repeated steps fold under their folder; everything else, as before, in its own order.
+        fun of(items: List<LogItem>, filtered: Boolean, foldRepeats: Boolean, running: Boolean): LogLayout {
+            val chapters = if (foldRepeats && !running && !filtered) Chapters.of(items) else null
+            val shown = if (filtered) items.filter { it is LogItem.Tool && it.status == StepStatus.Fail } else items
+            return LogLayout(chapters, if (chapters != null) emptyList() else if (foldRepeats) Typeset.lines(shown) else shown.map(Typeset::One))
+        }
+    }
+}
+
+@Composable
+internal fun LogLine(line: Typeset.Line, isStepOpen: (String) -> Boolean, onToggleStep: (String) -> Unit, onShowAll: (LogItem.Tool) -> Unit) = when (line) {
+    is Typeset.One -> LogRow(line.item, isStepOpen(line.item.id), onShowAll) { onToggleStep(line.item.id) }
+    is Typeset.Fold -> FoldRows(line, isStepOpen(line.id), { onToggleStep(line.id) }) { t -> LogRow(t, isStepOpen(t.id), onShowAll) { onToggleStep(t.id) } }
+}
+
+/** The thin line on the left of a log. */
+@Composable
+internal fun Modifier.logRule(): Modifier = T.logRule.let { c -> padding(start = 6.dp).drawBehind { drawLine(c, Offset(0f, 0f), Offset(0f, size.height), strokeWidth = 1.dp.toPx()) }.padding(start = 14.dp) }
 
 @Composable
 private fun LogRow(item: LogItem, open: Boolean, onShowAll: (LogItem.Tool) -> Unit, onToggle: () -> Unit) {
@@ -430,7 +438,7 @@ private fun StepRow(verb: String, label: String, labelColor: androidx.compose.ui
 @Composable
 fun AnswerFooter(text: String, onCopied: () -> Unit, onEdit: (() -> Unit)?, chatLine: String? = null, cited: CitedReply? = null, onDetails: (() -> Unit)? = null,
                  changes: List<app.talaria.history.FileChange> = emptyList(), onChanges: (() -> Unit)? = null, onSecondOpinion: (() -> Unit)? = null,
-                 onReusable: (() -> Unit)? = null, /** The only agent there is to ask for a second opinion. */ otherAgent: String? = null, /** #221 */ receivedAtMs: Long? = null) {
+                 onReusable: (() -> Unit)? = null, /** READ-2: the steps the reply came from, first in its evidence. */ steps: (@Composable () -> Unit)? = null, /** KEEP-3: the words of the line that asks another agent. */ askOther: String = askWords(emptyList()), /** #221 */ receivedAtMs: Long? = null) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val copy = rememberGuardedCopy(onCopied)
     val pin = LocalPin.current
@@ -449,7 +457,7 @@ fun AnswerFooter(text: String, onCopied: () -> Unit, onEdit: (() -> Unit)?, chat
             MoreAction("Share answer", "share") { showMore = false; shareText(ctx, text) }
             if (pin != null) MoreAction("Save answer", "pin") { showMore = false; pin(text) }
             if (onReusable != null) MoreAction("Save this question", "makeReusable") { showMore = false; onReusable() }
-            if (onSecondOpinion != null) MoreAction(if (otherAgent != null) "Ask $otherAgent about this" else "Get a second opinion", "secondOpinion") { showMore = false; onSecondOpinion() }
+            if (onSecondOpinion != null) MoreAction(askOther, "secondOpinion") { showMore = false; onSecondOpinion() }
             // READ-6: the model, the tokens and all the rest of what the phone knows of this reply.
             if (onDetails != null) MoreAction("Reply details", "openDetails") { showMore = false; onDetails() }
             // Of the whole chat, so only words: never a way to this reply's details.
@@ -458,10 +466,11 @@ fun AnswerFooter(text: String, onCopied: () -> Unit, onEdit: (() -> Unit)?, chat
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(REACH)) {
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-        if (cited?.sources?.isNotEmpty() == true || (changes.isNotEmpty() && onChanges != null)) {
+        if (steps != null || cited?.sources?.isNotEmpty() == true || (changes.isNotEmpty() && onChanges != null)) {
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("answerEvidence")) {
-                if (cited != null && cited.sources.isNotEmpty()) SourcesPill(cited.sources) { showSources = true }
+                steps?.invoke()
                 if (changes.isNotEmpty() && onChanges != null) ChangesPill(changes, onChanges)
+                if (cited != null && cited.sources.isNotEmpty()) SourcesPill(cited.sources) { showSources = true }
             }
         }
         ActionRow({ MessageTime(RECEIVED, receivedAtMs, Modifier.padding(horizontal = SIDE)) }) {

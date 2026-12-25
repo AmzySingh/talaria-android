@@ -412,6 +412,10 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
     fun forgetKeys() { idem.clear(); idemBody.clear() }
     @Volatile var healthDelayMs = 0L
     @Volatile var activeAgents = 0
+    /** #222: groups of helpers at work ([FakeHelpers]). */
+    val activeDelegations = AtomicInteger()
+    /** Told when `/health/detailed` was answered. */
+    @Volatile var onDetailed: () -> Unit = {}
     /** Tasks the API works on for others (another app, another phone); this phone's own unfinished runs are counted too, as Hermes does. */
     @Volatile var otherApiRuns = 0
     /** False: a Hermes before `readiness` in /health/detailed. */
@@ -644,9 +648,13 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
     /** #223: an added message as Hermes saves it (`OUT_OF_BAND`, agent/steer): its marker round the words, a kind of its own. */
     fun steerRow(words: String) = msg("user", "[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; not tool output and not a new delivery when replayed from conversation history]\n$words\n[/OUT-OF-BAND USER MESSAGE]", buildJsonObject { put("display_kind", "steer") })
 
-    /** Hermes shortened the chat: everything up to its last [keep] rows is only in the view with the summarised ones, by the same ids. Those it keeps are written again: new ids, and a question is plain. */
+    /** Hermes shortened the chat: everything up to its last [keep] rows is only in the view with the summarised ones, by the same ids. Those it keeps are written again: new ids, a question is plain, and a report is one row with the question after it. */
     fun compact(s: Session, keep: Int) {
-        val kept = s.messages.takeLast(keep); s.compacted += s.messages.dropLast(keep); s.messages.clear()
+        val kept = ArrayList<JsonObject>(); s.messages.takeLast(keep).forEach { m ->
+            val before = kept.lastOrNull()
+            if (m["role"].str() == "user" && before?.get("display_kind").str() == "async_delegation_complete") kept[kept.lastIndex] = JsonObject(before!! - "display_kind" + ("content" to JsonPrimitive(before["content"].str() + "\n\n" + m["content"].str()))) else kept += m
+        }
+        s.compacted += s.messages.dropLast(keep); s.messages.clear()
         kept.forEach { m -> s.addMessage(JsonObject(m.filterKeys { it != "id" && !(it == "display_kind" && m[it].str() == "internal_notification") })) }
     }
 
@@ -803,7 +811,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
         put("pinned", s.pinned); put("archived", s.archived); put("hidden", false)
         s.parentId?.let { put("parent_session_id", it) }; s.endReason?.let { put("end_reason", it) }
         if (listing) s.lineageRootId?.let { put("_lineage_root_id", it) } // `_session_row`: only a listing entry carries it
-        put("has_system_prompt", false); put("has_model_config", s.model != null); put("is_internal_child", false)
+        put("has_system_prompt", false); put("has_model_config", s.model != null); put("is_internal_child", s.source == "subagent")
     }
 
     /** Returns true to keep the connection open for another request. */
@@ -836,8 +844,8 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
             p == "/health/detailed" -> respond(out, 200, buildJsonObject { Thread.sleep(detailedDelayMs); put("status", "ok"); put("version", version); put("active_agents", activeAgents); platforms?.let { l -> put("platforms", buildJsonObject { (l + "api_server").distinct().forEach { put(it, buildJsonObject { put("state", "connected") }) } }) }; put("gateway_busy", activeAgents > 0); put("pid", 4711)
                 gatewayState?.let { put("gateway_state", it) }
                 if (readinessShown) put("readiness", buildJsonObject { put("status", "ok"); put("checks", buildJsonObject { put("background_queues", buildJsonObject {
-                    put("status", "ok"); put("active_api_runs", otherApiRuns + runs.values.count { !it.terminal }); put("process_completions", 0); put("active_delegations", 0) })
-                    healthChecks.forEach { (k, v) -> put(k, v) } }) }) })
+                    put("status", "ok"); put("active_api_runs", otherApiRuns + runs.values.count { !it.terminal }); put("process_completions", 0); put("active_delegations", activeDelegations.get()) })
+                    healthChecks.forEach { (k, v) -> put(k, v) } }) }); onDetailed() })
             p == "/v1/toolsets" -> toolsets?.let { respond(out, 200, buildJsonObject { put("object", "list"); put("platform", "api_server"); put("data", it) }) } ?: respond(out, 500, err("Failed to enumerate toolsets", "server_error"))
             p == "/api/model/options" && modelsFail -> { respond(out, 500, err("Failed to list model options.", "model_options_failed")) }
             p == "/api/model/options" -> {
@@ -877,7 +885,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
                 val offset = r.query["offset"]?.toIntOrNull() ?: 0
                 if (offset > 0 && morePagesFail) { respond(out, 500, err("boom", null)); return true }
                 // `source` (#159): only the chats started there; without it, all of them.
-                val from = r.query["source"]; fun wanted(s: Session) = from == null || ignoresSource || s.source == from
+                val from = r.query["source"]; val children = r.query["include_children"] == "true"; fun wanted(s: Session) = (from == null || ignoresSource || s.source == from) && (children || s.source != "subagent") // #222: without it no helper is listed
                 val all = sessions.values.filter { !it.archived && wanted(it) }.sortedByDescending { it.lastActive }
                 // v1.0.0 (`list_sessions_rich`): pinned chats have no page of their own, they count as rows of the page like any
                 // other; those the page missed (archived ones too) are added after it, on every page.
@@ -925,7 +933,11 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
                         val latest = r.query["order"] == "latest"
                         // #56: a compaction's summarised rows come before the live ones in the display view only.
                         val all = if (r.query["include_compacted"] == "true") s.compacted.toList() + s.messages.toList() else s.messages.toList()
-                        val page = if (latest) all.dropLast(offset).takeLast(limit) else all.drop(offset).take(limit)
+                        seg.getOrNull(4)?.let { one -> // #222: one row, whole; also a summarised one, without asking for those
+                            val m = (s.compacted + s.messages).firstOrNull { it["id"].str() == one } ?: run { respond(out, 404, err("Message not found: $one", "message_not_found")); return true }
+                            respond(out, 200, buildJsonObject { put("object", "hermes.session.message"); put("data", m) }); return true
+                        }
+                        val page = (if (latest) all.dropLast(offset).takeLast(limit) else all.drop(offset).take(limit)).map { m -> r.query["tool_preview_chars"]?.toIntOrNull()?.let { m.shortened(it) } ?: m }
                         respond(out, 200, buildJsonObject {
                             put("object", "list"); put("session_id", s.id); put("data", JsonArray(page))
                             put("pagination", buildJsonObject { put("limit", limit); put("offset", offset); put("order", if (latest) "latest" else "oldest"); put("returned", page.size) })

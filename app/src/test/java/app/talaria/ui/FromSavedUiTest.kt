@@ -34,6 +34,7 @@ import app.talaria.data.Collected
 import app.talaria.data.Drafts
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
+import app.talaria.run.send
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -155,11 +156,15 @@ class FromSavedUiTest : UiTest() {
         for (y in listOf(add.top - 1f, add.top - 8f)) at(androidx.compose.ui.geometry.Offset(send.center.x, y))
         assertEquals("nothing may be sent from here", 0, posts()); assertEquals("not yet", box().text); assertTrue(hasTag("fromSaved") && ticked("collected-$n"))
     }
-    /** The same with a task working and an empty box: Stop task is in that place. */
+    private fun attach() = compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Attach")).fetchSemanticsNodes().isNotEmpty()
+    /** The same with a task working: Stop is under it. While one runs there is no way in here (1.12.5, Stop stands where + was), but one can begin behind the open sheet. */
     @Test fun aTapBesideAddNeverStopsATask() {
         app(); val n = note("fan"); newChat(); compose.onNodeWithTag("composer").performTextInput("go"); settle(); tapTag("send"); until { local.runs.isNotEmpty() && hasTag("stop") }; settle()
-        val stop = b("stop"); fromSaved(); tapTag("collected-$n"); val add = b("fromSavedAdd"); assertTrue("Stop is under it: $stop, $add", stop.top < add.top); val before = posts()
+        val stop = b("stop"); assertFalse("no way in while a task runs", attach()); val first = local.latestRun(); first.finish("completed", output = "Done."); until { attach() }; settle()
+        fromSaved(); tapTag("collected-$n"); val add = b("fromSavedAdd"); assertTrue("Stop is under it: $stop, $add", stop.top < add.top)
+        h.graph.runs.send(h.graph.agents.value.first { it.name == "Local" }, first.sessionId, "and now", app.talaria.run.ModelChoice(null, null, null)); until { local.runs.size == 2 }; settle(); val before = posts()
         at(androidx.compose.ui.geometry.Offset(stop.center.x, add.top - 8f)); assertEquals(before, posts()); assertFalse(local.requests.any { "stop" in it.path }); assertTrue(hasTag("fromSaved"))
+        back(); until { hasTag("stop") } // it was there all the time
     }
     /** Nor do the titles of this list and of a question's form open the picker under them. */
     @Test fun aTapOnATitleOpensNothing() {

@@ -82,12 +82,12 @@ class ProjectTest : UiTest() {
         val n = posts()
         val target = chatKey("agent-1", b.id)
         compose.runOnUiThread { h.graph.drafts.setText(target, "My existing draft") }
-        tap("Pass across")
+        tap("Send to AtomGPU…")
         assertTrue(has("AtomGPU") && has("Drive quotes"))
         compose.onNodeWithTag("projectPassEdit").performTextInput("Private details")
         tap("Cancel"); tap("Discard")
         assertEquals("My existing draft", h.graph.drafts[target].text)
-        tap("Pass across")
+        tap("Send to AtomGPU…")
         compose.onNodeWithTag("projectPassEdit").performTextInput("Approved excerpt only")
         tap("Add to other chat")
         until { h.graph.drafts[target].text.contains("Approved excerpt only") }
@@ -101,7 +101,7 @@ class ProjectTest : UiTest() {
         compose.onNodeWithText("Private finding", substring = true).performTouchInput { longClick() }
         until { menu.shown != null }
         compose.runOnUiThread {
-            val item = menu.shown!!.data().components.filterIsInstance<TextContextMenuItem>().single { it.label == "Pass across" }
+            val item = menu.shown!!.data().components.filterIsInstance<TextContextMenuItem>().single { it.label == "Send to AtomGPU…" }
             menu.choose(item.key)
         }
         until { tag("projectPassEdit") }
@@ -110,7 +110,7 @@ class ProjectTest : UiTest() {
         assertEquals("", h.graph.drafts[chatKey("agent-1", b.id)].text)
         assertEquals(n, posts())
         tap("Cancel")
-        // Review r1 (with #154 Pinboard): in a project, Pass across comes right after Ask, ahead of Save and Find in steps.
+        // Review r1 (with #154 Pinboard): in a project, "Send to …" comes right after Ask, ahead of Save and Find in steps.
         compose.onNodeWithText("Private finding", substring = true).performTouchInput { longClick() }
         until { menu.shown != null }
         val keys = compose.runOnUiThread { menu.shown!!.data().components.filterIsInstance<TextContextMenuItem>().map { it.key } }
@@ -145,7 +145,7 @@ class ProjectTest : UiTest() {
     }
     @Test fun aChangedDestinationCannotReceiveAnOlderPreview() {
         start()
-        tap("Pass across")
+        tap("Send to AtomGPU…")
         compose.onNodeWithTag("projectPassEdit").performTextInput("Allowed for the original address")
         var changed = false
         h.scope.launch { h.graph.store.updateAgent("agent-1") { it.copy(baseUrl = local.baseUrl) }; changed = true }
@@ -156,7 +156,7 @@ class ProjectTest : UiTest() {
     }
     @Test fun theAppLockHidesTheProjectAndItsPassPreview() {
         start()
-        tap("Pass across")
+        tap("Send to AtomGPU…")
         compose.onNodeWithTag("projectPassEdit").performTextInput("Private excerpt")
         compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = true }
         until { !tag("projectPassEdit") && !has("Replace the NAS") }
@@ -202,7 +202,7 @@ class ProjectTest : UiTest() {
         compose.waitForIdle()
         compose.runOnUiThread {
             val all = menu.shown!!.data().components.filterIsInstance<TextContextMenuItem>()
-            menu.choose(all.single { it.label == "Pass across" }.key)
+            menu.choose(all.single { it.label == "Send to AtomGPU…" }.key)
         }
         until { tag("projectPassEdit") }
         val preview = compose.onNodeWithTag("projectPassEdit").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
@@ -392,7 +392,7 @@ class ProjectTest : UiTest() {
     }
 
     /**
-     * Should-fix 5: what reaches the other agent after Pass across and Send is exactly the approved text: no project name,
+     * Should-fix 5: what reaches the other agent after "Send to …" and Send is exactly the approved text: no project name,
      * owner decisions, the first chat's agent name or address, or its title.
      */
     @Test fun onlyTheApprovedTextReachesTheOtherAgent() {
@@ -404,7 +404,7 @@ class ProjectTest : UiTest() {
         val target = chatKey("agent-1", b.id)
         compose.runOnUiThread { h.graph.drafts.setText(target, "My existing draft") }
         val before = other.requests.size
-        tap("Pass across")
+        tap("Send to AtomGPU…")
         compose.onNodeWithTag("projectPassEdit").performTextInput("Approved excerpt only")
         tap("Add to other chat")
         until { h.graph.drafts[target].text == "My existing draft\n\nApproved excerpt only" }
@@ -437,7 +437,7 @@ class ProjectTest : UiTest() {
         tap("Cancel"); assertTrue(has("Discard your changes?")); tap("Keep writing")
         assertEquals("Keep the old disks until Friday", typed("projectDecisionEdit"))
         tap("Cancel"); tap("Discard"); assertFalse(tag("projectDecisionEdit")); assertFalse(has("Keep the old disks"))
-        tap("Pass across"); compose.onNodeWithTag("projectPassEdit").performTextInput("An excerpt"); besideTheBox()
+        tap("Send to AtomGPU…"); compose.onNodeWithTag("projectPassEdit").performTextInput("An excerpt"); besideTheBox()
         assertEquals("An excerpt", typed("projectPassEdit"))
     }
     /** SCR-10: a paste over the limit says why it isn't there. */
@@ -579,7 +579,7 @@ class ProjectTest : UiTest() {
         away(); until(3_000) { tag("projectDecisionEdit") }; assertEquals("Keep the old disks", typed("projectDecisionEdit"))
         again(); until(3_000) { tag("projectDecisionEdit") }; assertEquals("Keep the old disks", typed("projectDecisionEdit"))
         tap("Cancel"); assertTrue(has("Discard your changes?")); tap("Discard")
-        tap("Pass across"); compose.onNodeWithTag("projectPassEdit").performTextInput("An excerpt")
+        tap("Send to AtomGPU…"); compose.onNodeWithTag("projectPassEdit").performTextInput("An excerpt")
         away(); until(3_000) { tag("projectPassEdit") }; assertEquals("An excerpt", typed("projectPassEdit"))
         assertTrue("still to the same chat", has("To AtomGPU · Drive quotes"))
         tap("Cancel"); tap("Discard"); again(); until { tag("projectHeader") }; compose.waitForIdle()

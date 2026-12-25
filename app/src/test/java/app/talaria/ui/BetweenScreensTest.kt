@@ -224,7 +224,7 @@ class BetweenScreensTest : UiTest() {
 
     private class Camera : ActivityResultRegistry() {
         var launched: Pair<Int, Uri>? = null
-        override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) { launched = requestCode to (input as Uri) }
+        override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) { if (input is Uri) launched = requestCode to input } // the app may ask for notifications too
     }
     private fun restorable(camera: Camera = Camera(), two: Boolean = false): StateRestorationTester {
         h = if (two) UiHarness("Local" to local, "Cloud" to other) else UiHarness("Local" to local); apart { h.graph.store.updateSettings { it.copy(attachNoted = setOf("agent-0")) } }
@@ -253,7 +253,7 @@ class BetweenScreensTest : UiTest() {
         val s = local.sessions.values.single { it.title == "Web server" }; until { hasTag("row-${s.id}") }
         compose.onNodeWithTag("row-${s.id}").performClick(); until { has("Hello from the web server.") }; settle(); return s
     }
-    private fun askCloud() { compose.onNodeWithTag("picker").performClick(); until { has("Ask Cloud instead") }; settle(); press("askOther-agent-1"); until { has("Cloud is ready") }; settle() }
+    private fun askCloud() { compose.onNodeWithTag("picker").performClick(); until { has("Ask Cloud instead") }; settle(); press("askOther-agent-1"); until { hasTag("opinionOpen") }; settle(); press("opinionOpen"); until { has("Cloud is ready") }; settle() }
 
     @Test fun anotherAgentAskedOpensOverTheChatWhichIsTheWayBack() {
         chat(local, "Web server", "Hello from the web server."); show("Local" to local, "Cloud" to other); val s = openWebServer()

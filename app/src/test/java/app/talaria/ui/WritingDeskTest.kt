@@ -1,24 +1,19 @@
 package app.talaria.ui
 
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
-import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.text.TextRange
 import app.talaria.attach.Attached
 import app.talaria.data.chatKey
@@ -38,7 +33,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** #117, the writing desk: the box pulled up into half the screen with the chat still above, then the whole screen. One draft, one
- *  cursor; it never sends from there. */
+ *  cursor. Sending from it: [WriteLargeTest]. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
@@ -121,29 +116,23 @@ class WritingDeskTest {
         assertEquals("A long reply", box()); assertTrue(local.runs.isEmpty())
     }
 
-    @OptIn(ExperimentalTestApi::class)
-    @Test fun theDeskCannotSendDoneGivesTheBoxBack() {
+    /** WRITE-6: the arrow steps back, and nothing goes by itself. */
+    @Test fun theArrowGivesTheBoxBack() {
         open()
         compose.onNodeWithTag("composer").performTextInput("restart nginx"); idle()
-        tap("deskGrip") // a plain tap for a screen reader: half
-        until { hasTag("writingDesk") }; assertFalse(hasTag("send"))
-        compose.onNodeWithTag("composer").performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) } }; idle()
-        assertEquals("Ctrl+Enter doesn't send from the desk", "restart nginx", box())
-        tap("writingFull"); until { !hasTag("conversation") }; assertFalse(hasTag("send"))
-        compose.onNodeWithTag("composer").performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) } }; idle()
-        assertEquals("Ctrl+Enter doesn't send from the desk", "restart nginx", box())
+        tap("deskGrip") // a plain tap for a screen reader: half, and once more the whole screen
+        until { hasTag("writingDesk") }
+        tap("deskGrip"); until { !hasTag("conversation") }
         tap("writingHalf"); until { hasTag("conversation") && hasTag("writingDesk") }
-        tap("writingDone"); until { !hasTag("writingDesk") && hasTag("send") }
-        val end = System.currentTimeMillis() + 600; until { System.currentTimeMillis() > end } // time for a send to have reached the agent
-        assertTrue("nothing sent from the desk", local.runs.isEmpty()); assertEquals("restart nginx", box())
-        // The ordinary box sends as before.
+        tap("writingClosed"); until { !hasTag("writingDesk") && hasTag("send") }
+        wall(600); assertTrue("nothing sent", local.runs.isEmpty()); assertEquals("restart nginx", box())
         compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
     }
 
     @Test fun backClosesTheDeskNotTheChat() {
         open()
         tap("deskGrip"); until { hasTag("writingDesk") }
-        tap("writingFull"); until { !hasTag("picker") }
+        tap("deskGrip"); until { !hasTag("picker") }
         compose.runOnUiThread { backs.onBackPressed() }; idle()
         until { !hasTag("writingDesk") }; assertTrue("still in the chat", hasTag("picker") && hasTag("composer") && hasTag("conversation"))
     }
@@ -153,7 +142,7 @@ class WritingDeskTest {
         until { hasTag("attached") }
         pull(-700f); until { hasTag("writingDesk") && !hasTag("conversation") }
         assertTrue("its chip still shows", hasTag("attached"))
-        tap("writingDone"); until { !hasTag("writingDesk") }
+        tap("writingHalf"); tap("writingClosed"); until { !hasTag("writingDesk") }
         assertEquals(1, h.graph.drafts[chatKey("agent-0", sid)].files.size); assertTrue(hasTag("attached"))
     }
 
@@ -171,14 +160,14 @@ class WritingDeskTest {
 
     // ---- review r1 ----
 
-    /** Done and Send are close: the second half of a double tap on Done is not a send (Undo send is off: it would go at once). */
+    /** The second half of a double tap on the arrow is not a send (Undo send is off: it would go at once). */
     @Test fun sendRightAfterDoneSendsNothing() {
         open()
         compose.onNodeWithTag("composer").performTextInput("restart nginx"); idle()
         tap("deskGrip"); until { hasTag("writingDesk") }
         compose.mainClock.autoAdvance = false
-        press("writingDone"); frames(3) // about 50 ms: the box is back, its Send there
-        assertTrue(hasTag("send")); press("send"); frames(3)
+        press("writingClosed"); frames(3) // about 50 ms: the box is back
+        assertFalse(hasTag("writingDesk")); press("send"); frames(3)
         compose.mainClock.autoAdvance = true; wall(600)
         assertTrue("nothing sent", local.runs.isEmpty()); assertEquals("restart nginx", box())
         idle(); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() } // a moment later it sends as ever
@@ -187,8 +176,8 @@ class WritingDeskTest {
     /** Re-check: Send tapped in the very frame that brings it back after Done, before anything else is drawn: still nothing sent. */
     private fun sendInTheFrameAfterDone() {
         compose.mainClock.autoAdvance = false
-        press("writingDone")
-        var n = 0; while (!hasTag("send")) { frames(1); assertTrue("Send back", ++n < 10) }
+        press("writingClosed")
+        var n = 0; while (hasTag("writingDesk")) { frames(1); assertTrue("the box back", ++n < 10) }
         press("send"); frames(3)
         compose.mainClock.autoAdvance = true; wall(600)
     }
@@ -219,8 +208,8 @@ class WritingDeskTest {
         compose.onNodeWithTag("composer").performTextInput("8443 please"); idle()
         tap("deskGrip"); until { hasTag("writingDesk") }
         compose.mainClock.autoAdvance = false
-        press("writingDone"); frames(3)
-        assertTrue(hasTag("send")); press("send"); frames(3)
+        press("writingClosed"); frames(3)
+        assertFalse(hasTag("writingDesk")); press("send"); frames(3)
         compose.mainClock.autoAdvance = true; wall(600)
         assertTrue("no answer sent", local.answers.isEmpty())
         idle(); compose.onNodeWithTag("send").performClick(); until { local.answers.isNotEmpty() }
@@ -233,8 +222,8 @@ class WritingDeskTest {
         tap("deskGrip"); until { hasTag("writingDesk") }
         compose.onNodeWithTag("composer").performTextInput("/"); idle()
         assertFalse(hasTag("slashMenu"))
-        tap("writingFull"); until { !hasTag("conversation") }; assertFalse(hasTag("slashMenu"))
-        tap("writingDone"); until { !hasTag("writingDesk") }
+        tap("deskGrip"); until { !hasTag("conversation") }; assertFalse(hasTag("slashMenu"))
+        tap("writingHalf"); tap("writingClosed"); until { !hasTag("writingDesk") }
         until { hasTag("slashMenu") }
     }
 
@@ -243,7 +232,7 @@ class WritingDeskTest {
         open()
         val run = ask("Deploy it")
         tap("deskGrip"); until { hasTag("writingDesk") }
-        tap("writingFull"); until { !hasTag("conversation") }
+        tap("deskGrip"); until { !hasTag("conversation") }
         assertFalse(hasTag("deskWaiting"))
         run.approval("a1", "sudo systemctl restart nginx", "Restart the web server.", timeoutS = 300); until { hasTag("deskWaiting") }; idle()
         compose.mainClock.autoAdvance = false
@@ -283,7 +272,7 @@ class WritingDeskTest {
         tap("deskGrip"); until { hasTag("writingDesk") }; idle()
         compose.mainClock.autoAdvance = false
         val t0 = compose.mainClock.currentTime
-        fun close() { press("writingDone"); frames(1) }
+        fun close() { press("writingClosed"); frames(1) }
         fun replace() { run.settle("a1"); run.approval("a2", "sudo reboot", "Restart the machine.", timeoutS = 300); meanwhile { prompts().map { it.id } == listOf("a2") }; frames(1); assertTrue(has("sudo reboot")) }
         if (deskFirst) close() else replace()
         at(t0, 550)
@@ -311,7 +300,7 @@ class WritingDeskTest {
         var n = 0; while (shown() != "restart nginx") { frames(1); Thread.sleep(10); assertTrue("the draft is back", ++n < 100) }
         val t0 = compose.mainClock.currentTime
         at(t0, 600); press("deskGrip"); frames(1); assertTrue(hasTag("writingDesk"))
-        at(t0, 750); press("writingDone"); frames(1); assertTrue(hasTag("send"))
+        at(t0, 750); press("writingClosed"); frames(1); assertFalse(hasTag("writingDesk"))
         at(t0, 850); press("send"); frames(3)
         compose.mainClock.autoAdvance = true; wall(600)
         assertEquals("nothing sent 100 ms after Done", "restart nginx", box()); assertEquals(1, local.runs.size)

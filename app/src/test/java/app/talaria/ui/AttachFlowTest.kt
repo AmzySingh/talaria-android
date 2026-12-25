@@ -18,6 +18,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.Density
@@ -107,7 +108,7 @@ class AttachFlowTest : UiTest() {
     @Test fun onlyAnAttachmentIsEnough() { start(uri(jpg())); assertTrue(hasTag("send")); send(); until { local.runs.size == 1 }; assertEquals(Parts.NO_WORDS, local.latestRun().input) }
     @Test fun withoutAttachmentsNothingChanged() { harness(); val s = chat(); show(); open(s); send("plain @file:x"); until { local.runs.size == 1 }; assertFalse(local.latestRun().asList); assertEquals("plain @file:x", local.latestRun().input) }
     @Test fun aNewChatsFirstMessageCanCarryOne() {
-        harness(); show(); tapTag("newChat"); until { hasTag("composer") }; add(Drafts.newChat("agent-0"), uri(jpg())); until { hasTag("attached") }; send("New"); until { local.runs.size == 1 }; assertEquals(1, local.latestRun().pictures.size)
+        harness(); show(); tapTag("newChat"); until { hasTag("composer") }; add(Drafts.newChat("agent-0"), uri(jpg())); until { hasTag("attached") && h.graph.importer.idle }; idle(); send("New"); until { local.runs.size == 1 }; assertEquals(1, local.latestRun().pictures.size)
     }
     @Test fun aLostReplyNeverSendsItTwice() {
         start(uri(jpg()), uri("text".toByteArray())); local.dropRunPostAfterAdmit.set(1); send("Once"); until { local.requests.count { it.path == "/v1/runs" && it.method == "POST" } == 2 }; until { onDisk() == 0 }; assertEquals(1, local.runs.size)
@@ -133,7 +134,7 @@ class AttachFlowTest : UiTest() {
         val s = start(uri(jpg())); recordIn(); val f = files(s); local.reachable = false; local.dropAllConnections(); send("Look"); until(15_000) { hasTag("takeBack") }; h.graph.attached.drop(f); local.reachable = true; assertTrue(has("May have arrived")); compose.onNodeWithTag("fix").performScrollTo().performClick(); Thread.sleep(400); idle(); until { hasTag("takeBack") }; assertTrue(local.runs.isEmpty())
     }
     @Test fun aRunningTaskDoesNotGetThem() {
-        val s = start(); send("go"); until { hasTag("liveLine") && local.runs.size == 1 }; add(key(s), uri(jpg())); until { hasTag("attached") }; send("and this"); until { has("when the task has finished") }
+        val s = start(); send("go"); until { hasTag("liveLine") && h.graph.runs.trackers.value.any { it.state.value.runId != null } }; add(key(s), uri(jpg())); until { hasTag("attached") }; idle(); idle() /* Send waits 0.8 s when what it does changes (1.12.5) */; send("and this"); until { has("when the task has finished") }
         assertEquals(1, files(s).size); assertEquals("and this", h.graph.drafts[key(s)].text); assertEquals(1, local.runs.size); assertNull(h.graph.runs.trackers.value.single().state.value.queued)
     }
 
@@ -449,11 +450,11 @@ class AttachFlowTest : UiTest() {
 
     // SEND-7: "Here is what I attached." is the app's stand-in for no words: without the attachment it is never put in a box.
     @Test fun askAnotherInsteadLeavesOutTheStandInWordsAndSaysSo() {
-        harness("Homelab" to local, "Cloud" to other); val s = chat("Pics", "${Parts.NO_WORDS}\n\n[Image attached at: /srv/x.jpg]\n[screenshot]" to "Yes."); show(); open(s); until { has("[1 picture]") }; tapTag("picker"); until { hasTag("askOther-agent-1") }; compose.onNodeWithTag("askOther-agent-1").performScrollTo().performClick(); until { has("Cloud is ready") && has("isn't included") }
-        assertEquals("", h.graph.drafts[Drafts.newChat("agent-1", prefilled = true)].text); assertFalse(has(Parts.NO_WORDS)); assertTrue(other.runs.isEmpty())
+        harness("Homelab" to local, "Cloud" to other); val s = chat("Pics", "${Parts.NO_WORDS}\n\n[Image attached at: /srv/x.jpg]\n[screenshot]" to "Yes."); show(); open(s); until { has("[1 picture]") }; tapTag("picker"); until { hasTag("askOther-agent-1") }; compose.onNodeWithTag("askOther-agent-1").performScrollTo().performClick(); until { hasTag("opinionPreview") }; assertFalse("nothing was asked in words", hasTag("opinionQuestion")); val shown = preview(); press("opinionOpen"); until { has("Cloud is ready") }
+        assertEquals(shown, h.graph.drafts[Drafts.newChat("agent-1", prefilled = true)].text); assertTrue(shown, "What I attached to the question isn't included." in shown); assertFalse(has(Parts.NO_WORDS)); assertTrue(other.runs.isEmpty())
     }
     @Test fun askAnotherInsteadKeepsTheOwnersWordsAndSaysWhatIsMissing() {
-        harness("Homelab" to local, "Cloud" to other); val s = chat("Pics", "See\n\n[Image attached at: /srv/x.jpg]\n[screenshot]" to "Yes."); show(); open(s); until { has("[1 picture]") }; tapTag("picker"); until { hasTag("askOther-agent-1") }; compose.onNodeWithTag("askOther-agent-1").performScrollTo().performClick(); until { has("Cloud is ready") && has("isn't included") }
+        harness("Homelab" to local, "Cloud" to other); val s = chat("Pics", "See\n\n[Image attached at: /srv/x.jpg]\n[screenshot]" to "Yes."); show(); open(s); until { has("[1 picture]") }; tapTag("picker"); until { hasTag("askOther-agent-1") }; compose.onNodeWithTag("askOther-agent-1").performScrollTo().performClick(); until { hasTag("opinionPreview") }; assertEquals("See", preview()); press("opinionOpen"); until { has("Cloud is ready") && has("isn't included") }
         assertEquals("See", h.graph.drafts[Drafts.newChat("agent-1", prefilled = true)].text)
     }
     @Test fun editLeavesOutTheStandInWords() { harness(); val s = chat("Pics", "${Parts.NO_WORDS}\n\n[Image attached at: /srv/x.jpg]\n[screenshot]" to "Yes."); show(); open(s); until { hasLabel("Ask again: puts your question back in the message box to change") }; compose.onNodeWithContentDescription("Ask again: puts your question back in the message box to change").performClick(); until { has("What was attached isn't included.") }; assertEquals("", h.graph.drafts[key(s)].text) }
@@ -470,8 +471,10 @@ class AttachFlowTest : UiTest() {
     }
     private fun opinion(): String {
         compose.onNodeWithTag("answerMore").performScrollTo().performClick(); idle(); until { hasTag("secondOpinion") }; compose.onNodeWithTag("secondOpinion", useUnmergedTree = true).performClick(); idle(); until { hasTag("opinionPreview") }
-        return compose.onNodeWithTag("opinionPreview", useUnmergedTree = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString("") { it.text }
+        return preview()
     }
+    private fun preview() = compose.onNodeWithTag("opinionPreview", useUnmergedTree = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString("") { it.text }
+    private fun press(t: String) { idle(); compose.onNodeWithTag(t).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); idle() }
     @Test fun aSecondOpinionLeavesOutTheStandInWords() {
         harness("Homelab" to local, "Cloud" to other); val s = chat("Pics", "${Parts.NO_WORDS}\n\n[Image attached at: /srv/x.jpg]\n[screenshot]" to "It is a cat."); show(); open(s); until { has("[1 picture]") && hasTag("answerMore") }
         opinion().let { assertFalse(it, Parts.NO_WORDS in it); assertTrue(it, "What I attached to the question isn't included." in it && "It is a cat." in it) }

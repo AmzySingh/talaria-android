@@ -155,6 +155,18 @@ class HermesClient(
     suspend fun listSessions(offset: Int, limit: Int = 30, source: String? = "api_server"): SessionPage =
         get(url("api/sessions", "limit" to limit, "offset" to offset, "source" to source))
 
+    /** #222: the newest helpers, of every chat; without `include_children` Hermes lists none. Their times are the phone's, as the messages' are. */
+    suspend fun helpers(limit: Int): List<SessionDto> =
+        get<SessionPage>(url("api/sessions", "source" to "subagent", "include_children" to true, "limit" to limit)).data.map(::byPhone)
+
+    /** #222: one helper, the same way. */
+    suspend fun helper(id: String): SessionDto = byPhone(getSession(id))
+
+    private fun byPhone(s: SessionDto): SessionDto { val a = aheadMs / 1000.0; return if (a == 0.0) s else s.copy(started_at = s.started_at?.minus(a), ended_at = s.ended_at?.minus(a), last_active = s.last_active?.minus(a)) }
+
+    /** #222: one message, whole. */
+    suspend fun message(id: String, message: String): MessageDto = get<MessageEnvelope>(url("api/sessions/${enc(id)}/messages/${enc(message)}")).data.withoutPictureData()
+
     suspend fun getSession(id: String): SessionDto = get<SessionEnvelope>(url("api/sessions/${enc(id)}")).session
 
     /** [id] is chosen by the app so a retry after a lost reply can't create a second chat (409 = it exists). */

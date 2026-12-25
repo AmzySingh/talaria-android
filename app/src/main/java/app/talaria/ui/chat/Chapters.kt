@@ -64,14 +64,17 @@ object Chapters {
 /** The chapters, a thin line between them. [row] draws a step as the log always does. */
 @Composable
 internal fun ChapterRows(chapters: List<Chapters.Chapter>, isOpen: (String) -> Boolean, onToggle: (String) -> Unit, row: @Composable (Typeset.Line) -> Unit) = Column(Modifier.fillMaxWidth()) {
+    chapters.forEachIndexed { i, c -> ChapterRow(c, i == 0, isOpen, onToggle, row) }
+}
+
+@Composable
+internal fun ChapterRow(c: Chapters.Chapter, first: Boolean, isOpen: (String) -> Boolean, onToggle: (String) -> Unit, row: @Composable (Typeset.Line) -> Unit) = Column(Modifier.fillMaxWidth()) {
     val hold = LocalUnfolded.current // the heading tapped stays where it is
-    chapters.forEachIndexed { i, c ->
-        val open = c.title == null || isOpen(c.id)
-        if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(T.lineSoft))
-        if (c.title != null) Heading(c, open) { hold?.before?.invoke(true); onToggle(c.id) }
-        Column(Modifier.padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            remember(c, open) { if (open) Typeset.lines(c.items) else c.inSight.map(Typeset::One) }.forEach { row(it) }
-        }
+    val open = c.title == null || isOpen(c.id)
+    if (!first) Box(Modifier.fillMaxWidth().height(1.dp).background(T.lineSoft))
+    if (c.title != null) Heading(c, open) { hold?.before?.invoke(true); onToggle(c.id) }
+    Column(Modifier.padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        remember(c, open) { if (open) Typeset.lines(c.items) else c.inSight.map(Typeset::One) }.forEach { row(it) }
     }
 }
 

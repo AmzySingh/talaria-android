@@ -134,14 +134,20 @@ class AskAboutTest {
         assertTrue("the quote stays in the box", ReplyQuote.split(box()).first != null)
     }
 
-    /** While a task runs, a quote in the box shows Send where Stop would be: a tap meant to send never stops the task. */
+    /** While a task runs, a quote in the box has Send well apart from Stop: a tap meant to send never stops the task (WRITE-1). */
     @Test fun aQuoteWhileATaskRunsShowsSendNotStop() {
         open()
         compose.onNodeWithTag("composer").performTextInput("go on"); compose.onNodeWithTag("send").performClick()
         until { local.runs.isNotEmpty() }; until { compose.onAllNodes(hasTestTag("stop")).fetchSemanticsNodes().isNotEmpty() }
+        // The chat still makes room for the task: words that move under the finger while it is held aren't selected, and no menu comes.
+        until { local.requests.any { it.path.endsWith("/events") } && compose.onAllNodes(hasTestTag("liveLine"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        fun at() = compose.onNodeWithText("Restart nginx", substring = true).fetchSemanticsNode().positionInRoot.y
+        var was = at(); var same = 0
+        until { compose.mainClock.advanceTimeBy(100); val now = at(); same = if (now == was) same + 1 else 0; was = now; same == 5 }
         selectAndAsk("Restart nginx")
         assertTrue(compose.onAllNodes(hasTestTag("send")).fetchSemanticsNodes().isNotEmpty())
-        assertFalse(compose.onAllNodes(hasTestTag("stop")).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onNodeWithTag("stop").fetchSemanticsNode().boundsInRoot.right < compose.onNodeWithTag("composer").fetchSemanticsNode().boundsInRoot.center.x)
+        assertTrue(compose.onNodeWithTag("send").fetchSemanticsNode().boundsInRoot.left > compose.onNodeWithTag("composer").fetchSemanticsNode().boundsInRoot.center.x)
     }
 
     @Test fun lockingClosesTheMenu() {

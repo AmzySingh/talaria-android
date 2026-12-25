@@ -59,7 +59,11 @@ data class TurnMeta(
     val sentAtMs: Long? = null, val repliedAtMs: Long? = null,
 )
 
-enum class ComposeMode { Steer, Queue }
+/** WRITE-2: where a message goes while a task runs: into it ("Add now"), after it ("When it's done"), or after it only if it succeeds. */
+enum class ComposeMode { Steer, Queue, IfOk }
+
+/** WRITE-2: what Send does now, as the chips, the clock on it and the large box's title say it. */
+enum class Goes(val words: String?) { Message(null), Now(null), Done("When it's done"), IfOk("If it succeeds"), Waiting("Add to what's waiting") }
 
 /**
  * State holder for one chat screen (§5.3, §6, §7). History comes from `/messages` (cache first),
@@ -136,7 +140,7 @@ class ChatModel(
     /** The ordinary message box. Own-words answers are kept apart ([answerText]) and never end up here by themselves. */
     var draft: String
         get() = graph.drafts[draftKey].text
-        set(v) = graph.drafts.setText(draftKey, v)
+        set(v) { if (v.isBlank()) later = null; graph.drafts.setText(draftKey, v) }
     /** What is attached to the ordinary message, not sent yet. */
     val files: List<Attached> get() = graph.drafts[draftKey].files
     val attaching: Int get() = graph.importer.busy(draftKey)
@@ -150,10 +154,55 @@ class ChatModel(
     fun canBePictures(a: Attached) = graph.importer.canBePictures(a)
     fun asPictures(a: Attached) = graph.importer.asPictures(draftKey, a)
     fun picture(a: Attached): ByteArray? = graph.attached.get(a)
-    private var modeNow by mutableStateOf(ComposeMode.Steer)
+    /**
+     * WRITE-2: "later", chosen for the words in the box and for the task that ran then. Both have to be the same still: with another task,
+     * or none, it counts for nothing, and it goes once the words have gone or are taken out. Never saved.
+     */
+    class Later internal constructor(internal val task: RunTracker, internal val ifOk: Boolean)
+    private var later by mutableStateOf<Later?>(null)
+    /** Counts the owner's own choices: what Send does has changed by itself when this hasn't. */
+    var choices by mutableStateOf(0)
+        private set
     var mode: ComposeMode
-        get() = modeNow
-        set(m) { modeNow = m; if (m != ComposeMode.Queue) onlyIfOk = false } // #108: chosen for a queued message, and only for it
+        get() = later?.takeIf { it.task === atWork() }.let { if (it == null) ComposeMode.Steer else if (it.ifOk) ComposeMode.IfOk else ComposeMode.Queue }
+        set(m) {
+            choices++; later = if (m == ComposeMode.Steer) null else atWork()?.let { Later(it, m == ComposeMode.IfOk) }
+            if (sending != null) sending = kept(planFor(atWork(), later)) // tapped while it waits for Undo: that is what happens
+        }
+    /** A choice tapped as [plan] was drawn: for that task, or for none. */
+    fun choose(m: ComposeMode, plan: Plan) { if (plan.task === atWork()) mode = m }
+    private fun atWork(): RunTracker? = activeRun(graph.runs.trackers.value)?.takeIf { it.state.value.error !is RunError.Compressing }
+
+    /**
+     * What a tap on Send does with a message, decided here and nowhere else: the choices, the clock on Send, the large box's title and the
+     * send itself go by the same one. It is for [task] (null: none runs): words never go into another one than they were shown to go into.
+     * [ifOk]: only if that succeeds; with something waiting already they go as one message, by the first one's rule.
+     */
+    data class Plan(val goes: Goes, val task: RunTracker? = null, val ifOk: Boolean = false, val made: Later? = null)
+    fun plan(): Plan = sending?.let(::asItStands) ?: planFor(atWork(), later)
+    /** #57: what waits for Undo was sent to do this. Only the owner changes it, by a tap in the row. */
+    private var sending by mutableStateOf<Plan?>(null)
+    /** "Later" stays that once it is sent, also if it was only so because the task couldn't take anything in yet. */
+    private fun kept(p: Plan) = if (p.task == null || p.made != null || p.goes == Goes.Now || p.goes == Goes.Message) p else p.copy(made = Later(p.task, p.ifOk))
+    /** What [p] comes to with the task as it is now: after another one that runs by then, never into it. */
+    private fun asItStands(p: Plan): Plan {
+        val t = atWork() ?: return p
+        return if (t === p.task) planFor(t, p.made) else if (p.ifOk && p.task?.state?.value?.clean == false) p else planFor(t, Later(t, false))
+    }
+    private fun planFor(t: RunTracker?, chosen: Later?): Plan {
+        val s = t?.state?.value
+        val c = chosen?.takeIf { it.task === t }
+        // One a restart stopped is closed first, and the words go then (DEC-8); it didn't succeed, so what was to wait for that still says so and is kept back.
+        if (s == null || s.outcome != null || s.lost && c?.ifOk != true) return Plan(Goes.Message, t)
+        return when {
+            c == null && canAdd(s) -> Plan(Goes.Now, t)
+            s.queued != null -> Plan(Goes.Waiting, t, s.queuedIfOk, c)
+            c?.ifOk == true -> Plan(Goes.IfOk, t, true, c)
+            else -> Plan(Goes.Done, t, false, c)
+        }
+    }
+    /** Not accepted yet (no run id), a task can't take anything in; nor one that is being stopped. */
+    fun canAdd(s: app.talaria.run.RunUi): Boolean = s.runId != null && !s.stopping
     /** DEC-10: what the working task waits for: the question the box can answer, and whether an approval comes before it. */
     private var question by mutableStateOf<Prompt?>(null)
     private var approvalFirst by mutableStateOf(false)
@@ -198,15 +247,8 @@ class ChatModel(
         private set
     /** `pending_steer` text that never reached the agent (§6.4). */
     var undelivered by mutableStateOf<String?>(null)
-    /** #108: a follow-up queued "Only if successful" whose task didn't finish cleanly: kept here, unsent, for the owner. */
+    /** #108: a follow-up queued "If it succeeds" whose task didn't: kept here, unsent, for the owner. */
     var heldBack by mutableStateOf<String?>(null)
-    /** #108: what "Send after it finishes" is set to while the box is for the queue: only after a clean finish. */
-    var onlyIfOk by mutableStateOf(false)
-    /**
-     * #108: whether a message queued behind [t] now waits for a clean finish. With something queued already, it goes with that
-     * (they go as one message): the choice is the first one's.
-     */
-    fun queuedIfOk(t: RunTracker?): Boolean = t?.state?.value?.takeIf { it.queued != null }?.queuedIfOk ?: onlyIfOk
 
     val agent: AgentConfig? get() = graph.agents.value.firstOrNull { it.id == agentId }
     /** The first message is being saved. */
@@ -504,7 +546,7 @@ class ChatModel(
         question?.let { q -> if (!stop && !boxInUse && boxEmpty && begun(q) && boxFor?.let { same(it.first, q) } != true) boxFor = q to draft }
     }
     /** The task that waits for the owner, as it is at this moment (what is drawn can be a frame behind). */
-    private fun waitsFor(): RunTracker? = activeRun(graph.runs.trackers.value)?.takeIf { t -> t.state.value.let { !it.lost && !it.stopping && it.prompts.isNotEmpty() } }
+    private fun waitsFor(): RunTracker? = current()?.takeIf { t -> t.state.value.let { !it.lost && !it.stopping && it.prompts.isNotEmpty() } }
     private fun sayAnswerFirst(inBox: Boolean) = toaster.show("Answer ${agent?.name ?: "the agent"} first." + if (inBox) " Your words are kept." else "")
 
     /** DEC-10: the card was tapped: the box is for this question now. The draft waits. */
@@ -974,20 +1016,23 @@ class ChatModel(
 
     /** Where the words wait in storage until they are sent: none for the box (it is saved as the box). */
     private fun waiting(from: From, key: String, words: String): Waiting? = when (from) { From.Undelivered -> Waiting.Undelivered(key); From.Held -> Waiting.Held(key, words); else -> null }
-    /** #108: the task a queued message from the box waits on to finish cleanly, fixed when Send is tapped. */
-    private fun ifOkAfter(): RunTracker? = activeRun(graph.runs.trackers.value)?.takeIf { it.state.value.error !is RunError.Compressing && mode == ComposeMode.Queue && queuedIfOk(it) }
+    /**
+     * The chat's task for a new message. What was queued goes on as the next task, which this screen may not have taken in yet: the chat has
+     * one all the same, and never two side by side. One that is over counts while what waits behind it is still to go out, not if that will be kept back.
+     */
+    private fun current(): RunTracker? = (activeRun(graph.runs.trackers.value) ?: sessionId?.let { graph.runs.running(agentId, it) })
+        ?.takeIf { t -> t.state.value.let { it.error !is RunError.Compressing && !(it.outcome != null && it.queuedIfOk && !it.clean) } }
 
-    /** Composer send (§6.2, §7.7, §7.8). With undo send (#57), it waits first; see [hold]. */
-    fun send() {
+    /** Composer send (§6.2, §7.7, §7.8). With undo send (#57), it waits first; see [hold]. [seen] (WRITE-2): what Send was drawn to do at the tap, whatever its task has come to since. */
+    fun send(seen: Plan = plan()) {
         if (holding != null) return
         // What can't go (nothing in it, a quote alone, something still being read) says so at once, not after the wait.
-        if (agent?.undoSend != true || attaching > 0 || (ReplyQuote.split(draft).second.isBlank() && files.isEmpty()) || tooLongToAdd(draft.trim())) return dispatch(draft, From.Box, ifOkAfter())
+        if (agent?.undoSend != true || attaching > 0 || (ReplyQuote.split(draft).second.isBlank() && files.isEmpty()) || seen.goes == Goes.Now && tooLongToAdd(draft.trim())) return dispatch(draft, From.Box, seen)
         // The words stay the box's until the wait is over (SENDING.md: one owner): Undo, leaving the chat or a killed app leave
         // them there, unsent. Only the box as it was when Send was tapped goes; one that changed meanwhile isn't sent.
         deniedFollowUp = null // #153: the owner has said what to do next (Undo leaves the box as it was, without them)
         val was = Triple(agentId, draft, files) // the same box, also when a new chat gets its id meanwhile; another agent's is another one
-        val after = ifOkAfter() // #108: "Only if successful" means that task, even if it ends during the wait
-        holding = graph.undoMs
+        holding = graph.undoMs; sending = kept(seen)
         hold = scope.launch {
             // Real time (not the screen's frame clock): the same on a phone, and a test's clock can't skip it.
             val end = System.nanoTime() + graph.undoMs * 1_000_000
@@ -997,8 +1042,9 @@ class ChatModel(
                 holding = left
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { kotlinx.coroutines.delay(minOf(left, 250)) }
             }
-            holding = null; hold = null
-            if (Triple(agentId, draft, files) == was) dispatch(draft, From.Box, after) else toaster.show("Nothing was sent: the box changed meanwhile.")
+            val goes = sending ?: seen
+            holding = null; hold = null; sending = null
+            if (Triple(agentId, draft, files) == was) dispatch(draft, From.Box, goes) else toaster.show("Nothing was sent: the box changed meanwhile.")
         }
     }
     /** #57: Send was tapped and it's waiting to go: how long is left (ms). Null: nothing is waiting. */
@@ -1006,10 +1052,11 @@ class ChatModel(
         private set
     private var hold: kotlinx.coroutines.Job? = null
     /** #57: the words stay in the box, unsent. (Leaving the chat ends the wait too: its scope goes; UndoSendTest.leavingTheChatLeavesItInTheBox.) */
-    fun undoSend() { hold?.cancel(); hold = null; holding = null }
+    fun undoSend() { hold?.cancel(); hold = null; holding = null; sending = null }
 
-    /** [after]: queued from the box "Only if successful": the task whose clean finish it waits for. */
-    private fun dispatch(words: String, from: From, after: RunTracker? = null, again: Again? = null) {
+    /** [seen]: what Send was drawn to do with the box. Words from elsewhere go into the task that runs, if it can take them: the box's choice is never for them. */
+    private fun dispatch(words: String, from: From, seen: Plan? = null, again: Again? = null) {
+        val after = seen?.takeIf { it.ifOk }?.task // the one that has to succeed
         val with = if (from == From.Box) files else emptyList()
         // Also before the first one has arrived: the message never goes without what is on its way into it.
         if (from == From.Box && attaching > 0) { toaster.show("Still reading what you attached."); return }
@@ -1019,49 +1066,49 @@ class ChatModel(
             if (with.isNotEmpty()) Parts.NO_WORDS else { if (quote != null) toaster.show("Add your question about it."); return }
         }.let { if (quote != null) ReplyQuote.withQuote(it, quote) else it }
         val a = agent ?: return
+        if (from == From.Box && words == closing) return toaster.show(SENDS_ONCE_CLOSED)
         // The task of the message before it is listed only once that is saved: not seen, this would start a second one, in a new chat a second chat.
         if (moving) {
             // Send tapped again: the box as it is now. Anything else has to wait its turn, and says so.
             if (behind != null && !(from == From.Box && behindFrom == From.Box)) toaster.show("Still saving your last message. Please try again.")
-            else { behind = { dispatch(words, from, after, again) }; behindFrom = from }
+            else { behind = { dispatch(words, from, seen, again) }; behindFrom = from }
             return
         }
         // DEC-10: while the task waits for an answer nothing is added to it, whoever sends it; nor does anything leave the box, whatever is chosen for it.
-        if ((from == From.Box || from != From.Held && mode != ComposeMode.Queue) && waitsFor() != null) return sayAnswerFirst(from == From.Box)
+        if (from != From.Held && waitsFor() != null) return sayAnswerFirst(from == From.Box)
         // #153 review: every send (the box, /retry, Send now) is the owner saying what to do next: the Deny's suggestions go.
         deniedFollowUp = null
         // #181: sending a new message cancels any pending automatic compression retry in this chat.
         trackers(graph.runs.trackers.value).filter { it.state.value.error is RunError.Compressing }.forEach { it.cancelRetry() }
-        val live = activeRun(graph.runs.trackers.value)?.takeIf { it.state.value.error !is RunError.Compressing }
+        val live = current()
+        // Into a task only if it is the one Send was drawn for; whatever has changed since, the words go after what runs. A held follow-up was for after its task too.
+        val goes = seen ?: planFor(live, null)
+        val into = from != From.Held && goes.goes == Goes.Now && live != null && live === goes.task && live.state.value.let { it.outcome == null && !it.lost && canAdd(it) }
         if (with.isNotEmpty()) {
             // A running task drops attachments without a word, and the queue carries words only.
-            val otherRunning = sessionId?.let { graph.runs.running(agentId, it) }?.takeIf { it.state.value.error !is RunError.Compressing }
-            if (live != null || otherRunning != null) { toaster.explain(if ((live ?: otherRunning)?.state?.value?.lost == true) ATTACHED_AFTER_RESTART else ATTACHED_WAITS); return }
+            if (live != null) { toaster.explain(if (live.state.value.lost) ATTACHED_AFTER_RESTART else ATTACHED_WAITS); return }
             tooMuch(with)?.let { toaster.explain(it); return }
             val gone = with.filter { !graph.attached.has(it) } // not decrypting up to 10 pictures on the main thread at Send
             if (gone.isNotEmpty()) { gone.forEach { detach(it) }; toaster.explain("${gone.joinToString { it.name }}: no longer on the phone. Add it again."); return }
         }
-        val tooLong = with.isEmpty() && live != null && tooLongToAdd(body)
+        val tooLong = with.isEmpty() && into && tooLongToAdd(body)
         // Words in the box stay there for the owner to choose; "Send again" or undelivered words aren't in the box, so they go after it.
-        if (tooLong && from == From.Box) { mode = ComposeMode.Queue; toaster.explain("Too long to add to the running task. Tap Send to send it after it finishes."); return }
+        if (tooLong && from == From.Box) { mode = ComposeMode.Queue; toaster.explain("Too long to add to the running task. Tap Send to send it when it's done."); return }
         // #108: the task it was to wait for has ended already (during the undo wait, or just before the tap): judged now. One whose
         // send failed never ran. One still checking its reply (an empty one fails it) is judged by its finish, under its lock.
         val was = after?.state?.value
-        val judging = was != null && !was.sendFailed && (was.outcome == null || was.clean && !was.synced)
-        if (was != null && !judging && !was.clean) { if (with.isEmpty()) keepBack(after!!, body, words) else toaster.explain(ATTACHED_WAITS); return }
+        val judging = was != null && !was.sendFailed && was.error !is RunError.Compressing && (was.outcome == null || was.clean && !was.synced)
+        if (was != null && !judging && !was.clean) { if (with.isEmpty()) keepBack(after!!, body, words, seen?.made) else toaster.explain(ATTACHED_WAITS); return }
         if (judging && with.isNotEmpty()) { toaster.explain(ATTACHED_WAITS); return } // the queue carries words only
         sends++
         when {
-            judging && was?.outcome != null -> queueOrSend(after!!, a, body, from, words, ifOk = true)
-            with.isNotEmpty() -> startRun(a, body, from, words, with)
-            live == null -> startRun(a, body, from, words, again = again)
+            judging && was?.outcome != null -> queueOrSend(after!!, a, body, from, words, ifOk = true, made = seen?.made)
+            with.isNotEmpty() -> startRun(a, body, from, words, with, made = seen?.made)
+            live == null -> startRun(a, body, from, words, again = again, made = seen?.made)
             // DEC-8: a restart stopped that task, so nothing can be added to it. It is closed, and this goes after it.
-            live.state.value.lost -> { queueOrSend(live, a, body, from, words, ifOk = judging, again = again); live.closeRestarted() }
-            // Not accepted yet (no run id): it can't take steer text, so this goes after it. A held follow-up was for after the
-            // task too: it isn't added to the next one.
-            // Nor can one that is being stopped.
-            tooLong || from == From.Held || mode == ComposeMode.Queue || live.state.value.let { it.runId == null || it.stopping } -> queueOrSend(live, a, body, from, words, ifOk = judging, again = again)
-            else -> addTo(live, a, body, from, words, again)
+            live.state.value.lost -> { queueOrSend(live, a, body, from, words, ifOk = judging, again = again, made = seen?.made); live.closeRestarted() }
+            into && !tooLong -> addTo(live, a, body, from, words, again)
+            else -> queueOrSend(live, a, body, from, words, ifOk = judging, again = again, made = seen?.made)
         }
     }
 
@@ -1069,25 +1116,23 @@ class ChatModel(
      * Hermes cuts an addition longer than 65,536 characters without a word and answers as if it had it all
      * (tried on a real Hermes). Counted as Hermes (Python) counts: by code point, so an emoji is one.
      */
-    private fun tooLongToAdd(body: String) = mode != ComposeMode.Queue && body.codePointCount(0, body.length) > 65_536 &&
-        activeRun(graph.runs.trackers.value)?.state?.value?.runId != null
+    private fun tooLongToAdd(body: String) = body.codePointCount(0, body.length) > 65_536
 
     /** Only the box the owner sent: typed or sent from another screen meanwhile, nothing happens. */
     private fun asItWas(from: From, words: String, with: List<Attached> = emptyList()): (app.talaria.data.ChatDraft) -> Boolean = { from != From.Box || (it.text == words && it.files == with) }
     private fun taken(from: From): (app.talaria.data.ChatDraft) -> app.talaria.data.ChatDraft = { if (from == From.Box) it.copy(text = "", files = emptyList()) else it }
-    /** The words went where they were sent: "Only if successful" was for them (#108), the next start from "After this finishes". */
-    private fun left(from: From) { if (from == From.Box) onlyIfOk = false; if (from == From.Undelivered) { undeliveredAsked++; undelivered = null }; if (from == From.Held) { undeliveredAsked++; heldBack = null } }
+    /** The words went where they were sent, and what was chosen for them ([made], WRITE-2) with them; the box may be on its next message by now. */
+    private fun left(from: From, made: Later? = null) { if (made != null && later === made) later = null; if (from == From.Undelivered) { undeliveredAsked++; undelivered = null }; if (from == From.Held) { undeliveredAsked++; heldBack = null } }
     private fun why(m: Drafts.Moved) = toaster.explain(if (m == Drafts.Moved.Changed) "Nothing was sent: the box changed meanwhile." else "Not sent: the phone couldn't save it. Nothing is lost.")
     /** Not moved: words from the box say why; words kept outside it that went or grew meanwhile (another screen, a double tap) show as they are now. */
     private fun notMoved(from: From, m: Drafts.Moved) = if (from == From.Box || m == Drafts.Moved.NotSaved) why(m) else readUndelivered()
 
-    /** #108: "Only if successful", and [after] didn't finish cleanly: the words leave the box for the kept-back card, in one write. */
-    private fun keepBack(after: RunTracker, body: String, words: String) {
-        val key = (sessionId ?: after.state.value.sessionId)?.let { chatKey(agentId, it) } ?: return toaster.show("Not sent: the task didn't finish cleanly.")
-        onlyIfOk = false
+    /** #108: "If it succeeds", and [after] didn't: the words leave the box for the kept-back card, in one write. */
+    private fun keepBack(after: RunTracker, body: String, words: String, made: Later?) {
+        val key = (sessionId ?: after.state.value.sessionId)?.let { chatKey(agentId, it) } ?: return toaster.show("Not sent: the task didn't succeed.")
         graph.scope.launch {
             val moved = graph.drafts.move(draftKey, hold = key to body, asItWas = asItWas(From.Box, words), change = taken(From.Box))
-            if (moved == Drafts.Moved.Yes) readUndelivered() else why(moved)
+            if (moved == Drafts.Moved.Yes) { left(From.Box, made); readUndelivered() } else why(moved)
         }
     }
 
@@ -1169,11 +1214,14 @@ class ChatModel(
     private fun draftUnsure(): List<app.talaria.data.Addition> = graph.drafts.maybeAdded(draftKey).let { l -> if (l.isEmpty()) l else addedHere.mapTo(HashSet()) { it.id }.let { ids -> l.filterNot { it.id in ids } } }
     fun dismissAddition(a: app.talaria.data.Addition) { val key = draftKey; graph.scope.launch { graph.drafts.dropAddition(key, a.id); if (addedHere.any { it.id == a.id }) graph.added.change(key) { l -> l.filterNot { it.id == a.id } } } }
 
+    /** What was sent from the box and waits there until a task that is over has let go of its queue. */
+    private var closing: String? = null
+
     /** Queue behind [live], or send now if it has already ended and taken its queue. One write either way. */
     /** [ifOk] (#108): only if [live] finishes cleanly. */
-    private fun queueOrSend(live: RunTracker, a: AgentConfig, body: String, from: From, words: String, ifOk: Boolean = false, again: Again? = null) {
+    private fun queueOrSend(live: RunTracker, a: AgentConfig, body: String, from: From, words: String, ifOk: Boolean = false, again: Again? = null, made: Later? = null) {
         again?.placing = true
-        if (choiceKnown) keepChoice()
+        if (choiceKnown) { keepChoice(); val c = sendChoice(); graph.scope.launch { try { graph.store.updateAgent(a.id) { it.used(c) } } catch (_: java.io.IOException) { } } } else keepLevel()
         graph.scope.launch {
             var moved = Drafts.Moved.Yes
             // A new chat that gets its id while this waits for its turn has moved the box: then it is that one. "Changed" has written nothing.
@@ -1183,20 +1231,29 @@ class ChatModel(
                 moved == Drafts.Moved.Yes
             }
             var behind = live
-            var q = live.queueWith(body, ifOk) { w, o -> write(live, w, o) }
+            // Over, with something behind it that goes only if it succeeded: that isn't these words' rule. They wait until that has gone on or is kept back.
+            val apart = !ifOk && live.state.value.let { (it.outcome != null || it.lost) && it.queued != null && it.queuedIfOk }
+            if (apart) {
+                if (live.state.value.lost) toaster.show(SENDS_ONCE_CLOSED) // that can take as long as the agent is out of reach
+                if (from == From.Box) closing = words
+                try { live.state.first { it.outcome != null && (!it.clean || it.queued == null) } } finally { if (from == From.Box) closing = null }
+            }
+            var q = if (apart) RunTracker.Queued.Ended else live.queueWith(body, ifOk) { w, o -> write(live, w, o) }
             if (q == RunTracker.Queued.Ended) {
                 // That run already ended: if it was to finish cleanly and didn't, the words are kept back instead.
-                if (ifOk && !live.state.value.clean) return@launch keepBack(live, body, words)
+                if (ifOk && !live.state.value.clean) return@launch keepBack(live, body, words, made)
                 // If another task is running in this chat now, go after it instead.
                 val sid = sessionId ?: live.state.value.sessionId
-                val next = sid?.let { graph.runs.forChat(agentId, it) }.orEmpty().lastOrNull { it !== live && it.state.value.outcome == null && !it.state.value.sendFailed }
+                fun following() = sid?.let { graph.runs.forChat(agentId, it) }.orEmpty().lastOrNull { it !== live && it.state.value.outcome == null && !it.state.value.sendFailed }
+                // Its queue is just being handed over: the task that carries it is listed in a moment.
+                val next = following() ?: if ((!apart || live.state.value.clean) && graph.runs.handedOn(live)) kotlinx.coroutines.withTimeoutOrNull(5_000) { graph.runs.trackers.first { following() != null }; following() } else null
                 if (next != null) { behind = next; q = next.queueWith(body) { w, o -> write(next, w, o) } }
             }
             if (q != RunTracker.Queued.Ended || !scope.isActive || agent == null) again?.at(behind.takeIf { q == RunTracker.Queued.Yes }, queued = true)
             when (q) {
-                RunTracker.Queued.Yes -> left(from)
+                RunTracker.Queued.Yes -> left(from, made)
                 RunTracker.Queued.Failed -> notMoved(from, moved)
-                RunTracker.Queued.Ended -> if (scope.isActive && agent != null) startRun(a, body, from, words, again = again) // else: nobody is here, and the words are where they were
+                RunTracker.Queued.Ended -> if (scope.isActive && agent != null) startRun(a, body, from, words, again = again, made = made) // else: nobody is here, and the words are where they were
             }
         }
     }
@@ -1204,7 +1261,7 @@ class ChatModel(
     fun startRun(a: AgentConfig, body: String) = startRun(a, body, From.Nowhere, body)
 
     /** The message is saved and the box emptied in one write, and only then does anything leave the phone. */
-    private fun startRun(a: AgentConfig, body: String, from: From, words: String, with: List<Attached> = emptyList(), again: Again? = null) {
+    private fun startRun(a: AgentConfig, body: String, from: From, words: String, with: List<Attached> = emptyList(), again: Again? = null, made: Later? = null) {
         again?.placing = true
         val key = draftKey
         val deferredBoundary = when {
@@ -1218,32 +1275,46 @@ class ChatModel(
         val sent = if (asks) knownChoice() else sendChoice()
         val t = graph.runs.prepare(a, sessionId, body, sent, with, boundary = deferredBoundary, asksModel = asks)
         if (sessionId == null) planned = t.state.value.plannedSessionId
-        if (choiceKnown) keepChoice()
+        if (choiceKnown) keepChoice() else keepLevel()
         val boundary = history.lastOrNull()?.key
         val limit = limitNow()
         moving = true
         graph.scope.launch {
             var next: (() -> Unit)? = null
-            val moved = try { graph.drafts.move(key, put = { graph.runs.record(t) }, from = waiting(from, key, words), asItWas = asItWas(from, words, with), change = taken(from)) } finally { moving = false; next = behind; behind = null }
-            if (moved != Drafts.Moved.Yes) { again?.at(null); notMoved(from, moved); return@launch } // [next] isn't sent either: its words are in the box, after these
-            left(from)
-            sendBoundary[t.localId] = boundary; if (!asks) limitBefore[t.localId] = limit
-            take(t)
-            graph.runs.begin(t)
-            again?.at(t)
+            // One door for all of the app's sends, one at a time: two that waited for the same task to end would else both find nothing running, and work side by side.
+            val now = graph.starting.withLock {
+                current()?.let { moving = false; return@withLock it }
+                val moved = try { graph.drafts.move(key, put = { graph.runs.record(t) }, from = waiting(from, key, words), asItWas = asItWas(from, words, with), change = taken(from)) } finally { moving = false; next = behind; behind = null }
+                if (moved != Drafts.Moved.Yes) { again?.at(null); notMoved(from, moved); return@launch } // [next] isn't sent either: its words are in the box, after these
+                left(from, made)
+                sendBoundary[t.localId] = boundary; if (!asks) limitBefore[t.localId] = limit
+                take(t)
+                graph.runs.begin(t)
+                again?.at(t)
+                null
+            }
+            if (now != null) { // another one runs by now: after it
+                if (sessionId == null) planned = now.state.value.plannedSessionId
+                next = behind; behind = null
+                if (with.isEmpty()) { queueOrSend(now, a, body, from, words, again = again, made = made); if (now.state.value.lost) now.closeRestarted() } else toaster.explain(ATTACHED_WAITS)
+            }
             next?.invoke()
         }
         scope.launch {
             try {
                 graph.store.setLastAgent(a.id)
-                graph.store.updateAgent(a.id) { it.copy(lastModel = sent.model ?: it.lastModel, lastProvider = if (sent.model == null) it.lastProvider else sent.provider, lastEffort = sent.effort) } // never another model's provider
+                graph.store.updateAgent(a.id) { it.copy(lastModel = sent.model ?: it.lastModel, lastProvider = if (sent.model == null) it.lastProvider else sent.provider).used(sent) } // never another model's provider
             } catch (_: java.io.IOException) { } // a full phone forgets what was chosen last, and nothing else
         }
     }
 
-    /** "Ask {agent} instead": the question goes in this chat's own box. An older unsent one moves to the ordinary new chat. */
+    /** "Ask {agent} instead": the question goes in this chat's own box. An older unsent one moves to the ordinary new chat, below what is there. */
     fun prefill(text: String) {
-        if ((graph.drafts[draftKey].unsent || attaching > 0) && (draft != text || files.isNotEmpty() || attaching > 0)) graph.drafts.move(draftKey, Drafts.newChat(agentId))
+        if ((graph.drafts[draftKey].unsent || attaching > 0) && (draft != text || files.isNotEmpty() || attaching > 0)) {
+            val there = graph.drafts[Drafts.newChat(agentId)].unsent
+            graph.drafts.move(draftKey, Drafts.newChat(agentId))
+            toaster.explain("What was in this box now waits in your next new chat with ${agent?.name ?: "the agent"}${if (there) ", below what was already there" else ""}.") // KEEP-3: never moved or joined in silence
+        }
         draft = text
     }
 
@@ -1256,7 +1327,15 @@ class ChatModel(
         return if (m.talaria_cut != null) m.text to m.talaria_cut else StepOutput.readable(m.text.trim()) to null
     }
 
-    fun retrySend(t: RunTracker) = graph.runs.retry(t)
+    /** With what the chat shows, unless it may have arrived: then exactly as it was (docs/SENDING.md, rule 2). */
+    fun retrySend(t: RunTracker) {
+        if (!t.state.value.sendFailed) return
+        val new = sessionId == null
+        // One that failed in another new chat goes as it was written, and the bar shows that, unless something was picked here; its chat has that from now on.
+        if (new && !picked) choice = t.choice
+        graph.runs.retry(t, if (new && !picked) null else if (choiceKnown) sendChoice() else knownChoice().takeIf { picked })
+        if (new) { planned = t.state.value.plannedSessionId; keepChoice() }
+    }
 
     /** A message that failed to send goes back into the box. Nothing is sent, and what is being typed stays. */
     fun takeBack(t: RunTracker) {
@@ -1367,19 +1446,28 @@ class ChatModel(
         if (!prefilled) adoptLeftover()
         graph.drafts.moveIfEmpty(typed, draftKey) // each agent keeps its own text; only text with nowhere to clash moves along
         val a = agent
-        choice = ModelChoice(a?.lastModel, a?.lastProvider, a?.lastEffort); picked = false
+        choice = a?.choiceOf(null, null) ?: ModelChoice(null, null, null); picked = false; levelFixed = false; levelKnown = true
         scope.launch { graph.models.load(id) }
     }
 
+    /** WRITE-3: the level shown was picked, sent or queued in this chat. Not yet: the agent's record of the chat, which says since when it is there, may change it. */
+    private var levelFixed = false
+    /** Its record is in, or the level was picked. Before that, a chat begun elsewhere shows and sends the level of before the update: never saved as the chat's own. */
+    private var levelKnown = session == null || session.started_at != null
+    /** Something was sent here before that: what its task went with says nothing about the chat's own level. */
+    private var levelGuessed = false
     /** The agent's record of the chat says its model, once, if nothing else has. */
     private fun learnChoice(info: SessionDto?) {
-        if (info == null || choiceKnown) return
+        if (info == null) return
+        val guessed = !levelKnown; levelKnown = true
+        if (!levelFixed) agent?.let { a -> choice = choice.copy(effort = a.levelOf(sessionId, info.started_at)); takenLevel = choice.effort; if (guessed && choiceKnown) carryChoice() }
+        if (choiceKnown) return
         choiceKnown = true
         info.model?.let { choice = choiceOf(it).copy(effort = choice.effort) }
         if (picked) carryChoice() // the effort, picked before that
     }
     /** The chat's own model, or (null) the agent's last-used one. */
-    private fun choiceOf(model: String?): ModelChoice = agent?.choiceOf(sessionId, model) ?: ModelChoice(model, null, null)
+    private fun choiceOf(model: String?): ModelChoice = agent?.choiceOf(sessionId, model, session?.started_at) ?: ModelChoice(model, null, null)
 
     /** [choice] as it is sent. */
     internal fun sendChoice(): ModelChoice = ModelCatalog.sendable(graph.models.options.value[agentId], choice)
@@ -1387,8 +1475,8 @@ class ChatModel(
     /** The same as far as it is known: before the chat's own model is, only the effort. */
     private fun knownChoice() = if (choiceKnown) sendChoice() else ModelChoice(null, null, choice.effort)
 
-    /** The model, effort or Fast was picked in this chat, on this screen: that is what goes. */
-    private var picked = false
+    /** The model, effort or Fast was picked in this chat, on this screen (also before the phone closed the app under a new chat): that is what goes. */
+    private var picked = chosen != null && session == null
     /**
      * A task of this chat came on screen. What is queued behind it goes out with its own model and effort, so the chat shows those
      * (not the agent's last ones, which may be another chat's), unless the owner has picked here already. A chat known only by its
@@ -1396,11 +1484,15 @@ class ChatModel(
      * task has only just [learned] it from the agent.
      */
     private fun choiceFrom(t: RunTracker, learned: Boolean = false) {
-        val s = t.state.value; val chat = session ?: return // a new chat's choice is its own
+        val s = t.state.value
+        val chat = session ?: return run { if (!picked && s.sendFailed) { choice = t.choice; levelFixed = true } } // a new chat's choice is its own; a first message that failed is shown there with what it goes with
         if (s.synced || s.agentId != agentId) return
         if (picked && choiceKnown) return graph.runs.queueChoice(t, sendChoice())
         if (t.asksModel) return // it doesn't know either, yet
-        val c = (graph.runs.queuedChoice(t) ?: t.choice.takeIf { s.queued != null || !choiceKnown })?.let { c -> lastChosen?.takeIf { !learned }?.copy(effort = c.effort) ?: c } ?: return
+        val waits = graph.runs.queuedChoice(t)
+        val c = (waits ?: t.choice.takeIf { s.queued != null || !choiceKnown }?.let { c -> agent?.levels?.get(chat.id)?.let { c.copy(effort = it.ifEmpty { null }) } ?: c }) // picked since that task was sent
+            ?.let { c -> lastChosen?.takeIf { !learned }?.copy(effort = c.effort) ?: c }?.let { c -> if (levelGuessed) c.copy(effort = choice.effort) else c } ?: return
+        if (!levelGuessed) { levelKnown = true; levelFixed = true }
         choice = if (picked) c.copy(effort = choice.effort) else if (c.model == null && choiceKnown) choice.copy(effort = c.effort) else c
         if (c.model != null) choiceKnown = true // newer than the agent's record of the chat, and with its provider
         if (picked && choiceKnown) carryChoice()
@@ -1415,14 +1507,23 @@ class ChatModel(
     private var taken = ModelChoice(null, null, null)
     private var takenPick = 0
     private var takenKnown = true
+    private var takenLevel: String? = null
     private var lastRefused = false
 
-    fun pickModel(model: String, provider: String?) {
+    /** WRITE-4: a model with its thinking level, as one pick: the level goes back too if the agent refuses the model. */
+    fun pickRecent(c: ModelChoice) {
+        val name = c.model ?: return
+        if (choiceKnown && choice.sameModel(c)) { if (choice.effort != c.effort) { val before = takenLevel; pickEffort(c.effort); if (picking > 0) takenLevel = before } } else pickModel(name, c.provider, withLevel = true, level = c.effort)
+    }
+
+    /** [withLevel]: and with [level]; else the chat keeps the one it has. */
+    fun pickModel(model: String, provider: String?, withLevel: Boolean = false, level: String? = null) {
         if (picking == 0) { taken = choice; takenPick = picks; takenKnown = choiceKnown }
         else if (taken.sameModel(choice)) taken = taken.copy(fast = choice.fast) // to go back to as it was left
+        if (picking == 0) takenLevel = choice.effort
         val pick = ++picks
-        lastRefused = false; picked = true
-        choice = choice.at(model, provider); choiceKnown = true
+        lastRefused = false; picked = true; if (withLevel) levelKnown = true
+        choice = choice.at(model, provider).let { if (withLevel) it.copy(effort = level) else it }; choiceKnown = true
         choosing(); carryChoice(); keepChoice()
         val sid = sessionId ?: return
         val client = graph.client(agentId) ?: return
@@ -1432,9 +1533,10 @@ class ChatModel(
                 client.lockModel(sid, model, provider, (if (pick == picks) sendChoice() else choice.copy(fast = false)).options()) // Fast only if it is still this model that shows
                 if (pick < takenPick) return@launch
                 taken = (if (pick == picks) choice else taken).at(model, provider); takenPick = pick; takenKnown = true
+                if (pick == picks) takenLevel = choice.effort else if (withLevel) takenLevel = level
                 if (pick != picks) { // another one was picked meanwhile: this one shows only if that was refused
                     if (!lastRefused) return@launch
-                    choice = choice.at(model, provider)
+                    choice = choice.at(model, provider).copy(effort = takenLevel)
                     carryChoice(); keepChoice()
                 }
                 session = session?.copy(model = model)
@@ -1442,7 +1544,7 @@ class ChatModel(
             } catch (e: ApiException) {
                 if (pick != picks) return@launch
                 lastRefused = true
-                choice = choice.copy(model = taken.model, provider = taken.provider, fast = if (taken.sameModel(choice)) choice.fast else taken.fast) // the same one: Fast is as the switch shows it
+                choice = choice.copy(model = taken.model, provider = taken.provider, effort = takenLevel, fast = if (taken.sameModel(choice)) choice.fast else taken.fast) // the same one: Fast is as the switch shows it
                 // Picked before the agent's record of the chat was in: that says its model, now or once it comes.
                 if (!takenKnown) { choice = choice.copy(fast = false); choiceKnown = false; learnChoice(chatInfo?.takeIf { it.model != null || recordIn }) }
                 carryChoice(); keepChoice()
@@ -1453,9 +1555,8 @@ class ChatModel(
 
     fun pickEffort(effort: String?) {
         picked = true
-        choice = choice.copy(effort = effort)
-        carryChoice()
-        scope.launch { try { graph.store.updateAgent(agentId) { it.copy(lastEffort = effort) } } catch (_: java.io.IOException) { } }
+        choice = choice.copy(effort = effort); takenLevel = effort; levelKnown = true
+        carryChoice(); keepLevel()
         lockChoice()
     }
 
@@ -1479,8 +1580,15 @@ class ChatModel(
     private var planned: String? = null
     /** [lastChosen] is what the chat shows now, also when its screen goes at once. Read as it is written, so the last one stays. */
     private fun keepChoice() {
+        val sid = sessionId ?: planned ?: return; val a = agentId; if (levelKnown) levelFixed = true else levelGuessed = true
+        graph.scope.launch { try { graph.store.updateAgent(a) { c -> c.withChosen(sid, choice.takeIf { choiceKnown }).let { if (levelKnown) it.withLevel(sid, choice.effort) else it } } } catch (_: java.io.IOException) { } }
+    }
+    /** The level alone: known before the chat's model is. */
+    private fun keepLevel() {
+        if (!levelKnown) { levelGuessed = true; return }
+        levelFixed = true
         val sid = sessionId ?: planned ?: return; val a = agentId
-        graph.scope.launch { try { graph.store.updateAgent(a) { it.withChosen(sid, choice.takeIf { choiceKnown }) } } catch (_: java.io.IOException) { } }
+        graph.scope.launch { try { graph.store.updateAgent(a) { it.withLevel(sid, choice.effort) } } catch (_: java.io.IOException) { } }
     }
 
     /** This screen, for [app.talaria.AppGraph.lastChooser]. */
@@ -1527,7 +1635,11 @@ class ChatModel(
     init {
         scope.launch { graph.sessionEdits.collect { (a, s) -> if (a == agentId && s.id == sessionId) updateSession(s) } }
         // Fast turned off, or a pick refused, after [chosen] was put away: the record knows. One for another model is older: it was changed elsewhere since.
-        choice = chosen?.let { c -> lastChosen?.takeIf { it.model == c.model || it.model == session?.model }?.copy(effort = c.effort) ?: c } ?: choiceOf(session?.model)
+        // So with the level: what was picked on another screen of the chat since is what it has.
+        choice = chosen?.let { c -> (lastChosen?.takeIf { it.model == c.model || it.model == session?.model } ?: c).copy(effort = agent?.levels?.get(session?.id).let { if (it == null) c.effort else it.ifEmpty { null } }) } ?: choiceOf(session?.model)
+        agent?.takeIf { it.lastEffort != null && it.levelsFromMs == null }?.let { a ->
+            graph.scope.launch { try { graph.store.updateAgent(a.id) { it.copy(levelsFromMs = it.levelsFromMs ?: System.currentTimeMillis()) } } catch (_: java.io.IOException) { } }
+        }
         if (session == null && !prefilled) adoptLeftover()
         // A first message that couldn't be sent has no chat yet: this is where it can be seen, tried again or taken back.
         if (session == null && !prefilled) graph.runs.trackers.value.filter { noChatYet(it) }.forEach { take(it) }
@@ -1550,6 +1662,7 @@ class ChatModel(
         /** CMP-1. */
         const val ASK_AGAIN = "A command you asked me to approve timed out while I was away. If it's still needed, ask me again now."
         private const val RESTART_ENDS_MS = 15_000L
+        const val SENDS_ONCE_CLOSED = "Sends once the last task is closed. Keep this chat open."
         const val CONTINUE = "Please continue from where you stopped. First check what you already completed, then finish the rest of the task."
     }
 }

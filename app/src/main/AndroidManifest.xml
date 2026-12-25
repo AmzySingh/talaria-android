@@ -72,6 +72,12 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- #222: Android wakes it every 15 minutes while an agent's helpers may be at work: their end is said with the app closed. -->
+        <service
+            android:name=".notify.HelperJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- "Deny" on an approval notice; only the app's own notices reach it. -->
         <receiver android:name=".notify.DenyReceiver" android:exported="false" />
         <!-- An answer on a question's notice (1.12.0); the same. -->

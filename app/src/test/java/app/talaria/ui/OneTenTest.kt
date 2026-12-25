@@ -127,8 +127,8 @@ class OneTenTest : UiTest() {
         run.toolStart("c2", "terminal", "smartctl -a /dev/sdz"); run.toolDone("c2", "terminal", error = true, preview = "no such device")
         local.messagesDelayMs = 2_000 // the history is slow: the tap lands on the finished task, before it is the history's
         run.finish(output = "One disk is missing.")
-        until { hasTag("failedSteps") }
-        compose.onNodeWithTag("failedSteps", useUnmergedTree = true).performClick()
+        until { hasTag("steps") }; assertTrue(has("2 steps · 1 failed")) // READ-2: under the reply, not in the line above it
+        for (t in listOf("steps", "failedSteps")) { until { hasTag(t) }; compose.onNodeWithTag(t, useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); compose.waitForIdle() }
         until { has("Only the failed step") }; assertTrue(has("smartctl -a /dev/sdz")); assertFalse(has("df -h"))
         assertTrue("still the live turn", h.graph.runs.trackers.value.isNotEmpty())
         // Review: and once the finished turn is the history's, it is still only the failed one.
@@ -362,8 +362,8 @@ class OneTenTest : UiTest() {
     private fun queue(run: FakeHermes.Run, text: String) {
         run.toolStart("c1", "terminal", "df -h"); until { has("Running df -h") }
         compose.onNodeWithTag("composer").performTextInput(text)
-        until { has("Send after it finishes") }
-        compose.onNodeWithText("Send after it finishes").performClick(); compose.waitForIdle()
+        until { has("When it's done") }
+        compose.onNodeWithText("When it's done").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("send").performClick()
         until { hasTag("queuedChip") }
     }

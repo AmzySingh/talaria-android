@@ -56,6 +56,8 @@ data class HealthDetailed(val version: String? = null, val active_agents: Int? =
                           val platforms: JsonElement? = null) {
     /** Live, unlike [active_agents] (a status file app tasks don't update): the tasks Hermes's API is working on now. Null from a Hermes without it. */
     val activeApiRuns: Int? get() = runCatching { ((readiness?.get("checks") as? JsonObject)?.get("background_queues") as? JsonObject)?.get("active_api_runs")?.jsonPrimitive?.intOrNull }.getOrNull()
+    /** #222: groups of helpers at work now, in all chats. 0: none works, whatever a helper's own record says (one that was killed stays open for ever). */
+    val activeDelegations: Int? get() = runCatching { ((readiness?.get("checks") as? JsonObject)?.get("background_queues") as? JsonObject)?.get("active_delegations")?.jsonPrimitive?.intOrNull }.getOrNull()
 }
 
 @Serializable
@@ -138,6 +140,9 @@ data class MessageDto(
     val reasoning: String? = null,
     val reasoning_content: String? = null,
     val display_kind: String? = null,
+    /** #222: a step's result cut short because so many characters were asked for (`tool_preview_chars`), and how long all of it is. */
+    val content_truncated: Boolean = false,
+    val content_chars: Int? = null,
     /** Phone cache only: the result was shortened from this many characters, and whether the step had failed. */
     val talaria_cut: Int? = null,
     val talaria_failed: Boolean? = null,
@@ -170,6 +175,9 @@ data class MessageDto(
     /** Its tool calls' labels, read once per row: the arguments can hold a whole file. */
     val callLabels: List<String> by lazy { app.talaria.history.Transcript.callLabels(this) }
     val stepCalls: List<app.talaria.history.StepCall> by lazy { app.talaria.history.Transcript.stepCalls(this) }
+
+    /** #222: the same row, marked as one the phone has only the start of: that start still says how the step went. */
+    fun markedShort(): MessageDto = if (!content_truncated || talaria_cut != null) this else step.let { copy(talaria_cut = maxOf(content_chars ?: 0, it.length + 1), talaria_failed = it.failed, talaria_exit = it.exit, talaria_why = it.why) }
 
     /** Stable key for merging pages. Server ids are integers; fall back to role+time. */
     val key: String get() = (id as? JsonPrimitive)?.contentOrNull ?: "${role}@${timestamp}"
@@ -216,6 +224,9 @@ data class CachedPage(val url: String, val title: String? = null)
 
 @Serializable
 data class MessagePage(val session_id: String? = null, val data: List<MessageDto> = emptyList())
+
+@Serializable
+data class MessageEnvelope(val data: MessageDto)
 
 @Serializable
 data class RunAccepted(val run_id: String, val status: String? = null, val replayed: Boolean = false)

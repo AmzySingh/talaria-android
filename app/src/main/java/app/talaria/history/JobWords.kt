@@ -13,6 +13,9 @@ object JobWords {
     /** A listing's first words (60 characters) are the beginning of those instructions. */
     fun instructed(preview: String): Boolean = preview.startsWith("[IMPORTANT: ") && "$HINT DELIV" in preview
 
+    /** [text], as [asked] gives it, still holds them. */
+    fun instructions(text: String): Boolean = text.startsWith("[IMPORTANT: ") && HINT in text
+
     /** What the job was asked, without Hermes's instructions (a skill's text may come before them). Anything else, also words about them, as it is. */
     fun asked(text: String): String {
         val from = if (text.startsWith("[IMPORTANT: ")) text.indexOf(HINT) else -1

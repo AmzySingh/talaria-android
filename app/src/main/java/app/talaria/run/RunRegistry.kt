@@ -186,12 +186,13 @@ class RunRegistry(
         return RunTracker(initial, { clients(agent.id) }, this, scope, timing, choice, instructions = FormattingNote.TEXT, address = agent.baseUrl, after = after, asksModel = asksModel)
     }
 
-    /** Retry a failed send with the same idempotency key. */
-    fun retry(t: RunTracker) {
+    /** Retry a failed send with the same idempotency key. [now] (WRITE-3): what its chat shows now, for one that surely hasn't left. */
+    fun retry(t: RunTracker, now: ModelChoice? = null) {
         if (!t.state.value.sendFailed) return // it is on its way: a second tap, or another screen
         if (_trackers.value.none { it === t }) return // taken back into the box in the meantime
         // Uncertain, it only ever goes where it may have arrived.
         if (!t.posted) t.address = agents().firstOrNull { it.id == t.state.value.agentId }?.baseUrl ?: t.address // the owner sends it, to this agent as it is now
+        if (now != null) t.goWith(now)
         // A Stop counts for one that may have left. One that surely hasn't was stopped by not being sent, and now the owner wants it sent.
         t.startSend(stop = t.stopOrdered && t.posted, retryCancelled = t.cancelRetryOrdered && t.posted)
     }

@@ -77,7 +77,7 @@ class FastTest : UiTest() {
     }
     private fun agent() = h.graph.agents.value.single()
     private fun trackers() = h.graph.runs.trackers.value
-    private fun edit(change: (app.talaria.data.AgentConfig) -> app.talaria.data.AgentConfig) { val before = agent(); h.scope.launch { h.graph.store.updateAgent("agent-0", change) }; until { agent() != before } }
+    private fun edit(change: (app.talaria.data.AgentConfig) -> app.talaria.data.AgentConfig) { h.scope.launch { h.graph.store.updateAgent("agent-0", change) }; until { change(agent()) == agent() } }
     private fun ui(f: () -> Unit) = compose.runOnUiThread(f)
     private fun model(s: SessionDto?) = ChatModel(h.graph, h.scope, Toaster(), "agent-0", s).also { until { h.graph.models.options.value["agent-0"] != null } }
     private fun model(s: FakeHermes.Session, name: String? = s.model) = model(SessionDto(s.id, model = name))
@@ -368,9 +368,10 @@ class FastTest : UiTest() {
         restart(); until(15_000) { bodies().size >= 2 }; local.runRepliesHeld = false; accepted()
         assertEquals(fast, options(bodies().first())); assertEquals(1, bodies().map { it.toString() }.distinct().size); assertEquals(1, local.runs.size)
     }
-    @Test fun triedAgainItIsTheMessageItWas() {
-        harness(); val m = model(chat()); ui { m.pickFast(true) }; settle(); local.reachable = false; local.dropAllConnections(); say(m, "go"); until(20_000) { trackers().singleOrNull()?.state?.value?.sendFailed == true }
-        local.reachable = true; ui { m.pickFast(false); m.retrySend(trackers().single()) }; assertEquals(fast, options(sent(1)))
+    /** WRITE-3: the agent refused it, so it surely isn't there: it goes with what the chat shows. (One that may have arrived: [LevelPerChatTest].) */
+    @Test fun triedAgainItGoesAsTheChatShows() {
+        harness(); val m = model(chat()); ui { m.pickFast(true) }; settle(); local.refuseAll = 401; say(m, "go"); until(20_000) { trackers().singleOrNull()?.state?.value?.sendFailed == true }
+        local.refuseAll = null; ui { m.pickFast(false); m.retrySend(trackers().single()) }; assertNull(options(sent(1)))
     }
 
     // ---- kept with its chat, and with no other ----

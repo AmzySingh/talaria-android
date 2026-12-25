@@ -2,7 +2,10 @@ package app.talaria.ui
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -51,6 +54,8 @@ class OneTenOneTest : UiTest() {
     private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun texts() = compose.onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true).printToString(maxDepth = 60).lines().filter { "Text = " in it }.joinToString(" | ") { it.trim() }
     override fun until(ms: Long, cond: () -> Boolean) = try { super.until(ms, cond) } catch (e: androidx.compose.ui.test.ComposeTimeoutException) { throw AssertionError("SCREEN " + texts(), e) }
+    /** Send waits 0.8 s after what it does has changed by itself (WRITE-2). */
+    private fun pause() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(900); compose.waitForIdle() }
     private fun press(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); compose.waitForIdle() }
 
     /** Opens "Web server" on the fake, sends [text], and returns once its run has started. */
@@ -64,7 +69,7 @@ class OneTenOneTest : UiTest() {
         until { hasTag("composer") }
         compose.onNodeWithTag("composer").performTextInput(text)
         compose.onNodeWithTag("send").performClick()
-        until { local.runs.isNotEmpty() && hasTag("liveLine") }
+        until { local.runs.isNotEmpty() && hasTag("liveLine") && (local.runRepliesHeld || h.graph.runs.trackers.value.single().state.value.runId != null) }; pause()
         return local.runs.values.single().also { check(it.sessionId == s.id) }
     }
 
@@ -147,13 +152,11 @@ class OneTenOneTest : UiTest() {
     private fun box() = compose.onNodeWithTag("composer").fetchSemanticsNode().config[SemanticsProperties.EditableText].text
     private fun held(run: FakeHermes.Run) = apart { h.rawStore.held(chatKey("agent-0", run.sessionId)) }
 
+    /** WRITE-2: one row, one tap. */
+    private fun pick(chip: String) { until { has(chip) }; compose.onNodeWithText(chip).performSemanticsAction(SemanticsActions.OnClick); compose.waitForIdle(); chosen(compose.onNodeWithText(chip), true) }
     private fun queue(text: String, onlyIfOk: Boolean) {
         compose.onNodeWithTag("composer").performTextInput(text)
-        until { has("Send after it finishes") }
-        compose.onNodeWithText("Send after it finishes").performClick(); compose.waitForIdle()
-        until { hasTag("queueWhen") }
-        chosen(compose.onNodeWithText("After this finishes"), true) // as before, unless chosen
-        if (onlyIfOk) { compose.onNodeWithText("Only if successful").performClick(); compose.waitForIdle(); chosen(compose.onNodeWithText("Only if successful"), true) }
+        pick(if (onlyIfOk) "If it succeeds" else "When it's done")
         compose.onNodeWithTag("send").performClick()
         until { hasTag("queuedChip") }
     }
@@ -161,11 +164,11 @@ class OneTenOneTest : UiTest() {
     @Test fun onlyIfSuccessfulKeepsTheFollowUpWhenTheTaskFailsAndSendsItWhenAsked() {
         val run = startRun()
         queue("Then restart nginx", onlyIfOk = true)
-        assertTrue(texts(), has("Sends if it succeeds: Then restart nginx"))
+        assertTrue(texts(), has("If it succeeds: Then restart nginx"))
         until { apart { h.rawStore.activeRuns() }.singleOrNull()?.queuedIfOk == true } // saved with it: a restart keeps the condition
         run.finish("failed", error = "HTTP 500: upstream exploded")
         until { hasTag("heldCard") }
-        assertTrue(has("Not sent: the task didn't finish cleanly") && has("Then restart nginx"))
+        assertTrue(has("Not sent: the task didn't succeed") && has("Then restart nginx"))
         Thread.sleep(500); assertEquals("not sent by itself", 1, local.runs.size)
         assertEquals("kept on the phone", "Then restart nginx", held(run))
         for (b in listOf("heldSend", "heldEdit", "heldDismiss", "heldOpen")) compose.onNodeWithTag(b, useUnmergedTree = true).assertHeightIsAtLeast(48.dp)
@@ -182,17 +185,16 @@ class OneTenOneTest : UiTest() {
         until { local.runs.size == 2 }
         assertEquals("Then restart nginx", local.latestRun().input)
         assertFalse(hasTag("heldCard"))
-        // The choice was for that message: the next one queued starts from "After this finishes" again.
+        // The choice was for that message: the next one starts from "Add now" again (WRITE-2).
         compose.onNodeWithTag("composer").performTextInput("and then?")
-        until { has("Send after it finishes") }; compose.onNodeWithText("Send after it finishes").performClick(); compose.waitForIdle()
-        until { hasTag("queueWhen") }; chosen(compose.onNodeWithText("After this finishes"), true)
+        until { h.graph.runs.trackers.value.any { it.state.value.runId != null && it.state.value.outcome == null } }; pause(); chosen(compose.onNodeWithText("Add now"), true)
     }
 
-    /** As before: "After this finishes" goes whatever the end. */
+    /** As before: "When it's done" goes whatever the end. */
     @Test fun afterThisFinishesGoesEvenWhenTheTaskFails() {
         val run = startRun()
         queue("Then restart nginx", onlyIfOk = false)
-        assertTrue(has("Sends when done: Then restart nginx"))
+        assertTrue(has("When it's done: Then restart nginx"))
         run.finish("failed", error = "HTTP 500: upstream exploded")
         until { local.runs.size == 2 }
         assertFalse(hasTag("heldCard"))
@@ -207,7 +209,7 @@ class OneTenOneTest : UiTest() {
         compose.onNodeWithTag("composer").performTextInput("First:")
         press("heldOpen")
         until { hasTag("queuedText") }
-        assertTrue(has("Not sent: the task didn't finish cleanly") && has("Edit in the message box"))
+        assertTrue(has("Not sent: the task didn't succeed") && has("Edit in the message box"))
         press("queuedTakeBack")
         until { box().contains("Then restart nginx") }
         assertTrue(box(), box().startsWith("First:"))
@@ -234,8 +236,7 @@ class OneTenOneTest : UiTest() {
     @Test fun aTaskThatFailsDuringTheUndoWaitKeepsItBack() {
         val run = startRun(undoMs = 1500)
         compose.onNodeWithTag("composer").performTextInput("Then restart nginx")
-        until { has("Send after it finishes") }; compose.onNodeWithText("Send after it finishes").performClick(); compose.waitForIdle()
-        until { hasTag("queueWhen") }; compose.onNodeWithText("Only if successful").performClick(); compose.waitForIdle()
+        pick("If it succeeds")
         compose.onNodeWithTag("send").performClick(); compose.waitForIdle()
         run.finish("failed", error = "HTTP 500: upstream exploded")
         until(15_000) { hasTag("heldCard") }
@@ -245,11 +246,10 @@ class OneTenOneTest : UiTest() {
 
     // ---- review round 3 ----
 
-    /** Tapped "Only if successful" and Send, with undo send on: the message waits [undoMs] before it goes. */
+    /** Tapped "If it succeeds" and Send, with undo send on: the message waits [undoMs] before it goes. */
     private fun sendIfOkWithUndo(text: String = "Then restart nginx") {
         compose.onNodeWithTag("composer").performTextInput(text)
-        until { has("Send after it finishes") }; compose.onNodeWithText("Send after it finishes").performClick(); compose.waitForIdle()
-        until { hasTag("queueWhen") }; compose.onNodeWithText("Only if successful").performClick(); compose.waitForIdle()
+        pick("If it succeeds")
         compose.onNodeWithTag("send").performClick(); compose.waitForIdle()
     }
 
@@ -298,8 +298,7 @@ class OneTenOneTest : UiTest() {
         assertEquals("Then restart nginx", local.latestRun().input)
         until { hasTag("liveLine") }
         compose.onNodeWithTag("composer").performTextInput("and then?")
-        until { has("Send after it finishes") }; compose.onNodeWithText("Send after it finishes").performClick(); compose.waitForIdle()
-        until { hasTag("queueWhen") }; chosen(compose.onNodeWithText("After this finishes"), true)
+        until { h.graph.runs.trackers.value.any { it.state.value.runId != null && it.state.value.outcome == null } }; pause(); chosen(compose.onNodeWithText("Add now"), true)
     }
 
     /** What is queued next goes with what is queued (one message): it takes the first's choice, and says so. */
@@ -307,11 +306,10 @@ class OneTenOneTest : UiTest() {
         val run = startRun()
         queue("Then restart nginx", onlyIfOk = true)
         compose.onNodeWithTag("composer").performTextInput("and check the logs")
-        until { has("Send after it finishes") }; compose.onNodeWithText("Send after it finishes").performClick(); compose.waitForIdle()
-        until { has("Everything queued waits for a clean finish") }
-        assertFalse("no choice to make", has("Only if successful"))
+        pick("Add to what's waiting")
+        assertFalse("no choice to make", compose.onAllNodes(hasTestTag("queueWhen") and hasAnyDescendant(hasText("If it succeeds"))).fetchSemanticsNodes().isNotEmpty())
         compose.onNodeWithTag("send").performClick()
-        until { has("Sends if it succeeds: Then restart nginx · and check the logs") }
+        until { has("If it succeeds: Then restart nginx · and check the logs") }
         run.finish("failed", error = "boom")
         until { hasTag("heldCard") }
         assertEquals("Then restart nginx\n\nand check the logs", held(run))
@@ -325,10 +323,9 @@ class OneTenOneTest : UiTest() {
         compose.onNodeWithTag("composer").performTextInput("Try again"); compose.onNodeWithTag("send").performClick()
         until { local.runs.size == 2 && hasTag("liveLine") }
         until { h.graph.runs.trackers.value.any { it.state.value.runId != null && it.state.value.outcome == null } } // it could take added words
-        compose.onNodeWithTag("composer").performTextInput("x"); until { has("Add to current task") }
-        compose.onNodeWithText("Add to current task").performClick(); compose.onNodeWithTag("composer").performTextClearance(); compose.waitForIdle()
+        compose.onNodeWithTag("composer").performTextInput("x"); pick("Add now"); compose.onNodeWithTag("composer").performTextClearance(); compose.waitForIdle()
         press("heldSend")
-        until { has("Sends when done: Then restart nginx") }
+        until { has("When it's done: Then restart nginx") }
         assertEquals(2, local.runs.size)
         assertTrue("not added to the running task", local.requests.none { it.path.endsWith("/steer") })
     }
@@ -353,11 +350,11 @@ class OneTenOneTest : UiTest() {
         val run = startRun()
         queue("Then restart nginx", onlyIfOk = true)
         press("queuedOpen"); until { hasTag("queuedText") }
-        assertTrue(has("Everything queued waits for a clean finish"))
+        val titled = { compose.onAllNodesWithText("If it succeeds").fetchSemanticsNodes().isNotEmpty() }; assertTrue(titled())
         run.finish("failed", error = "boom"); until { hasTag("heldCard") }
-        assertTrue(has("Everything queued waits for a clean finish"))
+        assertTrue(titled())
         press("queuedTakeBack")
-        until { has("Not sent, kept below: the task didn't end cleanly.") }
+        until { has("Not sent, kept below: the task didn't succeed.") }
         assertEquals("", box()); assertEquals("Then restart nginx", held(run))
     }
 

@@ -71,7 +71,7 @@ class ExtrasTest : UiTest() {
         compose.waitUntil(8000) { ShadowLooper.idleMainLooper(); h.graph.runs.trackers.value.isEmpty() }
         compose.onNodeWithTag("composer").performTextInput("/mod")
         compose.onNodeWithTag("slash-/model").performClick()
-        waitFor("Thinking effort")
+        waitFor("Model for this chat")
     }
 
     @Test fun finishedInBackgroundPostsANotice() {

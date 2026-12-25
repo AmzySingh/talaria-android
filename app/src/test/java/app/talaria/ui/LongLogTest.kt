@@ -3,7 +3,6 @@ package app.talaria.ui
 import android.provider.Settings
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -17,6 +16,7 @@ import app.talaria.history.Transcript
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -47,68 +47,76 @@ class LongLogTest : UiTest() {
 
     private fun header() = compose.onNode(hasTestTag("logHeader") and hasText("40 steps", substring = true))
     private fun top() = header().fetchSemanticsNode().positionInRoot.y
-    private fun state() = header().fetchSemanticsNode().config[SemanticsProperties.StateDescription]
 
-    private fun chatWithALog(after: Boolean, still: Boolean = false) {
+    private fun chatWithALog(after: Boolean, still: Boolean = false, question: String = "Build it") {
         Settings.Global.putFloat(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, if (still) 0f else 1f)
         val s = local.newSession("Builds")
         with(local) {
             repeat(4) { s.addMessage(msg("user", "Question $it")); s.addMessage(msg("assistant", "Answer $it. " + "More words about it. ".repeat(20))) }
-            s.addMessage(msg("user", "Build it")); s.steps(40); s.addMessage(msg("assistant", "Built."))
+            s.addMessage(msg("user", question)); s.steps(40); s.addMessage(msg("assistant", "Built."))
             if (after) { s.addMessage(msg("user", "Thanks")); s.addMessage(msg("assistant", "Any time.")) }
         }
         open("Builds", if (after) "Any time." else "Built."); until { has("Question 3") }; settle()
     }
+    /** READ-2: the steps open over the chat, which stays as it is under them. */
     private fun staysPut() {
         val at = top()
         header().performClick(); settle()
-        assertEquals("Expanded", state()); assertEquals("opened, its header stays where it was", at, top(), 4f)
-        header().performClick(); settle()
-        assertEquals("Collapsed", state()); assertEquals("closed too", at, top(), 4f)
+        assertTrue(tag("stepsSheet")); assertEquals("its header stays where it was", at, top(), 1f)
+        compose.runOnUiThread { (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed() }; settle()
+        assertFalse(tag("stepsSheet")); assertEquals("closed too", at, top(), 1f)
     }
 
     /** CHAT-1 */
-    @Test fun theNewestTasksLogOpensAndClosesUnderItsHeader() { chatWithALog(after = false); staysPut() }
-    @Test fun anEarlierTasksLogOpensAndClosesUnderItsHeader() { chatWithALog(after = true); staysPut() }
-    @Test fun withoutAnimationsToo() { chatWithALog(after = false, still = true); staysPut() }
-    /** Not at the bottom, that turn the lowest on the screen: the one case that was put right before, a frame late, and only on opening. */
-    @Test fun scrolledUpAndClosedItStaysToo() {
+    @Test fun theNewestTasksStepsOpenOverAChatThatStaysAsItIs() { chatWithALog(after = false); staysPut() }
+    @Test fun anEarlierTasksToo() { chatWithALog(after = true); staysPut() }
+    @Test fun scrolledUpToo() {
         chatWithALog(after = true)
         compose.onNodeWithTag("conversation").performScrollToIndex(1); settle()
         staysPut()
     }
 
-    /** Review r1: a finger scrolls while the log opens, for longer than the opening lasts. Letting go moves nothing. */
+    /** A log no longer opens in the chat; a long question does, held in the same way. A log left open closes there: `QuietLineTest.aLogLeftOpenStaysUntilItIsClosed`. */
+    private fun long() = compose.onNodeWithTag("foldQuestion", useUnmergedTree = true)
+    private fun bubble() = compose.onAllNodes(hasTestTag("userBubble"), useUnmergedTree = true).fetchSemanticsNodes().maxOf { it.positionInRoot.y }
+    private val eighty = (1..80).joinToString("\n") { "line-$it-of-the-log" }
+
+    @Test fun aLongQuestionOpensInPlace() = opensInPlace(still = false)
+    @Test fun withoutAnimationsToo() = opensInPlace(still = true)
+    private fun opensInPlace(still: Boolean) {
+        chatWithALog(after = false, still = still, question = eighty); val at = bubble()
+        long().performClick(); settle(); assertTrue(has("line-40-of")); assertEquals("opened, its top stays where it was", at, bubble(), 4f)
+    }
+
+    /** Review r1: a finger scrolls while it opens, for longer than the opening lasts. Letting go moves nothing. */
     @Test fun scrollingWhileItOpensDoesntJumpWhenTheScrollEnds() {
-        chatWithALog(after = false)
+        chatWithALog(after = false, question = eighty)
         compose.mainClock.autoAdvance = false
-        header().performClick(); compose.mainClock.advanceTimeByFrame(); compose.mainClock.advanceTimeByFrame()
+        long().performClick(); compose.mainClock.advanceTimeByFrame(); compose.mainClock.advanceTimeByFrame()
         val list = compose.onNodeWithTag("conversation")
         list.performTouchInput { down(center); repeat(6) { moveBy(Offset(0f, 40f)) } }
         settle(3000)
-        val at = top()
+        val at = bubble()
         list.performTouchInput { moveBy(Offset(0f, 40f)) }; settle(100)
-        assertEquals("the finger still moves it", at + 40, top(), 2f)
+        assertEquals("the finger still moves it", at + 40, bubble(), 2f)
         list.performTouchInput { advanceEventTime(500); up() }
         settle(3000)
-        assertEquals("Expanded", state())
-        header().assertIsDisplayed() // a row the list has let go of still says where it last was
-        assertEquals("let go, it stays where the finger left it", at + 40, top(), 4f)
+        assertTrue(has("line-40-of")); assertEquals("let go, it stays where the finger left it", at + 40, bubble(), 4f)
     }
 
     /** CHAT-5: one question and 300 rows of steps. */
-    @Test fun aLongTaskLoadsInFewPagesAndItsOpenLogStaysOpen() {
+    @Test fun aLongTaskLoadsInFewPagesAndItsOpenStepsAreCompleted() {
         val s = local.newSession("Long build")
         with(local) { s.addMessage(msg("user", "The long question")); s.steps(150); s.addMessage(msg("assistant", "All built.")) }
         local.messagesDelayMs = 700
         open("Long build", "All built.")
         until { tag("logHeader") }
-        compose.onNodeWithTag("logHeader").performClick()
-        val before = compose.onNodeWithTag("logHeader").fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
-        until(30_000) { has("The long question") }; settle()
-        val header = compose.onNodeWithTag("logHeader").fetchSemanticsNode().config
-        assertTrue("more steps came after it was opened: $before", "150 steps" !in before && "150 steps" in header[SemanticsProperties.Text].joinToString { it.text })
-        assertEquals("Expanded", header[SemanticsProperties.StateDescription])
+        compose.onNodeWithTag("logHeader").performClick(); until { tag("stepsTitle") }
+        fun title() = compose.onNodeWithTag("stepsTitle", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
+        val before = title()
+        until(30_000) { "150 steps" in title() }; settle() // READ-2: older steps come into the open sheet, above the others
+        assertTrue("more steps came after it was opened: $before", "150 steps" !in before)
+        assertTrue("the first of them", has("/srv/s0/x.kt"))
         val older = local.requests.filter { "/messages" in it.path && it.query["include_compacted"] == null && (it.query["offset"] ?: "0") != "0" }
         assertTrue("${older.size} pages of older rows", older.size <= 3)
     }

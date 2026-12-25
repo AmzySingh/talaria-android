@@ -214,13 +214,13 @@ class OneSevenTest : UiTest() {
     @Test fun noLimitNoLine() { assertEquals(emptyList<String>(), limitLines(options(null))); assertEquals(1, limitLines(options(buildJsonObject { put("resets_at", soon) })).size) }
 
     // ---- d: the larger writing space ----
-    @Test fun theLargerSpaceWritesTheSameDraftAndCannotSend() {
+    @Test fun theLargerSpaceWritesTheSameDraft() {
         harness(); show(); compose.onNodeWithTag("newChat").performClick(); until { hasTag("composer") }; idle(); assertFalse("short words need none", hasTag("expand")); val k = Drafts.newChat("agent-0"); compose.runOnUiThread { h.graph.drafts.setText(k, "one\ntwo") }; until { hasTag("expand") }
         // #117: the larger space is the box itself pulled up (the writing desk), no longer a dialog over it
         compose.onNodeWithTag("expand").performSemanticsAction(SemanticsActions.OnClick); until { hasTag("writingDesk") }; idle()
         compose.onNodeWithTag("composer").performSemanticsAction(SemanticsActions.SetText) { it(androidx.compose.ui.text.AnnotatedString("one\ntwo\nthree")) }; idle()
-        assertEquals("one\ntwo\nthree", h.graph.drafts[k].text); assertFalse(hasTag("send"))
-        compose.onNodeWithTag("writingDone").performSemanticsAction(SemanticsActions.OnClick); until { !hasTag("writingDesk") }; idle()
+        assertEquals("one\ntwo\nthree", h.graph.drafts[k].text); assertTrue("it can send since 1.12.5 (WRITE-6)", hasTag("send"))
+        compose.onNodeWithTag("writingClosed").performSemanticsAction(SemanticsActions.OnClick); until { !hasTag("writingDesk") }; idle()
         assertEquals(0, local.requests.count { it.method == "POST" }); assertEquals("one\ntwo\nthree", h.graph.drafts[k].text)
     }
 

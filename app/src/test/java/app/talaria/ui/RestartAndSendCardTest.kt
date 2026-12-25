@@ -72,6 +72,17 @@ class RestartAndSendCardTest {
         until { h.graph.runs.states.value.single().failedCount == 1 }; idle(); run.status = "unknown"; run.streamGone = true; local.dropAllConnections(); until { hasTag("restartNotice") }; idle()
         assertTrue(has("It had finished 1 step. It isn't undone."))
     }
+    /** READ-2: its line says only what stopped it; among its steps the failed one is in red, also once the chat's history has the task. */
+    @Test fun itsFailedStepStaysRedInTheHistory() {
+        open(); send("Move the photos"); until { local.runs.isNotEmpty() }; val run = local.latestRun()
+        run.toolStart("c1", "terminal", "step 1"); run.toolDone("c1", "terminal", error = true, preview = "exit 1"); until { h.graph.runs.states.value.single().failedCount == 1 }
+        with(local) { sessions.values.single().let { s -> s.addMessage(toolCallMsg("c1", "terminal", """{"command": "step 1"}""")); s.addMessage(toolResultMsg("c1", "terminal", """{"output": "", "exit_code": 1, "error": "No room"}""")) } }
+        run.status = "unknown"; run.streamGone = true; local.resolvedAs = "interrupted"; local.dropAllConnections(); until { hasTag("restartNotice") }; idle()
+        tap("continue"); until { h.graph.runs.trackers.value.isEmpty() }; idle(); assertTrue(has("Stopped by a restart · 0 steps")); press("logHeader"); until { hasTag("failedSteps") }; idle()
+        val out = mutableListOf<androidx.compose.ui.text.TextLayoutResult>(); compose.onNodeWithTag("failedSteps", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(out) }
+        var fail = androidx.compose.ui.graphics.Color.Unspecified; compose.runOnUiThread { fail = app.talaria.ui.theme.T.fail }
+        assertEquals(fail, out.single().layoutInput.style.color)
+    }
     @Test fun continueOnlyFillsTheBoxAndTheCardGoes() {
         val run = restarted(); type("Skip the videos."); tap("continue"); until { run.id in local.resolved && !hasTag("restartNotice") && ChatModel.CONTINUE in box() }
         assertTrue(box(), box().startsWith("Skip the videos.")); settle(); assertEquals("nothing sent", 1, local.runs.size); assertEquals(0, local.steers.size)
@@ -99,10 +110,9 @@ class RestartAndSendCardTest {
         val run = restarted(); run.statusGone = true; tap("continue"); until { !hasTag("restartNotice") }; until { ChatModel.CONTINUE in box() }; settle(); assertTrue(has("Stopped by a restart · 3 steps"))
     }
     private fun onlyIfItSucceeds() {
-        type("Then delete the originals"); until { has("Send after it finishes") }; compose.onNodeWithText("Send after it finishes").performClick(); idle()
-        until { hasTag("queueWhen") }; compose.onNodeWithText("Only if successful").performClick(); idle()
+        type("Then delete the originals"); until { hasTag("queueWhen") }; compose.onNodeWithText("If it succeeds").performClick(); idle()
     }
-    private fun keptBack() { until { has("didn't finish cleanly") && has("Then delete the originals") }; settle(2_000); assertEquals("never sent", listOf("Move the photos"), local.runs.values.map { it.input }) }
+    private fun keptBack() { until { has("the task didn't succeed") && has("Then delete the originals") }; settle(2_000); assertEquals("never sent", listOf("Move the photos"), local.runs.values.map { it.input }) }
     private fun working(): FakeHermes.Run { open(); send("Move the photos"); until { local.runs.isNotEmpty() && hasTag("liveLine") }; idle(); return local.latestRun() }
     private fun FakeHermes.Run.lost() { status = "unknown"; streamGone = true; local.dropAllConnections(); until { hasTag("restartNotice") } }
     /** #108: a task that a restart stopped didn't succeed. Chosen before the restart, sent after it. */

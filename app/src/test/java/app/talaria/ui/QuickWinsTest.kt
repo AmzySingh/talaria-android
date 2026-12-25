@@ -326,6 +326,7 @@ class QuickWinsTest : UiTest() {
         compose.onNodeWithTag("picker").performClick()
         waitFor("Ask Cloud instead")
         compose.onNodeWithText("Ask Cloud instead").performClick()
+        waitFor("Put it in the box"); compose.onNodeWithText("Put it in the box").performClick()
         waitFor("Cloud is ready")
         box("Original question")
         compose.onNodeWithTag("send").performClick()

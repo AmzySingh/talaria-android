@@ -60,18 +60,18 @@ fun ChangesPill(changes: List<FileChange>, onClick: () -> Unit) {
             .semantics(mergeDescendants = true) { contentDescription = said }.padding(horizontal = 12.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            StrokeIcon(Ico.edit, T.text3, 15.dp)
-            Text("Recorded changes · ${files(changes.size)}", color = T.text, fontFamily = Inter, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f, fill = false))
-        }
-        counts?.let { (a, r) ->
-            // A line of their own: measuring a count into the label's remaining width can clip even a short number.
-            val addedColor = T.ok; val removedColor = T.fail
-            Text(buildAnnotatedString {
-                withStyle(SpanStyle(color = addedColor)) { append("+$a") }
-                append(" ")
-                withStyle(SpanStyle(color = removedColor)) { append("−$r") }
-            }, fontFamily = Mono, fontSize = 12.5.sp, softWrap = false, maxLines = 1, modifier = Modifier.padding(start = 22.dp))
+        // READ-2: on one line. Where the counts don't fit whole they are on a line of their own, never clipped.
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(files(changes.size), color = T.text, fontFamily = Inter, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            counts?.let { (a, r) ->
+                val addedColor = T.ok; val removedColor = T.fail
+                Text(buildAnnotatedString {
+                    withStyle(SpanStyle(color = addedColor)) { append("+$a") }
+                    append(" ")
+                    withStyle(SpanStyle(color = removedColor)) { append("−$r") }
+                }, fontFamily = Mono, fontSize = 12.5.sp, softWrap = false, maxLines = 1)
+            }
         }
     }
 }

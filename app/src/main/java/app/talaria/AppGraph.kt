@@ -131,12 +131,13 @@ class AppGraph(
         // Forgotten here only once storage has, and nothing of it is written back meanwhile.
         // #118 review r1: its playbooks go with it in that write; their home-screen shortcuts are greyed once it has.
         val playbooks = try { store.playbooksNow().filter { it.agentId == id }.map { it.id } } catch (_: java.io.IOException) { emptyList() }
-        theirs = theirs + drafts.forgetAgent(id) { keptReplies.forgetAgent(id) { deferredRows.forgetAgent(id) { added.forgetAgent(id) { store.removeAgent(id) } } } }
+        theirs = theirs + drafts.forgetAgent(id) { keptReplies.forgetAgent(id) { deferredRows.forgetAgent(id) { added.forgetAgent(id) { openHelpers.forgetAgent(id) { store.removeAgent(id) } } } } }
         dropProjectBoxes()
         playbooks.forEach { app.talaria.chat.Playbooks.unpin(context, it) }
         app.talaria.notify.Notifier.cancelAgent(context, id)
         kotlinx.coroutines.withContext(cacheIo) { cache.sessions(id) }?.forEach { app.talaria.notify.Notifier.cancel(context, id, it.id) } // also those an older version posted without saying whose
         importer.free(theirs.distinct())
+        helpers.forget("$id/")
         forgetKey(id)
         kotlinx.coroutines.withContext(cacheIo) { cache.forgetAgent(id) }
         kotlinx.coroutines.withTimeoutOrNull(2_000) { agents.first { l -> l.none { it.id == id } } } // only then is it known to be gone
@@ -217,6 +218,8 @@ class AppGraph(
     val keepAlive = MutableStateFlow(false)
     private val followAllowed = MutableStateFlow(startsInFront)
 
+    /** Held while a message becomes a task: whether one runs already is looked at under it (SPEC 7.8: never two side by side in a chat). */
+    val starting = kotlinx.coroutines.sync.Mutex()
     /** Runs follow their streams off the main thread; the UI observes their StateFlows. */
     val runScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> /* never crash the app over one run */ })
     val attached = app.talaria.attach.AttachStore(attachDir, cipher)
@@ -224,6 +227,12 @@ class AppGraph(
     val deferredRows = app.talaria.data.DeferredRows(store, scope)
     /** #223: what was added to running tasks. */
     val added = app.talaria.data.AddedMessages(store, scope)
+    /** #222: what is known of the helpers of the chats that were looked at. */
+    val helpers = app.talaria.helpers.HelperWatch(::client)
+    /** #222: those still at work when the app is closed. */
+    val openHelpers = app.talaria.helpers.OpenHelpers(store, scope, ::client, helpers, away = { !foreground.value },
+        isUp = { app.talaria.notify.Notifier.isUp(context, app.talaria.notify.Notifier.reportAbout(it.key)) }, tell = { s, end, words -> helpersEnded(s, end, words) })
+    init { scope.launch { openHelpers.any.collect { if (it != null) app.talaria.notify.HelperJob.keep(context, it) } } }
     val runs = RunRegistry(runScope, store, ::client, followAllowed, timing = timing, agents = { agents.value }, visible = foreground, kept = keptReplies, deferred = deferredRows, added = added, locked = { locked }, attached = attached, bootNow = bootNow ?: { app.talaria.run.Boot(bootId, android.os.SystemClock.elapsedRealtime()) })
     val health = AgentHealth(::client, scope, tailscaleOff = { Tailscale.off(context) }, now = android.os.SystemClock::elapsedRealtime)
     /** #203: the network changed, or the app came back to the front. Away, nothing is asked: coming back asks. */
@@ -350,8 +359,17 @@ class AppGraph(
     }
 
     fun chatTitle(agentId: String, sessionId: String?, fallback: String): String =
-        sessionId?.let { sid -> cache.knownSessions(agentId)?.firstOrNull { it.id == sid }?.let { it.title?.takeIf { t -> t.isNotBlank() } ?: it.preview?.take(40)?.takeIf { p -> p.isNotBlank() } } }
-            ?: fallback.lineSequence().firstOrNull().orEmpty().take(40).ifBlank { "Your chat" }
+        knownName(agentId, sessionId) ?: fallback.lineSequence().firstOrNull().orEmpty().take(40).ifBlank { "Your chat" }
+
+    private fun knownName(agentId: String, sessionId: String?): String? = sessionId?.let { nameIn(cache.knownSessions(agentId), it) }
+    private fun nameIn(chats: List<app.talaria.api.SessionDto>?, id: String): String? =
+        chats?.firstOrNull { it.id == id }?.let { it.title?.takeIf { t -> t.isNotBlank() } ?: it.preview?.take(40)?.takeIf { p -> p.isNotBlank() } }
+
+    /** #222: the name a chat has now; without a title, and not in the saved list either, its first words, which Hermes gives only in its listing. Null: it didn't say. */
+    private suspend fun nameNow(agentId: String, sessionId: String): String? = kotlinx.coroutines.withTimeoutOrNull(10_000) {
+        val client = client(agentId) ?: return@withTimeoutOrNull null
+        try { client.getSession(sessionId).title?.ifBlank { null } ?: knownName(agentId, sessionId) ?: nameIn(client.listSessions(0).data, sessionId) } catch (_: app.talaria.api.ApiException) { null }
+    }
 
     /** OUT-1: a notice's title starts with the state: the phone cuts off the end, so that is the chat's name. */
     private fun titled(state: String, agentId: String, sessionId: String?, fallback: String) = "$state · ${chatTitle(agentId, sessionId, fallback)}"
@@ -468,7 +486,7 @@ class AppGraph(
     /** After sleep or a network change pooled sockets are dead: drop them so the next call starts fresh. Never on the main thread: closing one there fails, and the rest stay. */
     private suspend fun evictIdle() = kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { http.connectionPool.evictAll() }; Unit }
 
-    private fun updateFollow() { followAllowed.value = foreground.value || keepAlive.value }
+    private fun updateFollow() { if (foreground.value || keepAlive.value) onlyChecking = false; followAllowed.value = foreground.value || keepAlive.value }
 
     /** Starts the foreground service for live runs, posts "needs you" notices while backgrounded. */
     private fun onRunStates(states: List<app.talaria.run.RunUi>) {
@@ -591,6 +609,7 @@ class AppGraph(
             about.startsWith("unsent|") -> unsentSaid += about.removePrefix("unsent|")
             // OUT-10: the end of a task that is still followed takes its place ([onRunSettled]); of any other none comes.
             about.startsWith("stop|") -> if (runs.states.value.none { app.talaria.notify.Notifier.stopAbout(it.localId) == about && it.outcome == null }) app.talaria.notify.Notifier.withdraw(context, about = about)
+            about.startsWith("${app.talaria.notify.Notifier.REPORT}|") -> { } // goes when its chat is seen
             else -> asksSaid += about
         }
         runs.states.value.let { takeBackAsks(it); unsentNotices(it); lostNotices(it) }
@@ -619,6 +638,7 @@ class AppGraph(
     private fun lostNotices(states: List<app.talaria.run.RunUi>) {
         val alone = !foreground.value && serviceRefused && !keepAlive.value
         this.alone.value = alone
+        if (onlyChecking) return
         val lost = if (foreground.value) emptySet() else states.filter {
             // One that waits for an answer has said so already, and one of a restarted agent has its own notice.
             it.outcome == null && !it.sendFailed && it.runId != null && it.prompts.isEmpty() && it.phase != app.talaria.run.RunPhase.Unknown && (it.parked || alone)
@@ -636,6 +656,12 @@ class AppGraph(
     private fun onRunSettled(t: app.talaria.run.RunTracker) {
         val s = t.state.value
         val sid = s.sessionId ?: return
+        // #222: the helpers it sent off. Its newest rows may not go back to that step (long ago, or summarised away meanwhile), or couldn't be read.
+        s.transcript.orEmpty().let { rows ->
+            val ended = app.talaria.history.HelperRows.ended(rows); val sent = app.talaria.history.HelperRows.sent(rows); val since = s.startedAtMs / 1000.0 - 30
+            val all = s.log.count { it is app.talaria.run.LogItem.Tool && app.talaria.history.HelperRows.sendsOff(it) }
+            openHelpers.ended(s.agentId, sid, sent.filterNot { it.over(ended) }, since.takeIf { all > sent.count { (it.sentAt ?: 0.0) >= since } }, all)
+        }
         app.talaria.notify.Notifier.withdraw(context, prefix = "${s.localId}|") // its questions are over, also one asked before a restart of the app
         synchronized(stopTaps) {
             val stop = app.talaria.notify.Notifier.stopAbout(s.localId)
@@ -683,6 +709,32 @@ class AppGraph(
         val why = app.talaria.ui.chat.failureLine(s.error, name, app.talaria.chat.ModelCatalog.limitOf(s, models.options.value[s.agentId])) ?: return agentSays(s.agentId, preview)
         // "Homelab is signed out of its model" names the agent already.
         return (if (why.startsWith("$name ")) why else agentSays(s.agentId, why)) + preview?.let { "\n$it" }.orEmpty()
+    }
+
+    /** #222: Android started the app only to look at helpers: nobody followed its tasks, so nothing new is known of them, and nothing is said of them at each such time. */
+    @Volatile private var onlyChecking = false
+    internal fun wokenToCheck() { onlyChecking = leftAtMs == null && !foreground.value && !keepAlive.value }
+
+    /** #222: one look at the open helpers with the app closed, once it knows its chats' titles and whether notices may show them. */
+    internal suspend fun checkHelpers() { restored.await(); lock.known.first { it }; openHelpers.check() }
+
+    /** #222: what became of helpers after their chat's reply. The chat is unread, also with these notices off; an end is never said to have gone well. */
+    private suspend fun helpersEnded(s: app.talaria.helpers.OpenStep, end: app.talaria.helpers.StepEnd, words: String?) {
+        if (app.talaria.notify.gone(this, s.agent, s.chat)) return
+        try { store.setUnread(app.talaria.data.chatKey(s.agent, s.chat), true) } catch (_: java.io.IOException) { }
+        val how = deliver(app.talaria.notify.NoticeKind.Reply, s.agent)
+        if (how == app.talaria.notify.Delivery.Skip) return
+        val (state, text) = when (end) {
+            app.talaria.helpers.StepEnd.Reported -> "Helper reported back" to agentSays(s.agent, app.talaria.notify.finishedPreview(words.orEmpty()))
+            app.talaria.helpers.StepEnd.Unfinished -> "Helper didn't finish" to about(s.agent, "Open the chat to look.")
+            app.talaria.helpers.StepEnd.Stopped -> "Helper stopped" to "${nameOf(s.agent)} restarted while it worked. Nobody knows if it finished."
+            app.talaria.helpers.StepEnd.NoNews -> "Talaria stopped watching" to agentSays(s.agent, "no news for a day. Open the chat to look.")
+        }
+        // A new chat gets its name later, and may not be in the list the phone has saved: the agent, which just answered, has the newest.
+        val title = (if (end == app.talaria.helpers.StepEnd.NoNews) null else nameNow(s.agent, s.chat)) ?: chatTitle(s.agent, s.chat, "")
+        app.talaria.notify.Notifier.notice(context, app.talaria.notify.Notifier.CH_DONE, "$state · $title", text, s.agent, s.chat, tag = app.talaria.notify.Notifier.reportTag(s.id),
+            quiet = how == app.talaria.notify.Delivery.Quiet, about = app.talaria.notify.Notifier.reportAbout(s.key),
+            plain = if (end == app.talaria.helpers.StepEnd.Unfinished) app.talaria.notify.Notifier.Plain.Failed else app.talaria.notify.Notifier.Plain.Update)
     }
 
     /** #132: the helpers that finished since the last look, as (task, helper). Nothing is followed while the owner hasn't asked for them. */

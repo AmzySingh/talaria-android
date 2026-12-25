@@ -30,6 +30,8 @@ object Notifier {
     const val DENIED_MS = 10_000L
     /** #132: the tag of a chat's "a helper finished": beside its other notice, so it never takes an approval's place. */
     const val HELPER = "helper"
+    /** #222: what the tag of a helper's end starts with ([reportTag]): beside the chat's other notice, one for each step that sent helpers. */
+    const val REPORT = "report"
     /** The tag of "your message wasn't sent": beside the chat's other notice, so it never hides a finished task. */
     const val UNSENT = "unsent"
     /** #159: the tag of what became of an answer, only when something newer has taken its question's place. */
@@ -188,6 +190,8 @@ object Notifier {
 
     /** The place of one task's Stop result: two tasks in one chat have one each. */
     fun stoppedTag(localId: String?): String = if (localId == null) STOPPED else "$STOPPED:$localId"
+    fun reportTag(step: String) = "$REPORT:$step"
+    internal fun reportAbout(key: String) = "$REPORT|$key"
     /** What it is about: the task's end takes its place, or takes it back. */
     internal fun stopAbout(localId: String) = "stop|$localId"
 
@@ -289,7 +293,7 @@ object Notifier {
             }
             .build()
         // A new main-slot notice (Deny result, question, done, restarted) or a newer approval replaces any prior tagged approval for this chat;
-        // a tagged approval also replaces any prior main-slot notice so one chat never stacks two notices. STOPPED, ENDED, DENIED and HELPER sit beside it.
+        // a tagged approval also replaces any prior main-slot notice so one chat never stacks two notices. STOPPED, ENDED, DENIED, HELPER and REPORT sit beside it.
         synchronized(posting) {
             @Suppress("NAME_SHADOWING") val tag = if (over != null && replaced(ctx, agentId, sessionId, over)) ANSWER else tag
             if (tag == null || tag.startsWith(ASK_PREFIX)) cancelApprovals(ctx, agentId, sessionId)
@@ -359,11 +363,11 @@ object Notifier {
     /** Takes back the end said beside a question ([ENDED]): the chat's next end is about to be said in the chat's own place. */
     fun cancelEnded(ctx: Context, agentId: String, sessionId: String) = take(ctx, ENDED, idOf(agentId, sessionId))
 
-    /** Takes back a chat's notices: its own, its tasks' Stop results, its Deny result, its helper's, an unsent message's, an answer's, and any tagged approval notice. */
+    /** Takes back a chat's notices: its own, its tasks' Stop results, its Deny result, its helpers', an unsent message's, an answer's, and any tagged approval notice. */
     fun cancel(ctx: Context, agentId: String, sessionId: String) {
         val id = idOf(agentId, sessionId)
         cancelApprovals(ctx, agentId, sessionId)
-        takeAll(ctx) { (tag, at), _ -> at == id && tag?.startsWith(STOPPED) == true }
+        takeAll(ctx) { (tag, at), _ -> at == id && (tag?.startsWith(STOPPED) == true || tag?.startsWith("$REPORT:") == true) }
         for (tag in listOf(null, STOPPED, ENDED, DENIED, HELPER, UNSENT, ANSWER)) take(ctx, tag, id)
     }
 

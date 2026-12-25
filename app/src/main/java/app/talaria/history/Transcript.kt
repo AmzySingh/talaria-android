@@ -48,6 +48,12 @@ data class Turn(
     /** A helper was sent off in this turn and its result isn't in the chat (yet). It can also be lost. */
     val helperOut: Boolean = false,
     val helperIds: List<String> = emptyList(),
+    /** #222: such a result says only that Hermes was cut off while the helper worked: nobody knows if it finished. */
+    val lost: Boolean = false,
+    /** #222: the step whose helpers' report this is ([SentOff.units]). */
+    val report: String? = null,
+    /** #222: Hermes never put it in the chat (busy for too long): it is the helper's own last message, only on this phone. */
+    val fetched: Boolean = false,
     /** Its plan, from its own last `todo_list` row. None if that row can't be read: never an earlier one instead. */
     val plan: Plan? = null,
     /** #109: the files its `patch` steps recorded changing, one per file. Rows the phone only has shortened can't say. */
@@ -58,6 +64,8 @@ data class Turn(
     val goesOn: Boolean = false,
     /** #223: the model never answered its words (it failed, or was stopped first), here or later in the chat. */
     val unanswered: Boolean = false,
+    /** KEEP-3: [userText] is Hermes's own (work in the background, a repair of its own, a switch of model), not what the owner asked. */
+    val fromHermes: Boolean = false,
 ) {
     /** What can be read without opening the log: the reply, or the last thing the agent said while working if there is none. */
     val readable: String get() = answer.ifBlank { (log.lastOrNull { it is LogItem.Note } as? LogItem.Note)?.text.orEmpty() }
@@ -112,7 +120,7 @@ object Transcript {
         var cutOff = false
         val answered = HashSet<String>() // turns with a row of the agent's that isn't Hermes's line about a failure
         fun flush() { cur?.let { out += it.build(); if (it.answered) answered += it.key }; cur = null }
-        for (m in rows) {
+        for (m in rows.flatMap(HelperRows::apart)) {
             if (m.hidden) continue
             val cutBefore = cutOff
             cutOff = m.role == "assistant" && m.finish_reason == "length"
@@ -120,14 +128,15 @@ object Transcript {
                 "user" -> {
                     if (cutBefore && m.text.startsWith("[System: The previous response was cut off")) continue // Hermes to itself, right after a reply that hit the limit; never the owner's
                     flush()
+                    if (HelperRows.early(m)) continue // #222: the helpers' list says it now, and the full report again
                     val steer = AddedRows.words(m) // #223: without Hermes's marker around it
                     val read = app.talaria.attach.Parts.read(steer ?: JobWords.asked(m.text)) // the owner's own words, without the files' contents and the agent's paths
                     val machine = m.display_kind == "async_delegation_complete" || m.display_kind == "process_complete"
                     // #159: a row can hold a picture and also name where the agent keeps it: that is one picture.
                     // A result ends the task before it as a new question would, and is nobody's question. #185: a helper's is an agent's reply.
-                    cur = (if (machine) Builder(m.key, m.key, null, 0, m.timestamp).also { it.result = if (m.display_kind == "async_delegation_complete") ReplyMarkers.clean(helperResult(m.text)) else m.text.trim(); it.startsTask = true; it.machine = true }
-                        else Builder(m.key, m.key, read.text, maxOf(m.imageCount, read.pictures), m.timestamp, read.files).also { it.startsTask = m.display_kind == "internal_notification"; if (!(it.startsTask && hermesOwn(m.text))) it.sent = m.timestamp; it.added = steer != null })
-                    if (machine) Regex("deleg_[0-9a-f]+").findAll(m.text).forEach { done += it.value }
+                    cur = (if (machine) Builder(m.key, m.key, null, 0, m.timestamp).also { it.lost = m.display_kind == HelperRows.KIND && HelperRows.lost(m.text); it.report = HelperRows.ended(m).firstOrNull(); it.result = if (m.display_kind == HelperRows.KIND) ReplyMarkers.clean(helperResult(m.text)) else m.text.trim(); it.startsTask = true; it.machine = true }
+                        else Builder(m.key, m.key, read.text, maxOf(m.imageCount, read.pictures), m.timestamp, read.files).also { it.startsTask = m.display_kind == "internal_notification"; if (!(it.startsTask && hermesOwn(m.text))) it.sent = m.timestamp; it.added = steer != null; it.fromHermes = steer == null && byHermes(m, read.text) })
+                    if (machine) done += HelperRows.ended(m)
                 }
                 "assistant" -> {
                     val b = cur ?: Builder("a-${m.key}", null, null, 0, m.timestamp).also { cur = it }
@@ -167,7 +176,7 @@ object Transcript {
                     if (idx >= 0) {
                         val t = b.log[idx] as LogItem.Tool
                         if (t.tool in StepPages.TOOLS) b.pages += m.pages(t.tool)
-                        if (t.tool == "delegate_task") dispatched(m.text)?.let { b.sentOff += it }
+                        if (t.tool == "delegate_task" || t.tool == "tool_call") HelperRows.sent(m.text)?.let { b.sentOff += it.units }
                         val s = m.step
                         val command = verbFor(t.tool) == "Ran"
                         b.log[idx] = t.copy(output = s.preview, status = if (s.failed) StepStatus.Fail else StepStatus.Ok, noResult = false,
@@ -214,22 +223,19 @@ object Transcript {
 
     private fun callName(c: JsonObject) = ((c["function"] as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull ?: (c["name"] as? JsonPrimitive)?.contentOrNull ?: "tool"
 
-    /** The helper's id, if the step only sent it off. */
-    private fun dispatched(text: String): String? = runCatching { HermesJson.parseToJsonElement(text.trim()).jsonObject }.getOrNull()
-        ?.takeIf { (it["status"] as? JsonPrimitive)?.contentOrNull == "dispatched" }?.let { (it["delegation_id"] as? JsonPrimitive)?.contentOrNull }
-
     /** What a helper's result says. Its first line names the batch, its last ones a path on the agent: neither is for the owner. */
     fun helperResult(text: String): String {
-        val lines = text.lines()
-        // Before the first task: the batch, when it was sent, the model and words for the model. After each task: where its log is.
-        val from = lines.indexOfFirst { it.startsWith("--- ") }
-        // A line of the helper's own may name a file in ~/.hermes: only with no task lines, where its words can't be told apart, do those go.
-        val kept = if (from >= 0) lines.drop(from) else lines.filterNot { it.startsWith("[ASYNC DELEGATION") || it.contains("/.hermes/") }
-        return headings(kept.filterNot { it.trimStart().startsWith("Full live transcript") }.joinToString("\n")).trim()
+        if (HelperRows.lost(text)) return NO_REPORT // #222: what follows is Hermes's log, with paths
+        return headings(HelperRows.words(text)).trim()
     }
 
     /** Hermes's line over each helper's result (agent/completion_notices/rendering.py): `--- ✓ TASK 1/3: the goal  (status=completed, api_calls=4, 6.2s) ---`. */
-    private val taskLine = Regex("""^--- (?:\S )?TASK (\d+)/(\d+)(?:: ([\s\S]*?))? +\(status=([^,)\n]*)([^\n]*)\) ---$""", RegexOption.MULTILINE)
+    internal val taskLine = Regex("""^--- (?:\S )?TASK (\d+)/(\d+)(?:: ([\s\S]*?))? +\(status=([^,)\n]*)([^\n]*)\) ---$""", RegexOption.MULTILINE)
+
+    /** #222: it has the report of one helper at least. */
+    internal fun hasTask(text: String) = taskLine.containsMatchIn(text)
+    /** #222: where the agent's name isn't at hand: copied, found, in the outline. */
+    const val NO_REPORT = "No report. The agent restarted while this helper worked. Nobody knows if it finished."
 
     /** READ-18: in the owner's words: "2 of 3 · count the files", nothing over the only one; and whether it didn't finish. */
     private fun headings(text: String): String = taskLine.replace(text) { m ->
@@ -278,6 +284,13 @@ object Transcript {
      */
     private fun hermesOwn(text: String) = text.startsWith("[kanban] ") || text.trimEnd().substringAfterLast('\n').startsWith("[INTERNAL NOTIFICATION — generated by the Hermes gateway")
 
+    /**
+     * KEEP-3: a user row nobody typed. `[System:` is kept by Hermes for its own notices (`hermes_cli/web_routers/sessions.py`); a kind
+     * other than these is one of its timeline's (`auto_continue`, `model_switch`). A job's instructions stay if they can't be told from its words.
+     */
+    private fun byHermes(m: MessageDto, shown: String) = hermesOwn(m.text) && m.display_kind == "internal_notification" || m.text.trimStart().startsWith("[System:") ||
+        m.display_kind.orEmpty() !in setOf("", "internal_notification", "steer") || JobWords.instructions(shown)
+
     private class Builder(val key: String, val userKey: String?, val userText: String?, val userImages: Int, val start: Double?, val userFiles: List<String> = emptyList()) {
         val log = mutableListOf<LogItem>()
         val answer = StringBuilder()
@@ -290,15 +303,18 @@ object Transcript {
         var cut = false
         var startsTask = false
         var added = false
+        var fromHermes = false
         var answered = false
         var machine = false
         var result = ""
+        var lost = false
+        var report: String? = null
         var plan: Plan? = null
         /** When the owner sent it. */
         var sent: Double? = null
         val sentOff = mutableListOf<String>()
         val changes = mutableListOf<FileChange>()
         fun build() = Turn(key, userKey, userText, userImages, userFiles, log.toList(), answer.toString(), answerImages, start, end, replied?.let { (it * 1000).toLong() }, sent?.let { (it * 1000).toLong() }, if (pages.isEmpty()) Pages.None else Pages(pages), endsWithAnswer, notice, startsTask,
-            cut = cut, machine = machine, result = result, helperOut = sentOff.isNotEmpty(), helperIds = sentOff.toList(), plan = plan, changes = RecordedChanges.merge(changes), added = added)
+            cut = cut, machine = machine, result = result, helperOut = sentOff.isNotEmpty(), helperIds = sentOff.toList(), lost = lost, report = report, plan = plan, changes = RecordedChanges.merge(changes), added = added, fromHermes = fromHermes)
     }
 }

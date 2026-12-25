@@ -84,6 +84,7 @@ import app.talaria.api.Prompt
 import app.talaria.api.approvalDeadline
 import app.talaria.chat.ChatModel
 import app.talaria.chat.ComposeMode
+import app.talaria.chat.Goes
 import app.talaria.run.ApprovalKind
 import app.talaria.run.QuestionText
 import app.talaria.run.Failure
@@ -118,7 +119,7 @@ private val cardBody get() = TextStyle(fontFamily = Inter, fontSize = 13.5.sp, l
 
 /** Everything pinned between the conversation and the composer (§5.3). */
 @Composable
-fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: String, focus: FocusRequester, modifier: Modifier = Modifier, closeFind: () -> Unit = {}, signature: (@Composable () -> Unit)? = null, writing: Writing = Writing.Closed, coveredBeside: Boolean = false, /** Nothing live is shown over the history. */ settled: Boolean = false, /** Find has the message box's place. */ boxHidden: Boolean = false, versionNow: (suspend () -> String?)? = null) {
+fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: String, focus: FocusRequester, plan: ChatModel.Plan, modifier: Modifier = Modifier, closeFind: () -> Unit = {}, signature: (@Composable () -> Unit)? = null, writing: Writing = Writing.Closed, coveredBeside: Boolean = false, /** Nothing live is shown over the history. */ settled: Boolean = false, /** Find has the message box's place. */ boxHidden: Boolean = false, versionNow: (suspend () -> String?)? = null) {
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -135,7 +136,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
             when (model.takeQueuedBack(t)) {
                 ChatModel.TakenBack.Yes -> { toaster.show("Back in the message box. It won't be sent by itself."); runCatching { focus.requestFocus() } }
                 ChatModel.TakenBack.AlreadySent -> toaster.show("It had already been sent.")
-                ChatModel.TakenBack.Held -> toaster.show("Not sent, kept below: the task didn't end cleanly.")
+                ChatModel.TakenBack.Held -> toaster.show("Not sent, kept below: the task didn't succeed.")
                 ChatModel.TakenBack.NotSaved -> toaster.show("Couldn't save. Try again.")
             }
         }
@@ -143,7 +144,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
     reading?.let { (t, q, ifOk) -> QueuedSheet(q, onTakeBack = { if (model.draft.isNotBlank()) { reading = null; combine = t } else takeBack(t) }, onDismiss = { reading = null },
         title = queuedWords(ifOk)) }
     fun editHeld() { readingHeld = false; model.editHeld { m -> if (m == app.talaria.data.Drafts.Moved.Yes) runCatching { focus.requestFocus() } else if (m == app.talaria.data.Drafts.Moved.NotSaved) toaster.show("Couldn't save. Try again.") } }
-    model.heldBack?.takeIf { readingHeld }?.let { q -> QueuedSheet(q, onTakeBack = ::editHeld, onDismiss = { readingHeld = false }, title = "Not sent: the task didn't finish cleanly", action = "Edit in the message box") }
+    model.heldBack?.takeIf { readingHeld }?.let { q -> QueuedSheet(q, onTakeBack = ::editHeld, onDismiss = { readingHeld = false }, title = "Not sent: the task didn't succeed", action = "Edit in the message box") }
     model.undelivered?.takeIf { readingUndelivered }?.let { q -> QueuedSheet(q, onTakeBack = { readingUndelivered = false; model.sendUndelivered() }, onDismiss = { readingUndelivered = false }, title = "Didn't reach the agent in time", action = "Send now") }
     // These lie over the chat as its own sheets do: a waiting send is taken back, and a card under them waits a moment after they close.
     if (reading != null || combine != null || (readingHeld && model.heldBack != null) || (readingUndelivered && model.undelivered != null)) app.talaria.ui.common.CoversTheChat()
@@ -253,7 +254,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
                     },
                 )
             }
-            if (!onDesk) s.queued?.let { q -> QueuedChip("${if (s.queuedIfOk) "Sends if it succeeds" else "Sends when done"}: ${q.replace("\n\n", " · ")}", onOpen = { reading = Triple(tracker, q, s.queuedIfOk) }) { scope.launch { if (!tracker.clearQueue(q)) toaster.show("Couldn't save. Try again.") } } }
+            if (!onDesk) s.queued?.let { q -> QueuedChip("${queuedWords(s.queuedIfOk)}: ${q.replace("\n\n", " · ")}", onOpen = { reading = Triple(tracker, q, s.queuedIfOk) }) { scope.launch { if (!tracker.clearQueue(q)) toaster.show("Couldn't save. Try again.") } } }
         }
         if (onDesk) return@Column
         // #153: only after Hermes confirmed the Deny, and only while nothing else is asked.
@@ -280,21 +281,21 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
             UndeliveredChip(text, onRead = { readingUndelivered = true }, onSend = { model.sendUndelivered() }, onDismiss = { model.dismissUndelivered() })
         }
         model.heldBack?.let { text -> HeldCard(text, onRead = { readingHeld = true }, onSend = { model.sendHeld() }, onEdit = ::editHeld, onDismiss = { model.dismissHeld() }) }
-        if (s != null && s.phase.active && !s.lost && s.error !is RunError.Compressing && s.prompts.isEmpty() && model.draft.isNotBlank() && model.answering == null) {
-            ButtonRow(Modifier.padding(horizontal = 4.dp).selectableGroup(), 6.dp) {
-                SelectChip("Add to current task", model.mode == ComposeMode.Steer, { model.mode = ComposeMode.Steer }, height = 44.dp, fontSize = 12.5f)
-                SelectChip("Send after it finishes", model.mode == ComposeMode.Queue, { model.mode = ComposeMode.Queue }, height = 44.dp, fontSize = 12.5f)
-            }
-            // #108: whether it waits for a clean finish. The task's end decides: Hermes's `completed`, nothing else. With something
-            // queued already it goes with that (one message), so the choice is that one's and only said.
-            if (model.mode == ComposeMode.Queue) {
-                if (s.queued != null) Text(queuedWords(s.queuedIfOk), color = T.text3, fontFamily = Inter, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 4.dp).testTag("queueWhen"))
-                else ButtonRow(Modifier.padding(horizontal = 4.dp).selectableGroup().testTag("queueWhen"), 6.dp) {
-                    SelectChip("After this finishes", !model.onlyIfOk, { model.onlyIfOk = false }, height = 48.dp, fontSize = 12.5f)
-                    SelectChip("Only if successful", model.onlyIfOk, { model.onlyIfOk = true }, height = 48.dp, fontSize = 12.5f)
+        // WRITE-2: now or later, one choice. "Now" is always there, off while the task can't take anything in, so the others keep their places. Not for a command of the app's own.
+        // "Succeeds" is Hermes's `completed`, nothing else (#108). With something waiting already it goes with that, by that one's rule.
+        val words = model.draft.isNotBlank() && model.answering == null && appCommand(model.draft) == null
+        val choices = if (s != null && s.phase.active && !s.lost && s.error !is RunError.Compressing && s.prompts.isEmpty() && words) s else null
+        val choicesHold by pausedAfter(choices?.let { it.localId to (it.queued != null) }, own = words)
+        if (choices != null)
+            ButtonRow(Modifier.padding(horizontal = 4.dp).selectableGroup().testTag("queueWhen"), 6.dp) {
+                @Composable fun choice(words: String, on: Goes, mode: ComposeMode, enabled: Boolean = true) = SelectChip(words, plan.goes == on, { if (!choicesHold) model.choose(mode, plan) }, height = 48.dp, fontSize = 13f, enabled = enabled)
+                choice("Add now", Goes.Now, ComposeMode.Steer, model.canAdd(choices))
+                if (choices.queued != null) choice(Goes.Waiting.words!!, Goes.Waiting, if (choices.queuedIfOk) ComposeMode.IfOk else ComposeMode.Queue)
+                else {
+                    choice(Goes.Done.words!!, Goes.Done, ComposeMode.Queue)
+                    choice(Goes.IfOk.words!!, Goes.IfOk, ComposeMode.IfOk)
                 }
             }
-        }
     }
     // Over the card, not under it: it takes no room of its own, so its coming and going never moves what it is about.
     val room = with(LocalDensity.current) { ROOM_FOR_LINES.toPx() * fontScale }
@@ -945,11 +946,11 @@ fun QueuedChip(text: String, onOpen: () -> Unit = {}, onRemove: () -> Unit) {
 }
 
 /** #108: what happens to everything queued: it goes as one message, so all of it waits for the same thing. */
-fun queuedWords(ifOk: Boolean) = if (ifOk) "Everything queued waits for a clean finish" else "Everything queued sends when the task is done"
+fun queuedWords(ifOk: Boolean) = (if (ifOk) Goes.IfOk else Goes.Done).words!!
 
 /** 1.10.0: the whole queued message, and the way to take it back into the box. */
 @Composable
-fun QueuedSheet(text: String, onTakeBack: () -> Unit, onDismiss: () -> Unit, title: String = "Sends when the task is done", action: String = "Take back and edit") {
+fun QueuedSheet(text: String, onTakeBack: () -> Unit, onDismiss: () -> Unit, title: String = queuedWords(false), action: String = "Take back and edit") {
     app.talaria.ui.common.Sheet(onDismiss) {
         Text(title, color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
         androidx.compose.foundation.text.selection.SelectionContainer(Modifier.heightIn(max = 360.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
@@ -993,7 +994,7 @@ private fun UndeliveredChip(text: String, onRead: () -> Unit, onSend: () -> Unit
 }
 
 /**
- * #108: a follow-up queued "Only if successful" whose task didn't finish cleanly. Never sent by itself: read it in full, send it
+ * #108: a follow-up queued "If it succeeds" whose task didn't. Never sent by itself: read it in full, send it
  * as it is, edit it in the box, or let it go. Its words are the owner's own, shown as plain text.
  */
 @Composable
@@ -1002,7 +1003,7 @@ private fun HeldCard(text: String, onRead: () -> Unit, onSend: () -> Unit, onEdi
         Modifier.fillMaxWidth().background(T.surface, T.small).border(1.dp, T.lineStrong, T.small).padding(12.dp).testTag("heldCard"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Not sent: the task didn't finish cleanly", color = T.text, fontFamily = Inter, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.semantics { heading() })
+        Text("Not sent: the task didn't succeed", color = T.text, fontFamily = Inter, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.semantics { heading() })
         Text(text, color = T.text2, fontFamily = Inter, fontSize = 13.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(T.small).clickable(role = Role.Button, onClickLabel = "Read your follow-up", onClick = onRead).wrapContentHeight(Alignment.CenterVertically).testTag("heldOpen"))
         ButtonRow(gap = 8.dp) {

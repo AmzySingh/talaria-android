@@ -143,21 +143,21 @@ class AskFirstTest {
         val run = working(); type("And the logs")
         late({ run.clarify("q1", "Which disk?", listOf("sda")) }) { state().prompts.isNotEmpty() }
         nothingWent(); assertEquals("And the logs", box()); assertTrue(draft().answers.isEmpty())
-        tap("stop"); until { posts("/stop") == 1 } // it isn't where Send was
+        tap("stop"); until { posts("/stop") == 1 }
     }
     @Test fun anAnswerTappedAsAnApprovalComesWaitsForIt() {
         val run = working(); run.asks(); type("The new one")
         late({ run.approval("a1", "sudo reboot", "Reboot.") }) { state().prompts.size == 2 }
         until { hasTag("approvalCard") }; nothingWent(); assertEquals("The new one", box())
     }
-    /** The card came up under a finger on its way to the box, and Stop where the words were: for a moment neither does anything. */
+    /** The card came up under a finger on its way to the box: for a moment it does nothing. (Stop was there all the while: WRITE-1.) */
     @Test fun aFingerOnItsWayElsewhereChangesNothing() {
         val run = working(); type("And the logs"); compose.mainClock.autoAdvance = false
         fun frames(n: Int = 1) = repeat(n) { ShadowLooper.idleMainLooper(); compose.mainClock.advanceTimeByFrame() }
         fun framesUntil(cond: () -> Boolean) { val end = System.currentTimeMillis() + 10_000; while (!cond() && System.currentTimeMillis() < end) { frames(); Thread.sleep(2) }; assertTrue(cond()) }
-        run.clarify("q1", "Which disk?", listOf("sda")); framesUntil { hasTag("ownWords") && hasTag("stop") }
-        val card = action("ownWords"); val stop = action("stop"); compose.runOnUiThread { card(); stop() }; frames(5); assertEquals("And the logs", box()); assertEquals("Message", boxIs())
-        frames(60); Thread.sleep(300); assertEquals(0, posts("/stop"))
+        run.clarify("q1", "Which disk?", listOf("sda")); framesUntil { hasTag("ownWords") }; assertTrue(hasTag("stop"))
+        val card = action("ownWords"); compose.runOnUiThread { card() }; frames(5); assertEquals("And the logs", box()); assertEquals("Message", boxIs())
+        frames(60)
         val again = action("ownWords"); compose.runOnUiThread { again() }; framesUntil { boxIs() == "Your answer" }; compose.mainClock.autoAdvance = true; assertEquals("", box())
     }
     /** Undo send: the question comes while the message waits to go. */
@@ -171,7 +171,7 @@ class AskFirstTest {
 
     @Test fun anApprovalComesBeforeTheBox() {
         val run = working(); run.wants()
-        assertTrue(has("Answer Homelab first…")); assertFalse(has("Add to the current task…")); assertTrue("Stop is there", hasTag("stop"))
+        assertTrue(has("Answer Homelab first…")); assertFalse(has("Add to the task…")); assertTrue("Stop is there", hasTag("stop"))
         type("Then the logs"); assertTrue("and stays, with words in the box", hasTag("stop")); assertEquals("Then the logs", draft().text)
         assertEquals("Off. Answer Homelab first", compose.onNodeWithTag("send").fetchSemanticsNode().config[SemanticsProperties.StateDescription])
         compose.onNodeWithTag("send").performClick(); until { has("Answer Homelab first. Your words are kept.") }; nothingWent(); assertEquals("Then the logs", box())
@@ -181,9 +181,9 @@ class AskFirstTest {
     @Test fun stopStopsWithWordsInTheBox() {
         val run = working(); type("Then the logs"); run.wants(); tap("stop"); until { posts("/stop") == 1 }; assertEquals("Then the logs", box()); assertTrue(local.answers.isEmpty())
     }
-    /** What was chosen for the box ("Send after it finishes") waits too, and counts again afterwards. */
+    /** What was chosen for the box ("When it's done") waits too, and counts again afterwards. */
     @Test fun nothingIsQueuedWhileAnApprovalWaits() {
-        val run = working(); type("Then the logs"); until { has("Send after it finishes") }; compose.onNodeWithText("Send after it finishes").performClick(); idle(); run.wants()
+        val run = working(); type("Then the logs"); until { has("When it's done") }; compose.onNodeWithText("When it's done").performClick(); idle(); run.wants()
         compose.onNodeWithTag("send").performClick(); settle(); assertEquals(null, state().queued); assertEquals("Then the logs", box())
         tap("choice-deny"); until { !hasTag("approvalCard") }; idle(); assertTrue(hasTag("queueWhen")); compose.onNodeWithTag("send").performClick(); until { state().queued == "Then the logs" }; assertEquals(0, posts("/steer"))
     }
@@ -286,7 +286,7 @@ class AskFirstTest {
 
     /** Also once what it waited for is settled, while it is still being stopped. */
     @Test fun norAfterWhatItWaitedForIsSettled() {
-        local.stopTakesMs = 20_000; working(); tap("stop"); until { state().stopping }; idle(); assertFalse(has("Add to the current task…"))
+        local.stopTakesMs = 20_000; working(); tap("stop"); until { state().stopping }; idle(); assertFalse(has("Add to the task…"))
         type("Do the videos"); compose.onNodeWithTag("send").performClick(); until { state().queued == "Do the videos" }; assertEquals(0, posts("/steer")); assertEquals(1, local.runs.size)
     }
 
@@ -296,7 +296,7 @@ class AskFirstTest {
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun allOfItFitsASmallPhoneWithHugeText() {
         val run = working(2f); run.wants(); assertTrue(has("Answer Homelab first…"))
         type("Then the logs"); val root = compose.onRoot().fetchSemanticsNode().boundsInRoot; val finger = 47.5f * 2
-        val all = listOf("Stop task", "Voice input", "Send", "Attach").map { it to compose.onNodeWithContentDescription(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+        val all = listOf("Stop task", "Voice input", "Send").map { it to compose.onNodeWithContentDescription(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
         for ((n, b) in all) assertTrue("$n $b", b.left >= 0 && b.right <= root.right && b.bottom <= root.bottom && b.width >= finger && b.height >= finger)
         for ((n, a) in all) for ((o, b) in all) if (n < o) assertFalse("$n on $o", a.overlaps(b))
     }

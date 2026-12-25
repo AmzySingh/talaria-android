@@ -262,8 +262,8 @@ class ToastTest : UiTest() {
         compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("savedRetry") }; settle()
         val r = dp("savedRetry"); assertTrue("$r", r.width >= 48 && r.right <= screen().right)
         compose.onNodeWithTag("composer").performTextInput("go"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() && hasTag("liveLine") }
-        compose.onNodeWithTag("composer").performTextInput("more"); until { has("Send after it finishes") }; settle()
-        visible("Add to current task"); visible("Send after it finishes")
+        compose.onNodeWithTag("composer").performTextInput("more"); until { has("Add now") }; settle()
+        visible("Add now"); visible("When it's done"); visible("If it succeeds")
     }
 
     @Test @Config(qualifiers = "w320dp-h1400dp-night-xhdpi")

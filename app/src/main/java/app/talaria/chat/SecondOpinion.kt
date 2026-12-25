@@ -1,8 +1,8 @@
 package app.talaria.chat
 
 /**
- * #109: "Get a second opinion": the question and the reply, worded for another agent. This text is exactly what the owner
- * previews and what goes into the other chat's box; nothing else crosses (no attachments, no steps or their output).
+ * #109: "Get a second opinion": the question and the reply, worded for another agent, or (KEEP-3) the question alone. This text is
+ * exactly what the owner previews and what goes into the other chat's box; nothing else crosses (no attachments, no steps or their output).
  */
 object SecondOpinion {
     /**
@@ -32,6 +32,18 @@ object SecondOpinion {
     fun clean(text: String): String {
         return app.talaria.attach.Parts.defused(Hidden.removed(text.replace("\r\n", "\n").replace('\r', '\n')))
     }
+
+    /**
+     * KEEP-3: the owner's question for another agent: words of Hermes or the app around it go. A quote of the first agent's reply
+     * ("Ask about this") is framed as the reader's own earlier message, which it isn't there: only its words stay, in quotes.
+     */
+    fun question(said: String, hadFiles: Boolean): String {
+        val (quote, own) = app.talaria.history.ReplyQuote.split(if (hadFiles) app.talaria.attach.Parts.ownWords(said) else said)
+        return if (own.isBlank()) "" else if (quote == null) own else "“$quote”\n\n$own"
+    }
+
+    /** The question alone, as it goes to the other agent. */
+    fun just(question: String): String = neutral(question).trim()
 
     fun text(question: String, reply: String, hadFiles: Boolean): String = buildString {
         append("I'd like a second opinion on another AI agent's answer. Please check it critically: what is right, what is wrong or missing, and what you would do differently.\n\n")

@@ -226,8 +226,8 @@ class ChatUsabilityTest {
 
     @Test fun aFollowUpHeldBackAfterAFailureIsSentAnywayNotFirst() {
         open(); val run = ask()
-        compose.onNodeWithTag("composer").performTextInput("Then restart nginx"); until { has("Send after it finishes") }
-        compose.onNodeWithText("Send after it finishes").performClick(); until { has("Only if successful") }; compose.onNodeWithText("Only if successful").performClick(); idle()
+        compose.onNodeWithTag("composer").performTextInput("Then restart nginx"); until { has("If it succeeds") }
+        compose.onNodeWithText("If it succeeds").performClick(); idle()
         compose.onNodeWithTag("send").performClick(); until { hasTag("queuedChip") }
         run.finish("failed", error = "HTTP 500: upstream exploded"); until { hasTag("heldCard") }; idle()
         assertTrue(within("heldSend", "Send anyway")); assertFalse(has("Send now"))

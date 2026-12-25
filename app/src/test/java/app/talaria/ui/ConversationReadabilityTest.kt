@@ -46,11 +46,12 @@ class ConversationReadabilityTest {
             }
         }
         for (tag in listOf("sources", "changes")) compose.onNodeWithTag(tag).assertHeightIsAtLeast(48.dp)
-        for (words in listOf("Recorded changes · 1 file", "+1 −0")) {
+        for (words in listOf("1 file", "+1 −0")) {
             val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
             compose.onNodeWithText(words, useUnmergedTree = true).assertIsDisplayed()
                 .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertFalse("$words fits at 2× text: size=${layouts.single().size}, paragraph width=${layouts.single().multiParagraph.width}, width overflow=${layouts.single().didOverflowWidth}, height overflow=${layouts.single().didOverflowHeight}", layouts.single().hasVisualOverflow)
+            val l = layouts.single() // READ-2: side by side a text may be offered more width than it takes: what counts is that no line passes its box
+            assertFalse("$words fits at 2× text: size=${l.size}", l.didOverflowHeight || (0 until l.lineCount).any { l.getLineRight(it) > l.size.width + 1f })
         }
         val evidenceBottom = listOf("sources", "changes").maxOf { compose.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot.bottom }
         for (tag in listOf("copyAnswer", "edit", "answerMore")) {

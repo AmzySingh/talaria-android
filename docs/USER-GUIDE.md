@@ -14,7 +14,19 @@ How to install Talaria and connect an agent is in the [README](../README.md). Pi
 
 - Talaria shows a quiet notification with the agent, the chat, the current step and a Stop button. It keeps the connection open, even with the screen off.
 - You get a notice when the task is done, needs your approval or has a question. Allow notifications when Android asks, or in ⋮ → **App settings**.
+- To write to a task that is still running, choose when your message goes: **Add now**, **When it's done** or **If it succeeds**.
 - When the phone has been locked for a long time, Android may pause Talaria. A task that finished meanwhile shows when you open the app.
+
+## Work that goes on after the reply
+
+- An agent can send off helpers that keep working when its reply has ended. A bar over the message box says how many are at work. Tap it to see each one and its steps.
+- A helper's report comes into the same chat. With the app closed, a notice says when it has reported back. Android looks about every 15 minutes, later while the phone sleeps, and not after a restart of the phone until you open Talaria.
+- Talaria's note asks the agent to use a helper for work that outlasts its reply. It is up to the agent to do so.
+- If the agent itself restarts, the helper's work is cut off, and Talaria says that nobody knows if it finished.
+
+## Models and thinking level
+
+A thinking level stays in the chat you picked it in; new chats start at the agent's own level. Your last three models are at the top of the list.
 
 ## Approvals and questions
 
@@ -26,7 +38,8 @@ How to install Talaria and connect an agent is in the [README](../README.md). Pi
 - Talaria sends your agent a short note with each message, asking for replies that suit a phone: the answer first, tables for comparisons, links beside claims. The note goes only with messages from Talaria.
 - Every link shows the site it really opens. A list of sources at the end of a reply becomes a button. Talaria loads nothing from those sites; a tap opens your browser.
 - A new long reply opens at its first line. **Outline**, beside "Jump to latest", takes you to any part of it.
-- Tap a step in "Worked for…" to see the whole command, what it printed and how long it took.
+- A finished task is one quiet line above the answer. Its steps, changed files and sources are below the answer. Tap the steps, then one of them, to see the whole command, what it printed and how long it took.
+- With two or more agents, **More** under a reply can put your question, or the reply too, to another one. You see exactly what will go, and nothing is sent until you do it.
 
 ## Files
 

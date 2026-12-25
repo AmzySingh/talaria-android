@@ -40,6 +40,7 @@ import app.talaria.data.chatKey
 import app.talaria.ui.Navigator
 import app.talaria.ui.Screen
 import app.talaria.ui.chat.ChatScreen
+import app.talaria.ui.chat.ProjectBeside
 import app.talaria.ui.common.*
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
@@ -125,6 +126,18 @@ private fun ProjectChats(graph: AppGraph, project: LocalProject, sessions: List<
         val a = agents.firstOrNull { it.id == target.agentId } ?: return
         box.pass = PassPreview(target, a.name, a.baseUrl, SecondOpinion.neutral(text))
     }
+    fun nameOf(page: Int) = agents.firstOrNull { it.id == project.chats[page].agentId }?.name ?: "the other agent"
+    fun modelOf(page: Int) = (children.stack[page + 1] as Screen.Chat).let { c -> children.modelFor(c) { ChatModel(graph, it, toaster, c.agentId, c.session) } }
+    /** Into the box of the chat at [page], below what is there or behind an answer begun there (then said), and over to it. This only edits a local draft: no run or session is created, steered or queued. */
+    fun put(page: Int, text: String) {
+        val to = project.chats[page]; val key = chatKey(to.agentId, to.sessionId)
+        val there = graph.drafts[key].unsent
+        graph.drafts.update(key) { it.copy(text = if (it.text.isBlank()) text else it.text + "\n\n" + text) }
+        // DEC-10: a begun answer keeps the box until its question is closed.
+        if (modelOf(page).answering != null) toaster.explain("${if (there) "Added below your other words there. They show" else "It's in the box, and shows"} once ${nameOf(page)}'s question is answered.")
+        else if (there) toaster.show("Added below what was already in the box.")
+        scope.launch { pager.animateScrollToPage(page) }
+    }
     fun shut() { discarding = false; box.shut() }
     /** Back and Cancel: what was typed goes only once the owner says so. */
     fun leave() { if (saving) return; if (box.edited) discarding = true else shut() }
@@ -149,18 +162,19 @@ private fun ProjectChats(graph: AppGraph, project: LocalProject, sessions: List<
             }
             HorizontalPager(pager, modifier = Modifier.weight(1f).testTag("projectPager"), key = { project.chats[it].agentId }) { page ->
                 val chat = children.stack[page + 1] as Screen.Chat
-                val model = children.modelFor(chat) { ChatModel(graph, it, toaster, chat.agentId, chat.session) }
-                CompositionLocalProvider(LocalPassAcross provides if (page == pager.currentPage) ({ text -> preview(page, text) }) else null) {
+                val model = modelOf(page)
+                CompositionLocalProvider(LocalPassAcross provides if (page == pager.currentPage) PassAcross(nameOf(1 - page)) { text -> preview(page, text) } else null) {
                     ChatScreen(graph, model, screen = chat, onBack = onBack, backLabel = "Back to projects", onTasks = onTasks,
                         onNewChat = { a, text -> onChat(a, null, text) }, onEditAgent = onAgent,
                         onOpenSession = { a, s -> onChat(a, s, null) },
+                        beside = ProjectBeside(project.name, project.chats[1 - page]) { text -> put(1 - page, text) },
                         coveredBeside = page != pager.currentPage || pass != null || decisions != null || removing)
                 }
             }
             if (!typing) Column(Modifier.fillMaxWidth().background(T.surface).padding(horizontal = 12.dp, vertical = 6.dp).testTag("projectStrip"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillButton("Owner decisions", { box.before = project.decisions; box.decisions = project.decisions }, modifier = Modifier.weight(1f).testTag("projectDecisions"))
-                    PillButton("Pass across", { preview(pager.currentPage, "") }, modifier = Modifier.weight(1f).testTag("projectPass"))
+                    PillButton("Send to ${nameOf(1 - pager.currentPage)}…", { preview(pager.currentPage, "") }, modifier = Modifier.weight(1f).testTag("projectPass"))
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(project.decisions.ifBlank { "Your decisions stay on this phone." }, color = T.text2, fontFamily = Inter, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -194,17 +208,16 @@ private fun ProjectChats(graph: AppGraph, project: LocalProject, sessions: List<
                 // The preview names and pins the exact destination. Editing/removing an agent while it is open invalidates it.
                 val target = agents.firstOrNull { it.id == p.target.agentId && it.baseUrl == p.address && it.name == p.name }
                 ProjectModal(
-                    title = "Pass across",
+                    title = "Send to ${p.name}",
                     onDismiss = ::leave, onBeside = { if (!box.edited) shut() },
                     confirmLabel = "Add to other chat",
                     confirmEnabled = target != null && p.text.isNotBlank(),
                     onConfirm = {
-                        // This action only edits a local draft. No run or session is created, steered or queued.
-                        if (graph.locked.value || graph.agents.value.none { it.id == p.target.agentId && it.baseUrl == p.address && it.name == p.name }) return@ProjectModal
-                        graph.drafts.update(chatKey(p.target.agentId, p.target.sessionId)) { it.copy(text = if (it.text.isBlank()) p.text else it.text + "\n\n" + p.text) }
-                        box.pass = null
+                        if (box.pass !== p || graph.locked.value || graph.agents.value.none { it.id == p.target.agentId && it.baseUrl == p.address && it.name == p.name }) return@ProjectModal
                         val idx = project.chats.indexOf(p.target)
-                        if (idx >= 0) scope.launch { pager.animateScrollToPage(idx) }
+                        if (idx < 0) return@ProjectModal
+                        box.pass = null
+                        put(idx, p.text)
                     },
                 ) {
                     Text("To ${p.name} · ${p.target.title.ifBlank { "Untitled chat" }}\n${p.address}", color = T.text, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium)

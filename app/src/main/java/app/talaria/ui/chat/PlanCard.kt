@@ -34,8 +34,8 @@ import app.talaria.ui.theme.T
 
 /** "Plan · 3 of 7 done" for a finished or reopened task; a tap shows the list. [stopped]: as it was when the task ended without finishing. */
 @Composable
-fun PlanCard(plan: Plan, stopped: Boolean) {
-    var open by rememberSaveable { mutableStateOf(false) }
+fun PlanCard(plan: Plan, stopped: Boolean, /** READ-2: at the top of the steps it is what was asked for. */ startsOpen: Boolean = false) {
+    var open by rememberSaveable { mutableStateOf(startsOpen) }
     Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(T.card).background(T.surface).border(1.dp, T.lineSoft, T.card)
         .clickable(role = Role.Button, onClickLabel = if (open) "Hide the plan" else "Show the plan") { open = !open }
         .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }.padding(horizontal = 12.dp, vertical = 10.dp).testTag("plan"),

@@ -32,18 +32,18 @@ abstract class AwayPhone {
     }
     protected fun settle(ms: Long = 500) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS); Thread.sleep(10) } }
 
-    /** [first]: at once as the app starts, before it has read anything back. [open]: it comes up on the screen. */
-    protected fun away(prefs: NotifyPrefs = NotifyPrefs(), restartOf: UiHarness? = null, open: Boolean = false, first: () -> Unit = {}) {
+    /** [first]: at once as the app starts, before it has read anything back. [open]: it comes up on the screen. [service]: it follows its tasks. */
+    protected fun away(prefs: NotifyPrefs = NotifyPrefs(), restartOf: UiHarness? = null, open: Boolean = false, service: Boolean = true, wrap: (androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>) -> androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> = { it }, first: () -> Unit = {}) {
         val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<TalariaApp>()
         val own = System.currentTimeMillis() + 10_000 // the app's own start: its lock setting is read, once
         while (Notifier.private && System.currentTimeMillis() < own) { ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS); Thread.sleep(10) }
-        h = UiHarness("Homelab" to home, restartOf = restartOf, timing = timing, inFront = false)
+        h = UiHarness("Homelab" to home, restartOf = restartOf, timing = timing, inFront = false, wrap = wrap)
         val g = h.graph
         TalariaApp::class.java.getDeclaredField("graph").apply { isAccessible = true }.set(app, g); first()
         until("the agents") { g.agents.value.isNotEmpty() }
         if (prefs != NotifyPrefs()) { h.write { updateNotifyPrefs { prefs } }; until("the switches") { g.notifyPrefs.value == prefs } }
         Shadows.shadowOf(h.context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS); Notifier.channels(h.context)
-        g.foreground.value = open; g.keepAlive.value = true
+        g.foreground.value = open; g.keepAlive.value = service
         val states = g.javaClass.getDeclaredMethod("onRunStates", List::class.java).apply { isAccessible = true }
         val settled = g.javaClass.getDeclaredMethod("onRunSettled", RunTracker::class.java).apply { isAccessible = true }
         g.runs.onSettled = { settled.invoke(g, it) }
@@ -52,7 +52,7 @@ abstract class AwayPhone {
         ShadowLooper.idleMainLooper()
     }
     /** Android closed the app, its notices stay up; it is started again, still away from the screen. */
-    protected fun killedAndBack(open: Boolean = false, first: () -> Unit = {}) { h.graph.runs.trackers.value.forEach { it.cancel() }; h.graph.runScope.cancel(); h.scope.cancel(); away(restartOf = h, open = open, first = first) }
+    protected fun killedAndBack(open: Boolean = false, service: Boolean = true, first: () -> Unit = {}) { h.graph.runs.trackers.value.forEach { it.cancel() }; h.graph.runScope.cancel(); h.scope.cancel(); away(restartOf = h, open = open, service = service, first = first) }
 
     protected fun running(ask: String = "check disks", sid: String = home.newSession("Disks").id): Pair<RunTracker, FakeHermes.Run> {
         val before = home.runs.size

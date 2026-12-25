@@ -106,13 +106,14 @@ class CitationMarkersTest {
         assertEquals("a closed one too", "Done.", RunReducer.apply(closed, 3, RunEvent.Delta("Done."), 0).answer)
     }
 
-    /** S2: a helper's result is an agent's reply that Hermes saves as a user row; the owner's own row in the same words stays. */
+    /** S2: a helper's result is an agent's reply that Hermes saves as a user row; the owner's own words stay, also where they quote one. (A row that is nothing but a report
+     *  is a report, marked or not: Hermes drops the mark when it shortens a chat, 1.12.5.) */
     @Test fun aHelpersResultIsCleanedTheOwnersWordsAreNot() {
         val text = "[ASYNC DELEGATION BATCH COMPLETE — deleg_0a1b2c3d]\n--- TASK 1/1: research (status=completed) ---\nParis \uE200cite\uE202turn1\uE201."
         val helper = Transcript.turns(listOf(row("user", "go"), row("assistant", "Sent."), row("user", text, kind = "async_delegation_complete"))).last()
         assertEquals("Paris.", helper.result)
         assertEquals("Paris.", app.talaria.chat.WholeChat.messages(listOf(helper), emptyList(), "Homelab").single().substringAfterLast('\n'))
-        assertEquals(text, Transcript.turns(listOf(row("user", text))).single().userText)
+        val quoted = "What does this mean: $text"; assertEquals(quoted, Transcript.turns(listOf(row("user", quoted))).single().userText)
     }
 
     /** S7: a long reply streamed in small pieces is cleaned in parts, not again from its start with every piece. */

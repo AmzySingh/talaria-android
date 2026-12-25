@@ -2,14 +2,11 @@ package app.talaria.ui.chat
 
 // The turns of a chat: from its history, and the one still working.
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -24,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -35,7 +31,6 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.talaria.chat.ChatModel
@@ -46,7 +41,6 @@ import app.talaria.run.RunError
 import app.talaria.run.RunPhase
 import app.talaria.run.RunTracker
 import app.talaria.run.RunUi
-import app.talaria.ui.common.IconTap
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
 import androidx.compose.runtime.State
@@ -55,28 +49,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.delay
-/** What a helper sent back after the reply. Hermes's own words for the model aren't shown. */
-@Composable
-internal fun HelperResult(text: String, onCopied: () -> Unit) {
-    val long = text.length > 400
-    var open by androidx.compose.runtime.saveable.rememberSaveable(text) { mutableStateOf(!long) }
-    val copy = rememberGuardedCopy(onCopied)
-    Column(Modifier.fillMaxWidth().background(T.surface, T.card).border(1.dp, T.lineCard, T.card).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 14.dp).testTag("helperResult"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Result from a helper", color = T.text2, fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).semantics { heading() })
-            // #56: all of it, open or not.
-            IconTap(onClick = { copy(text) }, label = "Copy the helper's result", modifier = Modifier.testTag("copyHelper")) { app.talaria.ui.common.CopyIcon() }
-        }
-        Column(Modifier.padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (open) Answer(text, 0, onCopied, complete = true)
-            else Text(app.talaria.markdown.markMatches(androidx.compose.ui.text.AnnotatedString(text.take(300).trimEnd() + "…"), app.talaria.markdown.LocalFindWords.current, app.talaria.markdown.findMark()), color = T.text, fontFamily = Inter, fontSize = 15.sp, lineHeight = 22.sp,
-                modifier = Modifier.clip(T.small).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Show all") { open = true })
-            // #56: a long one can close again.
-            if (long && open) Text("Show less", color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.heightIn(min = 44.dp).clip(T.small).clickable(role = androidx.compose.ui.semantics.Role.Button) { open = false }.padding(vertical = 12.dp).testTag("helperLess"))
-        }
-    }
-}
 
 /** A finished turn from history. */
 @Composable
@@ -84,21 +56,22 @@ internal fun HistoryTurn(
     model: ChatModel, turn: Turn, agentName: String, onCopied: () -> Unit, onEdit: (() -> Unit)?,
     limit: app.talaria.run.ModelLimit?, onFix: ((Fix) -> Unit)?,
     chatLine: String?, onShowAll: (app.talaria.run.LogItem.Tool) -> Unit, last: Boolean = false,
-    onDetails: (app.talaria.chat.ReplyDetails) -> Unit = {}, onSecondOpinion: ((OpinionAsk) -> Unit)? = null, onChanges: (List<app.talaria.history.FileChange>) -> Unit = {},
+    onDetails: (app.talaria.chat.ReplyDetails) -> Unit = {}, onSecondOpinion: (() -> Unit)? = null, onChanges: (List<app.talaria.history.FileChange>) -> Unit = {},
     onShowInResults: ((ResultsAsk) -> Unit)? = null,
     /** #118: (the question, whether something was attached to it). */
     onReusable: ((String, Boolean) -> Unit)? = null,
     /** Its work log is about to open or close (or to show other steps). */
     onLog: () -> Unit = {},
-    /** READ-6: the one other agent there is, by name. */
-    otherAgent: String? = null,
+    /** KEEP-3: the words of the line that asks another agent. */
+    askOther: String = askWords(emptyList()),
     /** #223: the turn with the question its task began with: another one than [turn] if that is what was added to it. */
     question: Turn = turn,
+    /** READ-2: its steps are asked for (true: only the failed ones). */
+    onSteps: (StepsAsk, Boolean) -> Unit = { _, _ -> },
 ) {
     val meta = model.meta[turn.key]
     val details = model.details[turn.key]
-    // Whether it went wrong, as this phone saw it end; otherwise only on real signs: a notice, a cut reply, or no answer in the chat's last turn (a turn after it may be the same task, steered).
-    val endedBadly = turn.notice.isNotBlank() || if (meta != null) meta.stopped || meta.error != null else turn.cut || (!turn.endsWithAnswer && last)
+    val endedBadly = endedBadly(turn, meta, last)
     // Details outlive the in-memory turn metadata. Reopened replies keep their own summary, never clickable chat totals.
     val replyFooter = meta?.footer ?: details?.let { app.talaria.chat.Footer(it.model, it.fallback, it.usage?.tokens, it.usage?.cost, it.asked) }
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -109,21 +82,24 @@ internal fun HistoryTurn(
                     unread = MAY_STILL_GET.takeIf { turn.added && turn.unanswered }, modifier = if (i == 0) Modifier.marksQuestion() else Modifier)
             }
         }
-        if (turn.machine) HelperResult(turn.result, onCopied)
+        if (turn.machine) HelperReport(turn, agentName, { model.stepOpen[it] == true }, { k, o -> model.stepOpen[k] = o }, onCopied)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            turn.plan?.let { PlanCard(it, stopped = endedBadly) }
-            val log = remember(turn.log, meta?.liveLog, details) { (details?.timed(turn.log) ?: turn.log).ifEmpty { meta?.takeIf { !it.part }?.liveLog.orEmpty() } } // READ-9: with the times this phone saw
+            val log = remember(turn.log, meta?.liveLog, details) { logOf(turn, meta, details) }
+            // READ-2: the plan is in the line above the answer and first among the steps. Without steps to look up it is a card of its own.
+            val asked = stepsOf(turn, meta, log, last)
+            if (asked.plan == null) turn.plan?.let { PlanCard(it, stopped = endedBadly) }
+            val underReply = turn.answer.isNotBlank() && stepsIn(log) > 0 // what failed is said there
             if (log.isNotEmpty()) {
-                val workedMs = meta?.workedMs ?: if (turn.startedAt != null && turn.endedAt != null) ((turn.endedAt - turn.startedAt) * 1000).toLong() else null
                 WorkLog(
                     items = log, running = false,
-                    title = if (meta?.restartedAfter != null) restartTitle(meta.restartedAfter) else doneTitle(workedMs, log.count { it is app.talaria.run.LogItem.Tool }, log.count { it is app.talaria.run.LogItem.Tool && it.status == app.talaria.run.StepStatus.Fail }, meta?.stopped == true),
+                    title = doneLine(turn, meta, log, if (underReply) 0 else failedIn(log)) + planWords(asked.plan),
                     liveLine = null, elapsed = null,
                     open = model.logOpen[turn.key] == true, onToggle = { onLog(); model.logOpen[turn.key] = model.logOpen[turn.key] != true },
                     isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { model.stepOpen[it] = model.stepOpen[it] != true },
                     onShowAll = onShowAll,
                     failedOnly = model.failedOnly[turn.key] == true, onFailedOnly = { onLog(); model.failedOnly[turn.key] = it },
                     endedBadly = endedBadly,
+                    onSteps = { onSteps(asked, it) },
                     foldRepeats = turn.log.isNotEmpty(), // 1.11.0 (#117): the saved history's own steps, never the live log kept in its place
                 )
             }
@@ -138,17 +114,15 @@ internal fun HistoryTurn(
             }
             val receivedAt = turn.repliedAtMs ?: meta?.repliedAtMs
             val shows = details?.takeIf { it.says }?.let { d -> { onDetails(d) } }
-            // Its result comes as a row of its own, at a moment nobody is told of: when the chat is opened again it is there, or it was lost.
-            if (turn.helperOut) Text("A helper is still working on this. Its result appears further down when you open this chat or come back to the app. It can get lost if the chat stays busy for a few minutes.", color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.testTag("helperOut"))
             if (turn.answer.isNotBlank()) AnswerFooter(turn.answer, onCopied, onEdit?.takeIf { meta?.error == null }, chatLine, cited, shows,
                 changes = turn.changes, onChanges = { onChanges(turn.changes) },
-                // #109: a reply that is whole (not failed, stopped, cut off or followed by Hermes's notice), to the owner's own question.
-                onSecondOpinion = onSecondOpinion?.takeIf { meta?.error == null && meta?.stopped != true && turn.notice.isBlank() && turn.endsWithAnswer && !turn.cut && !turn.machine }?.let { f -> question.userText?.let { q -> { (question.userImages > 0 || question.userFiles.isNotEmpty()).let { had -> f(OpinionAsk(if (had) app.talaria.attach.Parts.ownWords(q) else q, turn.answer, had)) } } } },
+                onSecondOpinion = onSecondOpinion, // #109: only for a whole reply to the owner's own question (Opinions)
                 // #118: a whole reply to the owner's own words.
                 // Review r1: a reply that ended (as for a second opinion), and only the owner's own words, never a quote of the agent's.
                 onReusable = onReusable?.takeIf { meta?.error == null && meta?.stopped != true && turn.notice.isBlank() && turn.endsWithAnswer && !turn.cut && !turn.machine }
                     ?.let { f -> question.userText?.let { app.talaria.chat.Playbooks.ownWords(it) }?.takeIf { it.isNotBlank() }?.let { q -> { f(q, question.userImages > 0 || question.userFiles.isNotEmpty()) } } },
-                otherAgent = otherAgent, receivedAtMs = receivedAt)
+                steps = if (underReply) ({ StepsPill(log, endedBadly) { onSteps(asked, false) } }) else null,
+                askOther = askOther, receivedAtMs = receivedAt)
             else if (turn.answerImages > 0) MessageTime(RECEIVED, receivedAt) // a picture alone: there is nothing to copy
             // Hermes's own words about it, unless the card says what happened.
             if (turn.notice.isNotBlank() && meta?.error == null) Text(turn.notice, color = T.text3, fontFamily = Inter, fontSize = 14.sp, modifier = Modifier.testTag("notice"))
@@ -160,6 +134,29 @@ internal fun HistoryTurn(
             }
         }
     }
+}
+
+/** Whether it went wrong, as this phone saw it end; otherwise only on real signs: a notice, a cut reply, or no answer in the chat's last turn (a turn after it may be the same task, steered). */
+private fun endedBadly(turn: Turn, meta: app.talaria.chat.TurnMeta?, last: Boolean) = turn.notice.isNotBlank() || if (meta != null) meta.stopped || meta.error != null || meta.restartedAfter != null else turn.cut || (!turn.endsWithAnswer && last)
+
+/** READ-9: with the times this phone saw. */
+private fun logOf(turn: Turn, meta: app.talaria.chat.TurnMeta?, details: app.talaria.chat.ReplyDetails?) = (details?.timed(turn.log) ?: turn.log).ifEmpty { meta?.takeIf { !it.part }?.liveLog.orEmpty() }
+
+/** "Worked for 10m 4s · 40 steps", and what [failed] unless that is said elsewhere (0). */
+private fun doneLine(turn: Turn, meta: app.talaria.chat.TurnMeta?, log: List<app.talaria.run.LogItem>, failed: Int): String {
+    val workedMs = meta?.workedMs ?: if (turn.startedAt != null && turn.endedAt != null) ((turn.endedAt - turn.startedAt) * 1000).toLong() else null
+    return if (meta?.restartedAfter != null) restartTitle(meta.restartedAfter) else doneTitle(workedMs, stepsIn(log), failed, meta?.stopped == true)
+}
+
+private fun stepsOf(turn: Turn, meta: app.talaria.chat.TurnMeta?, log: List<app.talaria.run.LogItem>, last: Boolean) =
+    StepsAsk(doneLine(turn, meta, log, 0), log, turn.plan?.takeIf { stepsIn(log) > 0 }, endedBadly(turn, meta, last), folds = turn.log.isNotEmpty())
+
+/** READ-2: what [ask] is by now: older steps may have come in since it was opened. One from a task that just ended stays as it is: nothing changes under the reader. */
+internal fun stepsNow(model: ChatModel, turns: List<Turn>, ask: StepsAsk, last: Boolean): StepsAsk {
+    val id = ask.items.lastOrNull()?.id
+    val turn = turns.lastOrNull { ask.folds && it.log.lastOrNull()?.id == id } ?: return ask // a turn's name can change while its question loads
+    val meta = model.meta[turn.key]
+    return stepsOf(turn, meta, logOf(turn, meta, model.details[turn.key]), last && turn === turns.last())
 }
 
 /** DEC-8: no clock: when it stopped isn't known. */
@@ -275,8 +272,9 @@ internal fun Silence(model: ChatModel, s: RunUi, limit: app.talaria.run.ModelLim
 internal fun LiveTurn(
     model: ChatModel, t: RunTracker, s: RunUi, agentName: String, onCopied: () -> Unit, onRetry: () -> Unit,
     limit: app.talaria.run.ModelLimit?, onFix: (Fix) -> Unit, onStop: () -> Unit, onEdit: ((String, Int) -> Unit)? = null,
-    onDetails: (app.talaria.chat.ReplyDetails) -> Unit = {}, onSecondOpinion: ((OpinionAsk) -> Unit)? = null,
-    onReusable: ((String, Boolean) -> Unit)? = null, otherAgent: String? = null,
+    onDetails: (app.talaria.chat.ReplyDetails) -> Unit = {}, onSecondOpinion: (() -> Unit)? = null,
+    onReusable: ((String, Boolean) -> Unit)? = null, askOther: String = askWords(emptyList()),
+    onSteps: (StepsAsk, Boolean) -> Unit = { _, _ -> },
 ) {
     val running = s.outcome == null && !s.sendFailed && !s.lost
     val now = rememberNow(running)
@@ -296,8 +294,8 @@ internal fun LiveTurn(
         val parts = remember(s.log, s.added, s.commentary) { app.talaria.run.LiveParts.of(s) }
         for (p in parts.done) androidx.compose.runtime.key(p.key) {
             if (p.log.isNotEmpty()) model.logKey(s.localId, p.key).let { k ->
-                val steps = p.log.filterIsInstance<app.talaria.run.LogItem.Tool>()
-                WorkLog(items = p.log, running = false, title = doneTitle(null, steps.size, steps.count { it.status == app.talaria.run.StepStatus.Fail }, false), liveLine = null, elapsed = null,
+                WorkLog(items = p.log, running = false, title = doneTitle(null, stepsIn(p.log), failedIn(p.log), false), liveLine = null, elapsed = null,
+                    onSteps = if (running) null else ({ f -> onSteps(StepsAsk(doneTitle(null, stepsIn(p.log), 0, false), p.log), f) }),
                     open = model.logOpen[k] ?: model.logOpen[s.localId] == true, onToggle = { model.logOpen[k] = (model.logOpen[k] ?: model.logOpen[s.localId]) != true },
                     isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { model.stepOpen[it] = model.stepOpen[it] != true },
                     failedOnly = model.failedOnly[k] == true, onFailedOnly = { model.failedOnly[k] = it })
@@ -323,11 +321,17 @@ internal fun LiveTurn(
             // #56: while it's only thinking, a word of ours in place of "Working"; a real step, a question or a lost connection shows as before.
             val lead = leadWord(s, elapsed, app.talaria.ui.common.reduceMotion())
             val waiting = running && app.talaria.run.waitsForOwner(s) // no clock: the card has the one that matters
+            val log = if (s.lost) parts.log.map { if (it is app.talaria.run.LogItem.Tool && (it.status == app.talaria.run.StepStatus.Running || it.status == app.talaria.run.StepStatus.Waiting)) it.copy(status = app.talaria.run.StepStatus.Fail) else it } else parts.log
+            // READ-2: from the moment it ends, as it stays in the history: nothing moves when it goes there.
+            val endedBadly = s.outcome != RunPhase.Done || s.error != null || s.cutShort
+            val underReply = !running && !s.lost && s.finalText.isNotBlank() && steps.isNotEmpty()
+            fun ended(failed: Int) = if (s.cutShort) restartTitle(s.finishedSteps) else doneTitle(elapsed, steps.size, failed, s.outcome == RunPhase.Cancelled)
+            val stepsAsk: (Boolean) -> Unit = { f -> onSteps(StepsAsk(ended(0), log, endedBadly = endedBadly), f) }
             val title = if (s.cutShort) restartTitle(s.finishedSteps) else if (waiting) "Waiting for you · ${steps.size} ${if (steps.size == 1) "step" else "steps"}"
             else if (running) "${if (s.stopping) "Stopping" else lead ?: "Working"} · ${steps.size} ${if (steps.size == 1) "step" else "steps"} · ${clock(elapsed)}"
-            else doneTitle(elapsed, steps.size, steps.count { it.status == app.talaria.run.StepStatus.Fail }, s.outcome == RunPhase.Cancelled)
+            else ended(if (underReply) 0 else failedIn(log))
             if (running || parts.done.isEmpty() || parts.log.isNotEmpty() || s.outcome != RunPhase.Done) WorkLog(
-                items = if (s.lost) parts.log.map { if (it is app.talaria.run.LogItem.Tool && (it.status == app.talaria.run.StepStatus.Running || it.status == app.talaria.run.StepStatus.Waiting)) it.copy(status = app.talaria.run.StepStatus.Fail) else it } else parts.log,
+                items = log,
                 running = running, title = title,
                 liveLine = liveLineText(s, loading.takeIf { thinking }), elapsed = stepClock(s, now),
                 liveLineEnd = s.currentStep?.takeIf { liveLineText(s) == "${it.verb} ${it.label}" }?.let(::nameLength) ?: 0,
@@ -336,7 +340,7 @@ internal fun LiveTurn(
                 lead = lead,
                 failedOnly = model.failedOnly[logKey] == true, onFailedOnly = { model.failedOnly[logKey] = it },
                 quiet = if (running) lastUpdateText(s, now) else null, waiting = waiting,
-                endedBadly = s.outcome != RunPhase.Done || s.error != null,
+                endedBadly = endedBadly, onSteps = stepsAsk.takeIf { !running },
             )
             if (running) DoneSoFar(doneSoFar(s.copy(log = parts.log, commentary = parts.commentary), logOpen == true))
             if (running) Silence(model, s, limit, onStop)
@@ -352,10 +356,11 @@ internal fun LiveTurn(
                 val footer = model.footerOf(s)
                 val details = remember(s, footer) { app.talaria.chat.ReplyDetails.of(s, footer) }?.let { d -> { onDetails(d) } }
                 AnswerFooter(text, onCopied, onEdit = onEdit?.takeIf { s.error == null }?.let { f -> { f(s.userText, s.files.size) } }, onDetails = details,
-                    onSecondOpinion = onSecondOpinion?.takeIf { s.error == null && s.outcome == RunPhase.Done }?.let { f -> { f(OpinionAsk(if (s.files.isEmpty()) s.userText else app.talaria.attach.Parts.ownWords(s.userText), text, s.files.isNotEmpty())) } },
+                    onSecondOpinion = onSecondOpinion,
                     onReusable = onReusable?.takeIf { s.error == null && s.outcome == RunPhase.Done }
                         ?.let { f -> s.userText.takeIf { it != app.talaria.attach.Parts.NO_WORDS }?.let { app.talaria.chat.Playbooks.ownWords(it) }?.takeIf { it.isNotBlank() }?.let { q -> { f(q, s.files.isNotEmpty()) } } },
-                    otherAgent = otherAgent, receivedAtMs = s.repliedAtMs)
+                    steps = if (underReply) ({ StepsPill(log, endedBadly) { stepsAsk(false) } }) else null,
+                    askOther = askOther, receivedAtMs = s.repliedAtMs)
                 AnsweredBy(footer, details)
             }
             s.error?.let { e ->

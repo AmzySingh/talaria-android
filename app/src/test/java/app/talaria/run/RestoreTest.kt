@@ -259,10 +259,17 @@ class RestoreTest {
         assertTrue(FormattingNote.TEXT.startsWith("Formatting for this reply: it is shown in Talaria"))
     }
 
+    /** #222: work that outlives the reply gets one helper that waits for it; nothing else does, and what goes to Telegram stays. */
+    @Test fun theNoteAsksForAHelperThatWaitsOnlyForWorkThatOutlivesTheReply() {
+        val bullet = FormattingNote.TEXT.lines().last()
+        assertTrue(bullet, bullet.startsWith("- Only when work must go on after this reply ends") && bullet.endsWith("Don't start helpers for other work because of this."))
+        for (part in listOf("give delegate_task one task: wait for that process", "without file paths or raw output", "a helper will report in this chat", "Keep sending any report you already send elsewhere, such as Telegram.")) assertTrue(part, part in bullet)
+    }
+
     /** Review round 1: the note is pinned. Any change to its words is a change to every send's prompt: it has to be meant (update this). */
     @Test fun theNoteIsExactlyThis() {
         val sha = java.security.MessageDigest.getInstance("SHA-256").digest(FormattingNote.TEXT.toByteArray()).joinToString("") { "%02x".format(it) }
-        assertEquals("6c8beb15e65d7c80e944f93134c600ae58492e4fc1d741ff720b7b9f851171a9", sha)
+        assertEquals("52eb3ca09e27ec26f8f5f7b4f7a8cf9f9bc659d10840a53e5db16333eea5d71c", sha)
     }
 
     /** #108: "Only if successful" survives a restart, and the restored task's end still decides: interrupted, it is kept back. */
@@ -283,7 +290,7 @@ class RestoreTest {
     }
 
     @Test fun theNoteFitsThePromptAndHasNoChangingParts() {
-        assertTrue(FormattingNote.TEXT.length < 1200)
+        assertTrue(FormattingNote.TEXT.length < 1500) // #222: with the line on work that outlives the reply
         assertTrue(FormattingNote.TEXT.all { it.code < 0x7f })
         assertTrue(!Regex("20\\d\\d|\\d{1,2}:\\d\\d").containsMatchIn(FormattingNote.TEXT))
     }
