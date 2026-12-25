@@ -79,8 +79,8 @@ class ChatModel(
     private val prefilled: Boolean = false,
     /** How an agent's errors are worded and said. */
     private val errors: ErrorWords = graph.apiErrorWords,
-    /** The model it went to before the phone closed the app. */
-    chosen: ModelChoice? = null,
+    /** The model it went to before the phone closed the app, and whether the owner had picked that in it ([picked]). */
+    chosen: ModelChoice? = null, chosenPicked: Boolean = true,
 ) {
     /** The history as loaded from the agent, and its paging. */
     private val pages = ChatHistory()
@@ -1489,7 +1489,8 @@ class ChatModel(
     private fun knownChoice() = if (choiceKnown) sendChoice() else ModelChoice(null, null, choice.effort)
 
     /** The model, effort or Fast was picked in this chat, on this screen (also before the phone closed the app under a new chat): that is what goes. */
-    private var picked = chosen != null && session == null
+    var picked = chosen != null && chosenPicked && session == null
+        private set
     /**
      * A task of this chat came on screen. What is queued behind it goes out with its own model and effort, so the chat shows those
      * (not the agent's last ones, which may be another chat's), unless the owner has picked here already. A chat known only by its

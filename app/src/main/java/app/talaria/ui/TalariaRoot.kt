@@ -352,7 +352,7 @@ fun TalariaRoot(
                             // By its nonce, not the chat's record: what was saved is found by these keys, and a chat that comes back has a newer record (SEND-3).
                             if (chat == null) ChatPlaceholder() else key(chat.nonce) { saved.SaveableStateProvider(chat.nonce) {
                     val model = nav.modelFor(chat) { scope ->
-                        ChatModel(graph, scope, toaster, chat.opened?.first ?: chat.agentId, chat.session ?: chat.opened?.second, prefilled = chat.prefilled, chosen = chat.back?.choice).also { m ->
+                        ChatModel(graph, scope, toaster, chat.opened?.first ?: chat.agentId, chat.session ?: chat.opened?.second, prefilled = chat.prefilled, chosen = chat.back?.choice, chosenPicked = chat.back?.picked != false).also { m ->
                             m.onAdopted = { a, session -> chat.opened = a to session; listModel.upsertLocal(a, session) } // a new chat shows in the list (beside it, too)
                             if (chat.prefill != null) m.prefill(chat.prefill) // once: the model is made once per screen
                         }
