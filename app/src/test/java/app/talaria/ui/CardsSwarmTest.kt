@@ -176,7 +176,7 @@ class CardsSwarmTest {
     // ---- CARD-2: a sheet over the chat says that something waits ----
 
     @Test fun aSheetSaysAnApprovalWaitsAndOneTapShowsIt() {
-        val run = start(); press(compose.onNode(hasContentDescription("Saved answers"))); until { has("Saved copies for this agent") }; idle()
+        val run = start(); compose.openSavedAnswers(); until { has("Saved copies for this agent") }; idle()
         assertFalse(hasTag("sheetWaiting"))
         run.approval("a1", "sudo reboot", "Reboot."); until { hasTag("sheetWaiting") }
         assertTrue("nothing closed by itself", has("Saved copies for this agent"))
@@ -185,7 +185,7 @@ class CardsSwarmTest {
     }
     /** Read aloud: the spot was there before, is a live region, and gets the words itself (a line that only appears may not be read). */
     @Test fun theSheetsLineIsSpoken() {
-        val run = start(); press(compose.onNode(hasContentDescription("Saved answers"))); until { has("Saved copies for this agent") }; idle()
+        val run = start(); compose.openSavedAnswers(); until { has("Saved copies for this agent") }; idle()
         val spots = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion), useUnmergedTree = true).fetchSemanticsNodes().filter { it.size.height > 0 }.map { it.id }.toSet()
         run.approval("a1", "sudo reboot", "Reboot."); until { hasTag("sheetWaiting") }
         val n = node("sheetWaiting").fetchSemanticsNode()
@@ -196,7 +196,7 @@ class CardsSwarmTest {
     }
     @Test fun aSheetOpenedOverAWaitingApprovalSaysNothing() {
         val run = start(); run.approval("a1", "sudo reboot", "Reboot."); until { hasTag("approvalCard") }; idle()
-        press(compose.onNode(hasContentDescription("Saved answers"))); until { has("Saved copies for this agent") }; idle()
+        compose.openSavedAnswers(); until { has("Saved copies for this agent") }; idle()
         assertFalse("the owner opened it over the card", hasTag("sheetWaiting"))
     }
 
@@ -273,7 +273,7 @@ class CardsSwarmTest {
         assertEquals("once", emptyList<String>(), run.copy(phase = RunPhase.Done, outcome = RunPhase.Done).said())
     }
     @Test fun aSheetsOwnLineIsNotSaidTwice() {
-        val run = start(); press(compose.onNode(hasContentDescription("Saved answers"))); until { has("Saved copies for this agent") }; idle()
+        val run = start(); compose.openSavedAnswers(); until { has("Saved copies for this agent") }; idle()
         run.approval("a1", "sudo reboot", "Reboot."); until { hasTag("sheetWaiting") }
         repeat(20) { compose.mainClock.advanceTimeByFrame(); assertEquals("", said()) }
     }

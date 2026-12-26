@@ -79,7 +79,7 @@ class TabletTest {
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalConfiguration provides conf) { TalariaTheme { TalariaRoot(h.graph) } }
         }
         until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { has("Hello from the web server.") }
-        compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Find in chat") }; compose.onNodeWithText("Find in chat").performClick(); until { hasTag("findText") }
+        compose.openFindBar("Hello")
         width.intValue = 600; compose.waitForIdle()
         assertFalse("now one at a time", hasTag("listPane"))
         assertTrue("the same chat, Find still open", hasTag("findText"))

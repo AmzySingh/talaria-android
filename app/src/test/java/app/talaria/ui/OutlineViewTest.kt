@@ -31,7 +31,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** 1.11.0 (#117): Bird's-eye view. A pinch in, or Outline in the menu, folds the chat into its questions and headings; nothing is sent or changed. */
+/** 1.11.0 (#117): Bird's-eye view. A pinch in, or the magnifying glass, folds the chat into its questions and headings; nothing is sent or changed. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
@@ -70,8 +70,8 @@ class OutlineViewTest : UiTest() {
         compose.setContent { backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher; TalariaTheme { TalariaRoot(h.graph) } }
         until { has("Backups") }; idle(); compose.onNodeWithText("Backups").performClick(); until { has("You're welcome.") }; idle()
     }
-    private fun menuItem() = compose.onAllNodes(hasText("Outline") and !hasTestTag("jumpOutline")) // HAND-6: scrolled up, the button over the chat says it too
-    private fun outlineFromMenu() { compose.onNodeWithContentDescription("Chat options").performClick(); until { menuItem().fetchSemanticsNodes().isNotEmpty() }; menuItem()[0].performClick(); idle(); until { hasTag("outline") } }
+    /** 0.0.5: by the magnifying glass; it isn't in the menu any more. */
+    private fun openIt() { compose.openFindScreen(); idle(); until { hasTag("outline") } }
     private fun pinchIn(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).performTouchInput {
         pinch(Offset(centerX, centerY - 300f), Offset(centerX, centerY - 40f), Offset(centerX, centerY + 300f), Offset(centerX, centerY + 40f), 300)
     }
@@ -80,8 +80,8 @@ class OutlineViewTest : UiTest() {
     }
     private fun top(text: String) = inChat(text).fetchSemanticsNodes().first().boundsInRoot.top
 
-    @Test fun outlineInTheMenuShowsTheQuestionsTheHeadingsAsWrittenAndTheSteps() {
-        open(); outlineFromMenu()
+    @Test fun itShowsTheQuestionsTheHeadingsAsWrittenAndTheSteps() {
+        open(); openIt()
         for (t in listOf("How do I set up the backup?", "Install the tool", "Schedule it nightly", "And how do I restore?", "Restoring", "Thanks"))
             assertTrue(t, inOutline(t).fetchSemanticsNodes().isNotEmpty())
         assertTrue(inOutline("3 steps").fetchSemanticsNodes().isNotEmpty())
@@ -106,12 +106,12 @@ class OutlineViewTest : UiTest() {
         open()
         compose.onNodeWithTag("conversation").performTouchInput { swipeDown() }; idle()
         val before = top("Paragraph 3 of")
-        outlineFromMenu()
+        openIt()
         compose.runOnUiThread { backs.onBackPressed() }; idle()
         assertFalse(hasTag("outline")); assertTrue("still in the chat", hasTag("picker"))
         assertEquals(before, top("Paragraph 3 of"))
         // Its own back arrow does the same.
-        outlineFromMenu(); compose.onNodeWithTag("outlineBack", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); idle()
+        openIt(); compose.onNodeWithTag("outlineBack", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); idle()
         assertFalse(hasTag("outline")); assertEquals(before, top("Paragraph 3 of"))
     }
 
@@ -120,7 +120,7 @@ class OutlineViewTest : UiTest() {
         assertTrue(inChat("Schedule it nightly").fetchSemanticsNodes().none { it.boundsInRoot.bottom > 0 && it.boundsInRoot.top < rootHeight() })
         // One in the middle of a long reply, and one near its start (far above the reply's end).
         for (h in listOf("Schedule it nightly", "Install the tool")) {
-            outlineFromMenu()
+            openIt()
             inOutline(h)[0].performSemanticsAction(SemanticsActions.OnClick); idle()
             assertFalse(hasTag("outline"))
             val at = inChat(h).fetchSemanticsNodes().first().boundsInRoot
@@ -133,7 +133,7 @@ class OutlineViewTest : UiTest() {
     @Test fun aQuestionGoesBackToTheChatAtThatQuestion() {
         open()
         compose.onNodeWithTag("conversation").performTouchInput { swipeDown() }; idle(); compose.onNodeWithTag("conversation").performTouchInput { swipeDown() }; idle()
-        outlineFromMenu()
+        openIt()
         inOutline("Thanks")[0].performClick(); idle()
         val at = inChat("Thanks").fetchSemanticsNodes().first().boundsInRoot
         val conv = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
@@ -144,7 +144,7 @@ class OutlineViewTest : UiTest() {
         open()
         compose.onNodeWithTag("composer").performTextInput("half a thought"); idle()
         val before = local.requests.size
-        outlineFromMenu()
+        openIt()
         inOutline("Restoring")[0].performSemanticsAction(SemanticsActions.OnClick); idle()
         pinchIn("conversation"); idle(); until { hasTag("outline") }
         pinchOut("outline"); idle(); until { !hasTag("outline") }
@@ -170,7 +170,7 @@ class OutlineViewTest : UiTest() {
     private fun aMoment() { compose.mainClock.advanceTimeBy(100); org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(300); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
 
     @Test fun anApprovalThatComesClosesTheOutlineAndItsButtonsWaitAMoment() {
-        open(); val run = startTask(); outlineFromMenu()
+        open(); val run = startTask(); openIt()
         compose.mainClock.autoAdvance = false
         run.approval("a1", "rm -rf /srv/old", "Clean up.", timeoutS = 300)
         framesUntil { !hasTag("outline") && seen("approvalCard") }
@@ -182,7 +182,7 @@ class OutlineViewTest : UiTest() {
     }
 
     @Test fun aQuestionThatComesClosesTheOutlineAndItsChoicesWaitAMoment() {
-        open(); val run = startTask(); outlineFromMenu()
+        open(); val run = startTask(); openIt()
         compose.mainClock.autoAdvance = false
         run.clarify("q1", "Which disk?", listOf("sda", "sdb"))
         framesUntil { !hasTag("outline") && seen("questionCard") }
@@ -197,7 +197,7 @@ class OutlineViewTest : UiTest() {
     @Test fun anApprovalAlreadyWaitingLetsTheOutlineOpenAndWaitsAMomentAfterIt() {
         open(); val run = startTask()
         run.approval("a1", "rm -rf /srv/old", "Clean up.", timeoutS = 300); until { seen("approvalCard") }; idle()
-        outlineFromMenu(); idle()
+        openIt(); idle()
         assertTrue("one already waiting doesn't keep it shut", hasTag("outline"))
         compose.mainClock.autoAdvance = false
         inOutline("Thanks")[0].performClick() // near the bottom of the screen: where the card's buttons come back
@@ -214,7 +214,7 @@ class OutlineViewTest : UiTest() {
         compose.onNodeWithTag("composer").performTextInput("Draft words"); idle()
         compose.onNodeWithTag("deskGrip", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); idle()
         until { hasTag("writingDesk") && hasTag("conversation") }
-        outlineFromMenu()
+        openIt()
         assertFalse(seen("writingDesk"))
         compose.runOnUiThread { backs.onBackPressed() }; idle()
         assertFalse(hasTag("outline"))

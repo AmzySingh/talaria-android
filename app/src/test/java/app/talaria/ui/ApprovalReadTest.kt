@@ -187,7 +187,7 @@ class ApprovalReadTest {
         tall = 844; idle(); works("choice-once", "once")
     }
     @Test fun behindASheetNothingCountsAsRead() = cameBehind(
-        { compose.onNode(hasContentDescription("Saved answers")).performSemanticsAction(SemanticsActions.OnClick); until { has("Saved copies for this agent") }; idle() }, { tap("sheetWaiting"); until { !has("Saved copies for this agent") } })
+        { compose.openSavedAnswers(); until { has("Saved copies for this agent") }; idle() }, { tap("sheetWaiting"); until { !has("Saved copies for this agent") } })
     @Test fun behindTheAppLockNothingCountsAsRead() = cameBehind({ compose.runOnUiThread { h.graph.locked.value = true }; idle() }, { compose.runOnUiThread { h.graph.locked.value = false }; idle() })
     /** VIS-14: its end was where it could be read only while the lock screen still lay over it, its wing opening. */
     @Test fun behindTheOpeningLockScreenNothingCountsAsRead() {

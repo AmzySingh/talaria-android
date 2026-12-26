@@ -129,8 +129,6 @@ fun ChatScreen(
     val playbooks = playbooksOrNull.orEmpty(); val playbooksRead = playbooksOrNull != null
     val lockOn = graph.store.settings.collectAsState(initial = null).value?.appLock == true
     LaunchedEffect(screen) { screen?.takeIf { it.playbook != null && !it.playbookOffered }?.let { it.playbookOffered = true; overlay = ChatOverlay.PlaybookOpen(it.playbook!!) } }
-    /** #110: Find's words, for the whole chat opened from Find. */
-    var wholeFind by remember { mutableStateOf("") }
     /** #110: what Hermes records as branched from, or into, this chat; from the chats the list holds (nothing is asked for it). */
     fun related(): List<app.talaria.chat.Related.Link> {
         val me = model.session ?: return emptyList(); val a = agent ?: return emptyList()
@@ -234,6 +232,9 @@ fun ChatScreen(
     // Keyed on rows loaded (not turns): a page inside one long turn must still trigger the next page,
     // and keep going while the oldest turn is missing its question.
     val find = remember { FindState() }
+    // READ-7: the words on the screen of Find and the outline. Kept when something that needs the owner closes it; leaving it lets them go.
+    val seek = remember { mutableStateOf("") }
+    fun openOutline() { if (seek.value.isBlank() && find.open) seek.value = find.text; overlay = ChatOverlay.Outline }
     // #57: a waiting send goes only while its Undo can be seen. Away (above), locked, Find or an answer in the box: taken back, in the box.
     val lockedNow = app.talaria.ui.common.LocalLocked.current
     // A sheet or dialog over the box (model.covered) hides it too.
@@ -246,8 +247,9 @@ fun ChatScreen(
     val undoSight = remember(model) { UndoSight() }
     /** At its full size from its first frame, at rest until its buttons may work; only a card something came after is an old one. */
     fun cardAt(key: String, newest: Boolean) = if (!cards) NoCard else if (!newest) CardState(chosen = next[key]) else if (openCard == null) CardState(rests = true) else CardState(live = cardWait == null, waits = cardWait?.words, sight = undoSight)
-    LaunchedEffect(nearTop, model.history.size, model.hasOlder, model.loadingOlder, find.open) {
-        if (find.open) return@LaunchedEffect // then older messages are loaded only when asked for
+    val seeking by remember { derivedStateOf { overlay == ChatOverlay.Outline && seek.value.isNotBlank() } }
+    LaunchedEffect(nearTop, model.history.size, model.hasOlder, model.loadingOlder, find.open, seeking) {
+        if (find.open || seeking) return@LaunchedEffect // then older messages are loaded only when asked for
         val oldestHasQuestion = turns.firstOrNull()?.let { it.userText != null && !it.added || it.machine } == true // KEEP-3: words added to a task aren't its question
         if (model.hasOlder && !model.loadingOlder && !model.olderFailed && turns.isNotEmpty() && (nearTop || !oldestHasQuestion)) model.loadOlder()
     }
@@ -354,6 +356,7 @@ fun ChatScreen(
     val desk = if (model.holding != null || find.open || onDesk) Writing.Closed else writing
     // #117 Bird's-eye view: over the whole chat, which stays as it is underneath (so it is where it was when the outline goes).
     val outlineOpen = overlay == ChatOverlay.Outline && !onDesk
+    val matches = remember(cards) { FindMatches(cards) }; val overMatches = remember(matches) { matches.beside() }
     // #222: the list of the helpers, or the steps of one, over the whole chat as well.
     val helpersOpen = !onDesk && (overlay is ChatOverlay.Helpers || overlay is ChatOverlay.HelperSteps)
     // #118: Save this question and a saved question's form cover the whole chat too.
@@ -371,13 +374,13 @@ fun ChatScreen(
     val pickers = rememberPickers(onUris = model::attach, onPhoto = model::attachPhoto, onMissing = { toaster.show(it) })
 
     Box(Modifier.fillMaxSize().background(T.bg)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().then(if (outlineOpen || playbookOpen || helpersOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().then(if (outlineOpen) Modifier else Modifier.imePadding()).then(if (outlineOpen || playbookOpen || helpersOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
             // #117: an approval on the decision desk has the whole screen: no top bar, conversation or message box meanwhile.
             if (!onDesk && desk != Writing.Full) { // nor while the writing desk has the screen
                 // #191: sideways with the keyboard up there is no room for a bar and a whole message box: the bar and the lines under it
                 // step aside, as a project's do. Back closes the keyboard, and they are there again. (Find has no message box.)
                 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                val bare = androidx.compose.foundation.layout.WindowInsets.isImeVisible && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480 && !find.open
+                val bare = androidx.compose.foundation.layout.WindowInsets.isImeVisible && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480 && !find.open && !outlineOpen
                 // ---- top bar ----
                 if (!bare) Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconTap(onClick = onBack, label = backLabel) { StrokeIcon(Ico.back, T.text, 22.dp) }
@@ -387,7 +390,8 @@ fun ChatScreen(
                         if (model.choiceKnown) ModelCatalog.selected(modelOptions[model.agentId], model.choice.model, model.choice.provider).model else null,
                         unknown = if (model.choiceKnown) "Agent's own model" else "This chat's model", unknownShort = if (model.choiceKnown) "Own model" else "Its model", model.choice.effort.takeIf { model.choiceKnown }, fast = model.choiceKnown && model.sendChoice().fast,
                         modifier = Modifier.weight(1f)) { overlay = ChatOverlay.Picker }
-                    IconTap(onClick = { boardsOpen = true }, label = "Saved answers") { StrokeIcon(Ico.playbook, T.text3, 18.dp) }
+                    val canFind = turns.isNotEmpty() || live.isNotEmpty()
+                    IconTap(onClick = ::openOutline, label = FIND_HERE, enabled = canFind, modifier = Modifier.testTag("openFind")) { StrokeIcon(Ico.search, if (canFind) T.text2 else T.text3, 20.dp) } // READ-7
                     IconTap(onClick = { overlay = ChatOverlay.Menu }, label = "Chat options", enabled = model.sessionId != null) { StrokeIcon(Ico.dots, T.text, 20.dp) }
                 }
                 // 1.10.0: the chat this one was opened over, one tap away (Back goes there too).
@@ -399,13 +403,12 @@ fun ChatScreen(
                 if (!besideList && (!bare || app.talaria.ui.common.needsYou(otherStates, thisChat) != null)) app.talaria.ui.common.TasksBar(otherStates, thisChat, "needsYou", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), onTasks)
                 // #64's "new steps" lines of tasks no longer shown as working: the first rows of the list, before the live turns.
                 val doneNewSince = newStepsLines(model, live)
-                val matches = remember(cards) { FindMatches(cards) }
                 if (find.open) FindBar(find, matches.spots(live.map { it.second }, turns, find.text, above = doneNewSince.size), listState, model, countMessages(live.map { it.second }, turns),
-                    onSummarised = { wholeFind = find.text; overlay = ChatOverlay.Whole })
+                    onSummarised = { overlay = ChatOverlay.Whole(find.text) }, onPlaced = { atBottom.value = !listState.canScrollBackward })
 
                 // ---- conversation ----
                 Column(Modifier.weight(1f).fillMaxWidth()) {
-                Box(Modifier.weight(1f).fillMaxWidth().pinch(onIn = { if (overlay == null) overlay = ChatOverlay.Outline })) {
+                Box(Modifier.weight(1f).fillMaxWidth().pinch(onIn = { if (overlay == null) openOutline() })) {
                     if (model.isNew && live.isEmpty()) {
                         app.talaria.ui.agents.ShowsReach(graph, agents.map { it.id }) // the line, and the agent buttons
                         EmptyState(agent?.name ?: "Your agent", reach, fixReach, mark, agent?.let { T.agent(it.color) } ?: T.grey, agent?.takeIf { !besideList }?.let { a -> list?.recent(a, 1)?.firstOrNull() }, otherStates, onOpenRecent,
@@ -476,7 +479,7 @@ fun ChatScreen(
                             if (model.loadingOlder || (model.loadingFirst && turns.isEmpty())) item("older") { SkeletonRow() }
                             else if (!model.hasOlder && model.compactedOffered) item("compacted") { // #56
                                 Text("Show the whole chat, with summarised messages", color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { overlay = ChatOverlay.Whole }.besideCards().padding(vertical = 12.dp).testTag("showCompacted"))
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { overlay = ChatOverlay.Whole() }.besideCards().padding(vertical = 12.dp).testTag("showCompacted"))
                             }
                             else if (model.olderFailed) item("olderFailed") {
                                 Text("Couldn't load older messages. Tap to try again.", color = T.text3, fontFamily = Inter, fontSize = 13.sp,
@@ -495,7 +498,7 @@ fun ChatScreen(
                     val noticeConn = if (conn is Conn.CaughtUp && model.lookedSteps.keys.any { model.newSince(it, allTrackers) > 0 }) Conn.Live else conn
                     LatestNavigation(away && cardWait == null, active, // it would lie on a waiting card's Undo
                         prompts.isNotEmpty() || model.answering != null, find.open, noticeConn,
-                        model.showingSaved, model.refreshing, model::refreshLatest, agentName = agent?.name ?: "The agent", onOutline = if (away && live.map { it.second }.let { l -> remember(turns, l) { Outline.worthIt(turns, l) } }) ({ overlay = ChatOverlay.Outline }) else null, onJump = {
+                        model.showingSaved, model.refreshing, model::refreshLatest, agentName = agent?.name ?: "The agent", onOutline = if (away && live.map { it.second }.let { l -> remember(turns, l) { Outline.worthIt(turns, l) } }) (::openOutline) else null, onJump = {
                         model.readerMoved(); held.letGo(); atBottom.value = true
                         scope.launch { if (jumpImmediately) listState.scrollToItem(0) else listState.animateScrollToItem(0) }
                     })
@@ -552,7 +555,7 @@ fun ChatScreen(
 
                 // #222: over the box, not in the chat's own room: it is there however far up the reader is. Not where the keyboard leaves no room for it (#191).
                 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                val noRoom = androidx.compose.foundation.layout.WindowInsets.isImeVisible && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
+                val noRoom = androidx.compose.foundation.layout.WindowInsets.isImeVisible && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480 && !outlineOpen
                 if (!find.open && !onDesk && desk != Writing.Full && !noRoom) HelpersBar(helpers) { keyboard?.hide(); overlay = ChatOverlay.Helpers() }
 
                 // ---- composer ----
@@ -590,10 +593,19 @@ fun ChatScreen(
             }
         }
         // The history's part is worked out once; only the live tasks again as they stream.
-        if (outlineOpen) OutlineView(remember(turns, model.meta.toMap()) { Outline.of(turns, emptyList(), model.meta) } + Outline.of(emptyList(), live.map { it.second }), here = remember { listState.readingKey() }, olderNotLoaded = model.hasOlder,
-            onClose = { overlay = null }) { key, down ->
-            overlay = null; model.readerMoved()
-            outlineRow(key, model, live, turns, find.open)?.let { row -> atBottom.value = false; scope.launch { listState.showPassage(row, down) } }
+        if (outlineOpen) { val entries = remember(turns, model.meta.toMap()) { Outline.of(turns, emptyList(), model.meta) } + Outline.of(emptyList(), live.map { it.second })
+        OutlineView(entries, here = remember { listState.readingKey() }, olderNotLoaded = model.hasOlder,
+            onClose = { seek.value = ""; overlay = null }, onGo = { key, down ->
+                seek.value = ""; overlay = null; model.readerMoved()
+                outlineRow(key, model, live, turns, find.open)?.let { row -> atBottom.value = false; scope.launch { listState.showPassage(row, down) } }
+            }, words = seek) { words ->
+            val states = live.map { it.second }
+            FoundList(words, overMatches.spots(states, turns, words), overMatches, entries, model, countMessages(states, turns),
+                onSummarised = { overlay = ChatOverlay.Whole(words, from = ChatOverlay.Outline) }) { spot ->
+                focusManager.clearFocus(); seek.value = ""; overlay = null; atBottom.value = false // the bar takes the chat there, and says where it stands then
+                find.show(words, spot.key)
+            }
+        }
         }
         // #222: under a clock kept right, as the chat's own times are.
         if (helpersOpen) androidx.compose.runtime.CompositionLocalProvider(LocalClockFace provides rememberClockFace()) {
@@ -662,9 +674,9 @@ fun ChatScreen(
         onFollowUp = { text -> boardsOpen = false; onNewChat(model.agentId, text) })
 
     when (overlay) {
-        ChatOverlay.Whole -> { // #56
-            val c = graph.client(model.agentId); val sid = model.sessionId
-            if (c != null && sid != null) WholeChatSheet(c, sid, agent?.name ?: "The agent", find = wholeFind) { overlay = null; wholeFind = "" } else LaunchedEffect(Unit) { overlay = null }
+        is ChatOverlay.Whole -> { // #56
+            val o = overlay as? ChatOverlay.Whole; val c = graph.client(model.agentId); val sid = model.sessionId
+            if (c != null && sid != null) WholeChatSheet(c, sid, agent?.name ?: "The agent", find = o?.words.orEmpty()) { overlay = o?.from.takeIf { !waitingOver.line } /* not over what came for the owner meanwhile */ } else LaunchedEffect(Unit) { overlay = null }
         }
         ChatOverlay.Related -> RelatedSheet(related(), onOpen = { s -> overlay = null; onOpenSession(model.agentId, s) }, onDismiss = { overlay = null })
         ChatOverlay.Picker -> PickerSheet(graph, model, agents, health, onDismiss = { overlay = null }, onAskOther = { other ->
@@ -684,8 +696,6 @@ fun ChatScreen(
                 if (s != null && agent != null) scope.launch { actions.setPinned(agent, s, !s.pinned)?.let { model.updateSession(it) } }
             }
             SheetItem("Saved answers") { overlay = null; boardsOpen = true }
-            SheetItem("Find in chat") { overlay = null; find.open = true }
-            SheetItem("Outline") { overlay = ChatOverlay.Outline } // #117: what a pinch in opens, for everyone
             if (related().isNotEmpty()) SheetItem("Related chats") { overlay = ChatOverlay.Related }
             // #56: come back to it later: unread on the list, as a reply that came while away would be.
             model.sessionId?.let { sid -> SheetItem("Mark as unread") {
@@ -834,11 +844,12 @@ internal sealed interface ChatOverlay {
     data object Attach : ChatOverlay
     /** KEEP-6: "Add from Saved", from the "+" sheet. */
     data object FromSaved : ChatOverlay
-    data object Whole : ChatOverlay
+    /** #110: with Find's [words]; [from]: back to the list of matches when closed. */
+    data class Whole(val words: String = "", val from: ChatOverlay? = null) : ChatOverlay
     data object Related : ChatOverlay
     data object Rename : ChatOverlay
     data object Delete : ChatOverlay
-    /** #117 Bird's-eye view. */
+    /** #117 Bird's-eye view, and READ-7: Find's list of matches. */
     data object Outline : ChatOverlay
     /** #118: "Save this question"; and a saved question's form (by id; [here]: from "Add from Saved", for this box). */
     data class Reusable(val text: String, val attached: Boolean) : ChatOverlay

@@ -24,6 +24,7 @@ import java.io.File
  * 1.12.4 (#221): `dated`: a chat "Old plans" whose question was sent at 1608645900 (22 Dec 2020) and answered two minutes later.
  * 1.12.5 (#222): `helpers <task>|<task>…`: the reply ends with helpers sent off, as a real agent has them. Then `helperstep <n> <command>`, `helperends <n> <words>`,
  * `helperbreaks <n>` (from 1), `helperreport` (their report comes into the chat), `helperskilled` (the agent was killed), `helpersunknown` (and says so in the chat).
+ * 0.0.5: `many`: a chat "Long plans" with more messages than are loaded at once.
  * Every request is appended to the log file (method, path, Last-Event-ID) so tests can check traffic.
  */
 fun main(args: Array<String>) {
@@ -261,6 +262,8 @@ private fun serve(port: Int, key: String, log: File): Boolean {
                 fun at(t: Long) = kotlinx.serialization.json.JsonObject(mapOf("timestamp" to kotlinx.serialization.json.JsonPrimitive(t)))
                 s.addMessage(msg("user", "What was the plan?", at(1_608_645_900))); s.addMessage(msg("assistant", "Move the backups first.", at(1_608_646_020)))
             } }
+            // 0.0.5: `many`: a chat "Long plans" of 90 questions, more than the app loads at once.
+            "many" -> with(local) { newSession("Long plans").also { s -> (1..90).forEach { s.addMessage(msg("user", "Question number $it of the plans")); s.addMessage(msg("assistant", "Answer number $it to the plans.")) } } }
             "dropfork" -> local.forkDropsReply.set(1)
             // 1.12.3 (#197): one more job that works and one more that is paused, so that a job that moved can be told.
             "morejobs" -> {

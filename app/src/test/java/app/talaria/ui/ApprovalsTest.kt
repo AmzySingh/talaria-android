@@ -76,7 +76,7 @@ class ApprovalsTest {
     @Test fun writeItMyselfWithFindOpen() {
         val s = local.newSession("Web server"); show(); val run = start(s)
         run.approval("a1", "sudo systemctl restart nginx", "Restart it."); until { hasTag("approvalCard") }
-        compose.onNodeWithContentDescriptionSafe("Chat options"); compose.onNodeWithText("Find in chat").performSemanticsAction(SemanticsActions.OnClick); idle(); assertFalse(hasTag("composer"))
+        compose.openFindBar("nginx"); idle(); assertFalse(hasTag("composer"))
         tap("choice-deny"); until { hasTag("denyFollowUps") }; tap("denyFollowUpWrite"); until { hasTag("composer") && focused() }
     }
     /** A question still waits: the box is for its answer, so nothing about the Deny is offered until it is answered. */

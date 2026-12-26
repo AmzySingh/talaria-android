@@ -6,6 +6,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
 import org.robolectric.shadows.ShadowLooper
 
 /** What screen tests ask again and again, said once. A test's own [compose] rule is the one these look at. */
@@ -47,6 +48,29 @@ fun ComposeContentTestRule.fromListMenu(item: String) {
 
 /** #193: the search box, across the top line once its button is tapped. */
 fun ComposeContentTestRule.openListSearch() { onNode(hasTestTag("openSearch")).performClick(); waitForIdle() }
+
+/** 0.0.5 (READ-7): the one screen of Find and the outline, by the magnifying glass in the chat's top line. Its action is asked for: a sheet or a toast may just be going. */
+fun ComposeContentTestRule.openFindScreen() {
+    waitUntil(10_000) { ShadowLooper.idleMainLooper(); onAllNodes(hasTestTag("openFind") and androidx.compose.ui.test.isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+    onNode(hasTestTag("openFind")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    waitUntil(10_000) { ShadowLooper.idleMainLooper(); onAllNodes(hasTestTag("chatFind")).fetchSemanticsNodes().isNotEmpty() }; waitForIdle()
+}
+/** ... with [words] typed there: the list of what matches. */
+fun ComposeContentTestRule.typeInFind(words: String) {
+    openFindScreen(); onNode(hasTestTag("chatFind")).performTextReplacement(words)
+    waitUntil(10_000) { ShadowLooper.idleMainLooper(); onAllNodes(hasTestTag("foundWords"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }; waitForIdle()
+}
+/** ... and the first match tapped: Find's bar is over the chat. */
+fun ComposeContentTestRule.openFindBar(words: String) {
+    typeInFind(words); onAllNodes(hasTestTag("foundMatch"))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    waitUntil(10_000) { ShadowLooper.idleMainLooper(); onAllNodes(hasTestTag("findText")).fetchSemanticsNodes().isNotEmpty() }; waitForIdle()
+}
+/** 0.0.5: Saved answers is in the chat's menu only. */
+fun ComposeContentTestRule.openSavedAnswers() {
+    onNode(androidx.compose.ui.test.hasContentDescription("Chat options")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    waitUntil(10_000) { ShadowLooper.idleMainLooper(); onAllNodes(hasText("Saved answers")).fetchSemanticsNodes().isNotEmpty() }; waitForIdle()
+    onNode(hasText("Saved answers")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); waitForIdle()
+}
 
 /** 1.12.3 (OUT-3): a job is a row of two lines; its buttons and the rest are under it after a tap. A paused or finished one is in the closed group. */
 fun ComposeContentTestRule.openJob(id: String) {
