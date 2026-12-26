@@ -29,6 +29,7 @@
     <style name="Splash.Aegean" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_aegean</item></style>
     <style name="Splash.Laurel" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_laurel</item></style>
     <style name="Splash.Amethyst" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_amethyst</item></style>
+    <style name="Splash.Lilac" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_lilac</item></style>
     <style name="Splash.Marble" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_marble</item></style>
     <style name="Splash.Daylight" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_daylight</item></style>
     <!-- On System: both at once, dark ones in values-night. -->
@@ -46,4 +47,6 @@
     <style name="Splash.Daylight.Laurel" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_daylight</item></style>
     <style name="Splash.Marble.Amethyst" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_marble</item></style>
     <style name="Splash.Daylight.Amethyst" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_daylight</item></style>
+    <style name="Splash.Marble.Lilac" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_marble</item></style>
+    <style name="Splash.Daylight.Lilac" parent="Theme.Talaria.Light"><item name="android:windowBackground">@color/bg_daylight</item></style>
 </resources>

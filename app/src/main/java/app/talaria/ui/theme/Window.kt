@@ -32,6 +32,7 @@ private val dark = mapOf(
     "Aegean" to R.style.Splash_Aegean,
     "Laurel" to R.style.Splash_Laurel,
     "Amethyst" to R.style.Splash_Amethyst,
+    "Lilac" to R.style.Splash_Lilac,
 )
 private val light = mapOf("Marble" to R.style.Splash_Marble, "Daylight" to R.style.Splash_Daylight)
 private val both = mapOf(
@@ -42,4 +43,5 @@ private val both = mapOf(
     ("Marble" to "Aegean") to R.style.Splash_Marble_Aegean, ("Daylight" to "Aegean") to R.style.Splash_Daylight_Aegean,
     ("Marble" to "Laurel") to R.style.Splash_Marble_Laurel, ("Daylight" to "Laurel") to R.style.Splash_Daylight_Laurel,
     ("Marble" to "Amethyst") to R.style.Splash_Marble_Amethyst, ("Daylight" to "Amethyst") to R.style.Splash_Daylight_Amethyst,
+    ("Marble" to "Lilac") to R.style.Splash_Marble_Lilac, ("Daylight" to "Lilac") to R.style.Splash_Daylight_Lilac,
 )

@@ -488,7 +488,7 @@ fun ApprovalCard(
         } }
     }
     if (!desk) Column(
-        modifier.fillMaxWidth().background(T.raised, T.card).border(1.dp, T.goldBorder, T.card).padding(14.dp).testTag("approvalCard"),
+        modifier.fillMaxWidth().background(T.raised, T.card).border(1.5.dp, T.askBorder, T.card).padding(14.dp).testTag("approvalCard"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // #117: pulled up by its header, or the button beside the countdown (for a screen reader, or a tap).
@@ -508,7 +508,7 @@ fun ApprovalCard(
         // Pinned or one column, as last laid out. A switch (the wider choices opened or closed) moves every button: the same
         // pause as opening the desk, from the layout itself, so no frame goes by with the buttons moved and working.
         val laid = remember { arrayOfNulls<Int>(1) }
-        androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize().background(T.raised, T.card).border(1.dp, T.goldBorder, T.card)
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize().background(T.raised, T.card).border(1.5.dp, T.askBorder, T.card)
             .semantics { paneTitle = "Review approval" }.testTag("approvalDesk")) {
             val room = maxHeight; val roomPx = constraints.maxHeight
             androidx.compose.ui.layout.Layout(

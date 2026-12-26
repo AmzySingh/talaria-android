@@ -18,7 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** Settings → Colours: every text can be read on everything it stands on, in all nine looks, and no colour is left outside them. */
+/** Settings → Colours: every text can be read on everything it stands on, in all ten looks, and no colour is left outside them. */
 class PaletteTest {
     @After fun back() { T.palette = Palettes.NightGold }
 
@@ -43,14 +43,27 @@ class PaletteTest {
     }
     private fun faded(p: Palette, c: Color) = Color(p.bg.red + (c.red - p.bg.red) * p.fade, p.bg.green + (c.green - p.bg.green) * p.fade, p.bg.blue + (c.blue - p.bg.blue) * p.fade)
 
-    @Test fun everyTextIsReadableInAllNine() {
-        assertEquals(9, Palettes.all.size)
+    @Test fun everyTextIsReadableInAllTen() {
+        assertEquals(10, Palettes.all.size)
         val low = Palettes.all.flatMap { p -> T.palette = p; pairs(p).filter { contrast(it.second, it.third) < READABLE }.map { "${p.name}: ${it.first} ${contrast(it.second, it.third)}" } }
         assertEquals("", low.joinToString("\n"))
     }
     /** VIS-2: a card stands out from the page in every look: lighter in the dark, white in the light. */
     @Test fun aCardStandsOutFromThePage() = Palettes.all.forEach { p -> assertTrue("${p.name} ${contrast(p.raised, p.bg)}", contrast(p.raised, p.bg) >= 1.05f) }
 
+    /** 0.0.3: a reply's card is quieter than an approval, whose edge is its look's own colour. On true black it is only an outline. */
+    @Test fun anApprovalStandsOutFromTheReplies() = Palettes.all.forEach { p ->
+        assertEquals(p.name, if (p.bg == Color.Black) Color.Transparent else p.surface, p.reply)
+        assertTrue("${p.name} ${contrast(p.askBorder, p.raised)}", contrast(p.askBorder, p.raised) >= 2f && contrast(p.askBorder, p.raised) > 1.5f * contrast(p.lineSoft, p.surface))
+    }
+    /** 0.0.3: the light on the box's edge is shades of the look's own colour, from dark to light; Lilac has the four of its picture. */
+    @Test fun theEdgesLightIsTheLooksOwn() = Palettes.all.forEach { p ->
+        if (p == Palettes.Lilac) return@forEach assertEquals(listOf("6200EE", "7C4DFF", "BB86FC", "E040FB"), p.glow.map { "%06X".format(it.toArgb() and 0xFFFFFF) })
+        assertEquals(p.name, 4, p.glow.size); assertTrue(p.name, p.gold in p.glow)
+        assertEquals("${p.name}: from dark to light", p.glow.sortedBy { contrast(it, Color.Black) }, p.glow)
+        for (c in p.glow) if (hue(p.gold) != 0f) assertEquals("${p.name}: one colour", hue(p.gold), hue(c), 2.5f)
+        if (p.light) assertTrue("${p.name} looks meant", contrast(p.glow[0], p.bg) >= 3f && contrast(p.gold, p.bg) >= 3f)
+    }
     /** What an agent says on the way is shown paler: everything in it still has to be readable. */
     @Test fun fadedWordsStayReadable() = Palettes.all.forEach { p ->
         for (on in listOf(p.bg, p.surface, p.codeBg)) for (fg in listOf(p.text, p.text2, p.text3, p.heading)) assertTrue("${p.name} ${contrast(faded(p, fg), faded(p, on))}", contrast(faded(p, fg), faded(p, on)) >= READABLE)
@@ -108,7 +121,7 @@ class PaletteTest {
             assertTrue("$name by day", day.lines().single { name in it }.contains("bg_${l.name.lowercase()}<"))
         }
         val all = Look.Mode.entries.flatMap { m -> Palettes.dark.flatMap { d -> Palettes.light.map { l -> Look(m, d, l) } } }
-        assertEquals("every choice has its own", 14 + 7 + 2, all.map(::startTheme).distinct().size)
+        assertEquals("every choice has its own", 16 + 8 + 2, all.map(::startTheme).distinct().size)
         for (d in Palettes.dark) assertEquals("R.style.Splash_${d.name.replace(" ", "")}", startTheme(Look(Look.Mode.Dark, d)), app.talaria.R.style::class.java.getField("Splash_" + d.name.replace(" ", "")).getInt(null))
     }
 

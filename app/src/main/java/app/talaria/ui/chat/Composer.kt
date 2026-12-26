@@ -3,7 +3,6 @@ package app.talaria.ui.chat
 // The message box and what sits in it.
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,6 +81,8 @@ internal fun Composer(
     plan: ChatModel.Plan = ChatModel.Plan(Goes.Message),
     /** WRITE-1: the task Stop is for, while [busy]. */
     taskId: String? = null,
+    /** 0.0.3: an agent works in this chat now ([atWork]): the edge is bright. Out of [sight] its light stands still. */
+    working: Boolean = false, sight: Boolean = true,
 ) {
     // Which question the box answers (null = the ordinary message). Typing and Send below are tied to this
     // value, so a question closing at that very moment can't turn an answer into a message, or the reverse.
@@ -187,15 +188,17 @@ internal fun Composer(
         val to = if (writing == Writing.Full) Writing.Half else Writing.Closed
         IconTap(onClick = { onWriting(to) }, label = "Smaller writing space", modifier = Modifier.testTag("writing$to")) { StrokeIcon(Ico.shrink, T.text2, 18.dp) }
     }
-    val shape = if (open) T.card else T.pill
     BoxWithConstraints(
         Modifier.then(when (writing) { Writing.Full -> Modifier.fillMaxHeight(); Writing.Half -> Modifier.half(); Writing.Closed -> Modifier })
             .pullSteps(writing, holding == null, onWriting).zIndex(-1f)
             .testTag("composerContainer").padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (WindowInsets.isImeVisible) 6.dp else 22.dp), // #191: on the keyboard it needs no gap
     ) {
+        // Behind all that is in the box. Answering a question it has another edge (DEC-10): the light alone would say nothing.
+        EdgeOfBox(if (target != null) BoxEdge.Answering else if (working && !stopping) BoxEdge.Working else BoxEdge.Quiet,
+            moves = sight && !model.covered && !app.talaria.ui.common.LocalLocked.current && !app.talaria.ui.common.LocalCovered.current, radius = if (open) 18.dp else 28.dp, modifier = Modifier.matchParentSize().zIndex(-2f))
         val short = open && maxHeight < SHORT // sideways with the keyboard up: the title and its arrow share the line of the buttons, or no line of the words would show
         androidx.compose.foundation.layout.Column(
-            Modifier.fillMaxWidth().then(if (open) Modifier.fillMaxHeight() else Modifier).testTag(if (open) "writingDesk" else "composerSurface").background(T.surface2, shape).border(1.dp, if (target != null) T.gold else T.line, shape),
+            Modifier.fillMaxWidth().then(if (open) Modifier.fillMaxHeight() else Modifier).testTag(if (open) "writingDesk" else "composerSurface"),
         ) {
         if (open && !short) Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             titled(Modifier.weight(1f)); smaller()
