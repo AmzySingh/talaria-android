@@ -149,11 +149,13 @@ new_chat(); say("hello again"); time.sleep(6); fake("delta Working on it."); fak
 fake("finish Found it."); wait(contains="Found it.", timeout=40); time.sleep(5); seen = [t for t in __import__("drive").screen_text() if t.lower() == "found later"]
 check("found_in_the_chat", not has(contains="This may have been added") and len(seen) == 1, seen); to_list()
 # ---- a full phone ----
-new_chat(); n = runs(); free = shell("df -k /data | tail -1").split(); shell("su 0 sh -c 'dd if=/dev/zero of=/data/local/tmp/fill bs=1048576 count=20000 2>/dev/null; dd if=/dev/zero of=/data/local/tmp/fill2 bs=1024 count=20000 2>/dev/null; true'")
+new_chat(); n = runs(); free = shell("df -k /data | tail -1").split(); shell("dd if=/dev/zero of=/data/local/tmp/fill bs=1048576 count=20000 2>/dev/null; dd if=/dev/zero of=/data/local/tmp/fill2 bs=1024 count=20000 2>/dev/null; true")
+# Not as root: Android keeps a little room for itself that no app gets, as on a real full phone. Without it Android itself can crash.
+print("blocks free and free for apps:", shell("stat -f -c '%f %a, of %S bytes' /data").strip(), flush=True)
 try:  # whatever happens the phone is emptied again: a full one lets nothing be installed, not even by the next script
     say("hello full"); time.sleep(8); alive = shell(f"pidof {PKG} || true").strip() != ""; seen = has(contains="Not sent") or has(contains="hello full"); screenshot(f"{OUT}/send-full.png")
 finally:
-    shell("su 0 sh -c 'rm -f /data/local/tmp/fill /data/local/tmp/fill2'")
+    shell("rm -f /data/local/tmp/fill /data/local/tmp/fill2")
 time.sleep(3); print("full phone:", free[3] if len(free) > 3 else free, "KB were free; app alive:", alive, "; runs:", runs() - n)
 check("full_phone_no_crash", alive); check("full_phone_words_kept", seen or runs() == n + 1)
 fake("finish ok."); time.sleep(4)

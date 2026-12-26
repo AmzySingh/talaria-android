@@ -278,8 +278,9 @@ def _input_without_capital(s):
 
 
 def clear_field():
-    """Ctrl+A, then Delete: all of it, however long, at once. (Many long presses of Delete took 0.4 s each, 24 s in all.)"""
-    shell("input keycombination 113 29"); shell("input keyevent KEYCODE_DEL")
+    """Up to 120 letters on either side of the cursor, wherever a tap put it. Not Ctrl+A: on Android 14 the end of the tap can undo what it
+    chose. Not long presses: each takes 0.4 s."""
+    shell("input keyevent " + " ".join(["KEYCODE_DEL"] * 120 + ["KEYCODE_FORWARD_DEL"] * 120))
 
 
 def add_first_agent(name="Local", url=FAKE_URL, key="emulator-test-key-0123456789"):
@@ -296,7 +297,7 @@ def _fill(rid, s):
     """Type s into a plain (not hidden) box and see it there; typed again, at most twice, when the keys went missing."""
     for attempt in range(3):
         tap(rid=rid); clear_field(); type_text(s)
-        if any(s in (n.get("text") or "") for n in nodes()):
+        if any(s == n.get("text") for n in nodes()):  # and nothing else in it
             return
         print(f"typing: {rid} still doesn't show {s!r}; again", flush=True)
         time.sleep(2)
