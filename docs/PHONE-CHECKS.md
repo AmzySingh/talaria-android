@@ -1,6 +1,6 @@
 # Phone checks
 
-Checks on real Android, in an emulator, with a fake agent. Each script runs on Android 14 and Android 16 (`desk1110` on 14 only), starts on the release before, and updates to the new version. They run on GitHub's machines, side by side, only when asked, and take about 40 minutes.
+Checks on real Android, in an emulator, with a fake agent. Each script runs on Android 14 and Android 16 (`desk1110` on 14 only), starts on the release before, and updates to the new version (`settings002` is a first install). They run on GitHub's machines, side by side, only when asked, and take about 40 minutes.
 
 | Script | What it looks at |
 |---|---|

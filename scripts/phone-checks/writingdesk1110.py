@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The writing desk: the message box pulled up into half the screen with the conversation still above
-(and still scrolling), pulled further into the whole screen, and back down. One draft and one cursor; no Send while it is
-open: Done (or Back) gives the ordinary box back, and that sends as before. A plain tap on the grip opens it too.
+(and still scrolling), pulled further into the whole screen, and back down. One draft and one cursor; its arrow (or Back)
+gives the ordinary box back, and that sends as before. A plain tap on the grip opens it too.
 
 Usage: writingdesk1110.py <fifo> <fake.log> <old-staging.apk> <new-staging.apk>   (FakeHermesMain on 8642; WANT = the new version's name)
 """
