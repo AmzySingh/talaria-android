@@ -241,7 +241,9 @@ fun ChatScreen(
     val cardWait = model.cardWait
     LaunchedEffect(openCard, cardWait) { if (cardWait != null && cardWait.reply != openCard) model.cardGone() }
     val next = if (cards) remember(turns, live.map { it.second.localId to it.second.userText }) { saidNext(turns, live.map { it.second }) { model.saidIn(it).firstOrNull()?.first } } else emptyMap()
-    fun cardAt(key: String, newest: Boolean) = if (newest && openCard != null) cardWait.let { w -> CardState(live = w == null, waits = w?.words) } else CardState(chosen = next[key])
+    val undoSight = remember(model) { UndoSight() }
+    /** At its full size from its first frame, at rest until its buttons may work; only a card something came after is an old one. */
+    fun cardAt(key: String, newest: Boolean) = if (!newest) CardState(chosen = next[key]) else if (openCard == null) CardState(rests = true) else CardState(live = cardWait == null, waits = cardWait?.words, sight = undoSight)
     LaunchedEffect(nearTop, model.history.size, model.hasOlder, model.loadingOlder, find.open) {
         if (find.open) return@LaunchedEffect // then older messages are loaded only when asked for
         val oldestHasQuestion = turns.firstOrNull()?.let { it.userText != null && !it.added || it.machine } == true // KEEP-3: words added to a task aren't its question

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import app.talaria.chat.ChatModel
@@ -60,9 +61,9 @@ class AnswerCardSendTest : UiTest() {
     private val model get() = h.graph.runs.shownBy(chatKey("agent-0", sid)).filterIsInstance<ChatModel>().first()
     private fun onMain(f: () -> Unit) { compose.runOnUiThread(f); compose.waitForIdle() }
 
-    private fun open(answer: String = reply, on: Boolean = true, undoMs: Long = 1500) {
+    private fun open(answer: String = reply, on: Boolean = true, undoMs: Long = 1500, timing: app.talaria.run.Timing = app.talaria.run.Timing(undoMs = undoMs)) {
         sid = with(local) { newSession("Web server").also { it.addMessage(msg("user", "Why is it full?")); it.addMessage(msg("assistant", answer)) } }.id
-        h = UiHarness("Local" to local, timing = app.talaria.run.Timing(undoMs = undoMs)); nav = Navigator(Screen.List)
+        h = UiHarness("Local" to local, timing = timing); nav = Navigator(Screen.List)
         if (on) { h.write { updateSettings { it.copy(answerCards = true) } }; until { h.graph.answerCards.value } }
         compose.setContent { TalariaTheme { TalariaRoot(h.graph, nav = nav) } }
         until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { has(words) }; still()
@@ -74,7 +75,7 @@ class AnswerCardSendTest : UiTest() {
     private fun type(text: String) { compose.onNodeWithTag("composer").performTextInput(text); compose.waitForIdle() }
     private fun says(label: String) = compose.onAllNodes(hasContentDescription(label, substring = true)).fetchSemanticsNodes().isNotEmpty()
     /** Well past the wait, and the send it would have started. */
-    private fun nothingWent() { passes(4000); assertEquals("nothing was sent", emptyList<String>(), inputs()) }
+    private fun nothingWent() { passes(5200); assertEquals("nothing was sent", emptyList<String>(), inputs()) }
 
     // ---- the send ----
 
@@ -98,6 +99,46 @@ class AnswerCardSendTest : UiTest() {
         tap(1); until { local.runs.isNotEmpty() }; passes(500); assertEquals("and it can be tapped again", listOf(second), inputs())
     }
 
+    /** "Oops": no pause of any kind stands before an Undo. */
+    @Test fun undoWorksStraightAfterTheTap() {
+        open(); tap(); compose.onNodeWithTag("cardUndo").performClick(); compose.waitForIdle(); assertFalse(hasTag("cardUndo")); nothingWent(); assertTrue(live)
+    }
+    @Test fun undoWorksWhileTheCardMoves() {
+        open(long, undoMs = 5000); tap(); still(); val was = top("cardGoing"); drag(40f); assertTrue("it moved", top("cardGoing") != was)
+        compose.onNodeWithTag("cardUndo").performClick(); compose.waitForIdle(); assertFalse(hasTag("cardUndo")); nothingWent()
+    }
+
+    // ---- only while its Undo can be seen ----
+
+    private val long get() = (1..60).joinToString("\n\n") { "Line $it of what was found." } + "\n\n$reply"
+    private fun node(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().first()
+    private fun top(tag: String) = node(tag).positionInRoot.y
+    /** A finger takes the chat's words down by [px], as when the reader looks further up, and lets go once it stands still. */
+    private fun drag(px: Float) {
+        compose.onNodeWithTag("conversation").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(width / 2f, height * 0.1f)); moveBy(androidx.compose.ui.geometry.Offset(0f, viewConfiguration.touchSlop + 1f)); moveBy(androidx.compose.ui.geometry.Offset(0f, px - 1f))
+            repeat(5) { advanceEventTime(100); moveBy(androidx.compose.ui.geometry.Offset.Zero) }; up()
+        }
+        compose.waitForIdle()
+    }
+
+    @Test fun scrolledOutOfSightItIsTakenBack() {
+        open(long, undoMs = 4000); tap(); repeat(2) { drag(1000f) }; until { has("Not sent: Undo was out of sight.") }; nothingWent()
+    }
+    /** Less than half of the button is left above the box: still there, so it goes. */
+    @Test fun partlyInSightItGoes() {
+        open(long, undoMs = 4000); tap(1); val list = node("conversation").boundsInRoot
+        drag(list.bottom - top("cardGoing") - 40f); val left = list.bottom - top("cardGoing"); assertTrue("$left", left in 5f..60f && left < node("cardGoing").size.height)
+        until { local.runs.isNotEmpty() }; passes(500); assertEquals(listOf(second), inputs())
+    }
+    /** The box pulled up over the whole screen: the chat isn't drawn, and its list still tells of the rows it had. */
+    @Test fun underTheWholeWritingDeskItIsTakenBack() {
+        open(undoMs = 5000); type("half a thought"); tap()
+        compose.onNodeWithTag("deskGrip", useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); compose.waitForIdle()
+        compose.onNodeWithTag("deskGrip", useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); compose.waitForIdle(); assertFalse("the chat isn't drawn", hasTag("conversation"))
+        until { has("Not sent: Undo was out of sight.") }; nothingWent(); assertEquals("half a thought", box())
+    }
+
     @Test fun tappedTwiceItGoesOnce() { open(); twoTapsAtOnce(compose.onNodeWithTag("cardButton0")); until { local.runs.isNotEmpty() }; passes(3000); assertEquals(listOf(first), inputs()) }
 
     @Test fun oneWaitsAtATime() {
@@ -111,13 +152,13 @@ class AnswerCardSendTest : UiTest() {
     @Test fun whileTheBoxWaitsACardDoesNot() {
         open(undoMs = 3000); h.write { updateAgent("agent-0") { it.copy(undoSend = true) } }; until { h.graph.agents.value.single().undoSend }
         type("restart nginx"); compose.onNodeWithTag("send").performClick(); compose.waitForIdle(); assertTrue(hasTag("undoSend"))
-        onMain { model.sendCard(reply, first) }
+        onMain { model.sendCard(reply, first) { true } }
         until { has("A message is about to go. Undo it first.") }; assertFalse(hasTag("cardUndo"))
         until { local.runs.isNotEmpty() }; passes(1500); assertEquals(listOf("restart nginx"), inputs())
     }
 
     /** Neither a word that isn't on the card, nor one of an older card. */
-    @Test fun onlyWhatStandsOnItIsSent() { open(); onMain { model.sendCard(reply, "Delete everything"); model.sendCard("$words\n\n" + block("Delete everything"), "Delete everything") }; assertFalse(hasTag("cardUndo")); nothingWent() }
+    @Test fun onlyWhatStandsOnItIsSent() { open(); onMain { model.sendCard(reply, "Delete everything") { true }; model.sendCard("$words\n\n" + block("Delete everything"), "Delete everything") { true } }; assertFalse(hasTag("cardUndo")); nothingWent() }
 
     // ---- taken back ----
 
@@ -157,7 +198,7 @@ class AnswerCardSendTest : UiTest() {
     @Test fun aTaskThatGetsInFirstAtTheLastMomentLeavesItUnsent() {
         open(); assertTrue(h.graph.starting.tryLock()); tap()
         until { model.placing }; assertEquals(emptyList<String>(), inputs())
-        assertFalse("on its way: not a second time", live); onMain { model.sendCard(reply, first) }; assertFalse(hasTag("cardUndo"))
+        assertFalse("on its way: not a second time", live); onMain { model.sendCard(reply, first) { true } }; assertFalse(hasTag("cardUndo"))
         other(); until { local.runs.isNotEmpty() }
         onMain { h.graph.starting.unlock() }
         until { has("Nothing was sent: the chat has moved on.") }; passes(1500)
@@ -193,11 +234,22 @@ class AnswerCardSendTest : UiTest() {
     /** One after the other, each alone: whatever waits in the chat, its buttons are words. */
     @Test fun nothingElseMayWait() {
         open(); assertTrue(live)
-        fun off(why: String, set: () -> Unit, back: () -> Unit) { onMain(set); compose.waitForIdle(); assertFalse(why, live); onMain { model.sendCard(reply, first) }; assertFalse("$why, tapped", hasTag("cardUndo")); onMain(back); compose.waitForIdle(); assertTrue("after: $why", live) }
+        fun off(why: String, set: () -> Unit, back: () -> Unit) { onMain(set); compose.waitForIdle(); assertFalse(why, live); onMain { model.sendCard(reply, first) { true } }; assertFalse("$why, tapped", hasTag("cardUndo")); onMain(back); compose.waitForIdle(); assertTrue("after: $why", live) }
         off("words that didn't reach the task", { model.undelivered = "And the logs" }, { model.undelivered = null })
         off("words kept back", { model.heldBack = "And the logs" }, { model.heldBack = null })
         off("words that may have been added", { h.graph.drafts.update(chatKey("agent-0", sid)) { it.copy(additions = listOf(app.talaria.data.Addition("a1", "And the logs", "gone", "Why is it full?", 1))) } }, { h.graph.drafts.update(chatKey("agent-0", sid)) { it.copy(additions = emptyList()) } })
         nothingWent()
+    }
+
+    /** The agent never wrote it down, so it knows of no offer: the phone's copy is there to read. */
+    @Test fun aReplyOnlyThePhoneHasHasNoLiveButtons() {
+        open("Hello. $words", timing = app.talaria.run.Timing(undoMs = 1500, answerGapsMs = listOf(100, 200, 400, 600), endedGapsMs = listOf(100))); local.finalRowDelayMs = -1; type("check it"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
+        val r = local.runs.values.single(); r.delta(reply); until { hasTag("answerCard") }
+        compose.onNodeWithContentDescription("Back to chats").performClick(); until { has("Web server") && hasTag("newChat") }
+        r.finish(output = reply); until { h.graph.runs.trackers.value.isEmpty() }
+        compose.onNodeWithText("Web server").performClick(); until { hasTag("answerCard") }; still()
+        onMain { assertTrue("the phone's copy", model.kept.isNotEmpty() && model.shownTurns(emptyList()).last().answer == reply) }
+        assertFalse(live); assertTrue(hasTag("cardRest0")); onMain { model.sendCard(reply, first) { true } }; assertFalse(hasTag("cardUndo")); passes(2500); assertEquals(listOf("check it"), inputs())
     }
 
     /** Each alone is enough: the turn in the history that isn't a whole reply, or the live one that didn't end well. */
@@ -236,7 +288,7 @@ class AnswerCardSendTest : UiTest() {
         open(); type("check it"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
         val r = local.runs.values.single(); assertFalse(live)
         r.delta(reply); until { tags("answerCard") == 2 }; still(); assertFalse("the card is there, not its buttons", live)
-        r.approval("p1", "docker image prune -a"); until { has("wants to run this") }; still(); assertFalse(live); onMain { model.sendCard(reply, first) }; assertFalse(hasTag("cardUndo"))
+        r.approval("p1", "docker image prune -a"); until { has("wants to run this") }; still(); assertFalse(live); onMain { model.sendCard(reply, first) { true } }; assertFalse(hasTag("cardUndo"))
         r.settle("p1"); r.finish(output = reply); until { live }; still()
         tap(1); until { local.runs.size == 2 }; assertEquals(setOf("check it", second), inputs().toSet()) // (they have no order)
     }
@@ -270,6 +322,16 @@ class AnswerCardSendTest : UiTest() {
 
     // ---- while it comes in, and off ----
 
+    /** From its first frame it is as large as it will be; its buttons only wait. */
+    @Test fun nothingGrowsWhenTheTaskEnds() {
+        open("Hello. $words"); type("check it"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
+        val r = local.runs.values.single(); r.delta(reply); until { hasTag("answerCard") }; still()
+        fun sizes(row: String) = listOf("answerCard", "${row}0", "${row}1").map { node(it).size to top(it) - top("answerCard") }
+        assertEquals("at rest", listOf(0, 1, 1), listOf(tags("cardButton0"), tags("cardRest0"), tags("cardRest1"))); assertFalse("not as an old one", hasTag("cardOption"))
+        val before = sizes("cardRest"); compose.onNodeWithTag("cardRest0").performClick(); assertFalse(hasTag("cardUndo"))
+        r.finish(output = reply); until { live }; still(); assertEquals(before, sizes("cardButton"))
+    }
+
     @Test fun halfABlockIsNotShownAndTheCardIsTheSameOneAfterwards() {
         open("Hello. $words"); type("check it"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
         val r = local.runs.values.single(); val at = reply.indexOf("```")
@@ -286,7 +348,7 @@ class AnswerCardSendTest : UiTest() {
 
     @Test fun offNothingIsDifferent() {
         open(on = false); assertTrue("the block is text", has("fact: Used | 94% of 200 GB")); assertFalse(hasTag("answerCard"))
-        onMain { assertEquals(null, model.cardOpen(emptyList(), model.shownTurns(emptyList()))); model.sendCard(reply, first) }; assertFalse(hasTag("cardUndo"))
+        onMain { assertEquals(null, model.cardOpen(emptyList(), model.shownTurns(emptyList()))); model.sendCard(reply, first) { true } }; assertFalse(hasTag("cardUndo"))
         type("check it"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }; passes(300)
         assertEquals("byte for byte", FormattingNote.TEXT, (local.requests("POST", "/v1/runs").first().json()["instructions"] as JsonPrimitive).content)
     }

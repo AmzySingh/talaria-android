@@ -274,7 +274,7 @@ internal fun Silence(model: ChatModel, s: RunUi, limit: app.talaria.run.ModelLim
 
 /** The card under a reply that was written as [reply]. */
 private fun cardOf(model: ChatModel, card: AnswerCard?, state: CardState, reply: String): (@Composable () -> Unit)? =
-    card?.let { c -> { CardView(c, state, left = { model.cardLeft }, onSend = { model.sendCard(reply.trim(), it) }, onUndo = model::undoSend) } }
+    card?.let { c -> { CardView(c, state, left = { model.cardLeft }, onSend = { words -> state.sight?.let { model.sendCard(reply.trim(), words, it::seen) } }, onUndo = model::undoSend) } }
 
 /** The run that is live (or just ended and not yet merged into history). */
 @Composable
