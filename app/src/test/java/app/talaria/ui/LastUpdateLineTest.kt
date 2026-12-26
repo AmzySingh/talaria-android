@@ -15,7 +15,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import app.talaria.run.LogItem
 import app.talaria.run.StepStatus
 import app.talaria.ui.chat.WorkLog
@@ -42,7 +41,7 @@ class LastUpdateLineTest : UiTest() {
     private var running by mutableStateOf(true)
 
     private fun show(font: Float) = compose.setContent {
-        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, font)) { TalariaTheme { Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, font)) { TalariaTheme { Column(Modifier.fillMaxWidth().padding(horizontal = app.talaria.ui.chat.chatEdge())) {
             WorkLog(listOf(LogItem.Tool("c1", "terminal", "df -h", StepStatus.Ok)), running = running, title = "Working · 1 step · 0:42", liveLine = line, elapsed = clock, open = false, onToggle = {}, isStepOpen = { false }, onToggleStep = {}, quiet = quiet)
             Text("The reply being read", Modifier.testTag("read"))
         } } }
@@ -69,6 +68,15 @@ class LastUpdateLineTest : UiTest() {
         clock = null; line = "Thinking…"; quiet = "Last update 42s ago"; assertEquals("thinking", was, read(), 0.5f); whole()
         val live = box("liveLine"); quiet = null; running = false; assertTrue("no gap in a finished reply", read() <= was - live.height)
     }
+    /** Where there is room for both, they share the one line the box has: no empty one is kept. */
+    private fun onTheLiveLine() {
+        show(1f); read(); quiet = "Last update 42s ago"; read(); whole()
+        val b = box("liveLine"); val q = box("lastUpdate"); val l = compose.onAllNodes(androidx.compose.ui.test.hasText(line), useUnmergedTree = true).fetchSemanticsNodes().single().boundsInRoot
+        assertTrue("$q on the line of $l", q.top < l.bottom && q.bottom > l.top && q.left >= l.right); assertTrue("one line high: $b, its words $l", b.height < l.height * 1.5f)
+    }
+    @Test fun itStandsOnTheLiveLine() = onTheLiveLine()
+    @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun alsoOnAWideScreen() = onTheLiveLine()
+
     @Test fun nothingMovesWhenItComesAndGoes() = staysPut(1f)
     @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi") fun norOnASmallPhone() = staysPut(1f)
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun norOnTheNarrowestOne() = staysPut(1f)
