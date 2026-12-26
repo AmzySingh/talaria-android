@@ -236,12 +236,16 @@ def _typed_so_far(s):
 def type_text(s):
     _input_text(s)
     # The keys go round through the keyboard, a tap doesn't: on a busy machine a tap right after (Send) can overtake the last
-    # letters, and the app sends what the box held by then. Wait until the focused box shows it all (a hidden one: at most 10 s).
+    # letters, and the app sends what the box held by then. Wait until the focused box shows it all (a hidden one: until it has as many dots).
     # The end of a longer text can go missing altogether. The first screen reading waits until the keys had time to arrive, and an end that never arrives is typed again (said in the log).
     time.sleep(min(3.0, 0.05 * len(s)))
     end, start, again, capitals = time.time() + 10, time.time(), 0, 0
     while time.time() < end:
-        box = [n.get("text") or "" for n in nodes() if n.get("focused") == "true"]
+        focused = [n for n in nodes() if n.get("focused") == "true"]; box = [n.get("text") or "" for n in focused]
+        hidden = [b for n, b in zip(focused, box) if n.get("password") == "true" or b and not b.strip("•")]
+        if hidden:  # an agent's key shows only dots, so what it holds can't be read, only counted
+            if len(hidden[0]) == len(s): return
+            time.sleep(0.5); continue
         if s in box or not capitals and any(s in b for b in box):  # after a capital the box held these words alone, and an x left over must not pass
             if time.time() - start > 2: print(f"typing caught up after {time.time() - start:.0f} s", flush=True)
             return
@@ -260,6 +264,7 @@ def type_text(s):
                 end = time.time() + 10
                 continue
         time.sleep(1)  # each look is a screen reading, which itself loads a busy phone
+    if hidden: print(f"typing: a hidden box shows {len(hidden[0])} characters, not {len(s)}", flush=True); return
     print("typing: the box never showed it " + (f"(it holds {box!r})" if capitals else "(hidden?)"), flush=True)
 
 
@@ -273,8 +278,9 @@ def _input_without_capital(s):
 
 
 def clear_field():
-    shell("input keyevent KEYCODE_MOVE_END")
-    shell("input keyevent --longpress " + " ".join(["KEYCODE_DEL"] * 60))
+    """Up to 120 letters on either side of the cursor, wherever a tap put it. Not Ctrl+A: on Android 14 the end of the tap can undo what it
+    chose. Not long presses: each takes 0.4 s."""
+    shell("input keyevent " + " ".join(["KEYCODE_DEL"] * 120 + ["KEYCODE_FORWARD_DEL"] * 120))
 
 
 def add_first_agent(name="Local", url=FAKE_URL, key="emulator-test-key-0123456789"):
@@ -291,7 +297,7 @@ def _fill(rid, s):
     """Type s into a plain (not hidden) box and see it there; typed again, at most twice, when the keys went missing."""
     for attempt in range(3):
         tap(rid=rid); clear_field(); type_text(s)
-        if any(s in (n.get("text") or "") for n in nodes()):
+        if any(s == n.get("text") for n in nodes()):  # and nothing else in it
             return
         print(f"typing: {rid} still doesn't show {s!r}; again", flush=True)
         time.sleep(2)
@@ -310,7 +316,7 @@ def _keyboard_away(slow=6):
 
 def fill_agent(name, url, key="emulator-test-key-0123456789"):
     """The agent form's three boxes, in any order on the screen: 0.0.2 asks address, key, name; before that it was name, address, key.
-    The keyboard goes after each, as it may cover the next. The key box shows only dots, so what it holds can't be checked."""
+    The keyboard goes after each, as it may cover the next. The key box shows only dots: their number is all that can be checked."""
     wait(rid="fieldUrl", timeout=20)
     _fill("fieldName", name); _keyboard_away()  # Save needs a name
     _fill("fieldUrl", url); _keyboard_away()
@@ -327,6 +333,10 @@ def _add_first_agent_once(name, url, key):
 
 def _from_menu(item):
     tap(rid="listMenu"); tap(text=item); time.sleep(1)
+
+
+def open_agents():
+    _from_menu("Agents")
 
 
 def open_app_settings():

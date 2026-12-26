@@ -18,7 +18,9 @@ bash scripts/ci/gradle.sh :app:writeFakeClasspath :app:assembleStaging -x :app:l
 cp app/build/outputs/apk/staging/app-staging.apk "$out/new.apk"
 n=0
 tr ':' '\n' < app/build/fake-classpath.txt | while read -r p || [ -n "$p" ]; do n=$((n + 1))
-  if [ -d "$p" ]; then jar cf "$out/fake/$n.jar" -C "$p" .; elif [ -f "$p" ]; then cp "$p" "$out/fake/$n.jar"; fi; done
+  if [ -d "$p" ]; then jar cf "$out/fake/$n.jar" -C "$p" .
+  # Not the ones without a single class: Robolectric's pictures and fonts, two thirds of it all, are for the tests only.
+  elif [ -f "$p" ] && [ "$(jar tf "$p" | grep -c '\.class$')" -gt 0 ]; then cp "$p" "$out/fake/$n.jar"; fi; done
 
 tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 key() { "$tools/apksigner" verify --print-certs "$1" | grep 'SHA-256'; }
