@@ -411,6 +411,15 @@ class AnswerCardSendTest : UiTest() {
     }
     private fun steadyNow() { compose.waitForIdle() }
 
+    /** In the chat itself: the message box grows by a line at a time, as the keyboard would, until another button stands where the finger aimed. */
+    @Test fun aButtonTheBoxMovesTakesNoTapMeantForAnother() {
+        open(undoMs = 5000); type("one"); still(); val at = node("cardButton0").boundsInRoot.center; val list = node("conversation").boundsInRoot
+        var n = 0; while (!node("cardButton1").boundsInRoot.contains(at) && n++ < 8) type("\nmore"); assertTrue("another one is there", node("cardButton1").boundsInRoot.contains(at))
+        fun press() { compose.onNodeWithTag("conversation").performTouchInput { down(at - list.topLeft); advanceEventTime(40); up() }; compose.waitForIdle() }
+        press(); assertEquals("it was meant for the other one", null, model.cardWait); still(); press(); assertEquals("a moment later it is this one's", second, model.cardWait?.words)
+        compose.onNodeWithTag("cardUndo").performClick(); compose.waitForIdle(); nothingWent()
+    }
+
     // ---- while it comes in, and off ----
 
     /** From its first frame it is as large as it will be; its buttons only wait. */

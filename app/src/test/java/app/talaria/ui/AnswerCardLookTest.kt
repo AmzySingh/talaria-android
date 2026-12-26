@@ -3,14 +3,19 @@ package app.talaria.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import app.talaria.history.AnswerCard
@@ -75,6 +80,47 @@ class AnswerCardLookTest : UiTest() {
     @Test fun atRestItIsAsLargeAsLive() = sameHeight(1f)
     @Test fun alsoInLargeText() = sameHeight(1.5f)
     @Test fun andInTheLargest() = sameHeight(2f)
+
+    // ---- what the layout moves under a finger ----
+
+    private val above = androidx.compose.runtime.mutableStateOf(0); private val below = androidx.compose.runtime.mutableStateOf(0)
+    private val screen = androidx.compose.runtime.mutableStateOf(1200); private val atTop = androidx.compose.runtime.mutableStateOf(false)
+    private val names = androidx.compose.runtime.mutableStateOf(listOf("One", "Two", "Three", "Four")); private val said = mutableListOf<String>()
+    /** Four buttons, 56 dp from one to the next, at the end of a chat (or at its top) with something above and under them. */
+    private fun four(state: CardState) {
+        now.value = state; compose.setContent { TalariaTheme(Look()) { Box(Modifier.fillMaxWidth().height(1500.dp).testTag("all")) { Box(Modifier.fillMaxWidth().height(screen.value.dp), contentAlignment = if (atTop.value) Alignment.TopStart else Alignment.BottomStart) { Column {
+            Spacer(Modifier.height(above.value.dp)); CardView(AnswerCard(null, listOf("Used" to "94%"), names.value), now.value, { 3_400 }, { said += it }, { said += "undone" }); Spacer(Modifier.height(below.value.dp))
+        } } } } }
+        stands()
+    }
+    /** The phone's clock goes on, by as much as [ms] and no more. */
+    private fun stands(ms: Long = 700) { compose.waitForIdle(); org.robolectric.shadows.ShadowLooper.idleMainLooper(ms, java.util.concurrent.TimeUnit.MILLISECONDS); compose.waitForIdle() }
+    private fun finger(what: androidx.compose.ui.test.TouchInjectionScope.() -> Unit) { compose.onNode(hasTestTag("all")).performTouchInput(what); compose.waitForIdle() }
+    private fun under(at: androidx.compose.ui.geometry.Offset) = names.value.indices.single { rect(hasTestTag("cardButton$it")).contains(at) }
+    /** Every way it can be moved by one button's height: room under it, the keyboard, a row above it. */
+    private val moves = listOf<Pair<String, () -> Unit>>("room under it grows" to { below.value += 56 }, "the keyboard comes" to { screen.value -= 56 }, "a row comes above it" to { above.value += 56 })
+    private fun move(why: String, how: () -> Unit) { atTop.value = why.startsWith("a row"); stands(); val was = rect(hasTestTag("answerCard")).top; compose.runOnIdle(how); until { rect(hasTestTag("answerCard")).top != was } }
+
+    @Test fun aButtonTheLayoutMovesTakesNoTapMeantForAnother() {
+        four(CardState(live = true))
+        for ((why, how) in moves) {
+            atTop.value = why.startsWith("a row"); stands(); val at = rect(hasTestTag("cardButton1")).center
+            move(why, how); val other = under(at); assertTrue("$why: another one is there", other != 1)
+            finger { down(at); advanceEventTime(40); up() }; assertEquals("$why: it was meant for Two", emptyList<String>(), said)
+            stands(); finger { down(at); advanceEventTime(40); up() }; assertEquals("$why, a moment later", listOf(names.value[other]), said); said.clear(); stands()
+            val then = rect(hasTestTag("cardButton1")).center; finger { down(then) }; move(why, how); finger { advanceEventTime(40); up() }
+            assertEquals("$why, the finger down already", emptyList<String>(), said - "Two"); said.clear()
+        }
+    }
+    /** The same place and size, but other words: a tap in the first moment was for the ones before. */
+    @Test fun otherWordsInItsPlaceTakeNoTapEither() {
+        four(CardState(live = true)); val at = rect(hasTestTag("cardButton1")).center; compose.runOnIdle { names.value = listOf("Five", "Six", "Seven", "Eight") }; until { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Send: Six")).fetchSemanticsNodes().isNotEmpty() }
+        finger { down(at); advanceEventTime(40); up() }; assertEquals(emptyList<String>(), said); stands(); finger { down(at); advanceEventTime(40); up() }; assertEquals(listOf("Six"), said)
+    }
+    @Test fun butUndoWorksAtOnceWhateverMovedIt() {
+        four(CardState(waits = "Two"))
+        for ((why, how) in moves) { move(why, how); val at = rect(hasTestTag("cardUndo")).center; finger { down(at) }; assertTrue(why, "undone" in said); finger { up() }; said.clear() }
+    }
 
     /** A reply that is a card and nothing else: no empty strip above a line. */
     @Test fun aCardAloneHasNoLine() {

@@ -103,16 +103,21 @@ internal fun saidNext(turns: List<Turn>, live: List<RunUi>, said: (Turn) -> Stri
 /** How long a card has to stand still before a tap on it counts. */
 private const val STANDS_STILL_MS = 500L
 
-/** Whether a tap that sends was meant for what is there (Undo is never asked this): its finger has to come down after the card has stood still for a moment, as it is now. A screen reader's or a keyboard's always is. */
+/**
+ * Whether a tap that sends was meant for what is there (Undo is never asked this): its finger has to come down after the card has stood still for a
+ * moment, as it is now. A screen reader's or a keyboard's always is. Not [Standing], which counts a new card as standing: that one is still on its way
+ * in then ([Coming]), but this one is simply there, as a chat opens or a reply is read, and would take the tap of a finger that aimed at something else.
+ */
 private class Meant {
     private var since = 0L
     private var at: Any? = null
-    private var shown: CardState? = null
+    private var shown: Any? = null
     private var early = false
     private fun moved() { since = android.os.SystemClock.uptimeMillis() }
     /** Where it is, and how large. */
     fun stands(place: Any) { if (place != at) { at = place; moved() } }
-    fun shows(state: CardState) { if (state != shown) { shown = state; moved() } }
+    /** What it says and can do. */
+    fun shows(what: Any) { if (what != shown) { shown = what; moved() } }
     fun down() { if (android.os.SystemClock.uptimeMillis() - since < STANDS_STILL_MS) early = true }
     fun up() { early = false }
     fun tap(what: () -> Unit) { if (!early) what() }
@@ -133,7 +138,7 @@ private fun Modifier.meant(m: Meant) = onGloballyPositioned { m.stands(it.positi
 internal fun CardView(card: AnswerCard, state: CardState, left: () -> Long, onSend: (String) -> Unit, onUndo: () -> Unit) {
     val large = LocalDensity.current.fontScale >= 1.5f
     val meant = remember { Meant() }
-    SideEffect { meant.shows(state) }
+    SideEffect { meant.shows(card to state) }
     Column(Modifier.fillMaxWidth().testTag("answerCard").meant(meant)) {
         if (card.title != null) Text(marked(card.title), color = T.heading, fontFamily = Inter, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 5.dp).semantics { heading() })
         for ((name, value) in card.facts) {
