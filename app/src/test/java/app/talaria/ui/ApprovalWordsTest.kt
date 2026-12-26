@@ -1,6 +1,14 @@
 package app.talaria.ui
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -9,6 +17,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import app.talaria.api.Explanation
 import app.talaria.api.Prompt
 import app.talaria.fake.FakeHermes
@@ -55,6 +64,21 @@ class ApprovalWordsTest {
         idle()
     }
     private fun later(ms: Long) { time.set(1_000 + ms); compose.mainClock.advanceTimeBy(1_100); compose.waitForIdle() }
+
+    /** What counts down wraps now in more lines, now in fewer (large letters, a small phone): it doesn't move the buttons up again each time. */
+    @Test fun whatCountsDownKeepsItsRoom() {
+        var wide by mutableStateOf(0); var large by mutableStateOf(1f); val next = app.talaria.api.ApprovalDeadline(1_000 + 660_000, estimated = true); val wrong = mutableListOf<String>()
+        compose.setContent { val d = LocalDensity.current; CompositionLocalProvider(LocalDensity provides Density(d.density, large)) { TalariaTheme { androidx.compose.foundation.layout.Column(Modifier.width(wide.dp).verticalScroll(rememberScrollState())) {
+            if (wide > 0) key(wide, large) { ApprovalCard(prompt(limitS = null), "Homelab", 1, 2, estimatedMinutes = 11, next = next, onDesk = { }, elapsedMs = time::get) { _, _ -> error("nothing was tapped") } }
+        } } } }
+        for (l in listOf(1f, 1.5f, 2f)) for (w in 270..390 step 15) {
+            time.set(1_000); large = l; wide = w; idle()
+            val at = (listOf(660, 600, 540, 480, 120, 90) + listOf(59, 58, 50, 21, 20, 19, 11, 10, 9, 2, 1)).map { left -> later((660 - left) * 1_000L); left to one("choice-deny").positionInRoot.y }
+            // Once lower, as the widest number comes, and never up again.
+            for (part in at.partition { it.first >= 60 }.toList()) part.zipWithNext().filter { (a, b) -> a.second != b.second }.let { m -> if (m.size > 1 || m.any { (a, b) -> b.second < a.second }) wrong += "$w dp at $l: " + m.map { (a, b) -> "${b.first} s left: ${b.second - a.second}" } }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
 
     /** DEC-6, DEC-7: one title, and the reason by its name. */
     @Test fun itSaysWhoAsksAndWhyItWasHeld() {

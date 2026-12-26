@@ -88,19 +88,19 @@ internal fun HistoryTurn(
             }
         }
         if (turn.machine) HelperReport(turn, agentName, { model.stepOpen[it] == true }, { k, o -> model.stepOpen[k] = o }, onCopied)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val log = remember(turn.log, meta?.liveLog, details) { logOf(turn, meta, details) }
-            // READ-2: the plan is in the line above the answer and first among the steps. Without steps to look up it is a card of its own.
-            val asked = stepsOf(turn, meta, log, last)
+        val log = remember(turn.log, meta?.liveLog, details) { logOf(turn, meta, details) }
+        // READ-2: the plan is in the line above the answer and first among the steps. Without steps to look up it is a card of its own.
+        val asked = stepsOf(turn, meta, log, last)
+        val underReply = turn.answer.isNotBlank() && stepsIn(log) > 0 // what failed is said there
+        StepsAndReply(over = true, steps = {
             if (asked.plan == null) turn.plan?.let { PlanCard(it, stopped = endedBadly) }
-            val underReply = turn.answer.isNotBlank() && stepsIn(log) > 0 // what failed is said there
             if (log.isNotEmpty()) {
                 WorkLog(
                     items = log, running = false,
                     title = doneLine(turn, meta, log, if (underReply) 0 else failedIn(log)) + planWords(asked.plan),
                     liveLine = null, elapsed = null,
                     open = model.logOpen[turn.key] == true, onToggle = { onLog(); model.logOpen[turn.key] = model.logOpen[turn.key] != true },
-                    isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { model.stepOpen[it] = model.stepOpen[it] != true },
+                    isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { if (model.stepOpen[it] == true) onLog() /* closed: its room goes with it */; model.stepOpen[it] = model.stepOpen[it] != true },
                     onShowAll = onShowAll,
                     failedOnly = model.failedOnly[turn.key] == true, onFailedOnly = { onLog(); model.failedOnly[turn.key] = it },
                     endedBadly = endedBadly,
@@ -108,6 +108,7 @@ internal fun HistoryTurn(
                     foldRepeats = turn.log.isNotEmpty(), // 1.11.0 (#117): the saved history's own steps, never the live log kept in its place
                 )
             }
+        }) {
             // A finished reply: its trailing sources become a button. Copy and Share keep the full original text.
             // An answer card is taken off first: it isn't part of the words, and Copy and Share have it as words.
             val cards = LocalAnswerCards.current
@@ -284,6 +285,8 @@ internal fun LiveTurn(
     onDetails: (app.talaria.chat.ReplyDetails) -> Unit = {}, onSecondOpinion: (() -> Unit)? = null,
     onReusable: ((String, Boolean) -> Unit)? = null, askOther: String = askWords(emptyList()),
     onSteps: (StepsAsk, Boolean) -> Unit = { _, _ -> },
+    /** The owner opens or closes steps of it, once it is over. */
+    onLog: () -> Unit = {},
     card: CardState = NoCard,
 ) {
     val cards = LocalAnswerCards.current
@@ -307,9 +310,9 @@ internal fun LiveTurn(
             if (p.log.isNotEmpty()) model.logKey(s.localId, p.key).let { k ->
                 WorkLog(items = p.log, running = false, title = doneTitle(null, stepsIn(p.log), failedIn(p.log), false), liveLine = null, elapsed = null,
                     onSteps = if (running) null else ({ f -> onSteps(StepsAsk(doneTitle(null, stepsIn(p.log), 0, false), p.log), f) }),
-                    open = model.logOpen[k] ?: model.logOpen[s.localId] == true, onToggle = { model.logOpen[k] = (model.logOpen[k] ?: model.logOpen[s.localId]) != true },
-                    isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { model.stepOpen[it] = model.stepOpen[it] != true },
-                    failedOnly = model.failedOnly[k] == true, onFailedOnly = { model.failedOnly[k] = it })
+                    open = model.logOpen[k] ?: model.logOpen[s.localId] == true, onToggle = { if (!running) onLog(); model.logOpen[k] = (model.logOpen[k] ?: model.logOpen[s.localId]) != true },
+                    isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { if (!running) onLog(); model.stepOpen[it] = model.stepOpen[it] != true },
+                    failedOnly = model.failedOnly[k] == true, onFailedOnly = { if (!running) onLog(); model.failedOnly[k] = it })
             }
             if (p.said.isNotBlank()) {
                 val carded = remember(p.said, cards) { if (cards) AnswerCards.read(p.said) else CardedReply(p.said, null) }
@@ -331,16 +334,17 @@ internal fun LiveTurn(
             loading = null
             if (thinking && switchable && !unseen) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { model.watchLoad(s.requestedProvider) { loading = it } }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val stand = LocalStand.current
+        val waiting = running && app.talaria.run.waitsForOwner(s) // no clock: the card has the one that matters
+        val log = if (s.lost) parts.log.map { if (it is app.talaria.run.LogItem.Tool && (it.status == app.talaria.run.StepStatus.Running || it.status == app.talaria.run.StepStatus.Waiting)) it.copy(status = app.talaria.run.StepStatus.Fail) else it } else parts.log
+        // READ-2: from the moment it ends, as it stays in the history: nothing moves when it goes there.
+        val endedBadly = s.outcome != RunPhase.Done || s.error != null || s.cutShort
+        val underReply = !running && !s.lost && s.finalText.isNotBlank() && steps.isNotEmpty()
+        fun ended(failed: Int) = if (s.cutShort) restartTitle(s.finishedSteps) else doneTitle(elapsed, steps.size, failed, s.outcome == RunPhase.Cancelled)
+        val stepsAsk: (Boolean) -> Unit = { f -> onSteps(StepsAsk(ended(0), log, endedBadly = endedBadly), f) }
+        StepsAndReply(over = !running, steps = {
             // #56: while it's only thinking, a word of ours in place of "Working"; a real step, a question or a lost connection shows as before.
             val lead = leadWord(s, elapsed, app.talaria.ui.common.reduceMotion())
-            val waiting = running && app.talaria.run.waitsForOwner(s) // no clock: the card has the one that matters
-            val log = if (s.lost) parts.log.map { if (it is app.talaria.run.LogItem.Tool && (it.status == app.talaria.run.StepStatus.Running || it.status == app.talaria.run.StepStatus.Waiting)) it.copy(status = app.talaria.run.StepStatus.Fail) else it } else parts.log
-            // READ-2: from the moment it ends, as it stays in the history: nothing moves when it goes there.
-            val endedBadly = s.outcome != RunPhase.Done || s.error != null || s.cutShort
-            val underReply = !running && !s.lost && s.finalText.isNotBlank() && steps.isNotEmpty()
-            fun ended(failed: Int) = if (s.cutShort) restartTitle(s.finishedSteps) else doneTitle(elapsed, steps.size, failed, s.outcome == RunPhase.Cancelled)
-            val stepsAsk: (Boolean) -> Unit = { f -> onSteps(StepsAsk(ended(0), log, endedBadly = endedBadly), f) }
             val title = if (s.cutShort) restartTitle(s.finishedSteps) else if (waiting) "Waiting for you · ${steps.size} ${if (steps.size == 1) "step" else "steps"}"
             else if (running) "${if (s.stopping) "Stopping" else lead ?: "Working"} · ${steps.size} ${if (steps.size == 1) "step" else "steps"} · ${clock(elapsed)}"
             else ended(if (underReply) 0 else failedIn(log))
@@ -349,18 +353,20 @@ internal fun LiveTurn(
                 running = running, title = title,
                 liveLine = liveLineText(s, loading.takeIf { thinking }), elapsed = stepClock(s, now),
                 liveLineEnd = s.currentStep?.takeIf { liveLineText(s) == "${it.verb} ${it.label}" }?.let(::nameLength) ?: 0,
-                open = logOpen == true, onToggle = { model.logOpen[logKey] = logOpen != true },
-                isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { model.stepOpen[it] = model.stepOpen[it] != true },
+                open = logOpen == true, onToggle = { if (!running) { stand?.gone = true; onLog() }; model.logOpen[logKey] = logOpen != true },
+                isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { if (!running) { if (model.stepOpen[it] == true) stand?.gone = true; onLog() }; model.stepOpen[it] = model.stepOpen[it] != true },
                 lead = lead,
-                failedOnly = model.failedOnly[logKey] == true, onFailedOnly = { model.failedOnly[logKey] = it },
+                failedOnly = model.failedOnly[logKey] == true, onFailedOnly = { if (!running) { stand?.gone = true; onLog() }; model.failedOnly[logKey] = it },
                 quiet = if (running) lastUpdateText(s, now) else null, waiting = waiting,
                 endedBadly = endedBadly, onSteps = stepsAsk.takeIf { !running },
             )
             if (running) DoneSoFar(doneSoFar(s.copy(log = parts.log, commentary = parts.commentary), logOpen == true))
             if (running) Silence(model, s, limit, onStop)
+        }, noteIsReply = s.finalText.isBlank(), note = {
             // What was said before the current step stays readable, dimmed, until the task is over or there is nothing newer.
             // Another note in its place is another text: its blocks start unwrapped (keyed on it).
             if (parts.commentary.isNotBlank() && (running || s.finalText.isBlank())) Box(Modifier.alpha(if (s.finalText.isBlank()) 1f else T.palette.fade).testTag("commentary")) { androidx.compose.runtime.key(parts.commentary) { Reply(AnswerCards.plain(parts.commentary, cards, arriving = running), 0, onCopied, complete = false) } }
+        }) {
             val text = s.finalText
             // While it comes in, a block that isn't whole yet isn't shown; the card is there once it is.
             val carded = remember(text, cards, running) { if (cards) AnswerCards.read(text, arriving = running) else CardedReply(text, null) }
@@ -391,8 +397,8 @@ internal fun LiveTurn(
             }
             // At the end of the task, where the newest of it is.
             if (s.localId in model.lookedSteps) NewSince(model, s.localId, model.newSince(s.localId, listOf(t)), settled = s.conn != Conn.Reconnecting)
+            if (parts.unread.isNotEmpty()) Box(Modifier.padding(top = 8.dp)) { AddedBubbles(parts.unread, onCopied) } // where it was sent: at the end of what there is. Where the agent reads it is only known then
         }
-        AddedBubbles(parts.unread, onCopied) // where it was sent: at the end of what there is. Where the agent reads it is only known then
     }
 }
 
