@@ -237,6 +237,11 @@ def _typed_so_far(s):
     return 0
 
 
+def _letters_off(a, b):
+    ops = difflib.SequenceMatcher(None, a.lower(), b.lower(), autojunk=False).get_opcodes()
+    return sum(max(i2 - i1, j2 - j1) for op, i1, i2, j1, j2 in ops if op != "equal")
+
+
 def type_text(s):
     _input_text(s)
     # The keys go round through the keyboard, a tap doesn't: on a busy machine a tap right after (Send) can overtake the last
@@ -268,7 +273,7 @@ def type_text(s):
                 end = time.time() + 10
                 continue
         # Now and then the keyboard makes another letter of one ("Koo late" for "too late"), or drops one ("ebra sizes").
-        if time.time() - start > 4 and again < 2 and any(difflib.SequenceMatcher(None, b.lower(), s.lower()).ratio() > 0.75 for b in box):
+        if time.time() - start > 4 and again < 2 and any(b and len(b) <= len(s) and 0 < _letters_off(b, s) <= 2 for b in box):
             again += 1
             print(f"typing: the box holds {box!r}, not {s!r}; typing it again", flush=True)
             clear_field(); time.sleep(1); _input_text(s); time.sleep(min(3.0, 0.05 * len(s)))
