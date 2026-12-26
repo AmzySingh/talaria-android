@@ -71,10 +71,12 @@ class PaletteTest {
         assertTrue("$said: reddish", p.errorTap.red > p.errorTap.green && p.errorTap.red > p.errorTap.blue)
         assertTrue("$said: quieter than Deny ${contrast(p.fail, p.raised)}", contrast(p.errorTap, p.raised) < 0.6f * contrast(p.fail, p.raised))
     }
+    /** A look whose colours never get there still opens, with the strongest edge they give. (The looks there are all do: above.) */
+    @Test fun coloursThatNeverStandOutGiveTheStrongest() = assertEquals(Color(0xFF202020), clearEdge(Color(0xFF101010), Color(0xFF202020), Color(0xFF101010), SEEN))
     /** 0.0.4: an approval's own edge still stands out most, also from its buttons'. Only Lilac's had to be a little stronger for that. */
     @Test fun anApprovalStandsOutFromItsButtons() = Palettes.all.forEach { p ->
         assertTrue("${p.name} ${contrast(p.askBorder, p.raised)} ${contrast(p.lineTap, p.raised)}", contrast(p.askBorder, p.raised) >= 1.1f * contrast(p.lineTap, p.raised))
-        if (p != Palettes.Lilac) assertEquals(p.name, Color(p.raised.red + (p.gold.red - p.raised.red) * 0.55f, p.raised.green + (p.gold.green - p.raised.green) * 0.55f, p.raised.blue + (p.gold.blue - p.raised.blue) * 0.55f), p.askBorder)
+        if (p == Palettes.Lilac) assertEquals("FF8663B1", "%08X".format(p.askBorder.toArgb())) else assertEquals(p.name, Color(p.raised.red + (p.gold.red - p.raised.red) * 0.55f, p.raised.green + (p.gold.green - p.raised.green) * 0.55f, p.raised.blue + (p.gold.blue - p.raised.blue) * 0.55f), p.askBorder)
     }
     /** 0.0.4: a chosen filter has no edge and its words are no longer the look's colour: its ground still tells it from the page, in Graphite too. */
     @Test fun aChosenFilterStandsOutFromThePage() = Palettes.all.forEach { p -> val c = contrast(p.goldTint.compositeOver(p.bg), p.bg); assertTrue("${p.name} $c", c >= 1.1f) }

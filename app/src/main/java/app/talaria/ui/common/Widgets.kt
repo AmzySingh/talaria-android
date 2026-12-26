@@ -166,7 +166,6 @@ private fun Marked(text: String, color: Color, side: Dp, modifier: Modifier, fon
         }.padding(start = if (side > 0.dp) side + 8.dp else 0.dp))
 }
 
-/** Selectable chip (filters, effort, steer/queue toggle): says whether it is the one chosen. A choice's row is a selectableGroup. [role]: a tab where it switches pages. */
 /** The words of a choice, bolder when it is the chosen one. There is always room for the bold ones: what is beside them never moves under a finger. */
 @Composable
 fun ChoiceText(
@@ -177,11 +176,13 @@ fun ChoiceText(
     Text(text, color = color, fontFamily = Inter, fontSize = fontSize, fontWeight = if (on) FontWeight.SemiBold else weight, maxLines = maxLines, overflow = overflow, softWrap = softWrap,
         modifier = modifier.layout { words, c ->
             val room = measurer.measure(text, bold, overflow, softWrap, maxLines, constraints = c.copy(minWidth = 0, minHeight = 0)).size
-            val p = words.measure(c.copy(minWidth = c.constrainWidth(room.width), minHeight = c.constrainHeight(room.height)))
-            layout(p.width, p.height) { p.place(0, 0) }
+            val p = words.measure(c.copy(minWidth = c.constrainWidth(room.width), minHeight = 0))
+            // Where only the bold ones need another line, the others stand in the middle of its room.
+            val h = c.constrainHeight(maxOf(room.height, p.height)); layout(p.width, h) { p.place(0, (h - p.height) / 2) }
         })
 }
 
+/** Selectable chip (filters, effort, steer/queue toggle): says whether it is the one chosen. A choice's row is a selectableGroup. [role]: a tab where it switches pages. */
 @Composable
 fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, height: Dp = 44.dp, fontSize: Float = 13f, maxLines: Int = Int.MAX_VALUE, role: Role = Role.RadioButton, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null) {
     Row(

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -107,6 +108,25 @@ class GoldWordsTest : ColoursScreens(mainThreadComposeRule()) {
         val before = places(); assertTrue("${before.size}", before.size >= 3)
         compose.onNodeWithTag("filter-AtomGPU").performClick(); idle()
         assertEquals(FontWeight.SemiBold, layout(words("AtomGPU")).layoutInput.style.fontWeight); assertEquals(before, places())
+    }
+    /** Large text on a narrow phone: words that fit on one line, but not when they are bolder, have the bolder ones' room from the start. */
+    @Test @Config(qualifiers = "w320dp-h800dp-night-xhdpi") fun aChipKeepsItsSizeAlsoWhereOnlyTheBolderWordsWrap() {
+        var wide by mutableFloatStateOf(240f)
+        compose.setContent { val d = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(d.density, 2f)) { TalariaTheme { Column(Modifier.width(wide.dp)) {
+                SelectChip("Every weekday morning", false, {}, Modifier.testTag("unchosen")); SelectChip("Every weekday morning", true, {}, Modifier.testTag("chosen"))
+            } } }
+        }
+        var only = 0; val moved = mutableListOf<String>()
+        while (wide <= 320f) { compose.runOnUiThread { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }; idle()
+            val (a, b) = listOf("unchosen", "chosen").map { tagged(it).boundsInRoot.size }; if (a != b) moved += "$wide: $a, $b"
+            val (one, two) = compose.onAllNodes(hasText("Every weekday morning"), useUnmergedTree = true).fetchSemanticsNodes().filter { SemanticsActions.GetTextLayoutResult in it.config }.map { layout(it).lineCount }; if (one < two) { only++
+                val s = Seen(tagged("unchosen")); val rows = (0 until s.h).filter { y -> (0 until s.w).any { x -> s.px[y * s.w + x] == T.text2.toArgb() } }
+                assertTrue("$wide: in the middle, ${rows.first()} above and ${s.h - 1 - rows.last()} below", kotlin.math.abs(rows.first() - (s.h - 1 - rows.last())) <= 16)
+            }
+            wide += 0.5f
+        }
+        assertTrue("some widths where only the bolder words wrap", only > 0); assertEquals(emptyList<String>(), moved)
     }
     private fun near(a: Color, b: Color) = listOf(a.red - b.red, a.green - b.green, a.blue - b.blue).all { kotlin.math.abs(it) <= 1.5f / 255 }
 

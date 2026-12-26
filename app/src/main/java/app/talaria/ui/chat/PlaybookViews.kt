@@ -132,7 +132,7 @@ internal fun MakeReusableView(question: String, agentName: String, attached: Boo
                     if (t.word.first > t.whole.first) Text(question.substring(t.whole.first, t.word.first), color = T.text2, fontFamily = Inter, fontSize = 15.sp)
                     Text(question.substring(t.word), color = T.text, fontFamily = Inter, fontSize = 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        modifier = Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp).clip(T.small).background(if (on) T.goldTint else T.surface).border(1.dp, if (on) T.gold else T.lineSoft, T.small)
+                        modifier = Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp).clip(T.small).background(if (on) T.goldTint else T.surface).border(1.dp, if (on) T.gold else T.lineTap, T.small)
                             .toggleable(on, role = Role.Checkbox) { toggle(i, it) }
                             .padding(horizontal = 8.dp, vertical = 11.dp).testTag("word-$i"))
                     if (t.word.last < t.whole.last) Text(question.substring(t.word.last + 1, t.whole.last + 1), color = T.text2, fontFamily = Inter, fontSize = 15.sp)
