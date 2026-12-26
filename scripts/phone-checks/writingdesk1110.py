@@ -77,12 +77,12 @@ def swipe(rid, dy):
 
 def pull_down_from_full():
     """At full the grip lies partly under Android's status bar, and a pull that starts there is Android's own (it opens the shade). So the
-    desk is pulled from the grip's middle, then a little lower each time, but never from below its first line, the title's."""
-    x, middle = center(wait(rid="deskGrip")); end = box("deskTitle")[3]
+    desk is pulled from the grip's middle, then a little lower each time, but never from below the grip: some of it must work."""
+    x, middle = center(wait(rid="deskGrip")); end = box("deskGrip")[3]
     for y in range(middle, end + 1, 15):
         shell(f"input swipe {x} {y} {x} {y + int(H * 0.08)} 400"); time.sleep(1.5)
         shell("cmd statusbar collapse"); time.sleep(1)
-        if not full(): print(f"pulled from y {y}; the grip is at {(x, middle)}, the title ends at y {end}", flush=True); return
+        if not full(): print(f"pulled from y {y}; the grip is at {(x, middle)}, it ends at y {end}", flush=True); return
         print(f"NOTE: at full a pull down from y {y} did nothing", flush=True)
 
 
