@@ -10,7 +10,7 @@ import re
 import sys
 import time
 
-from drive import app_crashes, adb, center, find, has, screenshot, shell, tap, type_text, wait, add_first_agent
+from drive import _takes_touch, app_crashes, adb, center, find, has, screenshot, shell, tap, type_text, wait, add_first_agent
 
 FIFO, LOG, OLD, NEW = sys.argv[1:5]
 PKG = "app.talaria.staging"
@@ -76,15 +76,13 @@ def swipe(rid, dy):
 
 
 def pull_down_from_full():
-    """On Android 14, at full the grip sits just under the status bar (it ends at
-    y 128; the grip is 128-181), and a pull starting at y 140-154 changes nothing, on the grip or beside it; from y 175 down it
-    works. Said as a NOTE, then the desk is pulled from just under the grip."""
-    g = wait(rid="deskGrip"); x, y = center(g); y2 = int(re.findall(r"\d+", g.get("bounds"))[3])
-    shell(f"input swipe {x} {y} {x} {y + int(H * 0.08)} 400"); time.sleep(1.5)
-    if not full():
-        return
-    print(f"NOTE grip_top_band: at full, a pull down from the grip (y {y}) did nothing; pulled from y {y2 + 20}", flush=True)
-    shell(f"input swipe {x} {y2 + 20} {x} {y2 + 20 + int(H * 0.08)} 400"); time.sleep(1.5)
+    """At full the upper part of the grip, or all of it, lies under Android's status bar, which takes the touches there (a pull then opens
+    the shade). So the desk is pulled from the first place, from the grip's middle down, where Android gives the app the touch."""
+    x, middle = center(wait(rid="deskGrip"))
+    y = next((y for y in range(middle, middle + 240, 6) if PKG in (_takes_touch(x, y) or "")), None)
+    if y is None: raise TimeoutError(f"no touch reaches the app under the grip (y {middle})")
+    if y > middle: print(f"NOTE: the status bar takes the grip's touches down to y {y}; its middle is {middle}, its place {box('deskGrip')}", flush=True)
+    shell(f"input swipe {x} {y + 6} {x} {y + 6 + int(H * 0.08)} 400"); time.sleep(1.5)
 
 
 def text_in_box():

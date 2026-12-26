@@ -263,6 +263,13 @@ def type_text(s):
                 _input_text(s[k:]); time.sleep(min(3.0, 0.05 * (len(s) - k)))
                 end = time.time() + 10
                 continue
+        # Now and then the keyboard makes another letter of one ("Koo late" for "too late").
+        if time.time() - start > 4 and again < 2 and any(len(b) == len(s) and 0 < sum(x != y for x, y in zip(b.lower(), s.lower())) <= 2 for b in box):
+            again += 1
+            print(f"typing: the box holds {box!r}, not {s!r}; typing it again", flush=True)
+            clear_field(); time.sleep(1); _input_text(s); time.sleep(min(3.0, 0.05 * len(s)))
+            end = time.time() + 10
+            continue
         time.sleep(1)  # each look is a screen reading, which itself loads a busy phone
     if hidden: print(f"typing: a hidden box shows {len(hidden[0])} characters, not {len(s)}", flush=True); return
     print("typing: the box never showed it " + (f"(it holds {box!r})" if capitals else "(hidden?)"), flush=True)
