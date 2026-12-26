@@ -6,13 +6,12 @@ package app.talaria.history
  * instructions first (skills' texts, then [HINT]…, then the time), and nothing takes them out or hides them.
  */
 object JobWords {
-    private const val BEGINS = "[IMPORTANT: "
+    internal const val BEGINS = "[IMPORTANT: "
     private const val HINT = "[IMPORTANT: You are running as a scheduled cron job."
     /** The end of the instructions (one line), then the time of the run, exactly as Hermes writes them. */
     private val end = Regex("[^\\n]*]\\n\\n\\[CURRENT RUN TIME: [^\\]\\n]*](\\n\\n|$)")
 
-    /** [text] begins as they do, whatever follows. */
-    fun begins(text: String): Boolean = text.startsWith(BEGINS)
+    private fun begins(text: String): Boolean = text.startsWith(BEGINS)
 
     /** A listing's first words (60 characters) are the beginning of those instructions. */
     fun instructed(preview: String): Boolean = begins(preview) && "$HINT DELIV" in preview

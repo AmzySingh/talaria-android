@@ -149,9 +149,10 @@ object AnswerCards {
     // ---- none of it may pass for the approval card ----
 
     /** What only the approval card and its notice say, wherever it stands and however it is split up. Enough letters to be in no other words. */
-    private val approvalCard = listOf("wants to run", "asked because", "exact command", "your approval", "approval expired", "stop asking", "give permission", "in this chat only", "always everywhere").map { letters(looksLike(it)) }
+    private val approvalCard = listOf("wants to run", "wants to execute", "asked because", "exact command", "your approval", "approval expired", "stop asking", "give permission", "in this chat only", "always everywhere").map { letters(looksLike(it)) }
     /** Of a title and a fact's name, as whole words in it. */
-    private val asks = listOf("allow this", "allow it", "allow once", "allow always", "always allow", "allow or", "deny this", "deny it", "approve this", "approve it", "approve or").map { " ${looksLike(it)} " }
+    private val asks = listOf("allow this", "allow it", "allow once", "allow always", "always allow", "allow or", "deny this", "deny it", "approve this", "approve it", "approve or",
+        "needs approval", "requires approval", "needs permission").map { " ${looksLike(it)} " }
     /** All that a title, a name or a value says: a label of that card. */
     private val labels = listOf("allow", "allow once", "allow always", "always allow", "allow all", "allow it", "allow this", "deny", "deny it", "deny this", "approve", "approve it", "reject", "authorise", "authorize",
         "allow deny", "allow or deny", "allow once deny", "approve deny", "approve or deny", "approve reject", "approve or reject").mapTo(HashSet()) { letters(looksLike(it)) }
@@ -161,14 +162,30 @@ object AnswerCards {
     private fun glance(s: String) = looksLike(s).replace(roundSign, "o")
     private fun isLabel(s: String) = listOf(s, s.replace('|', ' ')).any { letters(glance(it)) in labels } // "A||ow", "Allow | Deny"
 
+    /** "Allow docker to run?" in any words: as a title's or a name's first word one of these asks for it, and so does a question with one of [approvals] in it. */
+    private val asksFirst = listOf("allow", "approve", "deny", "authorise", "authorize", "permit").mapTo(HashSet(), ::looksLike)
+    private fun asksInOtherWords(look: String, words: List<String>) = words.firstOrNull { it.length > 1 } in asksFirst ||
+        look.takeLastWhile { !it.isLetterOrDigit() }.contains('?') && words.any { it in approvals }
+
+    private val between = Regex("[^\\p{L}\\p{Nd}\\s]+|\\b(?:or|and)\\b")
+    /** "Allow once, always allow, deny": that card's answers in a row, and nothing else. */
+    private fun allLabels(s: String): Boolean = s.replace('|', ',').let { listOf(glance(it), looksLike(it)) }.any { look -> look.split(between).map(::letters).filter { it.length > 1 }
+        .let { l -> l.size > 1 && l.any { it in labels } && l.all { it in labels || it in answers || it in headings } } }
+
+    /** The names under which "Allow" is an answer; under any other ("Port 22", "Policy") it is what a rule does. */
+    private val choices = listOf("choice", "choose", "choosing", "option", "select", "pick", "answer", "reply", "replies", "response", "respond", "decision", "decide", "question", "command", "permission", "approv", "authoris", "authoriz").map(::looksLike)
+    private fun answersIt(name: String, value: String): Boolean = isLabel(value) &&
+        (value.trim().lowercase() !in setOf("allow", "deny") || words(glance(name)).any { w -> choices.any { w.startsWith(it) } })
+    private fun words(look: String) = look.split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }
+
     /** An ordinary fact may speak of such things ("Firewall: allows port 22"): only that card's own phrases, or a label standing alone, are its. */
     private fun asksForApproval(title: String?, facts: List<Pair<String, String>>, buttons: List<String>): Boolean {
         val all = letters(glance((listOfNotNull(title) + facts.flatMap { it.toList() } + buttons).joinToString(" ")))
         if (approvalCard.any { it in all }) return true
         return (listOfNotNull(title) + facts.map { it.first }).any { s ->
-            val look = glance(s); val alone = letters(look)
-            isLabel(s) || alone in headings || alone in answers || " ${look.split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }.joinToString(" ")} ".let { w -> asks.any { it in w } }
-        } || facts.any { isLabel(it.second) }
+            val look = glance(s); val alone = letters(look); val said = words(look)
+            isLabel(s) || allLabels(s) || alone in headings || alone in answers || asksInOtherWords(look, said) || " ${said.joinToString(" ")} ".let { w -> asks.any { it in w } }
+        } || facts.any { (name, value) -> answersIt(name, value) || allLabels(value) }
     }
 
     private fun letters(s: String) = s.filter(Char::isLetter)
