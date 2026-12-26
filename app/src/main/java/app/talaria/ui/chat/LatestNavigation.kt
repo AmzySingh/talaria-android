@@ -84,7 +84,7 @@ internal fun BoxScope.LatestNavigation(
                 Text("Outline", color = T.text, fontFamily = Inter, fontSize = 13.sp)
             }
         }
-        val pill = Modifier.clip(shape).background(T.surface3).border(1.dp, T.lineStrong, shape)
+        val pill = Modifier.clip(shape).background(T.surface3).border(1.dp, T.lineTap, shape)
         when {
             onOutline == null -> jumpTo(pill)
             stacked -> Column(pill.width(IntrinsicSize.Max)) {

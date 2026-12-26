@@ -66,6 +66,9 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onColours: () -> Unit = 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             SectionLabel("Colours", Modifier.padding(horizontal = 4.dp))
             ColoursRow(graph.look.collectAsState().value, onColours)
+            SectionLabel("Replies", Modifier.padding(horizontal = 4.dp))
+            SwitchRow("Answer cards", "Agents may end a reply with a small card of facts and buttons. A tap on a button sends its words as your message. Still new: some models may not get it right.",
+                settings.answerCards, "answerCardsSwitch") { on -> scope.launch { saved { it.copy(answerCards = on) } } }
             SectionLabel("Privacy", Modifier.padding(horizontal = 4.dp))
             SwitchRow("Lock the app", "Ask for your fingerprint or screen lock when Talaria opens.", settings.appLock, "appLockSwitch") { on ->
                 val save = { scope.launch { graph.lock.unlockedOnce = true; saved { it.copy(appLock = on) } }; Unit }

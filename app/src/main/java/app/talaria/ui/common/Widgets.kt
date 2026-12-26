@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -41,10 +42,22 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
@@ -58,6 +71,9 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
@@ -101,13 +117,13 @@ fun GoldButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 @Composable
 fun PillButton(
     text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
-    filled: Boolean = false, color: Color = T.text, border: Color = T.lineStrong,
+    filled: Boolean = false, color: Color = T.text, border: Color = T.lineTap,
     fill: Color = T.text, height: Dp = 44.dp, shape: Shape = T.chip, enabled: Boolean = true,
     weight: FontWeight = FontWeight.Medium, fontSize: Float = 14f,
 ) {
     Box(
         modifier.heightIn(min = height).clip(shape)
-            .then(if (filled) Modifier.background(if (enabled) fill else fill.copy(alpha = 0.35f)) else Modifier.border(1.dp, border, shape))
+            .then(if (filled) Modifier.background(if (enabled) fill else fill.copy(alpha = 0.35f)) else Modifier.border(1.dp, border.off(enabled), shape))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
@@ -117,20 +133,69 @@ fun PillButton(
     }
 }
 
+/** The edge of what can't be tapped now: as faded as its words. In a light look it is faint already, and the words only turn grey. */
+internal fun Color.off(enabled: Boolean) = if (enabled || T.palette.light) this else copy(alpha = 0.5f)
+
+/**
+ * A warning or a note: an amber sign and quiet words. Gold words can be tapped, or an agent is waiting for the owner; nothing else is gold (0.0.4).
+ * Not [warns]: the same place with nothing wrong (how much is used), so that a screen reader hears it change.
+ */
+@Composable
+fun Warning(text: String, modifier: Modifier = Modifier, fontSize: TextUnit = 13.sp, lineHeight: TextUnit = TextUnit.Unspecified, fontWeight: FontWeight? = null, maxLines: Int = Int.MAX_VALUE, warns: Boolean = true) {
+    val sign = rememberVectorPainter(Ico.alert); val amber = ColorFilter.tint(T.amber)
+    Marked(text, if (warns) T.text2 else T.text3, if (warns) with(LocalDensity.current) { 14.sp.toDp() } else 0.dp, modifier, fontSize, lineHeight, fontWeight, maxLines) { with(sign) { draw(size, colorFilter = amber) } }
+}
+
+/** What is new: quiet words after a gold dot. */
+@Composable
+fun NewWords(text: String, modifier: Modifier = Modifier, fontSize: TextUnit = 13.sp) {
+    val gold = T.gold
+    Marked(text, T.text2, 6.dp, modifier, fontSize) { drawCircle(gold) }
+}
+
+/** Words with a mark, [side] wide, before their first line. The words draw it themselves: one stop for a screen reader. */
+@Composable
+private fun Marked(text: String, color: Color, side: Dp, modifier: Modifier, fontSize: TextUnit, lineHeight: TextUnit = TextUnit.Unspecified, fontWeight: FontWeight? = null, maxLines: Int = Int.MAX_VALUE, mark: DrawScope.() -> Unit) {
+    var middle by remember { mutableFloatStateOf(0f) } // of the first line's capitals
+    val capitals = with(LocalDensity.current) { fontSize.toPx() } * 0.73f
+    Text(text, color = color, fontFamily = Inter, fontSize = fontSize, lineHeight = lineHeight, fontWeight = fontWeight, maxLines = maxLines, overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
+        onTextLayout = { middle = it.firstBaseline - capitals / 2 },
+        modifier = modifier.semantics { }.drawBehind {
+            val px = side.toPx(); val left = if (layoutDirection == LayoutDirection.Rtl) size.width - px else 0f
+            if (px > 0f) inset(left, middle - px / 2, size.width - left - px, size.height - middle - px / 2, mark)
+        }.padding(start = if (side > 0.dp) side + 8.dp else 0.dp))
+}
+
+/** The words of a choice, bolder when it is the chosen one. There is always room for the bold ones: what is beside them never moves under a finger. */
+@Composable
+fun ChoiceText(
+    text: String, on: Boolean, color: Color, fontSize: TextUnit, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.Medium,
+    maxLines: Int = 1, overflow: TextOverflow = TextOverflow.Clip, softWrap: Boolean = true,
+) {
+    val measurer = rememberTextMeasurer(); val bold = LocalTextStyle.current.merge(TextStyle(fontFamily = Inter, fontSize = fontSize, fontWeight = FontWeight.SemiBold))
+    Text(text, color = color, fontFamily = Inter, fontSize = fontSize, fontWeight = if (on) FontWeight.SemiBold else weight, maxLines = maxLines, overflow = overflow, softWrap = softWrap,
+        modifier = modifier.layout { words, c ->
+            val room = measurer.measure(text, bold, overflow, softWrap, maxLines, constraints = c.copy(minWidth = 0, minHeight = 0)).size
+            val p = words.measure(c.copy(minWidth = c.constrainWidth(room.width), minHeight = 0))
+            // Where only the bold ones need another line, the others stand in the middle of its room.
+            val h = c.constrainHeight(maxOf(room.height, p.height)); layout(p.width, h) { p.place(0, (h - p.height) / 2) }
+        })
+}
+
 /** Selectable chip (filters, effort, steer/queue toggle): says whether it is the one chosen. A choice's row is a selectableGroup. [role]: a tab where it switches pages. */
 @Composable
 fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, height: Dp = 44.dp, fontSize: Float = 13f, maxLines: Int = Int.MAX_VALUE, role: Role = Role.RadioButton, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null) {
     Row(
         modifier.heightIn(min = height).clip(T.chip)
             .background(if (selected) T.goldTint else Color.Transparent)
-            .border(1.dp, if (selected) T.gold else T.line, T.chip)
+            .border(1.dp, if (selected) T.gold else T.lineTap.off(enabled), T.chip)
             .selectable(selected = selected, enabled = enabled, role = role, onClick = onClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         leading?.invoke()
-        Text(
-            text, color = if (selected) T.gold else if (enabled) T.text2 else T.text3, fontFamily = Inter, fontSize = fontSize.sp, fontWeight = FontWeight.Medium,
+        ChoiceText(
+            text, selected, if (selected) T.text else if (enabled) T.text2 else T.text3, fontSize.sp,
             maxLines = maxLines, overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
         )
     }
@@ -266,7 +331,7 @@ fun SwitchRow(title: String, words: String, checked: Boolean, tag: String, onCha
         }
         Switch(
             checked = checked, onCheckedChange = null,
-            colors = SwitchDefaults.colors(checkedThumbColor = T.onGold, checkedTrackColor = T.gold, uncheckedThumbColor = T.text3, uncheckedTrackColor = T.surface2, uncheckedBorderColor = T.lineStrong),
+            colors = SwitchDefaults.colors(checkedThumbColor = T.onGold, checkedTrackColor = T.gold, uncheckedThumbColor = T.text3, uncheckedTrackColor = T.surface2, uncheckedBorderColor = T.lineTap),
         )
     }
 }

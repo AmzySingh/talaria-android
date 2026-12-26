@@ -39,6 +39,7 @@ import app.talaria.chat.SecondOpinion
 import app.talaria.chat.TurnMeta
 import app.talaria.data.AgentConfig
 import app.talaria.data.ProjectChat
+import app.talaria.history.AnswerCards
 import app.talaria.history.Turn
 import app.talaria.run.RunPhase
 import app.talaria.run.RunUi
@@ -66,13 +67,13 @@ internal object Opinions {
     private fun goesOn(said: String?) = said != null && (ChatModel.CONTINUE in said || ChatModel.ASK_AGAIN in said)
 
     /** Whole: not failed, stopped, cut off or followed by Hermes's notice, and not a helper's. */
-    fun of(t: Turn, m: TurnMeta?): Asked = (t.userImages > 0 || t.userFiles.isNotEmpty()).let { had ->
+    fun of(t: Turn, m: TurnMeta?, cards: Boolean = false): Asked = (t.userImages > 0 || t.userFiles.isNotEmpty()).let { had ->
         Asked(t.userText?.takeIf { !t.machine && !t.fromHermes }?.let { SecondOpinion.question(it, had) }, had,
-            t.answer.takeIf { it.isNotBlank() && m?.error == null && m?.stopped != true && t.notice.isBlank() && t.endsWithAnswer && !t.cut && !t.machine }, t.added || goesOn(t.userText))
+            t.answer.takeIf { it.isNotBlank() && m?.error == null && m?.stopped != true && t.notice.isBlank() && t.endsWithAnswer && !t.cut && !t.machine }?.let { AnswerCards.plain(it, cards) }, t.added || goesOn(t.userText))
     }
 
-    fun of(s: RunUi): Asked = Asked(SecondOpinion.question(s.userText, s.files.isNotEmpty()), s.files.isNotEmpty(),
-        s.finalText.takeIf { it.isNotBlank() && s.error == null && s.outcome == RunPhase.Done }, goesOn(s.userText))
+    fun of(s: RunUi, cards: Boolean = false): Asked = Asked(SecondOpinion.question(s.userText, s.files.isNotEmpty()), s.files.isNotEmpty(),
+        s.finalText.takeIf { it.isNotBlank() && s.error == null && s.outcome == RunPhase.Done }?.let { AnswerCards.plain(it, cards) }, goesOn(s.userText))
 
     /** The place in [all] of the question that the reply at [at] is to. Null: it isn't the owner's, or isn't here. */
     private fun questionOf(all: List<Asked>, at: Int): Int? = (at downTo 0).firstOrNull { !all[it].follows }?.takeIf { all[it].question != null }

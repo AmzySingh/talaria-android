@@ -51,6 +51,7 @@ import app.talaria.chat.OtherChats
 import app.talaria.data.AgentConfig
 import app.talaria.history.JobWords
 import app.talaria.history.Transcript
+import app.talaria.history.cardsAsWords
 import app.talaria.markdown.MarkdownView
 import app.talaria.ui.ChatActions
 import app.talaria.ui.Screen
@@ -187,7 +188,8 @@ private fun OtherChatView(graph: AppGraph, chat: OtherChat, listed: SessionDto?,
     LaunchedEffect(chat.toOpen, locked, tasks) { val to = chat.toOpen; if (to != null && !locked && !tasks) { chat.toOpen = null; onOpen(chat.agent.id, to) } }
     // Null until the phone has been read: nothing is offered before it is known whether there is a copy.
     val saved by produceState<Map<String, String>?>(null, chat) { graph.store.copies.collect { value = it } }
-    val turns = remember(pages.rows) { Transcript.turns(pages.rows) }
+    val cards = app.talaria.ui.chat.LocalAnswerCards.current // its last reply's buttons can't be tapped here: words, as everywhere outside a chat
+    val turns = remember(pages.rows, cards) { Transcript.turns(pages.rows).map { it.cardsAsWords(cards) } }
     Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding()) {
         TopBar(OtherChats.titleOf(chat.session), listOf(chat.agent.name, chat.source.name, ChatListModel.timeLabel(chat.session.activityEpoch)).filter { it.isNotBlank() }.joinToString(" · "), onClose)
         androidx.compose.runtime.CompositionLocalProvider(app.talaria.ui.chat.LocalClockFace provides app.talaria.ui.chat.rememberClockFace()) { // one for all of them, as in a chat

@@ -238,8 +238,8 @@ internal fun ProjectField(
             )
         }
         if (over || value.length > limit - limit / 10)
-            Text(if (over) "That would go over ${"%,d".format(limit)} characters, so it wasn't added." else "${"%,d".format(value.length)} of ${"%,d".format(limit)} characters",
-                color = if (over) T.gold else T.text3, fontFamily = Inter, fontSize = 13.sp,
+            app.talaria.ui.common.Warning(if (over) "That would go over ${"%,d".format(limit)} characters, so it wasn't added." else "${"%,d".format(value.length)} of ${"%,d".format(limit)} characters",
+                warns = over,
                 modifier = Modifier.semantics { if (over) liveRegion = LiveRegionMode.Polite }.testTag("$fieldTag-limit"))
     }
 }
