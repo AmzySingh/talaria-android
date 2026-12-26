@@ -45,9 +45,7 @@ class SummarisedFindTest : UiTest() {
         compose.onNodeWithText(title).performClick(); until { has(last) }
     }
     private fun find(words: String) {
-        compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Find in chat") }
-        compose.onNodeWithText("Find in chat").performClick(); until { hasTag("findText") }
-        compose.onNodeWithTag("findText").performTextInput(words); until { hasTag("findWords") }
+        compose.typeInFind(words)
     }
 
     @Test fun findOpensTheSummarisedPartWithTheWordsMarked() {
@@ -58,9 +56,9 @@ class SummarisedFindTest : UiTest() {
             repeat(2) { s.compacted.add(s.messages.removeAt(0)) }
         }
         openChat("Long chat", "Now this."); until { hasTag("showCompacted") }
-        find("first"); until { hasTag("findSummarised") }
+        find("first"); until { hasTag("foundSummarised") }
         assertTrue(has("No match"))
-        compose.onNodeWithTag("findSummarised").performClick()
+        compose.onNodeWithTag("foundSummarised").performClick()
         until { hasTag("wholeChat") && inWhole("The very first answer") }
         compose.onNodeWithTag("wholeFindText").assertTextEquals("first")
         assertFalse("only what matches", inWhole("Now this."))
@@ -80,8 +78,8 @@ class SummarisedFindTest : UiTest() {
             repeat(40) { s.compacted.add(s.messages.removeAt(0)) }
         }
         openChat("Very long chat", "Latest answer."); until { hasTag("showCompacted") }
-        find("needle"); until { hasTag("findSummarised") }
-        compose.onNodeWithTag("findSummarised").performClick()
+        find("needle"); until { hasTag("foundSummarised") }
+        compose.onNodeWithTag("foundSummarised").performClick()
         until { hasTag("wholeFindOlder") }
         Thread.sleep(300); until { true }
         assertEquals("one page, no more until asked", 1, wholePages())
@@ -98,7 +96,7 @@ class SummarisedFindTest : UiTest() {
         openChat("Short chat", "Hello.")
         Thread.sleep(500); until { true }
         find("zebra"); Thread.sleep(300); until { true }
-        assertFalse(hasTag("findSummarised"))
+        assertFalse(hasTag("foundSummarised"))
     }
 
     private fun longChat(): FakeHermes.Session = local.newSession("Very long chat").also { s ->
@@ -113,9 +111,9 @@ class SummarisedFindTest : UiTest() {
     @Test fun aPageThatCouldntBeReadIsSaid() {
         longChat()
         openChat("Very long chat", "Latest answer."); until { hasTag("showCompacted") }
-        find("needle"); until { hasTag("findSummarised") }
+        find("needle"); until { hasTag("foundSummarised") }
         local.messagesFail = true
-        compose.onNodeWithTag("findSummarised").performClick()
+        compose.onNodeWithTag("foundSummarised").performClick()
         until { has("Couldn't load these messages") }
         assertEquals("the retry line is read out as a button", androidx.compose.ui.semantics.Role.Button, compose.onNodeWithText("Couldn't load these messages", substring = true).fetchSemanticsNode().config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Role) { null })
         assertFalse(hasTag("wholeFindWords"))
@@ -125,8 +123,8 @@ class SummarisedFindTest : UiTest() {
     @Test fun anEmptiedSearchFetchesNothingByItself() {
         longChat()
         openChat("Very long chat", "Latest answer."); until { hasTag("showCompacted") }
-        find("needle"); until { hasTag("findSummarised") }
-        compose.onNodeWithTag("findSummarised").performClick(); until { hasTag("wholeFindOlder") }
+        find("needle"); until { hasTag("foundSummarised") }
+        compose.onNodeWithTag("foundSummarised").performClick(); until { hasTag("wholeFindOlder") }
         compose.onNodeWithTag("wholeFindText").performTextClearance()
         Thread.sleep(500); until { true }
         assertEquals(1, wholePages())

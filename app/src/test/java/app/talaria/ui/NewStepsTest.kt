@@ -110,11 +110,11 @@ class NewStepsTest : UiTest() {
     /** Behind the chat's menu nobody sees it either: it waits until the menu is closed. */
     @Test fun itWaitsBehindTheMenu() {
         val run = working()
-        compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Find in chat") }
+        compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Copy whole chat") }
         away()
         run.toolStart("c1", "terminal", "ls"); run.toolStart("c2", "terminal", "pwd"); Thread.sleep(800)
         back(); compose.mainClock.advanceTimeBy(6_000); ShadowLooper.idleMainLooper() // longer than the hold, menu open
-        compose.onNodeWithText("Find in chat").performClick()
+        compose.onNodeWithText("Copy whole chat").performClick()
         until { has("2 new steps since you looked") }
     }
 

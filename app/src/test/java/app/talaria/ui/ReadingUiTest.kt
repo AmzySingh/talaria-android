@@ -66,9 +66,7 @@ class ReadingUiTest : UiTest() {
     private fun select(words: String) { compose.onNodeWithText(words, substring = true).performTouchInput { longClick(Offset(12f, 20f)) }; settle(); until { menu.shown != null } }
     private fun choose(key: Any) { until { menu.shown != null }; compose.runOnUiThread { menu.choose(key) }; settle() }
     private fun find(words: String) {
-        compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Find in chat") }
-        compose.onNodeWithText("Find in chat").performClick(); until { tag("findText") }
-        compose.onNodeWithTag("findText").performTextInput(words); until { tag("findWords") }; settle()
+        compose.openFindBar(words); until { tag("findWords") }; settle()
     }
     private fun found() = compose.onNodeWithTag("findWords", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
 

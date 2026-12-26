@@ -177,8 +177,7 @@ class QuestionCardTest : UiTest() {
         compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }
         compose.onNodeWithTag("composer").performTextInput("go"); compose.onNodeWithTag("send").performClick()
         until { local.runs.isNotEmpty() && hasTag("liveLine") }
-        compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Find in chat") }
-        compose.onNodeWithText("Find in chat").performClick(); until { hasTag("findText") && !hasTag("composer") }
+        compose.openFindBar("go"); until { hasTag("findText") && !hasTag("composer") }
         local.runs.values.single().clarify("q1", "Which colour?" + FakeHermes.SKIP_HINT, listOf("red", "blue")); until { hasTag("questionCard") }; compose.mainClock.advanceTimeBy(700); compose.waitForIdle()
         compose.onNodeWithTag("ownWords").performClick()
         until { hasTag("composer") && !hasTag("findText") }
