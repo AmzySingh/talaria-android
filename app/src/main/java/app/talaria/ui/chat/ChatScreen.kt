@@ -549,6 +549,7 @@ fun ChatScreen(
                 }
                 val voice = rememberVoiceTyping(onText = { target, text -> model.addSpoken(target, text) }, onMissing = { toaster.show("No voice typing app. Try your keyboard's mic.") })
                 if (!find.open && !onDesk && model.answering == null && (model.files.isNotEmpty() || model.attaching > 0)) AttachBar(model, busy = active != null && active.error !is app.talaria.run.RunError.Compressing)
+                val sharing = graph.shared.collectAsState().value != null // the root's own sheet, over the chat: only the box's light is told, nothing waits or is taken back for it
                 if (!find.open && !onDesk) Composer(
                     model = model, agentName = agent?.name ?: "your agent", busy = active != null && active.phase.active && !active.lost && active.error !is app.talaria.run.RunError.Compressing,
                     stopping = active?.stopping == true, focus = focus,
@@ -564,7 +565,7 @@ fun ChatScreen(
                     // #117 review: at full the cards are out of sight; a prompt other than the one being answered is said in the desk
                     waiting = active?.prompts.orEmpty().any { p -> model.answering?.let { it.id == p.id && it.generation == p.generation } != true },
                     taskId = activeTracker?.localId, plan = plan,
-                    working = atWork(active), sight = !coveredBeside,
+                    working = atWork(active), sight = !coveredBeside && !sharing,
                 )
                 }
             }

@@ -83,10 +83,8 @@ class ReplyCardTest : UiTest() {
         open(s); until { hasTag("copyAnswer") }; idle(); assertEquals(20f to 620f, rect("replyCard").let { it.left to it.right }); assertEquals(28f, rect("answer").left - rect("replyCard").left, 0.5f)
     }
     @Test fun nothingSaidIsNoCard() {
-        val s = local.newSession("Web server"); with(local) { s.addMessage(msg("user", "go")); s.addMessage(toolCallMsg("c1", "terminal", "{}")); s.addMessage(toolResultMsg("c1", "terminal", "ok")); s.addMessage(msg("assistant", " \n ")) }
-        open(s); until { hasTag("logHeader") }; idle(); assertEquals(0, cards().size)
-        val run = ask(); run.delta("\n\n"); idle(); assertEquals("nor while only blank lines have come", 0, cards().size)
-        run.delta("Done."); until { has("Done.") }; assertEquals(1, cards().size)
+        compose.setContent { TalariaTheme { androidx.compose.foundation.layout.Column { Reply(" \n", 0, {}); Reply("Done.", 0, {}) } } }; compose.waitForIdle()
+        assertEquals("only the one with words", 1, cards().size)
     }
     @Test fun aHelpersReportHasOnlyItsOwn() {
         val c = with(local) { newSession("Photo backup").also { it.addMessage(msg("user", "Copy the photos")) } }

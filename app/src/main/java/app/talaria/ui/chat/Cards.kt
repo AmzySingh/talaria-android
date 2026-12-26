@@ -356,7 +356,7 @@ class InView {
 /** DEC-2: the card's own buttons are below the edge: how much more there is, the way to all of it (or, on the full screen, to its end), and Deny. Never an Allow. */
 @Composable
 private fun CutStrip(place: InView, onDesk: Boolean, below: () -> Int, answer: Answering, deny: Boolean, modifier: Modifier) = Column(
-    modifier.testTag("cutStrip").fillMaxWidth().background(T.bg).background(T.surface3, STRIP).border(1.dp, T.goldBorder, STRIP).coversTaps().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp),
+    modifier.testTag("cutStrip").fillMaxWidth().background(T.bg).background(T.surface3, STRIP).border(1.5.dp, T.askBorder, STRIP).coversTaps().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     val lines by remember(place) { derivedStateOf(below) }

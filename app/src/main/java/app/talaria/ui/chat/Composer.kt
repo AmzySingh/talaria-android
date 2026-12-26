@@ -188,14 +188,15 @@ internal fun Composer(
         val to = if (writing == Writing.Full) Writing.Half else Writing.Closed
         IconTap(onClick = { onWriting(to) }, label = "Smaller writing space", modifier = Modifier.testTag("writing$to")) { StrokeIcon(Ico.shrink, T.text2, 18.dp) }
     }
+    val under = if (WindowInsets.isImeVisible) 6.dp else 22.dp // #191: on the keyboard it needs no gap
     BoxWithConstraints(
         Modifier.then(when (writing) { Writing.Full -> Modifier.fillMaxHeight(); Writing.Half -> Modifier.half(); Writing.Closed -> Modifier })
             .pullSteps(writing, holding == null, onWriting).zIndex(-1f)
-            .testTag("composerContainer").padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (WindowInsets.isImeVisible) 6.dp else 22.dp), // #191: on the keyboard it needs no gap
+            .testTag("composerContainer").padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = under),
     ) {
         // Behind all that is in the box. Answering a question it has another edge (DEC-10): the light alone would say nothing.
         EdgeOfBox(if (target != null) BoxEdge.Answering else if (working && !stopping) BoxEdge.Working else BoxEdge.Quiet,
-            moves = sight && !model.covered && !app.talaria.ui.common.LocalLocked.current && !app.talaria.ui.common.LocalCovered.current, radius = if (open) 18.dp else 28.dp, modifier = Modifier.matchParentSize().zIndex(-2f))
+            moves = sight && !model.covered && !app.talaria.ui.common.LocalLocked.current && !app.talaria.ui.common.LocalCovered.current, radius = if (open) 18.dp else 28.dp, above = 8.dp, below = minOf(under, HALO), modifier = Modifier.matchParentSize().zIndex(-2f))
         val short = open && maxHeight < SHORT // sideways with the keyboard up: the title and its arrow share the line of the buttons, or no line of the words would show
         androidx.compose.foundation.layout.Column(
             Modifier.fillMaxWidth().then(if (open) Modifier.fillMaxHeight() else Modifier).testTag(if (open) "writingDesk" else "composerSurface"),
@@ -315,7 +316,8 @@ internal fun Composer(
                     .then(if (writing != Writing.Full) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Larger writing space") { onWriting(if (open) Writing.Full else Writing.Half) }
                         .semantics { contentDescription = "Pull up for more room to write" } else Modifier),
             )
-            Box(Modifier.align(Alignment.TopCenter).size(width = 36.dp, height = 4.dp).testTag("deskGripHandle").background(T.lineStrong, T.chip))
+            // Drawn just inside the edge, so that it cuts no gap in the light, and above the words' first line.
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 5.dp).size(width = 36.dp, height = 4.dp).testTag("deskGripHandle").background(T.lineStrong, T.chip))
         }
     }
 }

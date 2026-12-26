@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import app.talaria.api.Prompt
 import app.talaria.chat.ChatModel
 import app.talaria.fake.FakeHermes
@@ -108,6 +109,38 @@ class BoxEdgeTest : UiTest() {
         box(); frames(); val composed = Recomposer.runningRecomposers.value.sumOf { it.changeCount }; val laid = laidOut; val before = rim()
         compose.mainClock.advanceTimeBy(1_500)
         assertNotEquals("it did move", before, rim()); assertEquals("composed", composed, Recomposer.runningRecomposers.value.sumOf { it.changeCount }); assertEquals("laid out", laid, laidOut)
+    }
+
+    /** Nor inside the edge itself, where a wrapper around the box wouldn't hear of it: whatever lays it out again runs its whole chain. */
+    @Test fun norIsTheEdgeLaidOutAgain() {
+        var times = 0; compose.mainClock.autoAdvance = false
+        compose.setContent { TalariaTheme { Box(Modifier.background(T.bg).padding(20.dp)) { EdgeOfBox(BoxEdge.Working, moves = true, radius = 28.dp, modifier = Modifier.layout { m, c -> times++; val p = m.measure(c); layout(p.width, p.height) { times++; p.place(0, 0) } }.fillMaxWidth().height(60.dp)) } } }
+        frames(); val before = times; val was = rim(); compose.mainClock.advanceTimeBy(1_500); assertNotEquals("it did move", was, rim()); assertEquals(before, times)
+    }
+    /** The halo keeps to the box's own margin, 8 dp at the top: a card right above the box, drawn before it as in the chat, stays as it is. */
+    @Test fun theHaloLeavesTheCardAboveAlone() {
+        h = UiHarness("Local" to local); val model = ChatModel(h.graph, h.scope, Toaster(), "agent-0", null); compose.mainClock.autoAdvance = false
+        compose.setContent { TalariaTheme { Column(Modifier.background(T.bg)) {
+            Box(Modifier.zIndex(-1f).testTag("above").fillMaxWidth().height(40.dp).background(T.surface3))
+            Composer(model, "Local", busy = true, stopping = false, focus = remember { FocusRequester() }, onStop = {}, onAttach = {}, onMic = { _: Prompt? -> }, onCommand = {}, taskId = "t1", working = true, sight = true)
+        } } }
+        frames(); val p = compose.onNodeWithTag("above").captureToImage().toPixelMap(); val card = T.surface3.toArgb()
+        for (y in p.height - 12 until p.height) for (x in 0 until p.width step 5) assertEquals("at $x, $y", card, p[x, y].toArgb())
+        val b = compose.onNodeWithTag("composerContainer").captureToImage().toPixelMap(); assertNotEquals("there is a halo", T.bg.toArgb(), b[b.width / 2, 12].toArgb())
+    }
+
+    /** What the chat passes to the box: a sheet of the app's own over it (shared words, the tasks) is over the light too. */
+    @Test fun underTheAppsOwnSheetsItIsStill() {
+        val s = local.newSession("Web server"); h = UiHarness("Local" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
+        fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        until { hasTag("row-${s.id}") }; compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("composer") }; compose.waitForIdle()
+        compose.onNodeWithTag("composer").performTextInput("go"); compose.mainClock.autoAdvance = false; compose.onNodeWithTag("send").performClick()
+        fun soon(cond: () -> Boolean) = until { compose.mainClock.advanceTimeByFrame(); cond() }
+        soon { local.runs.isNotEmpty() }; local.latestRun().delta("Looking."); soon { moves() }
+        for ((what, on, off) in listOf(Triple("Share to Talaria", { h.graph.shared.value = app.talaria.SharedText("Read this") }, { h.graph.shared.value = null }), Triple("the tasks", { h.graph.tasksOpen.value = true }, { h.graph.tasksOpen.value = false }))) {
+            now(on); compose.mainClock.advanceTimeBy(600); compose.waitForIdle(); frames(); assertFalse("still under $what", moves())
+            now(off); soon { moves() }
+        }
     }
 
     /** What the chat says of a task: all that has to be so for the light to go round. */
