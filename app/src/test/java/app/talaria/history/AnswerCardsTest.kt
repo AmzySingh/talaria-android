@@ -42,7 +42,9 @@ class AnswerCardsTest {
     }
 
     @Test fun anythingElseInItLeavesItAllAsText() {
-        plain("an unknown line", "fact: Used | 94%", "chart: disk-by-day"); plain("a line of words", "fact: Used | 94%", "Shall I?"); plain("an empty line", "fact: Used | 94%", "", "button: Go on")
+        plain("an unknown line", "fact: Used | 94%", "chart: disk-by-day"); plain("a line of words", "fact: Used | 94%", "Shall I?");
+        assertEquals("only an empty line says nothing", AnswerCard(null, listOf("Used" to "94%"), listOf("Go on")), card("", "fact: Used | 94%", "", "  ", "button: Go on", ""))
+        plain("empty lines alone", "", ""); plain("they count too", "fact: a | b", *Array(2_000) { "" })
         plain("a capital", "Fact: Used | 94%"); plain("indented", "  fact: Used | 94%"); plain("a list", "- fact: Used | 94%")
         plain("empty title", "title:", "fact: a | b"); plain("no value", "fact: Used |"); plain("no name", "fact: | 94%"); plain("no bar", "fact: Used 94%"); plain("empty button", "fact: a | b", "button: ")
         plain("nothing to see", "fact: a | \u2800"); plain("nor here", "title: \u3164", "fact: a | b"); plain("no word on it", "button: …")

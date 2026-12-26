@@ -10,6 +10,9 @@ import app.talaria.markdown.MdBlock
 import java.lang.Character.UnicodeScript
 import java.text.Normalizer
 
+/** This turn with the card its reply ends with as words; as it is with the switch off ([on]). */
+fun Turn.cardsAsWords(on: Boolean): Turn = if (!on) this else copy(answer = AnswerCards.plain(answer, true), result = AnswerCards.plain(result, true), log = log.map { if (it is app.talaria.run.LogItem.Note) it.copy(text = AnswerCards.plain(it.text, true)) else it })
+
 /** The small card an agent may end a reply with. All of it is plain text: never read as Markdown, a link or a colour. */
 data class AnswerCard(val title: String?, val facts: List<Pair<String, String>>, val buttons: List<String>) {
     /** Wherever a reply is used outside its own chat ("Used: 94% of 200 GB"): never its options. */
@@ -30,7 +33,7 @@ data class CardedReply(val words: String, val card: AnswerCard?) {
  *     button: Show me the list first
  *     ```
  *
- * Exactly this form, or the whole block stays text, in the ordinary code box: nothing is mended or guessed. What an agent writes
+ * Exactly this form (empty lines aside), or the whole block stays text, in the ordinary code box: nothing is mended or guessed. What an agent writes
  * can come from a page it read, so a button is held to more: only words, that can't pass for an answer to an approval.
  */
 object AnswerCards {
@@ -68,12 +71,16 @@ object AnswerCards {
         return card(inside)?.let { CardedReply(before.joinToString("\n"), it) } ?: whole
     }
 
+    /** [reply] wherever it is used outside its own card in the chat. [on]: the owner's switch; off, it is as it was written. */
+    fun plain(reply: String, on: Boolean, arriving: Boolean = false): String = if (on) read(reply, arriving).plain else reply
+
     private fun card(lines: List<String>): AnswerCard? {
         var title: String? = null
         val facts = mutableListOf<Pair<String, String>>()
         val buttons = mutableListOf<String>()
         for (l in lines) {
             if (odd(l)) return null
+            if (l.isBlank()) continue // agents like to leave one: it says nothing
             val said = l.substringAfter(':', "").trim()
             when (l.substringBefore(':', "")) {
                 "title" -> { if (title != null || !fits(said, MAX_WORDS)) return null; title = said }

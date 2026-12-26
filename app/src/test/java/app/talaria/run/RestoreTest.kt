@@ -272,6 +272,33 @@ class RestoreTest {
         assertEquals("52eb3ca09e27ec26f8f5f7b4f7a8cf9f9bc659d10840a53e5db16333eea5d71c", sha)
     }
 
+    /** Answer cards: off, the note is the one above; on, a fixed text follows it. The example in it is a card as the app reads it. */
+    @Test fun theNoteForCardsIsAddedOnlyWhileTheyAreOn() {
+        assertEquals(FormattingNote.TEXT, FormattingNote.text(false))
+        assertEquals("settings saved before there were cards", app.talaria.data.AppSettings(appLock = true), app.talaria.api.HermesJson.decodeFromString(app.talaria.data.AppSettings.serializer(), """{"appLock":true}""")); assertTrue(!app.talaria.data.AppSettings().answerCards)
+        val more = FormattingNote.text(true).removePrefix(FormattingNote.TEXT)
+        assertTrue(more.length in 100..1300); assertTrue(more.all { it.code < 0x7f }); assertTrue(!Regex("20\\d\\d|\\d{1,2}:\\d\\d").containsMatchIn(more))
+        for (part in listOf("full answer in words first", "At most one card", "very last thing", "web page")) assertTrue(part, part in more)
+        val block = more.substring(more.indexOf("```talaria-card"), more.lastIndexOf("```") + 3)
+        val card = app.talaria.history.AnswerCards.read("The disk is 94% full.\n\n$block").card!!
+        assertEquals(2, card.facts.size); assertEquals(2, card.buttons.size)
+    }
+
+    /** What is sent has the note of the moment, and keeps it: a retry after the switch was turned is the same request. */
+    @Test fun aPendingSendKeepsItsNoteWhenTheSwitchIsTurned() = runBlocking {
+        val s = fake.newSession(); var on = true
+        val ds = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { File(tmp.root, "c.preferences_pb") }
+        val client = HermesClient(fake.baseUrl.toHttpUrl(), { fake.apiKey }, HermesClient.defaultHttp()); val agent = app.talaria.data.AgentConfig("a", "Local", fake.baseUrl, 0)
+        val reg = RunRegistry(scope, AppStore(ds, SoftCipher()), { client }, MutableStateFlow(true), Timing(sendBackoffMs = listOf(300, 50, 50), reconnectBackoffMs = listOf(50, 100)), agents = { listOf(agent) }, cards = { on })
+        fake.dropRunPostAfterAdmit.set(1)
+        val a = reg.send(agent, s.id, "one", ModelChoice(null, null, null)); on = false
+        withTimeout(8000) { a.state.first { it.runId != null } }
+        assertEquals(2, bodies().size); assertEquals(setOf(FormattingNote.text(true)), bodies().map { (it["instructions"] as kotlinx.serialization.json.JsonPrimitive).content }.toSet())
+        fake.runs.values.single().finish(output = "ok"); withTimeout(8000) { a.state.first { it.synced } }
+        reg.send(agent, s.id, "two", ModelChoice(null, null, null)); withTimeout(8000) { while (fake.runs.size < 2) kotlinx.coroutines.delay(50) }
+        assertEquals(FormattingNote.TEXT, (bodies().last()["instructions"] as kotlinx.serialization.json.JsonPrimitive).content)
+    }
+
     /** #108: "Only if successful" survives a restart, and the restored task's end still decides: interrupted, it is kept back. */
     @Test fun aRestoredTaskKeepsOnlyIfSuccessful() = runBlocking {
         val s = fake.newSession()
