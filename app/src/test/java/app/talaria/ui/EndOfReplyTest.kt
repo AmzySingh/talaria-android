@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import app.talaria.chat.ChatModel
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
@@ -45,11 +46,11 @@ class EndOfReplyTest : UiTest() {
     private val timing = Timing(answerGapsMs = listOf(100, 200, 400), endedGapsMs = listOf(100), reconnectBackoffMs = listOf(100, 200))
     @After fun tearDown() { local.messagesDelayMs = 0; local.close() }
 
-    private val QUESTION = "Explain the whole setup"
+    private var QUESTION = "Explain the whole setup"
     private val START = "The first line of the reply."
     private val MIDDLE = "Part 5 of the reply."
     private val END = "The very end."
-    private val reply = START + "\n\n" + (1..8).joinToString("\n\n") { i -> "Part $i of the reply. " + "More words about the setup. ".repeat(12).trim() } + "\n\n" + END
+    private var reply = START + "\n\n" + (1..8).joinToString("\n\n") { i -> "Part $i of the reply. " + "More words about the setup. ".repeat(12).trim() } + "\n\n" + END
 
     private fun nodes(m: SemanticsMatcher): List<SemanticsNode> = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes()
     private fun hasTag(t: String) = nodes(hasTestTag(t)).isNotEmpty()
@@ -178,10 +179,47 @@ class EndOfReplyTest : UiTest() {
     /** The room that was kept over the reply is gone once nobody can see it go. */
     @Test fun theRoomIsNotKeptForGood() {
         val run = working().says(); stays(300, end = done(run)); val kept = gap()
-        toTheEnd(); compose.onNodeWithTag("conversation").performTouchInput { swipeDown(durationMillis = 400) }; settle(2_000)
         val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
+        repeat(2) { compose.onNodeWithTag("conversation").performTouchInput { swipeUp(durationMillis = 400) }; settle(2_000) }; assertTrue("it is out of sight", y(START) < list.top)
         var n = 0; while (y(QUESTION) < list.top && n++ < 20) { compose.onNodeWithTag("conversation").performTouchInput { swipeDown(durationMillis = 600) }; settle(1_500) }
-        assertTrue("$kept, then ${gap()}", gap() < kept - 40f)
+        assertTrue("$kept, then ${gap()}", gap() < kept - 40f); assertTrue("and nothing of it is remembered", model().tookOver.isEmpty())
+    }
+    /** In a short chat it never gets out of sight: it goes as the reader goes to the end, which moves everything anyway. */
+    @Test fun theRoomGoesOnTheWayToTheEnd() {
+        reply = START + "\n\n" + "More words about the setup. ".repeat(12) + "\n\n" + END; val run = working(); run.stepDone("c1"); reply.chunked(70).forEach { run.delta(it); settle(40) }; until { has(END) }; settle()
+        val list = compose.onNodeWithTag("conversation"); var n = 0; while (!hasTag("jumpLatest") && n++ < 5) { list.performTouchInput { swipeDown(startY = height * 0.3f, endY = height * 0.6f, durationMillis = 600) }; settle() }
+        stays(300, end = done(run)); settle(); val kept = gap(); assertTrue(hasTag("jumpLatest")); toTheEnd(); settle(2_000)
+        assertTrue("the question is still in sight", y(QUESTION) > list.fetchSemanticsNode().boundsInRoot.top); assertTrue("$kept, then ${gap()}", gap() < kept - 40f)
+    }
+
+    /** "Show all" of a long question opens it downwards, from its top, whether the task still runs or has ended. */
+    private fun unfolds(over: Boolean) {
+        QUESTION = (1..40).joinToString("\n") { "line-$it-of-it" }; val run = working().says(); fun top() = nodes(hasText("line-1-of-it", substring = true) and !hasTestTag("announcer")).minOf { it.positionInRoot.y }
+        if (over) { local.messagesFail = true; run.finish(output = reply); until { h.graph.runs.trackers.value.all { it.state.value.outcome != null } }; settle(3_000) }
+        val was = top(); hold(); compose.onNodeWithTag("foldQuestion", useUnmergedTree = true).performClick(); val moved = mutableListOf<Float>()
+        repeat(60) { frame(); moved += top() - was }; go(); settle(2_000); moved += top() - was
+        assertTrue("it opened", has("line-20-of")); assertTrue("its top stays: ${moved.distinct().take(5)}", moved.all { abs(it) <= 4f })
+    }
+    @Test fun aLongQuestionUnfoldsFromItsTop() = unfolds(over = false)
+    @Test fun alsoOnceItIsOver() = unfolds(over = true)
+    /** ... and so does a step, in steps that were left open, while the saved history isn't there. */
+    @Test fun aStepOpensFromItsTopOnceItIsOver() {
+        val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); run.says(); local.messagesFail = true; run.finish(output = reply); until { h.graph.runs.trackers.value.all { it.state.value.outcome != null } }; settle(3_000)
+        fun tap() { val was = y(QUESTION); compose.onAllNodes(hasTestTag("stepChevron"), useUnmergedTree = true)[0].performClick(); settle(2_000); assertEquals("its top stays", was, y(QUESTION), 4f) }
+        val a = gap(); tap(); assertTrue("it opened", gap() > a + 20f); tap(); assertEquals("closed again", a, gap(), 4f)
+    }
+    @Test fun aStepOpenedAndClosedLeavesNoRoom() {
+        val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); run.says(); run.finish(output = reply); until { model().merged.isNotEmpty() }; settle(3_000)
+        fun tap() { compose.onAllNodes(hasTestTag("stepChevron"), useUnmergedTree = true)[0].performClick(); settle(2_000) }
+        val a = gap(); tap(); assertTrue("it opened", gap() > a + 20f); tap(); assertEquals("closed again", a, gap(), 4f)
+    }
+    /** The saved steps have their headings and stand higher than the live ones did: the reply, out of sight below, is what gives way. */
+    @Test fun readingTheOpenStepsNothingMoves() {
+        val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); run.stepDone("c1")
+        for (i in 2..16) { run.step("c$i", "cat /srv/s$i/x.kt", say = if (i % 4 == 2) "Now the part $i of it, which is looked at with care." else ""); settle(60); run.stepDone("c$i"); settle(60) }
+        reply.chunked(70).forEach { run.delta(it); settle(40) }; until { has(END) }; settle()
+        val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
+        assertTrue("the reply is below", y(START) > list.bottom && y(QUESTION) > list.top - 200f); stays(300, QUESTION, end = done(run))
     }
 
     private fun add(text: String) {

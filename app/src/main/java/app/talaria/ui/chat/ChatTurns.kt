@@ -273,6 +273,8 @@ internal fun LiveTurn(
     onDetails: (app.talaria.chat.ReplyDetails) -> Unit = {}, onSecondOpinion: (() -> Unit)? = null,
     onReusable: ((String, Boolean) -> Unit)? = null, askOther: String = askWords(emptyList()),
     onSteps: (StepsAsk, Boolean) -> Unit = { _, _ -> },
+    /** The owner opens or closes steps of it, once it is over. */
+    onLog: () -> Unit = {},
 ) {
     val running = s.outcome == null && !s.sendFailed && !s.lost
     val now = rememberNow(running)
@@ -334,10 +336,10 @@ internal fun LiveTurn(
                 running = running, title = title,
                 liveLine = liveLineText(s, loading.takeIf { thinking }), elapsed = stepClock(s, now),
                 liveLineEnd = s.currentStep?.takeIf { liveLineText(s) == "${it.verb} ${it.label}" }?.let(::nameLength) ?: 0,
-                open = logOpen == true, onToggle = { if (!running) stand?.gone = true; model.logOpen[logKey] = logOpen != true },
-                isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { model.stepOpen[it] = model.stepOpen[it] != true },
+                open = logOpen == true, onToggle = { if (!running) { stand?.gone = true; onLog() }; model.logOpen[logKey] = logOpen != true },
+                isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { if (!running) onLog(); model.stepOpen[it] = model.stepOpen[it] != true },
                 lead = lead,
-                failedOnly = model.failedOnly[logKey] == true, onFailedOnly = { if (!running) stand?.gone = true; model.failedOnly[logKey] = it },
+                failedOnly = model.failedOnly[logKey] == true, onFailedOnly = { if (!running) { stand?.gone = true; onLog() }; model.failedOnly[logKey] = it },
                 quiet = if (running) lastUpdateText(s, now) else null, waiting = waiting,
                 endedBadly = endedBadly, onSteps = stepsAsk.takeIf { !running },
             )
