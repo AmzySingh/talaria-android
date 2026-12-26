@@ -214,6 +214,9 @@ def has(rid=None, text=None, contains=None):
 
 
 def _input_text(s):
+    # A space right after a word already there, by itself: in one go with what follows, the keyboard once put it behind the next letter.
+    if s.startswith(" ") and s.strip():
+        shell("input keyevent KEYCODE_SPACE"); time.sleep(0.5); s = s[1:]
     # adb input text needs spaces as %s and shell metacharacters escaped.
     esc = s.replace("\\", "\\\\").replace(" ", "%s").replace("'", "\\'").replace('"', '\\"')
     for ch in "&|;<>()$`":
