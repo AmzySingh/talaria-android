@@ -273,7 +273,9 @@ class ChatModel(
     fun land(back: Boolean = false) { landedOn = null; awaits = back; landing = true }
     @Volatile private var moved = false
     /** The reader went somewhere themselves (a scroll, a jump, a message sent, something opened): a landing is over, and the one for opening the chat, if it is still to come, isn't done. */
-    fun readerMoved() { moved = true; landing = false }
+    fun readerMoved() { moved = true; landing = false; moves++ }
+    /** How often: some of those moves are over at once, and nothing else tells of them. */
+    var moves = 0; private set
     fun awaited() { if (awaits) { awaits = false; landedOn = null } }
 
     private fun open(s: SessionDto) {

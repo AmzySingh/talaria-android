@@ -258,6 +258,7 @@ fun ChatScreen(
     LaunchedEffect(newest) { if (atBottom.value && !model.landing) listState.scrollToItem(0) } // READ-1: landing, LandOnReply alone moves it
     LaunchedEffect(model.sends) { if (model.sends > model.sendsShown) { model.sendsShown = model.sends; model.readerMoved(); held.letGo(); atBottom.value = true; listState.animateScrollToItem(0) } }
     held.landing = { model.landing }
+    held.moves = { model.moves }
     held.forgets = { task -> model.tookOver.values.remove(task) }
     val follows = remember(atBottom, model) { { atBottom.value || model.landing } }
     // And what the phone said of it meanwhile has been seen: its notices go, and it is read. Not while a tapped notice is about to show another chat.

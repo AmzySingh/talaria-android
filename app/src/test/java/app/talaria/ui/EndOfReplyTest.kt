@@ -1,6 +1,13 @@
 package app.talaria.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
@@ -13,9 +20,11 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import app.talaria.chat.ChatModel
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
+import app.talaria.links.SampleReply
 import app.talaria.run.Timing
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.After
@@ -39,7 +48,11 @@ import kotlin.math.abs
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class EndOfReplyTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
+    /** The phone's animations are off: nothing takes time, a scroll neither. */
+    private var still = false
+    private val pace = object : androidx.compose.ui.MotionDurationScale { override val scaleFactor get() = if (still) 0f else 1f }
+    @get:Rule override val compose = androidx.compose.ui.test.junit4.createComposeRule(kotlinx.coroutines.test.StandardTestDispatcher() + pace)
+    private fun animationsOff() { still = true; android.provider.Settings.Global.putFloat(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f) }
     private val local = FakeHermes()
     private lateinit var h: UiHarness
     private lateinit var s: FakeHermes.Session
@@ -267,6 +280,99 @@ class EndOfReplyTest : UiTest() {
         reply.chunked(70).forEach { run.delta(it); settle(40) }; until { has(END) }; settle()
         val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
         assertTrue("the reply is below", y(START) > list.bottom && y(QUESTION) > list.top - 200f); stays(300, QUESTION, end = done(run))
+    }
+
+    // ---- with the keyboard, for a reader who was at the bottom and never scrolled ----
+
+    private var tall by mutableStateOf(862)
+    /** The keyboard comes or goes, over ten frames. */
+    private fun keyboard(up: Boolean) { hold(); for (i in 1..10) { tall = if (up) 862 - 34 * i else 522 + 34 * i; frame() }; go() }
+    private fun overKeyboard() { h = UiHarness("Local" to local, timing = timing); compose.setContent { TalariaTheme { Box(Modifier.fillMaxWidth().height(tall.dp)) { TalariaRoot(h.graph) } } } }
+    private fun say(text: String) { compose.onNodeWithTag("composer").performTextInput(text); settle(); compose.onNodeWithTag("send").performClick() }
+
+    /** The whole reply comes as the task ends, longer than what the keyboard leaves of the screen: from its question on, with no room over it, and all of it once the keyboard goes. */
+    private fun allAtOnce(late: Long) {
+        s = local.newSession("Disk space on ci-1"); overKeyboard(); until { hasTag("newChat") }; settle(); compose.onNodeWithTag("newChat").performClick(); until { hasTag("composer") }; settle(); keyboard(up = true)
+        say("prices"); until { local.runs.isNotEmpty() && hasTag("liveLine") && h.graph.runs.trackers.value.any { it.state.value.runId != null } }; settle(3_000)
+        fun top(m: SemanticsMatcher) = nodes(m and !hasTestTag("announcer")).firstOrNull()?.positionInRoot?.y
+        fun question() = top(hasText("prices"))
+        fun starts() = top(hasText("Short version", substring = true))
+        hold(); local.messagesDelayMs = late; val run = local.latestRun(); val r = SampleReply
+        with(local) { run.finish(output = r.REPLY, transcript = listOf(toolCallMsg("w1", "web_search", "{}"), toolResultMsg("w1", "web_search", r.wrapped("web_search", r.searchJson)),
+            toolCallMsg("w2", "web_extract", "{}"), toolResultMsg("w2", "web_extract", r.wrapped("web_extract", r.extractJson)), msg("assistant", r.REPLY))) }
+        val at = mutableListOf<Float?>(); val from = System.currentTimeMillis(); var after = 0
+        while (after < 60) { assertTrue("the saved reply never came", System.currentTimeMillis() - from < 20_000); frame(); if (starts() != null) at += question(); if (hasTag("sources")) after++; Thread.sleep(2) }
+        go(); settle(2_000); at += question(); val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
+        assertTrue("its question is at the top and stays there: ${at.distinct()} in $list", at.all { it != null && it >= list.top && it < list.top + 80f && abs(it - at[0]!!) <= 4f })
+        assertTrue("no room is kept over the reply: ${question()}, ${starts()}", starts()!! - question()!! < 400f)
+        fun end() = nodes(hasTestTag("sources")).single().let { it.positionInRoot.y + it.size.height }
+        assertTrue("its end is below: ${end()} in $list", end() > list.bottom)
+        keyboard(up = false); settle(2_000); val whole = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
+        assertTrue("all of it is in sight: ${question()}..${end()} in $whole", question()!! > whole.top && end() < whole.bottom && end() > whole.bottom - 300f)
+    }
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun aReplyInOnePieceStartsUnderItsQuestion() = allAtOnce(300)
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun alsoWithALateHistory() = allAtOnce(1_500)
+
+    /** A chat with a few short turns, and a question sent over the keyboard, which goes and comes back. */
+    private fun shortChat(question: String): FakeHermes.Run {
+        s = local.newSession("Disk space on ci-1"); repeat(6) { i -> with(local) { s.addMessage(msg("user", "Question $i")); s.addMessage(msg("assistant", "Earlier $i.")) } }
+        overKeyboard(); until { has("Disk space on ci-1") }; settle(); compose.onNodeWithText("Disk space on ci-1").performClick(); until { hasTag("composer") && has("Earlier 5") }; settle(); keyboard(up = true)
+        say(question); until { local.runs.isNotEmpty() && hasTag("liveLine") }; settle(); keyboard(up = false); return local.latestRun()
+    }
+    /** Words were added over the keyboard, which then went; the task fails. */
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun afterTheKeyboardWentTheEndStaysInSight() = failsAfterTheKeyboard()
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun soItDoesWithoutAnimations() { animationsOff(); failsAfterTheKeyboard() }
+    private fun failsAfterTheKeyboard() {
+        val run = shortChat("Try the key"); run.delta("Trying"); until { has("Trying") }; settle(2_000); keyboard(up = true)
+        say("Mind the port"); until { local.steers.isNotEmpty() && has("Mind the port") }; settle()
+        keyboard(up = false)
+        run.finish("failed", output = "", usage = null, error = "Error code: 401 - invalid key", transcript = emptyList()); until { h.graph.runs.trackers.value.all { it.state.value.outcome != null } }; settle(1_000); Thread.sleep(1_000); settle(3_000)
+        val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
+        val last = nodes(hasText("may still get", substring = true) and !hasTestTag("announcer")).map { it.positionInRoot.y + it.size.height }
+        assertTrue("the end is in sight: $last in $list", last.isNotEmpty() && last.last() > list.top + 10f && last.last() <= list.bottom); assertFalse(hasTag("jumpLatest"))
+        fun top(t: String) = nodes(hasText(t, substring = true) and !hasTestTag("announcer")).last().positionInRoot.y
+        assertTrue("no room is kept: ${top("Try the key")}, ${top("Trying")}", top("Trying") - top("Try the key") < 400f)
+    }
+    /** A reply outgrows what the keyboard leaves, and fits once it is gone. [scrolls]: the reader looked further up in between, and stays there. */
+    private fun fitsAgain(scrolls: Boolean) {
+        val words = "More words about the setup. ".repeat(12).trim(); reply = "$START\n\n$words\n\n$words\n\n$END"
+        val run = shortChat(QUESTION); keyboard(up = true); reply.chunked(70).forEach { run.delta(it); settle(40) }; until { has(END) }; settle(); assertTrue("it is held at its question", hasTag("jumpLatest"))
+        if (scrolls) { compose.onNodeWithTag("conversation").performTouchInput { swipeDown(startY = height * 0.3f, endY = height * 0.6f, durationMillis = 600) }; settle() }
+        keyboard(up = false); settle(); assertEquals(scrolls, hasTag("jumpLatest")); val was = y(START); val m = model()
+        run.finish(output = reply); until { m.merged.isNotEmpty() }; settle(3_000); assertEquals(scrolls, hasTag("jumpLatest"))
+        if (scrolls) return assertEquals("the reader's place", was, y(START), 4f)
+        val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot; val e = node(END); assertTrue("the end is in sight", e.positionInRoot.y + e.size.height <= list.bottom && y(QUESTION) > list.top)
+    }
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun aReplyThatFitsWithoutTheKeyboardIsFollowedAgain() = fitsAgain(scrolls = false)
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun butAReaderWhoScrolledUpKeepsTheirPlace() = fitsAgain(scrolls = true)
+
+    private val WORDS = "More words about the setup. ".repeat(12).trim()
+    private fun FakeHermes.Run.streams(text: String, last: String) { text.chunked(70).forEach { delta(it); settle(40) }; until { has(last) }; settle() }
+    /** Gone to its end by "Jump to latest", the rest of the reply is followed: also once the keyboard went, and past the whole screen. */
+    private fun followedAfterTheJump() {
+        val run = shortChat(QUESTION); keyboard(up = true); run.streams("$START\n\n$WORDS\n\n$WORDS\n\nHalf way.", "Half way."); assertTrue("it is held at its question", hasTag("jumpLatest"))
+        toTheEnd(); keyboard(up = false); settle(); assertFalse(hasTag("jumpLatest"))
+        run.streams("\n\n$WORDS\n\n$WORDS\n\n$WORDS\n\n$WORDS\n\n$WORDS\n\n$END", END)
+        val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot; val e = node(END).let { it.positionInRoot.y + it.size.height }
+        assertTrue("followed to its end: $e in $list", e <= list.bottom + 1f && !hasTag("jumpLatest"))
+    }
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun theRestIsFollowedAfterTheJump() = followedAfterTheJump()
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun soItIsWithoutAnimations() { animationsOff(); followedAfterTheJump() }
+    /** A place chosen in the outline stays, though the reply under it comes to fit the screen. */
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun aPlaceChosenInTheOutlineStays() {
+        val run = shortChat(QUESTION); keyboard(up = true); run.streams("$START\n\n$WORDS\n\n$WORDS\n\n$END", END)
+        compose.onNodeWithTag("jumpOutline").performClick(); until { hasTag("outline") }; settle()
+        compose.onNode(hasTestTag("outlineQuestion") and hasText("Question 5")).performClick(); until { !hasTag("outline") }; settle()
+        fun at() = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot.let { l -> listOf("Question 5", QUESTION).map { t -> y(t) - l.bottom } }
+        val was = at(); assertTrue("the new question is still on the screen: $was", was[1] < 0f); keyboard(up = false); settle(); assertEquals("the place chosen", was, at())
+    }
+    /** The task ended with the keyboard up, so the room of its steps stayed. As the keyboard goes, that room doesn't keep the reply from fitting; until then nothing moves. */
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun theRoomThatWasKeptDoesNotKeepItFromFitting() {
+        reply = "$START\n\n$WORDS\n\n$WORDS\n\n$END"; val run = shortChat(QUESTION); keyboard(up = true); run.streams(reply, END); val m = model(); val was = y(QUESTION)
+        run.finish(output = reply); until { m.merged.isNotEmpty() }; settle(3_000); assertEquals("nothing moved as it ended", was, y(QUESTION), 4f)
+        val kept = gap(); while (gap() > kept - 40f && tall < 862) { tall += 4; settle(100) }; settle()
+        val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
+        assertTrue("$kept was kept, then ${gap()}", gap() < kept - 40f); assertTrue("as soon as it fits: ${y(QUESTION)} in $list", y(QUESTION) > list.top && y(QUESTION) - list.top < 100f)
     }
 
     private fun add(text: String) {

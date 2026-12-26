@@ -46,6 +46,13 @@ internal fun rememberAtBottom(state: LazyListState): MutableState<Boolean> {
 /** The live replies held at their start (#55): gone to its end, the rest of one is followed. Shared by [KeepPlace], [growsInPlace] and [holdsItsTop]. */
 internal class Held {
     val keys = HashSet<Any>()
+    /** The one held there now, for a reader who was at the bottom and hasn't gone anywhere or opened anything since: once it fits the list again they are at the bottom again. */
+    var crossed: Any? = null
+        get() = field.takeIf { since == moves() }
+        set(key) { field = key; since = moves() }
+    private var since = 0
+    /** How often the reader went somewhere by a tap (the end, a place in the outline, a match): without animations no scroll is seen then. */
+    var moves: () -> Int = { 0 }
     /** The finished turn whose work log was just opened or closed: its top stays where it is ([holdsItsTop]). */
     var opening: Any? = null
     /** Its height changed since this was last asked (it opens and closes over several frames). */
@@ -75,8 +82,19 @@ internal class Held {
         }
         stands.filterValues { it.gone && !it.waits && it.row != null && !isLive(it.row) }.keys.forEach { stands.remove(it); forgets(it) }
     }
+    /** The keyboard went, or the row got shorter: all of [crossed] fits, and its end stays in sight as for anyone at the bottom. */
+    fun fits(state: LazyListState, atBottom: MutableState<Boolean>) {
+        val row = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == crossed } ?: return
+        if (state.isScrollInProgress || landing() || state.firstVisibleItemIndex != 0 || row.index != 0) return
+        // The room kept over the reply goes then: it doesn't count, once the list has more room than when the task ended. Before that nothing moves.
+        val room = room(state); val kept = stands.values.firstOrNull { it.row == row.key && it.kept && !it.gone }
+        if (kept != null && kept.list < 0) kept.list = room
+        if (row.size - (if (kept != null && room > kept.list) maxOf(kept.room - kept.steps, 0) else 0) > room) return
+        keys.remove(row.key); letGo(); atBottom.value = true
+        if (state.firstVisibleItemScrollOffset > 0) state.requestScrollToItem(0)
+    }
     /** ... and as the reader goes to the end, which moves everything: in a short chat it would never be out of sight. */
-    fun letGo() = stands.values.forEach { if (it.kept) it.gone = true }
+    fun letGo() { crossed = null; stands.values.forEach { if (it.kept) it.gone = true } }
 }
 
 /**
@@ -94,7 +112,11 @@ internal class Stand {
     var steps = 0
     /** The task is over and its room stays; [gone]: no longer (out of sight, or the owner opened or closed the steps). */
     var kept = false
+    /** How much room the list had then; below 0: not looked at yet. */
+    var list = -1
     var gone by mutableStateOf(false)
+    /** The whole reply came as the task ended, and was too long for a reader at the bottom: the question stays at the top, and no room is kept. */
+    var top = false
     /** The row's height is behind until a scroll ends. */
     var waits = false
 }
@@ -121,7 +143,7 @@ internal fun StepsAndReply(over: Boolean, steps: @Composable () -> Unit, noteIsR
             if (i == if (noteIsReply) 1 else 2) {
                 needs = y
                 if (stand != null) {
-                    if (!over) { stand.kept = false; if (stand.gone) stand.gone = false }
+                    if (!over) { stand.kept = false; stand.list = -1; stand.top = false; if (stand.gone) stand.gone = false }
                     else if (!stand.kept && !follows()) stand.kept = true
                     stand.steps = needs
                     if (stand.kept && !stand.gone) y = maxOf(needs, stand.room) else stand.room = needs // steps opened and closed again leave no more than that
@@ -165,7 +187,8 @@ internal fun KeepPlace(state: LazyListState, atBottom: MutableState<Boolean>): H
             if (grown > 0 && !atBottom.value) state.dispatchRawDelta(grown.toFloat())
         }
     }
-    LaunchedEffect(state) { snapshotFlow { state.layoutInfo }.collect { held.tidy(state) } }
+    LaunchedEffect(state) { snapshotFlow { state.isScrollInProgress }.collect { if (it) held.crossed = null } } // where they are now is their own choice
+    LaunchedEffect(state) { snapshotFlow { state.layoutInfo }.collect { held.tidy(state); held.fits(state, atBottom) } }
     return held
 }
 
@@ -209,8 +232,9 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
         val row = if (stand == null || atBottom.value || held.landing()) null else state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == at.from }
         if (row == null) { done = true; stand?.gone = true }
         else {
-            byTop = at.asked && row.offset + row.size <= stand!!.reply // its reply is below the edge still
+            byTop = at.asked && (stand!!.top && held.crossed == at.from || row.offset + row.size <= stand.reply) // its reply is below the edge still
             shown = row.size; reply = if (byTop) 0 else stand!!.reply; target = row.offset + row.size - reply; held.took = key
+            if (held.crossed == at.from) held.crossed = key
         }
     }
 
@@ -231,7 +255,8 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
             when {
                 stays && fromFirst(state, at.from?.takeIf { target != null } ?: key) -> if (held.opening == key) { if (h != was) held.moved = true; ask = h != was && !scrolling; was } else {
                     val inSight = state.layoutInfo.visibleItemsInfo.any { (it.key == key || it.key == at.from) && it.offset + it.size > reply }
-                    (if (inSight || target != null) was + start - reply else was).coerceAtLeast(0).also { ask = it != h && !scrolling }
+                    val top = stand?.top == true && held.crossed == key // its question is what stays: the steps close under it
+                    (if (!top && (inSight || target != null)) was + start - reply else was).coerceAtLeast(0).also { ask = it != h && !scrolling }
                 }
                 was < 0 || h <= was -> h // new, or shrank: nothing to move
                 !firstRow(state, key) -> h // another row is the list's anchor: this one grows away from it, nothing moves
@@ -258,7 +283,7 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
                 // this same layout pass (Compose runs a remeasure asked for during placement before the pass ends), and the list
                 // with it, at the asked place. No scroll, frame or change of rows can come in between.
                 else if (ask && (if (at.over) fromFirst(state, key) else firstRow(state, key)) && !state.isScrollInProgress) {
-                    if (crosses) { held.keys.add(key); atBottom.value = false } // reading now: "Jump to latest" goes to the end
+                    if (crosses) { held.keys.add(key); held.crossed = key; atBottom.value = false; if (at.over && stand != null) { stand.top = true; stand.gone = true } } // reading now: "Jump to latest" goes to the end
                     val to = state.firstVisibleItemScrollOffset + if (crosses) h - room(state) else h - give
                     state.requestScrollToItem(state.firstVisibleItemIndex, if (state.firstVisibleItemIndex == 0) to.coerceAtLeast(0) else to)
                     shown = h
@@ -271,7 +296,7 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
 
 /** The owner opened or closed the log of [key]'s row: its top stays still until its height has settled. */
 internal fun CoroutineScope.holdTop(held: Held, key: Any) {
-    held.opening = key
+    held.opening = key; held.crossed = null
     val mine = ++held.times
     launch {
         do { held.moved = false; delay(HOLD_TOP_MS) } while ((held.moved || held.waiting) && held.times == mine)
