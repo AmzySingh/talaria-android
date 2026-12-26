@@ -42,6 +42,12 @@ class LookStoreTest {
         assertEquals(Look(Look.Mode.Dark, Palettes.Laurel), saved("""{"look":"Dark|Laurel|Gone"}""").look)
         assertEquals(Look(Look.Mode.System, light = Palettes.Daylight), saved("""{"look":"Sepia|Gone|Daylight|more"}""").look)
     }
+    /** 0.0.3: a look chosen in 0.0.2 reads as it was; one that this version doesn't know (a later version's) is the usual one, and the lock beside it stays on. */
+    @Test fun aLookOfTheLastVersionAndOneOfALater() {
+        for (d in listOf("Night Gold", "Obsidian", "Graphite", "Ember", "Aegean", "Laurel", "Amethyst")) saved("""{"appLock":true,"lockAfterS":30,"look":"Dark|$d|Marble"}""").let { assertEquals(d, it.look.dark.name); assertTrue(it.appLock); assertEquals(30, it.lockAfterS) }
+        assertEquals(Palettes.Lilac, saved("""{"appLock":true,"look":"Dark|Lilac|Marble"}""").look.dark)
+        saved("""{"appLock":true,"lockAfterS":30,"look":"Dark|Moonstone|Marble"}""").let { assertEquals(Look(Look.Mode.Dark), it.look); assertTrue(it.appLock); assertEquals(30, it.lockAfterS) }
+    }
     /** A record nobody can read counts as locked, as before, and has the usual colours. */
     @Test fun unreadableSettingsStayLocked() { for (raw in listOf("{", "", "[]", """{"appLock":true,"look":"""")) saved(raw).let { assertTrue(raw, it.appLock); assertEquals(Look(), it.look) } }
     /** 1.9.3: the lenient reader took `"appLock":null` for its default, the lock off. It is unreadable: locked, at once, also after another setting changes. */
@@ -63,6 +69,6 @@ class LookStoreTest {
     @Test fun earlierSettingsAreReadAndChoicesComeBack() {
         saved("""{"appLock":true,"attachNoted":["a"]}""").let { assertTrue(it.appLock); assertEquals(Look(), it.look); assertEquals(setOf("a"), it.attachNoted) }
         for (m in Look.Mode.entries) for (d in Palettes.dark) for (l in Palettes.light) runBlocking { store.updateSettings { it.copy(look = Look(m, d, l)) }; assertEquals(Look(m, d, l), store.settings.first().look); assertTrue(store.settings.first().appLock) }
-        runBlocking { assertTrue(ds.data.first()[key]!!, "\"look\":\"Dark|Amethyst|Daylight\"" in ds.data.first()[key]!!) }
+        runBlocking { assertTrue(ds.data.first()[key]!!, "\"look\":\"Dark|Lilac|Daylight\"" in ds.data.first()[key]!!) }
     }
 }

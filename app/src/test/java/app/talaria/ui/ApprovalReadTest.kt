@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -104,6 +105,14 @@ class ApprovalReadTest {
         // Nor does the card's own Allow work under it.
         press("choice-once"); aMoment(); assertEquals(emptyList<String>(), posted())
         tap("stripDeny"); until { posted() == listOf("deny") }; until { !strip() }
+    }
+    /** The strip lies over the card's lower part: the card's edge goes on beside it, as strong and as wide. */
+    @Test fun theCardsEdgeGoesOnBesideTheStrip() {
+        waiting(); val strip = node("cutStrip").fetchSemanticsNode().boundsInRoot; val p = compose.onRoot().captureToImage().toPixelMap(); val left = strip.left.toInt(); val right = strip.right.toInt() - 1
+        for (x in 0..2) for (at in listOf(left + x, right - x)) {
+            assertEquals("above it, $x px in", app.talaria.ui.theme.T.askBorder, p[at, strip.top.toInt() - 20])
+            assertEquals("beside it, $x px in", app.talaria.ui.theme.T.askBorder, p[at, strip.top.toInt() + 40])
+        }
     }
     @Test fun readItAllOpensTheFullScreenAndAnswersNothing() {
         waiting(); tap("stripRead"); until { hasTag("approvalDesk") }; assertFalse(strip()); assertEquals(emptyList<String>(), posted())
