@@ -51,6 +51,8 @@ It isn't a required check: nothing stops a merge without it.
 
 Both apps are test builds with a throwaway key, because the release key never comes to GitHub. So updating the really signed app still has to be tried on a phone.
 
+Android 16 is never really turned sideways: that can crash it in this emulator. `approve1122` gives it a wide screen instead, and `title002` leaves it out.
+
 ## Changing a script
 
 They are in `scripts/phone-checks/`, and this is the only copy that is kept up to date. Whoever changes a screen changes its script in the same pull request, and tries just that one on the branch:

@@ -15,7 +15,7 @@ permissions:
   contents: read
 # Another label is another group: it must not stop a run that is under way.
 concurrency:
-  group: phone-checks-${{ github.ref }}-${{ github.event.label.name || 'phone-checks' }}-${{ inputs.script || 'all' }}
+  group: phone-checks-${{ github.ref }}-${{ github.event.label.name || 'phone-checks' }}-${{ inputs.script && 'one' || 'all' }}-${{ inputs.script }}
   cancel-in-progress: true
 env:
   # The commit asked for: a pull request's own newest one, not GitHub's try-out merge of it.

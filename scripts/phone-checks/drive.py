@@ -245,7 +245,6 @@ def type_text(s):
         hidden = [b for n, b in zip(focused, box) if n.get("password") == "true" or b and not b.strip("•")]
         if hidden:  # an agent's key shows only dots, so what it holds can't be read, only counted
             if len(hidden[0]) == len(s): return
-            if time.time() - start > 3: print(f"typing: a hidden box shows {len(hidden[0])} characters, not {len(s)}", flush=True); return
             time.sleep(0.5); continue
         if s in box or not capitals and any(s in b for b in box):  # after a capital the box held these words alone, and an x left over must not pass
             if time.time() - start > 2: print(f"typing caught up after {time.time() - start:.0f} s", flush=True)
@@ -265,6 +264,7 @@ def type_text(s):
                 end = time.time() + 10
                 continue
         time.sleep(1)  # each look is a screen reading, which itself loads a busy phone
+    if hidden: print(f"typing: a hidden box shows {len(hidden[0])} characters, not {len(s)}", flush=True); return
     print("typing: the box never showed it " + (f"(it holds {box!r})" if capitals else "(hidden?)"), flush=True)
 
 
