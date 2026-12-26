@@ -1,6 +1,6 @@
 # Phone checks
 
-Checks on real Android, in an emulator, with a fake agent. Each script runs on Android 14 and Android 16 (`desk1110` on 14 only), starts on the release before, and updates to the new version (`settings002` is a first install). They run on GitHub's machines, side by side, only when asked, and take about 40 minutes.
+Checks on real Android, in an emulator, with a fake agent. Each script runs on Android 14 and Android 16 (`desk1110` and `sideways1125` on 14 only), starts on the release before, and updates to the new version (`settings002`, `backinfront1125`, `sideways1125` and `helpers1125` are first installs). They run on GitHub's machines, side by side, only when asked, and take about an hour.
 
 | Script | What it looks at |
 |---|---|
@@ -21,6 +21,16 @@ Checks on real Android, in an emulator, with a fake agent. Each script runs on A
 | `format12` | A draft and a message on its way through an update, sources, archiving |
 | `look003` | The look Lilac, reply cards, and the light on the message box's edge |
 | `calm003` | The calmer new chat and chat list |
+| `writingdesk1110` | The large message box, pulled up and down |
+| `notify132` | A switch for each kind of notice, and Android's own choices kept through an update |
+| `quick1120` | A new chat from the held app icon, and a question answered from its notice |
+| `notices1123` | What a locked phone shows of a notice |
+| `backinfront1125` | Back in the app, a notice goes and the chat is read |
+| `helpers1125` | Helpers that work on after the reply, also with the app closed |
+| `sideways1125` | The phone on its side, with a helper out and words in the box (Android 14 only) |
+| `jobs1123` | Scheduled jobs, Get more from Talaria, and what the widget and the tile open |
+| `wings002` | The wing in the app and on the home screen, and an approval that comes gently |
+| `widget1111` | The widget from the home screen's own list, and the tile, also with the app lock on |
 
 `scripts/phone-checks/list.txt` says which scripts run, and on which Android.
 
@@ -60,7 +70,7 @@ It isn't a required check: nothing stops a merge without it.
 
 Both apps are test builds with a throwaway key, because the release key never comes to GitHub. So updating the really signed app still has to be tried on a phone.
 
-Android 16 is never really turned sideways: that can crash it in this emulator. `approve1122` gives it a wide screen instead; `title002`, `look003` and `calm003` leave it out there, and `desk1110` runs on Android 14 only.
+Android 16 is never really turned sideways: that can crash it in this emulator. `approve1122` gives it a wide screen instead; `title002`, `look003` and `calm003` leave it out there, and `desk1110` and `sideways1125` run on Android 14 only.
 
 ## Changing a script
 
@@ -71,6 +81,8 @@ gh workflow run phone-checks.yml --ref <branch> -f script=<name>
 ```
 
 Its result is called **phone checks, one script only**: it says nothing about the others and doesn't stand for the whole set. The version must be higher than the last release's here too.
+
+Some scripts use another one's helpers (`quick1120`, `notify132`, `notices1123`): after a change there, try those too (`grep -l "import .*<name>"`).
 
 A new script goes into `list.txt`. It counts once it has passed twice in a row on each Android it runs on. No script loses a check just to turn green.
 
