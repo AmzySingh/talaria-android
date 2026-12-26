@@ -236,6 +236,7 @@ class CouncilTest : UiTest() {
         until { has("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }
         val run = ask("go"); prompt(run); until { hasTag(tag) }; idle()
         compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed(); compose.onNodeWithTag("composer").assertIsDisplayed()
+        compose.waitForIdle(); compose.mainClock.advanceTimeBy(700) // the scroll moved the card, and it wasn't a finger's: none counts for 0.6 s after that
         compose.onNodeWithTag(tag).performClick(); until { local.requests.any { it.method == "POST" && (it.path.endsWith("/approval") || it.path.endsWith("/clarify")) } }
     }
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun denyIsReachableUnderALongCommand() = reachable({ it.approval("a1", (1..60).joinToString("\n") { n -> "line $n of a rather long script" }, "Deploy.") }, "choice-deny")

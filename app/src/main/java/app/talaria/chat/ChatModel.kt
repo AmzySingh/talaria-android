@@ -126,6 +126,8 @@ class ChatModel(
     /** DEC-4: of those, whether the agent has the question all the same ([hasQuestion]). Missing: not known. */
     val agentHas = mutableStateMapOf<String, Boolean>()
     val meta = mutableStateMapOf<String, TurnMeta>()
+    /** By turn, the task whose live row it took the place of on this screen: its reply stays where that stood. */
+    val tookOver = HashMap<String, String>()
     /** #102: the details of replies this phone saw end, by turn; kept in the cache so they outlive the screen. */
     val details = mutableStateMapOf<String, ReplyDetails>()
     val logOpen = mutableStateMapOf<String, Boolean>()
@@ -749,6 +751,7 @@ class ChatModel(
             sentAgain[t.localId]?.let { sentAgain[end] = it }
             wrapped.filterKeys { it.startsWith("${t.localId}#") }.forEach { (k, on) -> wrapped[end + "#" + k.substringAfter('#')] = on } // and Wrap
             if (s.outcome == RunPhase.Done) whoAnswered(end, s) else sessionId?.let { sid -> graph.client(agentId)?.let { c -> graph.scope.launch { try { graph.seen(agentId, sid, c.getSession(sid).message_count) } catch (_: ApiException) { } } } }
+            tookOver[end] = t.localId
             merged[t.localId] = true
             letGo(t)
         } else {

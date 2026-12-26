@@ -17,7 +17,11 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateMeasurement
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +56,83 @@ internal class Held {
     var times = 0
     /** READ-1: the list is being kept at the start of a new reply: [LandOnReply] alone moves it. */
     var landing: () -> Boolean = { false }
+    /** By task: where its steps and its reply stand. */
+    private val stands = HashMap<String, Stand>()
+    fun stand(task: String) = stands.getOrPut(task) { Stand() }
+    /** The finished turn that took a live row's place by itself ([growsInPlace]), and the height it came to: [KeepPlace] doesn't move the list for that again. */
+    var took: Any? = null
+    var asked = -1
+
+    /** Of a [Stand] that a finished turn doesn't need any more: it is a row like any other. */
+    var forgets: (task: String) -> Unit = { }
+
+    /** The room kept above a reply goes once nothing above it can be seen: then that moves nothing on the screen. */
+    fun tidy(state: LazyListState) {
+        val l = state.layoutInfo
+        for (s in stands.values) if (s.kept && !s.gone && !s.waits) {
+            val row = l.visibleItemsInfo.firstOrNull { it.key == s.row }
+            if (row == null || row.offset + row.size - (s.reply - maxOf(s.room, s.steps) + s.steps) >= l.viewportEndOffset) s.gone = true
+        }
+        stands.filterValues { it.gone && !it.waits && it.row != null && !isLive(it.row) }.keys.forEach { stands.remove(it); forgets(it) }
+    }
+    /** ... and as the reader goes to the end, which moves everything: in a short chat it would never be out of sight. */
+    fun letGo() = stands.values.forEach { if (it.kept) it.gone = true }
+}
+
+/**
+ * How a task's row stands. As the task ends its "Working" lines close, and they stand between the question and the reply: for a
+ * reader who isn't at the bottom their [room] stays, so that neither moves, also when the saved reply takes the row's place ([StepsAndReply]).
+ */
+internal class Stand {
+    /** The row that shows it: the live one, then the finished turn's. */
+    var row: Any? = null
+    /** From the row's top to its reply, and from the reply to the row's lower edge. */
+    var reply = 0
+    var below = 0
+    /** From the top of the steps to the reply: as it was while the task ran, and what the steps themselves need. */
+    var room = 0
+    var steps = 0
+    /** The task is over and its room stays; [gone]: no longer (out of sight, or the owner opened or closed the steps). */
+    var kept = false
+    var gone by mutableStateOf(false)
+    /** The row's height is behind until a scroll ends. */
+    var waits = false
+}
+
+/** The [Stand] of the row being drawn; none for a turn that was in the history already. */
+internal val LocalStand = androidx.compose.runtime.compositionLocalOf<Stand?> { null }
+
+/** Whether the reader is at the newest message, or is being taken to a new reply: then no room is kept. */
+internal val LocalFollows = androidx.compose.runtime.compositionLocalOf<() -> Boolean> { { true } }
+
+/**
+ * A reply's [steps] (with all that is said while it works), the [note] of before its last step and the [reply], 10 dp apart. The note is
+ * the last there is to read until there is an answer ([noteIsReply]). [over]: the task has ended.
+ */
+@Composable
+internal fun StepsAndReply(over: Boolean, steps: @Composable () -> Unit, noteIsReply: Boolean = false, note: @Composable () -> Unit = {}, reply: @Composable () -> Unit) {
+    val stand = LocalStand.current; val follows = LocalFollows.current
+    val apart = Arrangement.spacedBy(10.dp)
+    Layout({ for (part in listOf(steps, note, reply)) Column(verticalArrangement = apart) { part() } }) { parts, room ->
+        val placed = parts.map { it.measure(room) }; val gap = apart.spacing.roundToPx()
+        val at = IntArray(3); var y = 0; var needs = 0; var top = 0
+        for ((i, p) in placed.withIndex()) {
+            if (y > 0 && p.height > 0) y += gap
+            if (i == if (noteIsReply) 1 else 2) {
+                needs = y
+                if (stand != null) {
+                    if (!over) { stand.kept = false; if (stand.gone) stand.gone = false }
+                    else if (!stand.kept && !follows()) stand.kept = true
+                    stand.steps = needs
+                    if (stand.kept && !stand.gone) y = maxOf(needs, stand.room) else stand.room = needs // steps opened and closed again leave no more than that
+                }
+                top = y
+            }
+            at[i] = y; y += p.height
+        }
+        stand?.below = y - top
+        layout(maxOf(placed.maxOf { it.width }, room.minWidth), y) { placed.forEachIndexed { i, p -> p.placeRelative(0, at[i]) } }
+    }
 }
 
 /**
@@ -70,6 +151,7 @@ internal fun KeepPlace(state: LazyListState, atBottom: MutableState<Boolean>): H
             last = now
             rows = count
             if (now == null || before == null || held.landing()) return@collect
+            if (now.first == held.took && (now.first != before.first || now.second == held.asked)) { held.asked = -1; return@collect } // it has moved the list itself
             if (now.first != before.first) {
                 // The reply here finished and took its live row's place at the bottom, a different height: what you read stays
                 // where it is. Not when scrolling moved another row to the bottom of the screen, nor when the live row was only taken away
@@ -83,6 +165,7 @@ internal fun KeepPlace(state: LazyListState, atBottom: MutableState<Boolean>): H
             if (grown > 0 && !atBottom.value) state.dispatchRawDelta(grown.toFloat())
         }
     }
+    LaunchedEffect(state) { snapshotFlow { state.layoutInfo }.collect { held.tidy(state) } }
     return held
 }
 
@@ -96,28 +179,60 @@ private fun isLive(k: Any?) = (k as? String)?.startsWith("live-") == true
  * you read stays still. At the bottom it is followed at once, as a chat does: until its start reaches the top of the screen, which
  * is where it is held (#55, §5.3). While a finger or a fling scrolls the list, new words wait below the row's edge (asking would
  * stop the scroll) and are given when it ends.
+ *
+ * Once the task is [over], what changes under the start of its reply is made room for in the same way, taller or not: the reply
+ * stays where it is, or the question for a reader who isn't down to the reply yet. And the finished turn that takes the row's place, [from]
+ * that task, begins as the live row stood: in the frame it comes in, its reply is where it was, or its question ([asked]: it has the
+ * task's question) for that reader. What the owner opens or closes ([holdTop]) keeps the row's top.
  */
-internal fun Modifier.growsInPlace(state: LazyListState, key: Any, atBottom: MutableState<Boolean>, held: Held): Modifier =
-    this then GrowsInPlace(state, key, atBottom, held)
+internal fun Modifier.growsInPlace(state: LazyListState, key: Any, atBottom: MutableState<Boolean>, held: Held, stand: Stand? = null, over: Boolean = false, from: Any? = null, asked: Boolean = false): Modifier =
+    this then GrowsInPlace(state, key, atBottom, held, stand, over, from, asked)
 
-private data class GrowsInPlace(val state: LazyListState, val key: Any, val atBottom: MutableState<Boolean>, val held: Held) : ModifierNodeElement<GrowsInPlaceNode>() {
+private data class GrowsInPlace(val state: LazyListState, val key: Any, val atBottom: MutableState<Boolean>, val held: Held, val stand: Stand?, val over: Boolean, val from: Any?, val asked: Boolean) : ModifierNodeElement<GrowsInPlaceNode>() {
     override fun create() = GrowsInPlaceNode(this)
     override fun update(node: GrowsInPlaceNode) { node.at = this }
 }
 
 private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutModifierNode {
     private var shown = -1 // the height the list was last given
+    private var reply = 0 // and how far down it the reply began
+    private var done = false // a finished turn that has its place: a row like any other
+    private var target: Int? = null // how far above the list's lower edge its reply has to be
+    private var byTop = false // not its reply: its top
+
+    /** Off the screen: the list may use this again for another row. */
+    override fun onDetach() { shown = -1; done = false; target = null; byTop = false }
+
+    /** A finished turn, measured for the first time: the list's last layout still has the live row it comes for, if that was on the screen. */
+    private fun takeOver() = Snapshot.withoutReadObservation {
+        val (state, key, atBottom, held, stand) = at
+        val row = if (stand == null || atBottom.value || held.landing()) null else state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == at.from }
+        if (row == null) { done = true; stand?.gone = true }
+        else {
+            byTop = at.asked && row.offset + row.size <= stand!!.reply // its reply is below the edge still
+            shown = row.size; reply = if (byTop) 0 else stand!!.reply; target = row.offset + row.size - reply; held.took = key
+        }
+    }
 
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
-        val (state, key, atBottom, held) = at
-        val scrolling = state.isScrollInProgress // read: words kept back while scrolling are given when the scroll ends
+        val (state, key, atBottom, held, stand) = at
+        if (at.from != null && !done && shown < 0) takeOver()
         val p = measurable.measure(constraints)
         val h = p.height
+        stand?.row = key; stand?.reply = h - stand.below
+        val start = if (stand == null || byTop) 0 else stand.reply
+        if (done) return layout(p.width, h) { p.place(0, 0) }
+        val scrolling = state.isScrollInProgress // read: words kept back while scrolling are given when the scroll ends
         var ask = false
         var crosses = false
         val give = Snapshot.withoutReadObservation {
             val was = shown
+            val stays = at.over && stand != null && was >= 0 && !atBottom.value && !held.landing() // what is read stays, whatever changes
             when {
+                stays && fromFirst(state, at.from?.takeIf { target != null } ?: key) -> if (held.opening == key) { if (h != was) held.moved = true; ask = h != was && !scrolling; was } else {
+                    val inSight = state.layoutInfo.visibleItemsInfo.any { (it.key == key || it.key == at.from) && it.offset + it.size > reply }
+                    (if (inSight || target != null) was + start - reply else was).coerceAtLeast(0).also { ask = it != h && !scrolling }
+                }
                 was < 0 || h <= was -> h // new, or shrank: nothing to move
                 !firstRow(state, key) -> h // another row is the list's anchor: this one grows away from it, nothing moves
                 else -> {
@@ -128,16 +243,24 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
                 }
             }
         }
-        if (give == h) shown = h
+        if (at.from != null && target == null && give == h) { done = true; held.asked = h }
+        shown = give; reply = start
+        stand?.waits = give != h
         return layout(p.width, give) {
             p.place(0, 0)
-            if (ask) Snapshot.withoutReadObservation {
+            if (target != null || ask) Snapshot.withoutReadObservation {
+                val here = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+                // Rows that came in under it (what was added and not read, the next task) don't push it up either.
+                val off = target?.let { t -> here?.let { it.offset + it.size - start - t } } ?: 0
+                target = null
+                if (off != 0) shown = (give - off).coerceAtLeast(0)
                 // Asked while the list is laid out (its place known), not by a later step (review r1): the row is measured again in
                 // this same layout pass (Compose runs a remeasure asked for during placement before the pass ends), and the list
                 // with it, at the asked place. No scroll, frame or change of rows can come in between.
-                if (firstRow(state, key) && !state.isScrollInProgress) {
+                else if (ask && (if (at.over) fromFirst(state, key) else firstRow(state, key)) && !state.isScrollInProgress) {
                     if (crosses) { held.keys.add(key); atBottom.value = false } // reading now: "Jump to latest" goes to the end
-                    state.requestScrollToItem(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset + if (crosses) h - room(state) else h - shown)
+                    val to = state.firstVisibleItemScrollOffset + if (crosses) h - room(state) else h - give
+                    state.requestScrollToItem(state.firstVisibleItemIndex, if (state.firstVisibleItemIndex == 0) to.coerceAtLeast(0) else to)
                     shown = h
                 }
                 this@GrowsInPlaceNode.invalidateMeasurement()
