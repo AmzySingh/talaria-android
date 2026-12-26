@@ -224,7 +224,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
             LaunchedEffect(s.prompts.isNotEmpty()) { if (s.prompts.isNotEmpty()) model.deniedFollowUp = null }
             approvals.firstOrNull()?.let { p -> androidx.compose.runtime.key(s.localId) {
                 val minutes = model.agent?.approvalTimeoutMinutes ?: DEFAULT_APPROVAL_TIMEOUT_MINUTES
-                ApprovalCard(p, agentName, index = 1, total = s.prompts.size, mayTap = { mayTap(p) }, signature = signature,
+                ApprovalCard(p, agentName, index = 1, total = s.prompts.size, mayTap = { mayTap(p) }, scrolled = scroll::value, signature = signature,
                     estimatedMinutes = minutes, next = approvals.drop(1).mapNotNull { it.approvalDeadline(minutes) }.minByOrNull { it.atElapsedMs },
                     readToEnd = readToEnd, place = place, clearTo = clearTo, unseen = hidden || !settledIn, viewTop = { viewTop },
                     elapsedMs = tracker::elapsedMs, answer = answerTo(p),
@@ -248,7 +248,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
                 var version by remember(p.id, p.generation) { mutableStateOf<String?>(null) }
                 LaunchedEffect(p.id, p.generation, versionNow != null) { version = versionNow?.invoke() }
                 QuestionCard(
-                    p, agentName, picked = model.ticksFor(p), answeringHere = !boxHidden && model.answering?.let { it.id == p.id && it.generation == p.generation } == true, version = version, begun = model.answerText(p).isNotBlank(), mayTap = { mayTap(p) }, sending = answerTo(p), modifier = coming?.let { Modifier.arrives(arrival, it) } ?: Modifier,
+                    p, agentName, picked = model.ticksFor(p), answeringHere = !boxHidden && model.answering?.let { it.id == p.id && it.generation == p.generation } == true, version = version, begun = model.answerText(p).isNotBlank(), mayTap = { mayTap(p) }, scrolled = scroll::value, sending = answerTo(p), modifier = coming?.let { Modifier.arrives(arrival, it) } ?: Modifier,
                     onAnswer = { answer, shown, done ->
                         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                             val r = told(model.appScope, done) { tracker.answer(p, answer, shown) }
@@ -406,6 +406,8 @@ fun ApprovalCard(
     place: InView = remember(look(p), desk) { InView() }, clearTo: () -> Float = { Float.MAX_VALUE }, unseen: Boolean = false,
     /** The upper edge of what can be seen: a command that ends above it is read by scrolling up. */
     viewTop: () -> Float = { 0f },
+    /** How far what the card stands in is scrolled. */
+    scrolled: () -> Int = { 0 },
     onChoice: (choice: String, done: (ok: Boolean?) -> Unit) -> Unit,
 ) {
     // Bound to this exact prompt as it looks: a settled, expired or replaced one, another command under it or an explanation
@@ -436,7 +438,10 @@ fun ApprovalCard(
     var settled by remember { mutableIntStateOf(0) }
     LaunchedEffect(moved) { val m = moved; if (m > 0) delay(NEXT_PROMPT_MS); settled = m }
     AfterAFailure(answer)
-    val may: () -> Boolean = { mayTap() && settled == moved && !answer.moved }
+    // Whatever else moves the buttons (a line in the header about what waits behind, a card below that goes): Deny may be about to be tapped just where an Allow is now.
+    val standing = rememberStanding()
+    val outer = androidx.compose.runtime.key(shown, desk) { androidx.compose.foundation.rememberScrollState() } // of the full screen, where it scrolls as one
+    val may: () -> Boolean = { mayTap() && settled == moved && !answer.moved && standing.mayTap() }
     val view: (Boolean) -> Unit = { open -> if (onDesk != null) { moved++; onDesk(open) } }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     // #192: another step swaps the buttons, so it gets that pause too, from the tap itself: no frame goes by with a new Allow
@@ -455,7 +460,7 @@ fun ApprovalCard(
     val decision: @Composable () -> Unit = decision@{
         if (expired) return@decision
         // Buttons of their own for each prompt as it looks: a finger already down when it changes lifts from nothing, however long it rested.
-        androidx.compose.runtime.key(shown) { Column(Modifier.fillMaxWidth().bringIntoViewRequester(stepInView), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.runtime.key(shown) { Column(Modifier.fillMaxWidth().standsOn(standing, step) { if (desk) outer.value else scrolled() }.bringIntoViewRequester(stepInView), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.runtime.DisposableEffect(place) { onDispose { place.buttons = null } }
             answer.failed?.let { NotReached("Your “${approvalLabel(it, step, agentName)}”", agentName) }
             // Only what Hermes offers has a button (it refuses the rest). A choice Talaria doesn't know has none: it couldn't say what it allows.
@@ -488,7 +493,7 @@ fun ApprovalCard(
         } }
     }
     if (!desk) Column(
-        modifier.fillMaxWidth().background(T.raised, T.card).border(1.5.dp, T.askBorder, T.card).padding(14.dp).testTag("approvalCard"),
+        modifier.fillMaxWidth().standing(standing).background(T.raised, T.card).border(1.5.dp, T.askBorder, T.card).padding(14.dp).testTag("approvalCard"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // #117: pulled up by its header, or the button beside the countdown (for a screen reader, or a tap).
@@ -502,13 +507,12 @@ fun ApprovalCard(
         androidx.activity.compose.BackHandler(enabled = !app.talaria.ui.common.LocalLocked.current) { view(false) }
         // Pinned top and bottom when they leave the command room; on a short screen (sideways, a large font, the wider
         // choices open) all of it scrolls as one, as the card does, so the command and every button can still be reached.
-        val outer = androidx.compose.runtime.key(shown) { androidx.compose.foundation.rememberScrollState() }
         val scrolling = rememberCoroutineScope(); val still = app.talaria.ui.common.reduceMotion()
         androidx.compose.runtime.SideEffect { place.toEnd = { scrolling.launch { if (still) outer.scrollTo(outer.maxValue) else outer.animateScrollTo(outer.maxValue) } } }
         // Pinned or one column, as last laid out. A switch (the wider choices opened or closed) moves every button: the same
         // pause as opening the desk, from the layout itself, so no frame goes by with the buttons moved and working.
         val laid = remember { arrayOfNulls<Int>(1) }
-        androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize().background(T.raised, T.card).border(1.5.dp, T.askBorder, T.card)
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize().standing(standing).background(T.raised, T.card).border(1.5.dp, T.askBorder, T.card)
             .semantics { paneTitle = "Review approval" }.testTag("approvalDesk")) {
             val room = maxHeight; val roomPx = constraints.maxHeight
             androidx.compose.ui.layout.Layout(
@@ -826,7 +830,7 @@ private fun NotReached(what: String, agentName: String) = Text("$what may not ha
 /** What a prompt looks like on screen, for the pause before its buttons work: another one, or the same one moved. */
 private fun look(p: Prompt): List<Any?> = listOf(p.id, p.generation, p.command, p.description, p.choices, p.explanation != null)
 
-private const val NEXT_PROMPT_MS = 600L
+internal const val NEXT_PROMPT_MS = 600L
 private const val PULL_DP = 40
 private val DESK_MARGIN = 8.dp
 /** #117: below this, or with less than [DESK_MIDDLE_MIN] left for the command, the desk scrolls as one. */
@@ -877,18 +881,19 @@ private fun Countdown(deadline: ApprovalDeadline?, now: Long) {
  * [answeringHere]: the box is this question's now. Else a tap on the card gives it to it ([onOwnWords]).
  */
 @Composable
-fun QuestionCard(p: Prompt, agentName: String, answeringHere: Boolean, onAnswer: (answer: String, shown: String, done: (ok: Boolean?) -> Unit) -> Unit, onOwnWords: () -> Unit, version: String? = null, /** Its answer was begun earlier. */ begun: Boolean = false, mayTap: () -> Boolean = { true },
+fun QuestionCard(p: Prompt, agentName: String, answeringHere: Boolean, onAnswer: (answer: String, shown: String, done: (ok: Boolean?) -> Unit) -> Unit, onOwnWords: () -> Unit, version: String? = null, /** Its answer was begun earlier. */ begun: Boolean = false, mayTap: () -> Boolean = { true }, /** How far what the card stands in is scrolled. */ scrolled: () -> Int = { 0 },
     /** What is ticked: the screen keeps it, so a card that steps aside for an approval comes back as it was left. */
     picked: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Boolean> = remember(p.id, p.generation) { mutableStateMapOf() },
     sending: Answering = remember(asked(p)) { Answering() }, modifier: Modifier = Modifier) {
     val sent = sending.tapped != null
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     AfterAFailure(sending)
-    val may = { mayTap() && !sending.moved && sending.tapped == null }
+    val standing = rememberStanding() // Skip comes once the agent's version is known, and the line for own words goes: neither may take a tap meant for what stood there
+    val may = { mayTap() && !sending.moved && sending.tapped == null && standing.mayTap() }
     val tapped by androidx.compose.runtime.rememberUpdatedState(mayTap); val ownWords by androidx.compose.runtime.rememberUpdatedState(onOwnWords)
     val send: (String, String, String) -> Unit = { what, answer, shown -> if (sending.tap(what, haptics)) onAnswer(answer, shown) { ok -> sending.done(ok) } }
     Column(
-        modifier.fillMaxWidth().background(T.raised, T.card).border(1.dp, T.logRule, T.card)
+        modifier.fillMaxWidth().standing(standing).background(T.raised, T.card).border(1.dp, T.logRule, T.card)
             .pointerInput(answeringHere) { if (!answeringHere) detectTapGestures { if (tapped()) ownWords() } } // for a finger; TalkBack has the line below
             .padding(14.dp).testTag("questionCard"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -902,7 +907,7 @@ fun QuestionCard(p: Prompt, agentName: String, answeringHere: Boolean, onAnswer:
             val on = picked[c] == true
             val (label, recommended) = QuestionText.choice(p, i)
             Row(
-                Modifier.fillMaxWidth().waits(sending, "choice-$i").heightIn(min = 44.dp).clip(T.small).background(if (on) T.goldTint else T.surface)
+                Modifier.fillMaxWidth().standsOn(standing, "choice-$i", scrolled).waits(sending, "choice-$i").heightIn(min = 44.dp).clip(T.small).background(if (on) T.goldTint else T.surface)
                     .border(1.dp, if (on) T.gold else T.lineStrong, T.small)
                     .clickable(enabled = !sent, role = if (p.multiSelect) Role.Checkbox else Role.Button) {
                         if (!may()) return@clickable
@@ -931,12 +936,12 @@ fun QuestionCard(p: Prompt, agentName: String, answeringHere: Boolean, onAnswer:
                 val on = p.choices.indices.filter { picked[p.choices[it]] == true }
                 send("submit", QuestionText.several(on.map { p.choices[it] }), on.joinToString(", ") { QuestionText.choice(p, it).first })
             },
-                filled = true, fill = T.gold, enabled = !sent && picked.values.any { it }, modifier = Modifier.testTag("submitAnswer"))
+                filled = true, fill = T.gold, enabled = !sent && picked.values.any { it }, modifier = Modifier.standsOn(standing, "submit", scrolled).testTag("submitAnswer"))
         }
         // DEC-10: the box says itself that it is the answer. This is for when it still holds something else, or isn't there.
         if (!answeringHere) QuietLine(if (begun) "Go on with your answer" else "Type your own answer", T.text2, Modifier.testTag("ownWords")) { if (mayTap()) onOwnWords() }
         // Only where an empty answer is known to mean "skipped". The agent then carries on without an answer.
-        if (QuestionText.canSkip(p, version)) QuietLine(if (sending.tapped == "skip") "Sending…" else "Skip, let $agentName decide", T.text3, Modifier.waits(sending, "skip").testTag("skipQuestion"), enabled = !sent) { if (may()) send("skip", "", "") }
+        if (QuestionText.canSkip(p, version)) QuietLine(if (sending.tapped == "skip") "Sending…" else "Skip, let $agentName decide", T.text3, Modifier.standsOn(standing, "skip", scrolled).waits(sending, "skip").testTag("skipQuestion"), enabled = !sent) { if (may()) send("skip", "", "") }
     }
 }
 

@@ -66,7 +66,7 @@ class QuestionCardTest : UiTest() {
         until { local.runs.isNotEmpty() && hasTag("liveLine") }; if (draft.isNotEmpty()) compose.onNodeWithTag("composer").performTextInput(draft)
         return local.runs.values.single().also { it.clarify("q1", question + FakeHermes.SKIP_HINT, choices, multi); until { hasTag("questionCard") }; steady("questionCard"); compose.mainClock.advanceTimeBy(700) } // no prompt can be answered in its first moment
     }
-    private fun skip() { until { hasTag("skipQuestion") }; compose.onNodeWithTag("skipQuestion").performClick() }
+    private fun skip() { until { hasTag("skipQuestion") }; compose.waitForIdle(); compose.mainClock.advanceTimeBy(700) /* it comes late, and no finger counts on a card that has just moved */; compose.onNodeWithTag("skipQuestion").performClick() }
     private fun answer() = local.answers.single().third
     /** Once the answered card is gone: the steps' line moves then, and a tap just before would miss it. */
     private fun openLog() { until { !hasTag("questionCard") }; steady("logHeader"); compose.onNodeWithTag("logHeader").performClick() }

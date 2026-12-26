@@ -133,11 +133,50 @@ class ArrivalTest {
     }
     /** A finger that rests on a choice of one question, not moving, when another takes its place: it lifts from nothing. */
     @Test fun aFingerRestingOnAChoiceDoesNotAnswerTheNextQuestion() {
-        val run = working(); run.clarify("q1", "Which host?", listOf("web-1", "web-2")); until { hasTag("questionCard") }; idle(); val at = nodes(hasText("web-1")).single().boundsInRoot.center
-        compose.onRoot().performTouchInput { down(at) }; run.settle("q1"); run.clarify("q2", "Delete which?", listOf("db-1", "db-2")); until { has("db-1") }; idle(); idle()
+        val run = working(); run.clarify("q1", "Which host?", listOf("web-1", "web-2")); until { hasTag("skipQuestion") }; idle(); idle(); val at = nodes(hasText("web-1")).single().boundsInRoot.center // "Skip" comes a while after the question: before that the choices stand lower
+        compose.onRoot().performTouchInput { down(at) }; run.settle("q1"); run.clarify("q2", "Delete which?", listOf("db-1", "db-2")); until { has("db-1") && hasTag("skipQuestion") }; idle(); idle()
         assertTrue("the same place", nodes(hasText("db-1")).single().boundsInRoot.let { at.y in it.top..it.bottom }); hold(); compose.onRoot().performTouchInput { up() }; sentNothing()
         go(); compose.onNodeWithText("db-1").performClick(); until { posted() == listOf("q2" to "db-1") }
     }
+
+    // ---- what comes late to a card that stands there already ----
+
+    /** "Skip" comes once the agent's version is known, which can be a while after the question. It moves the choices up. */
+    private fun beforeSkip() { local.healthDelayMs = 2_500; val run = working(); run.clarify("q1", "Which host?", listOf("web-1", "web-2")); until { hasTag("questionCard") }; idle(); idle(); assertFalse("it isn't there yet", hasTag("skipQuestion")) }
+    /** ... under a finger on its way to one of them. */
+    @Test fun aFingerOnItsWayToAChoiceDoesNotSkipTheQuestion() {
+        beforeSkip(); val card = nodes(hasTestTag("questionCard")).single().boundsInRoot
+        hold(); frames { hasTag("skipQuestion") }; val now = nodes(hasTestTag("skipQuestion")).single().boundsInRoot; assertTrue("it came in the card", now.bottom <= card.bottom + 1f)
+        assertTrue("and moved it", nodes(hasTestTag("questionCard")).single().boundsInRoot.top < card.top - 30f)
+        touch(now.center); sentNothing("its first frame"); compose.mainClock.advanceTimeBy(450); touch(now.center); sentNothing("half a second")
+        compose.mainClock.advanceTimeBy(200); touch(now.center); frame(); go(); until { posted() == listOf("q1" to "") }
+    }
+    /** Nor does what a finger meant for one choice then finds in its place, or one that rests there until all is still. */
+    @Test fun noChoiceIsTakenForAnotherWhenSkipComes() {
+        beforeSkip(); val at = nodes(hasText("web-1")).single().boundsInRoot.center; hold(); compose.onRoot().performTouchInput { down(at) }; frames { hasTag("skipQuestion") }
+        compose.mainClock.advanceTimeBy(900); compose.onRoot().performTouchInput { up() }; sentNothing("rested")
+        touch(nodes(hasText("web-2")).single().boundsInRoot.center); frame(); go(); until { posted() == listOf("q1" to "web-2") }
+    }
+    /** A screen reader doesn't aim: nothing waits for it. */
+    @Test fun aScreenReaderAnswersWhileSkipComes() { beforeSkip(); hold(); frames { hasTag("skipQuestion") }; compose.onNodeWithText("web-2").performSemanticsAction(SemanticsActions.OnClick); frame(); go(); until { posted() == listOf("q1" to "web-2") } }
+    /** A card that never comes to rest can be answered all the same: a pause that could last for ever would be worse. */
+    @Test fun aCardThatKeepsMovingCanStillBeAnswered() {
+        beforeSkip(); hold(); fun move() { tall = if (tall == 844) 824 else 844; repeat(12) { frame() } }
+        move(); touch(nodes(hasText("web-1")).single().boundsInRoot.center); sentNothing("it has just moved")
+        repeat(16) { move() }; touch(nodes(hasText("web-1")).single().boundsInRoot.center); frame(); go(); until { posted() == listOf("q1" to "web-1") }
+    }
+    /** Another request comes behind this one: its line in the header moves the buttons of a card that is scrolled. "Yes, always allow" then lies where Deny was. */
+    private fun denyWhereAnAllowComes(desk: Boolean) {
+        if (desk) tall = 420 // all of the full screen scrolls as one
+        val run = working(); run.approval("a1", (1..60).joinToString("\n") { "line $it" }, "recursive delete"); until { hasTag("approvalCard") }; idle(); if (desk) { press("deskOpen"); until { hasTag("approvalDesk") }; idle() }
+        node("choice-deny").performScrollTo(); idle(); idle(); press("stopAsking"); idle(); press("choice-always"); idle(); node("choice-deny").performScrollTo(); idle(); idle()
+        val deny = nodes(hasTestTag("choice-deny")).single().boundsInRoot; val at = Offset(nodes(hasTestTag("confirmAlways")).single().boundsInRoot.center.x, deny.top + 4f)
+        hold(); run.approval("a2", "ls /srv", "List."); frames { hasTag("moreAfter") }
+        assertTrue("an Allow lies there now", nodes(hasTestTag("confirmAlways")).single().boundsInRoot.contains(at)); touch(at); sentNothing()
+        touch(nodes(hasTestTag("choice-deny")).single().boundsInRoot.center); frame(); go(); until { posted() == listOf("a1" to "deny") } // and Deny doesn't wait
+    }
+    @Test fun aFingerOnItsWayToDenyNeverAllows() = denyWhereAnAllowComes(desk = false)
+    @Test fun norOnTheFullScreen() = denyWhereAnAllowComes(desk = true)
     /** The end of the command shows for a moment where the strip then lies over it: that is not having read it (SEC-1). */
     @Test fun whatIsOnlySeenWhileItComesIsNotRead() {
         val run = working(); var covered = 0; var n = 0
