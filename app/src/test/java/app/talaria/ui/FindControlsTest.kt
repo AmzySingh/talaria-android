@@ -1,6 +1,8 @@
 package app.talaria.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
@@ -11,6 +13,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import app.talaria.chat.ChatModel
 import app.talaria.fake.FakeHermes
 import app.talaria.run.LogItem
@@ -77,6 +80,37 @@ class FindControlsTest {
 
     @Test fun findClearsAndNavigatesAtOneAndAHalfText() = find(1.5f)
     @Test fun findClearsAndNavigatesAtTwiceText() = find(2f)
+
+    // ---- the second jump to the chosen match, once the keyboard has gone (the clock is held) ----
+
+    private val rows = androidx.compose.runtime.mutableStateListOf("newest", "chosen", "older", "oldest")
+    private lateinit var list: androidx.compose.foundation.lazy.LazyListState
+    private lateinit var model: ChatModel
+    private var placed = 0
+    private fun keyboard(bottom: Int) {
+        val view = (compose.onRoot().fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view
+        compose.runOnUiThread { androidx.core.view.ViewCompat.dispatchApplyWindowInsets(view, androidx.core.view.WindowInsetsCompat.Builder().setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, bottom))
+            .setVisible(androidx.core.view.WindowInsetsCompat.Type.ime(), bottom > 0).build()) }
+        frames(3)
+    }
+    private fun frames(n: Int) = repeat(n) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); org.robolectric.shadows.ShadowLooper.idleMainLooper(); compose.mainClock.advanceTimeByFrame() }
+    private fun atTheChosenOne() {
+        val h = UiHarness("Local" to fake); model = ChatModel(h.graph, h.scope, Toaster(), "agent-0", null); val find = FindState()
+        compose.setContent { CompositionLocalProvider(LocalDensity provides Density(1f)) { TalariaTheme {
+            list = rememberLazyListState(); androidx.compose.foundation.layout.WindowInsets.ime // from the first frame, as the chat does
+            Column {
+                if (find.open) FindBar(find, rows.mapIndexedNotNull { i, r -> if (r == "chosen" || r == "oldest") FindSpot(r, i, 0f) else null }, list, model, 4) { placed++ }
+                LazyColumn(state = list, reverseLayout = true) { items(rows.size, key = { rows[it] }) { Text(rows[it], androidx.compose.ui.Modifier.height(700.dp)) } }
+            }
+        } } }
+        compose.waitForIdle(); compose.mainClock.autoAdvance = false; keyboard(250)
+        compose.runOnUiThread { find.show("turn", "chosen") }; frames(8); assertEquals("chosen", shown()); assertEquals("once, while the keyboard is there", 1, placed)
+    }
+    private fun shown() = rows[list.firstVisibleItemIndex]
+    @Test fun onceMoreWhenTheKeyboardHasGone() { atTheChosenOne(); keyboard(0); frames(8); assertEquals(2, placed); assertEquals("chosen", shown()) }
+    @Test fun aRowThatCameMeanwhileIsCounted() { atTheChosenOne(); compose.runOnUiThread { rows.add(0, "just came") }; frames(4); keyboard(0); frames(8); assertEquals(2, placed); assertEquals("chosen", shown()) }
+    @Test fun aChosenOneThatHasGoneIsNotJumpedTo() { atTheChosenOne(); compose.runOnUiThread { rows.remove("chosen") }; frames(4); keyboard(0); frames(8); assertEquals(1, placed) }
+    @Test fun notIfTheReaderHasMovedOn() { atTheChosenOne(); compose.runOnUiThread { model.readerMoved(); list.requestScrollToItem(2) }; frames(4); keyboard(0); frames(8); assertEquals(1, placed); assertEquals("older", shown()) }
 
     private fun output(scale: Float) {
         compose.setContent {

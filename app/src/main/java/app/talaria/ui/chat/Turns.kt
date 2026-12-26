@@ -234,7 +234,7 @@ fun WorkLog(
     /** 1.10.0: only the steps that failed are listed ("1 step failed" in the title was tapped); null: the title's count isn't a button. */
     failedOnly: Boolean = false,
     onFailedOnly: ((Boolean) -> Unit)? = null,
-    /** 1.10.0: under the live line, how long since the task last showed progress ("Last update 42s ago"). */
+    /** 1.10.0: in the live line's box, how long since the task last showed progress ("Last update 42s ago"). */
     quiet: String? = null,
     /**
      * 1.11.0 (#117): repeated file steps fold under their folder. Only a chat's saved history asks for it (owner's decision):
@@ -289,17 +289,12 @@ fun WorkLog(
             }
         }
         if (running && !open && liveLine != null && !waiting) {
-            Row(
-                Modifier.fillMaxWidth().background(T.surface, T.card).border(1.dp, T.lineSoft, T.card).padding(horizontal = 12.dp, vertical = 10.dp).testTag("liveLine"),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Dot(T.gold, 7.dp) // still: the wing moves
-                Column(Modifier.weight(1f)) {
-                    EndKept(liveLine, liveLineEnd, TextStyle(fontFamily = Mono, fontSize = 12.5.sp, color = T.text2))
-                    // Its own line, so a long step never cuts it off.
-                    if (quiet != null) Text(quiet, color = T.text3, fontFamily = Inter, fontSize = 12.sp, modifier = Modifier.testTag("lastUpdate"))
+            WithLastUpdate(quiet, liveLine, Modifier.fillMaxWidth().background(T.surface, T.card).border(1.dp, T.lineSoft, T.card).padding(horizontal = 12.dp, vertical = 10.dp).testTag("liveLine")) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Dot(T.gold, 7.dp) // still: the wing moves
+                    EndKept(liveLine, liveLineEnd, liveStyle(), Modifier.weight(1f))
+                    if (elapsed != null) Text(elapsed, style = quietStyle())
                 }
-                if (elapsed != null) Text(elapsed, color = T.text3, fontFamily = Inter, fontSize = 12.sp)
             }
         }
         val filtered = failedOnly && failed > 0
@@ -309,6 +304,34 @@ fun WorkLog(
             val log = remember(items, filtered, foldRepeats, running, cards) { LogLayout.of(items, filtered, foldRepeats, running, cards) }
             Column(Modifier.besideCards()) { if (log.chapters != null) ChapterRows(log.chapters, isStepOpen, onToggleStep) { LogLine(it, isStepOpen, onToggleStep, onShowAll) }
             else Column(Modifier.logRule(), verticalArrangement = Arrangement.spacedBy(2.dp)) { log.lines.forEach { LogLine(it, isStepOpen, onToggleStep, onShowAll) } } }
+        }
+    }
+}
+
+@Composable
+private fun liveStyle() = TextStyle(fontFamily = Mono, fontSize = 12.5.sp, color = T.text2)
+/** For what stands beside it: a line no higher than its own, so the box is as high with a clock or "Last update" as without. */
+@Composable
+private fun quietStyle() = TextStyle(fontFamily = Inter, fontSize = 12.sp, color = T.text3)
+
+/**
+ * The live [line], and [quiet] ("Last update 42s ago") at its right end. Where there isn't room for both, [quiet] has a line of its own,
+ * kept free for as long as the box is there: what is read below doesn't move as the words come and go. Nothing is cut for them.
+ */
+@Composable
+private fun WithLastUpdate(quiet: String?, live: String, modifier: Modifier, line: @Composable () -> Unit) {
+    val mono = liveStyle(); val style = quietStyle(); val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    androidx.compose.ui.layout.Layout({ line(); if (quiet != null) Text(quiet, style = style, modifier = Modifier.testTag("lastUpdate")) }, modifier) { parts, room ->
+        val start = 17.dp.roundToPx(); val gap = 10.dp.roundToPx() // where the line's words begin, after the dot, and what keeps the two apart
+        fun size(text: String, of: TextStyle) = measurer.measure(text, of, softWrap = false, maxLines = 1).size
+        val words = parts.getOrNull(1)?.measure(room.copy(minWidth = 0, minHeight = 0)); val longest = size("Last update 9h 59m ago", style)
+        val own = start + size("Writing the answer…", mono).width + gap + longest.width > room.maxWidth || words != null && start + size(live, mono).width + gap + words.width > room.maxWidth
+        val width = if (words == null || own) room.maxWidth else room.maxWidth - gap - words.width
+        val first = parts[0].measure(room.copy(minWidth = width, maxWidth = width, minHeight = 0))
+        val high = maxOf(first.height, longest.height)
+        layout(room.maxWidth, if (own) high + maxOf(longest.height, words?.height ?: 0) else high) {
+            first.placeRelative(0, (high - first.height) / 2)
+            if (own) words?.placeRelative(minOf(start, room.maxWidth - words.width), high) else words?.placeRelative(room.maxWidth - words.width, (high - words.height) / 2)
         }
     }
 }

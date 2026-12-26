@@ -136,8 +136,10 @@ class PinboardUiTest : UiTest() {
         fake.sessions.clear()
         compose.onNodeWithContentDescription("Back to chats").performClick(); settle()
         compose.onNodeWithTag("newChat").performClick(); until { compose.onAllNodes(hasTestTag("composer")).fetchSemanticsNodes().isNotEmpty() }; settle()
-        compose.onNodeWithContentDescription("Saved answers").performClick(); until { has("Saved copies for this agent") }; settle()
-        assertTrue(has("Keep this even without a chat")); assertTrue(fake.runs.isEmpty())
+        // 0.0.5: a new chat has no menu yet, and the button is gone from its top line: Saved has every agent's.
+        compose.onNodeWithContentDescription("Back to chats").performClick(); settle(); compose.fromListMenu("Saved")
+        until { compose.onAllNodes(hasTestTag("savedTab-Answers")).fetchSemanticsNodes().isNotEmpty() }; compose.onNodeWithTag("savedTab-Answers").performClick(); settle()
+        until { has("Keep this even without a chat") }; assertTrue(fake.runs.isEmpty())
     }
 
     @Test fun cardActionsDescribeWhichPinTheyActOn() {
@@ -237,12 +239,6 @@ class PinboardUiTest : UiTest() {
         until { has("No group") && has("Router") }; settle(); compose.onNodeWithText("Router").performScrollTo().performClick(); settle(); assertTrue(has("The router's page"))
     }
     @Test fun anEmptyBoardSaysWhereTheButtonIs() { open(); boards(); assertTrue(has("Under an answer, tap More, then Save answer.")) }
-    /** Saved answers isn't the list's panel: two buttons with one picture did two things. */
-    @Test fun pinboardsHasItsOwnPicture() {
-        val line = java.io.File("src/main/java/app/talaria/ui/chat/ChatScreen.kt").readLines().single { "label = \"Saved answers\"" in it }
-        assertFalse(line, "Ico.panel" in line)
-    }
-
     /** #185: an answer pinned before citation markers were taken out reads, speaks and quotes without them; the saved copy is left as it is. */
     @Test fun anOldPinReadsWithoutCitationMarkers() {
         open()

@@ -136,6 +136,11 @@ class EndOfReplyTest : UiTest() {
         run.stepDone("c2"); reply.chunked(70).forEach { run.delta(it); settle(40) }; until { has(END) }; settle()
         stays(1_000, QUESTION, "Also check the logs", START, end = done(run))
     }
+    @Test fun norWithWordsAddedAndTheStepsOpen() {
+        val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); add("Also check the logs"); run.stepDone("c1"); run.step("c2", "du -sh /var"); until { !has("Not read yet") }; settle()
+        run.stepDone("c2"); reply.chunked(70).forEach { run.delta(it); settle(40) }; until { has(END) }; settle()
+        stays(1_000, QUESTION, "Also check the logs", START, end = done(run))
+    }
     @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun norInTwoPanes() { val run = working().says(); stays(1_000, end = done(run)) }
     @Test @Config(qualifiers = "w844dp-h390dp-land-night-xhdpi") fun norSideways() { val run = working().says(); stays(1_000, end = done(run)) }
 

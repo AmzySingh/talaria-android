@@ -419,7 +419,7 @@ class ReachTest : UiTest() {
     /** With Find open the chat doesn't say it, so there is nothing to take back. */
     @Test fun notShownItWasntSeen() {
         val s = chat(); start("Local" to local); openChat(s)
-        compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Find in chat") }; compose.onNodeWithText("Find in chat").performClick(); until { hasTag("findText") }
+        compose.openFindBar("Hello")
         tailscale(on = false); until { reach(0) == Reach.Unreachable }; pass(500); assertFalse(hasTag("reachStrip"))
         tailscale(on = true); until { reach(0) == Reach.Online }; pass(3_000); assertEquals(emptyMap<Long, String>(), back)
     }

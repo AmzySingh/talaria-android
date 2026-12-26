@@ -119,8 +119,7 @@ class AskAboutTest {
         open()
         select("Restart nginx"); assertTrue("offered with Find closed", AskItem in menu())
         compose.runOnUiThread { menu.close() }; settle()
-        compose.onNodeWithContentDescription("Chat options").performClick(); settle()
-        until { has("Find in chat") }; compose.onNodeWithText("Find in chat").performClick(); settle()
+        compose.openFindBar("disk"); settle()
         select("Restart nginx")
         assertFalse("the box is hidden while finding: no quote goes into it unseen", AskItem in menu())
     }

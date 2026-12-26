@@ -227,7 +227,7 @@ class SuggestionTest : UiTest() {
     @Test fun notAfterOneThatWasStopped() { open("Hello. $words"); val r = ask(); r.delta(reply()); r.finish(status = "cancelled", output = reply()); passes(2000); assertEquals(null, offered) }
     @Test fun notForASavedCopyOfTheChat() { open(); local.refuseAll = 503; onMain { model.refreshLatest() }; until { model.showingSaved }; compose.waitForIdle(); assertEquals(null, offered); local.refuseAll = null; onMain { model.refreshLatest() }; until { offered == says } }
     @Test fun notWhileFindIsOpen() {
-        open(); compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Find in chat") }; compose.onNodeWithText("Find in chat").performClick(); compose.waitForIdle(); assertEquals(null, offered)
+        open(); compose.openFindBar("build images"); assertEquals(null, offered)
     }
     /** The pulled-up box is for writing at length: it has its usual hint, and a space there is a space. */
     @Test fun notInTheWritingDesk() {

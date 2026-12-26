@@ -63,4 +63,40 @@ class FindMatchesTest {
         assertEquals("not across two items", 0, found("- one\n- two", "one two"))
         assertEquals("signs are only signs", 1, found("Costs (about) 3.5", "(about) 3.5"))
     }
+
+    // ---- 0.0.5 (READ-7): the piece of the reply a match is shown with ----
+
+    private val mark = androidx.compose.ui.text.SpanStyle(background = androidx.compose.ui.graphics.Color.Yellow)
+    private fun piece(reply: String, words: String, scale: Float = 1f) = pieceAround(app.talaria.markdown.drawnWords(reply), words, mark, scale)
+    private fun marked(a: androidx.compose.ui.text.AnnotatedString) = a.spanStyles.map { a.text.substring(it.start, it.end) }
+
+    @Test fun aPieceBeginsWithItsOwnParagraphAndTheNextOnesFollow() {
+        val p = piece("# Report\n\nAll done.\n\n## db-1: Postgres is open\n\nPort 5432 listens.\n\n- web-1", "postgres")!!
+        assertEquals("db-1: Postgres is open. Port 5432 listens. web-1", p.text); assertEquals(listOf("Postgres"), marked(p))
+        assertEquals(null, piece("Nothing here.", "postgres"))
+    }
+    @Test fun aMatchFarIntoItsParagraphIsNearTheStartOfThePiece() {
+        val reply = "Some words before it. ".repeat(40) + "Then Postgres came. " + "And after. ".repeat(60)
+        for (scale in listOf(1f, 2f)) {
+            val p = piece(reply, "postgres", scale)!!
+            assertTrue(p.text, p.text.startsWith("…") && p.text.endsWith("…")); assertEquals("whole words", "", reply.split(" ").toSet().let { all -> p.text.trim('…').split(" ").dropLast(1).firstOrNull { it !in all }.orEmpty() })
+            assertTrue("in the first two lines at $scale: ${p.text}", p.text.indexOf("Postgres") in 1..(33 / scale).toInt()); assertEquals("Postgres", marked(p).first())
+        }
+    }
+    /** Two paragraphs side by side in the piece don't make a match that Find wouldn't have. */
+    @Test fun aMatchIsNeverMadeOfTwoParagraphs() {
+        val p = piece("Look at the disk!\n\nFull it is. The disk full now.", "disk full")!!
+        assertEquals(listOf("disk full"), marked(p)); assertEquals("Full it is. The disk full now.", p.text)
+        assertEquals("Look at the disk! Full it is.", piece("Look at the disk!\n\nFull it is.", "disk")!!.text)
+    }
+    @Test fun aPictureCharacterIsNeverCutInHalf() {
+        for (n in 20..60) piece("\uD83D\uDE00".repeat(n) + "x".repeat(n % 2) + "needle" + "\uD83D\uDE00".repeat(200), "needle")!!.text.trim('…').let { t -> assertTrue("$n", !t.first().isLowSurrogate() && !t.last().isHighSurrogate()) }
+    }
+    /** The list over the bar looks for other words with what was read already, and doesn't disturb the bar's own. */
+    @Test fun twoSearchesShareWhatWasRead() {
+        val turns = Transcript.turns(listOf(MessageDto(id = JsonPrimitive(1), role = "user", content = JsonPrimitive("Q")), MessageDto(id = JsonPrimitive(2), role = "assistant", content = JsonPrimitive("A **bold** word"))))
+        val bar = FindMatches(); val list = bar.beside()
+        val key = list.spots(emptyList(), turns, "bold").single().key
+        assertEquals(1, bar.spots(emptyList(), turns, "word").size); assertEquals(listOf("A bold word"), bar.lookedThrough(key)); assertTrue(bar.lookedThrough(key)[0] === list.lookedThrough(key)[0])
+    }
 }

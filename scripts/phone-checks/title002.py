@@ -120,10 +120,10 @@ def opens_the_picker(upper):
 
 
 def bar_whole(label):
-    """The bar between the arrow and the bookmark, the conversation below it; nothing over anything else."""
-    bar, back, saved, dots, chat = at(rid="picker"), at(contains="Back to chats"), at(contains="Saved answers"), at(contains="Chat options"), at(rid="conversation")
-    d = dict(bar=bar, back=back, saved=saved, dots=dots, chat=chat)
-    check(f"{label}_side_by_side", 0 < back[2] <= bar[0] and bar[2] <= saved[0] and saved[2] <= dots[0] and dots[2] <= chat[2], d)
+    """The bar between the arrow and the magnifying glass, the conversation below it; nothing over anything else."""
+    bar, back, glass, dots, chat = at(rid="picker"), at(contains="Back to chats"), at(contains="Find in this chat"), at(contains="Chat options"), at(rid="conversation")
+    d = dict(bar=bar, back=back, glass=glass, dots=dots, chat=chat)
+    check(f"{label}_side_by_side", 0 < back[2] <= bar[0] and bar[2] <= glass[0] and glass[2] <= dots[0] and dots[2] <= chat[2], d)
     check(f"{label}_over_the_chat", bar[1] < bar[3] <= chat[1] + 2, d)
     check(f"{label}_a_finger_high", dp(bar[3] - bar[1]) >= 47, dp(bar[3] - bar[1]))
 
