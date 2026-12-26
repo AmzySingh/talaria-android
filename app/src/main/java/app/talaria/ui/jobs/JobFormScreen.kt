@@ -98,7 +98,7 @@ internal fun JobFormScreen(graph: AppGraph, f: JobForm, onAway: () -> Unit) {
             }
         }
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 24.dp).testTag("jobForm"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            f.lostAt?.let { Words("This may already have been made on ${f.lostOn}, ${ScheduleWords.moment(it)}. Look at the list before you save it again.", T.gold, "jobMayExist") }
+            f.lostAt?.let { Words("This may already have been made on ${f.lostOn}, ${ScheduleWords.moment(it)}. Look at the list before you save it again.", warns = true, tag = "jobMayExist") }
             // One that may have been made stays with its agent: on another it would be a second job.
             if (base == null && f.lostAt == null && (agents.size > 1 || agent == null)) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel("Agent", Modifier.padding(horizontal = 4.dp))
@@ -125,12 +125,12 @@ internal fun JobFormScreen(graph: AppGraph, f: JobForm, onAway: () -> Unit) {
             }
             val held = base == null && model?.creating == true && !f.saving
             val missing = if (agent == null) "Choose the agent it runs on." else if (model == null) "$who's address can't be used. Check it in the agent's settings." else t.missing(f.first.takeIf { base != null }, base)
-            f.problem?.let { Words(it, T.gold, "jobProblem", live = true) }
+            f.problem?.let { Words(it, warns = true, tag = "jobProblem", live = true) }
             if (f.newer != null) {
                 Words("You can open it as it is now. What you changed here isn't kept then.")
                 PillButton("Open it as it is now", { f.newer?.let { j -> f.agentId?.let { graph.jobForms.edit(it, j) } } }, height = 48.dp, modifier = Modifier.testTag("jobReopen"))
             }
-            if (held) Words("A job may have been made on $who just now. Look at the list first: Save is offered again in a few minutes.", T.gold, "jobHeld")
+            if (held) Words("A job may have been made on $who just now. Look at the list first: Save is offered again in a few minutes.", warns = true, tag = "jobHeld")
             else if (f.problem == null && !f.saving && missing != null) Words(missing, tag = "jobMissing", live = true)
             GoldButton(if (f.saving) "Saving…" else "Save", { model?.save(f, graph.jobForms) }, Modifier.testTag("saveJob"), enabled = !f.saving && !held && f.newer == null && missing == null)
         }
@@ -230,9 +230,11 @@ private fun resultWords(def: JobDef?, who: String): String = when (def?.deliver?
 private fun places(deliver: String) = deliver.split(',').joinToString { it.trim().substringBefore(':') }
 
 @Composable
-private fun Words(text: String, color: Color = T.text2, tag: String? = null, live: Boolean = false) =
-    Text(text, color = color, fontFamily = Inter, fontSize = 14.sp, lineHeight = 20.sp,
-        modifier = Modifier.padding(horizontal = 4.dp).then(if (live) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier).then(if (tag != null) Modifier.testTag(tag) else Modifier))
+private fun Words(text: String, color: Color = T.text2, tag: String? = null, live: Boolean = false, warns: Boolean = false) {
+    val place = Modifier.padding(horizontal = 4.dp).then(if (live) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier).then(if (tag != null) Modifier.testTag(tag) else Modifier)
+    if (warns) app.talaria.ui.common.Warning(text, place, fontSize = 14.sp, lineHeight = 20.sp)
+    else Text(text, color = color, fontFamily = Inter, fontSize = 14.sp, lineHeight = 20.sp, modifier = place)
+}
 
 private val DAY = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy")
 /** So a long list of skills doesn't push Save away: the rest by name. */

@@ -108,12 +108,12 @@ private fun NotifySwitch(title: String, words: String, checked: Boolean, tag: St
         Column(Modifier.weight(1f)) {
             Text(title, color = T.text, fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Text(words, color = T.text3, fontFamily = Inter, fontSize = 13.sp)
-            if (off) Text("Turned off in your phone's settings.", color = T.gold, fontFamily = Inter, fontSize = 13.sp)
+            if (off) app.talaria.ui.common.Warning("Turned off in your phone's settings.")
         }
         Switch(
             checked = checked,
             onCheckedChange = null,
-            colors = SwitchDefaults.colors(checkedThumbColor = T.onGold, checkedTrackColor = T.gold, uncheckedThumbColor = T.text3, uncheckedTrackColor = T.surface2, uncheckedBorderColor = T.lineStrong),
+            colors = SwitchDefaults.colors(checkedThumbColor = T.onGold, checkedTrackColor = T.gold, uncheckedThumbColor = T.text3, uncheckedTrackColor = T.surface2, uncheckedBorderColor = T.lineTap),
         )
     }
 }

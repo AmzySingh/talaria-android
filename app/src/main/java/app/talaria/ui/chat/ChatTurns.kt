@@ -240,7 +240,7 @@ internal fun NewSince(model: ChatModel, localId: String, n: Int, settled: Boolea
         if (settled && !locked && !covered && (onScreen || n == 0)) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { kotlinx.coroutines.delay(NEW_SINCE_HOLD_MS); model.seenSince(localId) }
     }
     val which = name?.trim()?.lineSequence()?.firstOrNull()?.let { w -> " in “${if (w.length > 30) w.take(29).trimEnd() + "…" else w}”" }.orEmpty()
-    if (n > 0) Text("$n new ${if (n == 1) "step" else "steps"}$which since you looked", color = T.gold, fontFamily = Inter, fontSize = 13.5.sp,
+    if (n > 0) app.talaria.ui.common.NewWords("$n new ${if (n == 1) "step" else "steps"}$which since you looked", fontSize = 13.5.sp,
         modifier = Modifier.besideCards().testTag("newSince").semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
             .onGloballyPositioned { c -> onScreen = c.boundsInWindow().height >= c.size.height / 2f && c.size.height > 0 })
 }
@@ -260,7 +260,7 @@ internal fun Silence(model: ChatModel, s: RunUi, limit: app.talaria.run.ModelLim
     }
     val words = if (waiting) model.silenceWords(s.localId, limit) else null
     if (words != null) Row(Modifier.besideCards().testTag("silence"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(words.first, color = T.gold, fontFamily = Inter, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f, fill = false))
+        app.talaria.ui.common.Warning(words.first, Modifier.weight(1f, fill = false), fontSize = 14.sp, lineHeight = 19.sp)
         if (words.second) app.talaria.ui.common.PillButton("Stop", onStop, height = 44.dp, fontSize = 13f, modifier = Modifier.testTag("silenceStop"))
     }
 }
@@ -419,7 +419,7 @@ internal fun AnsweredBy(footer: app.talaria.chat.Footer?, onDetails: (() -> Unit
         .then(if (onDetails != null) Modifier.heightIn(min = 48.dp).clip(T.small).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Open reply details", onClick = onDetails).padding(bottom = REACH) else Modifier)
         .testTag("answeredBy"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // Beside the first line, however large the words are.
-        Box(Modifier.height(with(androidx.compose.ui.platform.LocalDensity.current) { 18.sp.toDp() }), contentAlignment = Alignment.Center) { app.talaria.ui.common.StrokeIcon(app.talaria.ui.common.Ico.alert, T.amber, 14.dp) }
+        Box(Modifier.height(with(androidx.compose.ui.platform.LocalDensity.current) { 18.sp.toDp() }), contentAlignment = Alignment.Center) { app.talaria.ui.common.StrokeIcon(app.talaria.ui.common.Ico.alert, T.amber, with(androidx.compose.ui.platform.LocalDensity.current) { 14.sp.toDp() }) }
         Text("Answered by ${app.talaria.chat.ModelCatalog.shortName(footer.model)}, not ${app.talaria.chat.ModelCatalog.shortName(footer.answeredInstead)}.", color = T.text2, fontFamily = Inter, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }

@@ -81,7 +81,7 @@ fun StepsSheet(ask: StepsAsk, failedOnly: Boolean, onFailedOnly: (Boolean) -> Un
 internal fun StepsPill(log: List<LogItem>, endedBadly: Boolean, onClick: () -> Unit) {
     val steps = stepsIn(log); val failed = failedIn(log); val red = T.fail
     Box(
-        Modifier.testTag("steps").heightIn(min = 48.dp).widthIn(min = 48.dp).clip(T.row).border(1.dp, T.lineStrong, T.row).clickable(role = Role.Button, onClickLabel = "Show the steps", onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.testTag("steps").heightIn(min = 48.dp).widthIn(min = 48.dp).clip(T.row).border(1.dp, T.lineTap, T.row).clickable(role = Role.Button, onClickLabel = "Show the steps", onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(buildAnnotatedString {

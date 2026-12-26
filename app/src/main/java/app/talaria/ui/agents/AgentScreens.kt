@@ -284,7 +284,7 @@ internal fun AgentEditScreen(graph: AppGraph, agentId: String?, firstRun: Boolea
             Field("Address", url, { edit { url = it.trim(); changed() } }, placeholder = "https://machine.tailnet.ts.net:8443", keyboard = KeyboardType.Uri,
                 hint = "The agent's Tailscale address, with https://", modifier = Modifier.testTag("fieldUrl"))
             agents.firstOrNull { it.id != existing?.id && it.baseUrl == address.trimEnd('/') }?.let {
-                Text("${it.name} already uses this address.", color = T.gold, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                app.talaria.ui.common.Warning("${it.name} already uses this address.", Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite })
             }
             Field(
                 "API key", key, { edit { key = it; changed() } }, secret = true,
