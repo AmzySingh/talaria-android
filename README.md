@@ -22,7 +22,7 @@ Talaria is named after the winged sandals of Hermes. It is an independent, unoff
 - **Tells you when it matters.** Notifications, a home-screen widget and Quick Settings tiles show what needs you.
 - **Files.** Attach pictures, PDFs, Office documents, e-books and text files, or share them in from another app.
 - **Scheduled jobs.** See, make, change, pause and run your agent's jobs, and read their results.
-- **Made for reading.** Tables, code, sources with their real addresses, an outline for long replies, nine colour themes, and a two-pane layout on tablets.
+- **Made for reading.** Tables, code, sources with their real addresses, an outline for long replies, ten colour themes, and a two-pane layout on tablets.
 
 The [user guide](docs/USER-GUIDE.md) covers all of it, and [docs/screenshots](docs/screenshots/) has more pictures.
 
