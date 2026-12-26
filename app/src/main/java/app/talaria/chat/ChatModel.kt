@@ -1069,7 +1069,7 @@ class ChatModel(
 
     // ---- a tapped button of an answer card (docs/SENDING.md). With the switch off [cardOpen] is null, and nothing here does anything.
 
-    /** Waiting to go: the button's [words], for the card under [reply] in this chat. Nothing else holds them: gone with the screen, they were never sent. [seen]: some of the button, with its Undo, is on screen. */
+    /** Waiting to go: the button's [words], for the card under [reply] in this chat. Nothing else holds them: gone with the screen, they were never sent. [seen]: some of its Undo is on screen. */
     class CardWait internal constructor(internal val agent: String, internal val chat: String, val reply: String, val words: String, internal val seen: () -> Boolean)
     var cardWait by mutableStateOf<CardWait?>(null)
         private set
@@ -1091,14 +1091,19 @@ class ChatModel(
         if (undelivered != null || heldBack != null || maybeAdded().isNotEmpty() || looseAdded(live.map { it.second.localId }).isNotEmpty()) return null
         val last = live.lastOrNull()?.second
         val reply = if (last != null) last.takeIf { it.clean && it.prompts.isEmpty() && liveKept[it.localId] != true }?.finalText
-            else turns.lastOrNull()?.takeIf { t -> serverSynced && !showingSaved && t.endsWithAnswer && !t.cut && !t.goesOn && t.notice.isBlank() && agentHasIt(t) && meta[t.key].let { it == null || it.error == null && !it.stopped && it.restartedAfter == null } }?.answer
+            else turns.lastOrNull()?.takeIf { t -> serverSynced && !showingSaved && t.endsWithAnswer && !t.cut && !t.goesOn && t.notice.isBlank() && meta[t.key].let { it == null || it.error == null && !it.stopped && it.restartedAfter == null } && offers(t.answer.trim()) && agentHasIt(t) }?.answer
         return reply?.trim()?.takeIf { it.isNotEmpty() && offers(it) }
     }
     /** The last one is remembered: it is asked again and again while one waits. */
     private var offered: Pair<String, Boolean>? = null
     private fun offers(reply: String): Boolean = offered?.takeIf { it.first == reply }?.second ?: (!AnswerCards.read(reply).card?.buttons.isNullOrEmpty()).also { offered = reply to it }
     /** The agent has this reply in its own history: one only the phone kept is an offer the agent knows nothing of. */
-    private fun agentHasIt(t: Turn) = kept.isEmpty() || turnsNow().any { it.key == t.key && it.answer == t.answer }
+    private fun agentHasIt(t: Turn): Boolean {
+        if (kept.isEmpty()) return true
+        looked?.let { (turn, rows, has) -> if (turn === t && rows === history) return has } // the screen asks each time it is drawn, for the same turn
+        return turnsNow().any { it.key == t.key && it.answer == t.answer }.also { looked = Triple(t, history, it) }
+    }
+    private var looked: Triple<Turn, List<MessageDto>, Boolean>? = null
     /** As it is at this moment (what is drawn can be a frame behind). */
     private fun cardOpen(starting: Boolean = false): String? = liveRuns(graph.runs.trackers.value).let { cardOpen(it, shownTurns(it), starting) }
     private fun stands(w: CardWait, starting: Boolean = false) = agentId == w.agent && sessionId == w.chat && cardOpen(starting) == w.reply

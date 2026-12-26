@@ -72,7 +72,7 @@ internal fun HistoryTurn(
     /** READ-2: its steps are asked for (true: only the failed ones). */
     onSteps: (StepsAsk, Boolean) -> Unit = { _, _ -> },
     /** What the card its reply may end with can do. */
-    card: CardState = CardState(),
+    card: CardState = NoCard,
 ) {
     val meta = model.meta[turn.key]
     val details = model.details[turn.key]
@@ -284,7 +284,7 @@ internal fun LiveTurn(
     onDetails: (app.talaria.chat.ReplyDetails) -> Unit = {}, onSecondOpinion: (() -> Unit)? = null,
     onReusable: ((String, Boolean) -> Unit)? = null, askOther: String = askWords(emptyList()),
     onSteps: (StepsAsk, Boolean) -> Unit = { _, _ -> },
-    card: CardState = CardState(),
+    card: CardState = NoCard,
 ) {
     val cards = LocalAnswerCards.current
     val running = s.outcome == null && !s.sendFailed && !s.lost

@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -70,7 +71,15 @@ val LocalAnswerCards = compositionLocalOf { false }
  */
 internal data class CardState(val live: Boolean = false, val waits: String? = null, val chosen: String? = null, val rests: Boolean = false, val sight: UndoSight? = null)
 
-/** Whether any of the button that waits for its Undo is on screen: asked of the button itself, as a list that isn't drawn still tells of the rows it had. */
+/** For every row while the switch is off, and one and the same: nothing of a card's is worked out then. */
+internal val NoCard = CardState()
+
+/**
+ * Whether any of the button that waits for its Undo is on screen: asked of the button itself, as a list that isn't drawn still tells of the rows it had.
+ * Stable, as only [ChatModel] asks it and nothing is drawn from it: else no [CardState] counts as the one
+ * before, and every turn of the chat is drawn again at each word that comes in.
+ */
+@Stable
 internal class UndoSight {
     private val places = HashMap<Any, LayoutCoordinates>()
     fun at(button: Any, place: LayoutCoordinates) { places[button] = place }
