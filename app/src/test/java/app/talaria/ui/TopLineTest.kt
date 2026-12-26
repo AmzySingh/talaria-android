@@ -78,12 +78,12 @@ class TopLineTest {
         for (t in listOfNotNull("chatTitle".takeIf { named }, "pickerModel")) { val b = box(t); val l = laid(t); assertTrue("$t $b in $bar", b.top >= bar.top && b.bottom <= bar.bottom && b.left >= bar.left && b.right <= bar.right); assertTrue("$t ${l.size} in $b", b.height >= l.multiParagraph.height - 1); assertEquals(1, l.lineCount) }
         if (named) assertTrue("the lines don't touch", box("chatTitle").bottom <= box("pickerModel").top + 1)
         assertTrue("the conversation is below", box("conversation").top >= bar.bottom)
-        marks().single().let { assertEquals("the mark is whole", 22f, it.boundsInRoot.width, 1f) }
+        marks().single().let { assertEquals("the mark is whole", if (named) 16f else 18f, it.boundsInRoot.width, 1f) }
     }
 
     @Test fun theNameComesFirstThenTheAgentTheModelAndTheLevel() {
         open("Restart the web server")
-        assertEquals("Restart the web server", words("chatTitle")); assertEquals(FontWeight.SemiBold, laid("chatTitle").layoutInput.style.fontWeight)
+        assertEquals("Restart the web server", words("chatTitle")); laid("chatTitle").layoutInput.style.let { assertEquals(FontWeight.Medium, it.fontWeight); assertEquals(15.5f, it.fontSize.value) }; assertEquals(12f, laid("pickerModel").layoutInput.style.fontSize.value)
         whole(); assertTrue(words("pickerModel") == "sonnet-5-5 · High")
         assertEquals("one left edge", box("chatTitle").left, marks().single().boundsInRoot.left, 1f)
         assertTrue("right after the arrow", box("chatTitle").left - icon("Back to chats").right <= 16)
@@ -109,7 +109,7 @@ class TopLineTest {
         open("Fleet security review", agent = "Desk"); assertEquals("sonnet-5-5 · High", words("pickerModel")); assertTrue("${heard()}", "claude-sonnet-5-5, High thinking" in heard())
     }
     /** A narrow phone: the level is in the picker, and still read out. */
-    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi") fun withoutRoomTheLevelGoesFirst() {
+    @Test @Config(qualifiers = "w320dp-h740dp-night-xhdpi") fun withoutRoomTheLevelGoesFirst() {
         open("Fleet security review"); whole()
         assertEquals("sonnet-5-5", words("pickerModel")); assertFalse(compose.onAllNodes(hasText("Kitchen"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         assertTrue("${heard()}", heard().any { "High thinking" in it })

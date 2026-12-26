@@ -4,8 +4,8 @@ How to install Talaria and connect an agent is in the [README](../README.md). Pi
 
 ## Chats
 
-- **New chat** opens ready to type, with your agents just above the box: one tap switches. If the list is filtered on an agent, that one is chosen.
-- **What needs you comes first.** Chats that wait for you, have just finished or are still working stand at the top, under NOW.
+- **New chat** opens ready to type, with your agents just above the box: one tap switches. **Carry on** opens that agent's latest chat instead. If the list is filtered on an agent, that one is chosen.
+- **What needs you comes first.** Chats that wait for you, have just finished or are still working stand at the top, under **Now**.
 - The wing beside **Chats** is open when an agent is working or something waits for you, and folded when nothing is new. The widget's wing means the same.
 - Swipe a chat left for **Archive** and **Delete**. Press and hold for **Rename** and **Pin**.
 - Not sure what an icon does? Hold it: its name shows, and letting go does nothing.
@@ -53,7 +53,7 @@ Attach pictures, PDFs, documents (Word, Excel, PowerPoint, LibreOffice, e-books)
 
 ## Scheduled jobs
 
-**Scheduled**, on the Chats screen, shows your agents' jobs: when each runs, how the last run went, and buttons to pause, resume or run it now. **Run now** asks first, because it starts real work; **Resume** asks if it might. You can make, change and delete jobs too.
+**Scheduled**, the clock on the Chats screen, shows your agents' jobs: when each runs, how the last run went, and buttons to pause, resume or run it now. **Run now** asks first, because it starts real work; **Resume** asks if it might. You can make, change and delete jobs too.
 
 **Job results** and **Other Hermes chats** (⋮) show what your jobs answered and the chats you had elsewhere, to read. **Continue in Talaria** carries on in a copy.
 
@@ -69,5 +69,5 @@ The widget and the tiles show what needs you, what is ready to read and what is 
 
 ## App settings
 
-- **Colours and notifications** are yours to choose.
+- **Colours and notifications** are yours to choose. There are ten looks: eight dark ones and two light ones.
 - **Lock the app** asks for your fingerprint or screen lock when Talaria opens or comes back. You choose how long it may be away first: at once, 30 seconds, 1 minute or 5 minutes.

@@ -16,4 +16,6 @@
     <style name="Splash.Daylight.Laurel" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_laurel</item></style>
     <style name="Splash.Marble.Amethyst" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_amethyst</item></style>
     <style name="Splash.Daylight.Amethyst" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_amethyst</item></style>
+    <style name="Splash.Marble.Lilac" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_lilac</item></style>
+    <style name="Splash.Daylight.Lilac" parent="Theme.Talaria.Dark"><item name="android:windowBackground">@color/bg_lilac</item></style>
 </resources>

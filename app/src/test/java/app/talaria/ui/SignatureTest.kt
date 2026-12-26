@@ -149,10 +149,10 @@ class SignatureTest {
         val m = marks.single().config
         assertTrue("hidden from screen readers", SemanticsProperties.HideFromAccessibility in m)
         assertTrue("says nothing", SemanticsProperties.ContentDescription !in m && SemanticsProperties.Text !in m)
-        // The row reads as before: its title and its agent's name.
+        // The row says its agent's name and its title; on screen the mark alone says whose it is (0.0.3).
         val row = compose.onNodeWithTag("row-${s.id}").fetchSemanticsNode().config
-        assertTrue(SemanticsProperties.ContentDescription !in row)
-        assertTrue(row[SemanticsProperties.Text].joinToString(" ") { it.text }.let { "Packages" in it && "Homelab" in it })
+        assertEquals(listOf("Homelab"), row[SemanticsProperties.ContentDescription])
+        assertTrue(row[SemanticsProperties.Text].joinToString(" ") { it.text }.let { "Packages" in it && "Homelab" !in it })
     }
 
     @Test fun workingChatsWithTheSameTitleNameTheirOwnAgents() {
@@ -219,12 +219,12 @@ class SignatureTest {
         until { rowShows(secondTag, "Has a question · Which drive?") }
         assertEquals(listOf(title, "now", "Has a question · Which drive?"), rowText(secondTag))
 
-        // Finished and not read: how it ended (#193). Read, it is an idle row again, with its agent's name.
+        // Finished and not read: how it ended (#193). Read, it is an idle row again; its agent is still heard.
         secondRun.finish(output = "Checked both drives.")
         until(15_000) { rowShows(secondTag, "Finished · Checked both drives.") }
         assertEquals(listOf(title, "now", "Finished · Checked both drives."), rowText(secondTag)); assertEquals(gpuName, agentHeard(secondTag))
         compose.runOnUiThread { h.graph.scope.launch { h.graph.store.setUnread(app.talaria.data.chatKey("agent-1", second.id), false) } }
-        until { rowText(secondTag).last().startsWith(gpuName) }
+        until { rowText(secondTag).none { "Finished" in it } }; assertEquals(gpuName, agentHeard(secondTag))
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi")

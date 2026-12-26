@@ -161,7 +161,7 @@ class ChatListStateTest : UiTest() {
     /** UX-11 */
     @Test fun theListHasHeadings() {
         many(2); local.newSession("Fresh").lastActive = System.currentTimeMillis() / 1000.0; show(); until { has("Fresh") }
-        for (t in listOf("Chats", "TODAY", "EARLIER")) assertEquals(t, 1, compose.onAllNodes(hasText(t) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).fetchSemanticsNodes().size)
+        for (t in listOf("Chats", "Today", "Earlier")) assertEquals(t, 1, compose.onAllNodes(hasText(t) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).fetchSemanticsNodes().size)
     }
 
     /** IDEA-5: the same search where a share chooses its chat. */

@@ -56,12 +56,12 @@ internal fun ChatNameAndAgent(title: String?, agent: String, mark: Mark?, color:
             .semantics { if (name != null) heading() }.heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 3.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        if (name != null && shown) Text(name, color = T.text, fontFamily = Inter, fontSize = 16.5.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("chatTitle"))
+        if (name != null && shown) Text(name, color = T.text, fontFamily = Inter, fontSize = 15.5.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("chatTitle"))
         val first = Modifier.height(with(LocalDensity.current) { LINE.toDp() }) // the mark and the arrow belong to the agent's line, also where more follow
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Box(if (name != null && !shown) first.semantics { text = AnnotatedString(name) } else first, contentAlignment = Alignment.Center) { if (mark != null) Signature(mark, color, 11.dp) else Dot(T.grey, 8.dp) }
+            Box(if (name != null && !shown) first.semantics { text = AnnotatedString(name) } else first, contentAlignment = Alignment.Center) { if (mark != null) Signature(mark, color, if (name != null && shown) 8.dp else 9.dp) else Dot(T.grey, 8.dp) }
             Box(Modifier.weight(1f, fill = false)) { AgentAndModel(agent, model, unknown, unknownShort, effort, fast) }
-            Box(first, contentAlignment = Alignment.Center) { StrokeIcon(Ico.chevronDown, T.text3, 14.dp) }
+            Box(first, contentAlignment = Alignment.Center) { StrokeIcon(Ico.chevronDown, T.text3, 12.dp) }
         }
     }
 }
@@ -75,7 +75,7 @@ internal fun ChatNameAndAgent(title: String?, agent: String, mark: Mark?, color:
  */
 @Composable
 private fun AgentAndModel(agent: String, model: String?, unknown: String, unknownShort: String, effort: String?, fast: Boolean) = BoxWithConstraints {
-    val style = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = LINE)
+    val style = TextStyle(fontFamily = Inter, fontSize = 12.sp, lineHeight = LINE)
     val measurer = rememberTextMeasurer(); val density = LocalDensity.current; val room = constraints.maxWidth
     val full = model?.let { ModelCatalog.shortName(it) } ?: unknown
     val level = effort?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercaseChar() }
@@ -93,15 +93,15 @@ private fun AgentAndModel(agent: String, model: String?, unknown: String, unknow
         val name = minOf(wide(agent), left - minOf(wide(short), left * 0.45f)).coerceAtLeast(0f)
         Line(name, cutMiddle(short, 0) { wide(it) <= left - name } + if (below) "" else sign, fastBelow = below)
     }
-    val who = @Composable { Text(agent, style = style, color = T.text2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = with(density) { line.name.toDp() } + 1.dp)) }
+    val who = @Composable { Text(agent, style = style, color = T.text3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = with(density) { line.name.toDp() } + 1.dp)) }
     val which = @Composable {
-        Text(line.model, style = style, color = T.text2, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+        Text(line.model, style = style, color = T.text3, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.testTag("pickerModel").semantics { text = AnnotatedString(listOfNotNull(full, level?.let { "$it thinking" }, "Fast".takeIf { fast && !line.fastBelow }).joinToString(", ")) })
     }
     Column {
         if (line.stacked) { who(); which() }
-        else Row(horizontalArrangement = Arrangement.spacedBy(GAP)) { who(); Text("·", style = style, color = T.text2); which() }
-        if (line.fastBelow) Text("Fast", style = style, color = T.text2, maxLines = 1, modifier = Modifier.testTag("pickerFast"))
+        else Row(horizontalArrangement = Arrangement.spacedBy(GAP)) { who(); Text("·", style = style, color = T.text3); which() }
+        if (line.fastBelow) Text("Fast", style = style, color = T.text3, maxLines = 1, modifier = Modifier.testTag("pickerFast"))
     }
 }
 
@@ -110,7 +110,7 @@ private class Line(val name: Float, val model: String, val fastBelow: Boolean = 
 
 /** The height, in text at its size, a screen needs before the chat's name is shown. */
 private const val TITLE_ROOM_DP = 480f
-private val LINE = 19.sp
+private val LINE = 17.sp
 private val SPACES = Regex("\\s+")
 private val GAP = 3.dp // as wide as a space
 /** Two names cut shorter than this say nothing. */

@@ -251,7 +251,7 @@ class ChatFlowTest {
 
         waitFor("Old title") // the list keeps its loaded row until refreshed
         menu(); compose.onNodeWithText("Pin").performClick()
-        waitFor("PINNED")
+        waitFor("Pinned")
         assertTrue(s.pinned)
 
         menu(); compose.onNodeWithText("Archive").performClick()

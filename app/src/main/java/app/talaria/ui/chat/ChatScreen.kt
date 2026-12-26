@@ -393,7 +393,7 @@ fun ChatScreen(
                 Box(Modifier.weight(1f).fillMaxWidth().pinch(onIn = { if (overlay == null) overlay = ChatOverlay.Outline })) {
                     if (model.isNew && live.isEmpty()) {
                         app.talaria.ui.agents.ShowsReach(graph, agents.map { it.id }) // the line, and the agent buttons
-                        EmptyState(agent?.name ?: "Your agent", reach, fixReach, mark, agent?.let { T.agent(it.color) } ?: T.grey, agent?.takeIf { !besideList }?.let { a -> list?.recent(a, RECENT) }.orEmpty(), otherStates, onOpenRecent,
+                        EmptyState(agent?.name ?: "Your agent", reach, fixReach, mark, agent?.let { T.agent(it.color) } ?: T.grey, agent?.takeIf { !besideList }?.let { a -> list?.recent(a, 1)?.firstOrNull() }, otherStates, onOpenRecent,
                             playbooks = playbooks.filter { it.agentId == model.agentId }, onPlaybook = { overlay = ChatOverlay.PlaybookOpen(it.id) })
                     } else {
                         // #55: selected words of a reply can be asked about (not while the box answers a question)
@@ -405,7 +405,7 @@ fun ChatScreen(
                         val askOther = askWords(agents.filter { it.id != model.agentId }) // READ-6, KEEP-3
                         LazyColumn(
                             state = listState, reverseLayout = true,
-                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+                            contentPadding = chatEdge().let { PaddingValues(start = it, end = it, top = 8.dp, bottom = 24.dp) },
                             verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom),
                             modifier = Modifier.fillMaxSize().testTag("conversation").endsLanding(model),
                         ) {
@@ -458,14 +458,14 @@ fun ChatScreen(
                             if (model.loadingOlder || (model.loadingFirst && turns.isEmpty())) item("older") { SkeletonRow() }
                             else if (!model.hasOlder && model.compactedOffered) item("compacted") { // #56
                                 Text("Show the whole chat, with summarised messages", color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { overlay = ChatOverlay.Whole }.padding(vertical = 12.dp).testTag("showCompacted"))
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { overlay = ChatOverlay.Whole }.besideCards().padding(vertical = 12.dp).testTag("showCompacted"))
                             }
                             else if (model.olderFailed) item("olderFailed") {
                                 Text("Couldn't load older messages. Tap to try again.", color = T.text3, fontFamily = Inter, fontSize = 13.sp,
-                                    modifier = Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) { model.loadOlder(userAsked = true) }.padding(vertical = 12.dp))
+                                    modifier = Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) { model.loadOlder(userAsked = true) }.besideCards().padding(vertical = 12.dp))
                             }
                             model.loadError?.let { err -> item("loadError") {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(Modifier.besideCards(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     StatusLine(err)
                                     if (agent != null && err == app.talaria.Tailscale.words(agent.name)) app.talaria.ui.common.PillButton(app.talaria.Tailscale.OPEN, { app.talaria.Tailscale.openOr(graph.context, toaster) }, height = 44.dp, modifier = Modifier.testTag("openTailscale"))
                                 }
@@ -549,6 +549,7 @@ fun ChatScreen(
                 }
                 val voice = rememberVoiceTyping(onText = { target, text -> model.addSpoken(target, text) }, onMissing = { toaster.show("No voice typing app. Try your keyboard's mic.") })
                 if (!find.open && !onDesk && model.answering == null && (model.files.isNotEmpty() || model.attaching > 0)) AttachBar(model, busy = active != null && active.error !is app.talaria.run.RunError.Compressing)
+                val sharing = graph.shared.collectAsState().value != null // the root's own sheet, over the chat: only the box's light is told, nothing waits or is taken back for it
                 if (!find.open && !onDesk) Composer(
                     model = model, agentName = agent?.name ?: "your agent", busy = active != null && active.phase.active && !active.lost && active.error !is app.talaria.run.RunError.Compressing,
                     stopping = active?.stopping == true, focus = focus,
@@ -564,6 +565,7 @@ fun ChatScreen(
                     // #117 review: at full the cards are out of sight; a prompt other than the one being answered is said in the desk
                     waiting = active?.prompts.orEmpty().any { p -> model.answering?.let { it.id == p.id && it.generation == p.generation } != true },
                     taskId = activeTracker?.localId, plan = plan,
+                    working = atWork(active), sight = !coveredBeside && !sharing,
                 )
                 }
             }
@@ -768,7 +770,6 @@ internal fun branch(graph: AppGraph, model: ChatModel, toaster: app.talaria.ui.c
     }
 }
 
-internal const val RECENT = 3
 private const val NOT_INCLUDED = "What you attached isn't included. Add it again if it's needed."
 
 /** [waitsFor]: the agent whose prompt is open: it waits, it isn't working (DEC-12). */

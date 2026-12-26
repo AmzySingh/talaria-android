@@ -182,6 +182,38 @@
   }
  },
  {
+  "n": "Lilac",
+  "d": "soft charcoal, lilac",
+  "l": 0,
+  "t": {
+   "bg": "#121212",
+   "surface": "#1e1e1e",
+   "surface2": "#29262e",
+   "code": "#0d0d0d",
+   "bubble": "#2e2a35",
+   "line": "#37333f",
+   "text": "#ece9f1",
+   "text2": "#cdc8d5",
+   "text3": "#a29cab",
+   "accent": "#bb86fc",
+   "onaccent": "#1a0a2e",
+   "a1": "#5eead4",
+   "a2": "#f5a8d6",
+   "ok": "#6fe0b6",
+   "fail": "#ff7f93",
+   "errbg": "#241419",
+   "errline": "#4a2434",
+   "amber": "#fdbf80",
+   "badge": "#ffb0bc"
+  },
+  "glow": [
+   "#6200ee",
+   "#7c4dff",
+   "#bb86fc",
+   "#e040fb"
+  ]
+ },
+ {
   "n": "Marble",
   "d": "light, warm, bronze",
   "l": 1,
