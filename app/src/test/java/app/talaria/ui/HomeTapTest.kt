@@ -46,7 +46,7 @@ class HomeTapTest : UiTest() {
 
     private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     /** Long enough for what must not happen: the main thread goes on meanwhile (what is unread is read on another one). */
-    private fun settle() { val end = System.currentTimeMillis() + 1_500; until { System.currentTimeMillis() > end }; compose.waitForIdle() }
+    private fun settle() { compose.quiet(1_500) }
     private fun show(vararg over: Screen, restartOf: UiHarness? = null, first: () -> Unit = {}) {
         h = UiHarness("Local" to local, "Cloud" to cloud, restartOf = restartOf, wrap = { HeldStore(it).also { s -> store = s } }); nav = Navigator(Screen.List); over.forEach(nav::push); first()
         compose.setContent { backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher; TalariaTheme { TalariaRoot(h.graph, nav = nav) } }; compose.waitForIdle()

@@ -53,9 +53,9 @@ class ReplyStaysTest : UiTest() {
     }
     /** Looks again and again for [ms]: is [text] always there? */
     private fun stays(text: String, ms: Long): Boolean {
-        val end = System.currentTimeMillis() + ms
-        while (System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(); compose.waitForIdle(); if (!has(text)) return false; Thread.sleep(25) }
-        return true
+        var there = true
+        Quiet.pass(ms) { compose.waitForIdle(); there = there && has(text) }
+        return there
     }
     private fun tapNotification(s: FakeHermes.Session) { h.graph.openRequest.value = app.talaria.AppGraph.OpenRequest("agent-0", s.id); until { h.graph.openRequest.value == null }; idle(); until { hasTag("composer") } }
 
@@ -151,9 +151,9 @@ class ReplyStaysTest : UiTest() {
     /** It asks a few times, then never again: nothing polls a chat that is done. */
     @Test fun itAsksAFewTimesAndThenStops() {
         late(-1); fun asks() = local.requests.count { it.path.endsWith("/messages") }
-        until(10_000) { h.graph.runs.trackers.value.isEmpty() }; idle(); Thread.sleep(300); ShadowLooper.idleMainLooper()
+        until(10_000) { h.graph.runs.trackers.value.isEmpty() }; idle(); Quiet.pass(300); ShadowLooper.idleMainLooper()
         val n = asks(); assertTrue("$n", n <= 8)
-        Thread.sleep(2500); ShadowLooper.idleMainLooper(); assertEquals(n, asks())
+        Quiet.pass(2500); ShadowLooper.idleMainLooper(); assertEquals(n, asks())
     }
     @Test fun endsWithoutAReplyAreNotAskedAboutAgain() {
         open()
@@ -162,7 +162,7 @@ class ReplyStaysTest : UiTest() {
         for ((status, text) in listOf("failed" to "", "cancelled" to "", "completed" to "")) {
             val before = pages()
             val run = ask("go $status"); run.finish(status, output = text, usage = null, transcript = emptyList())
-            until { h.graph.runs.trackers.value.isEmpty() }; Thread.sleep(900); ShadowLooper.idleMainLooper()
+            until { h.graph.runs.trackers.value.isEmpty() }; Quiet.pass(900); ShadowLooper.idleMainLooper()
             assertTrue(status, pages() - before <= 2)
         }
         assertTrue("that look is made at most once", local.requests.count { it.query["include_compacted"] != null } <= 1)

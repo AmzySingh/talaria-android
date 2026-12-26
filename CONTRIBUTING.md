@@ -28,6 +28,7 @@ What fits: a clear gain for someone using their own Hermes agents from a phone. 
 
 - The tests need no phone and no agent. They run against `FakeHermes` (`app/src/test/java/app/talaria/fake/`), which speaks Hermes's real format and can drop the connection, restart or answer with errors.
 - A fix comes with a test that fails without it.
+- To show that something does *not* happen, let time pass with `Quiet.pass(ms)`, or `compose.quiet(ms)` with a screen up: it ends early once nothing is under way. `Thread.sleep` is for when the time itself is the point.
 - If the behaviour changes, change [docs/SPEC.md](docs/SPEC.md) with it. For sending, [docs/SENDING.md](docs/SENDING.md) is the rule book.
 - If a screen changes, draw its screenshot again and look at it.
 - Text in the app is plain English: say what happened and what to do next.

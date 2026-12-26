@@ -134,7 +134,7 @@ class SignatureTest {
         compose.onNodeWithTag("shareMore").performClick(); both { "shareFilter-$it" }
         compose.runOnUiThread { h.graph.shared.value = null }; idle()
         to(Screen.Agents); both { "agentRow-$it" }
-        to(Screen.Projects); until { has("New project") }; compose.onNodeWithText("New project").performClick(); both { "projectAgent-$it" }
+        to(Screen.Projects); until { has("New project") && !has("Loading projects") }; compose.onNodeWithText("New project").performClick(); both { "projectAgent-$it" }
         compose.runOnUiThread { h.graph.jobForms.new(null, listOf("agent-0", "agent-1")) }; to(Screen.Jobs()); both { "formAgent-$it" }
     }
 

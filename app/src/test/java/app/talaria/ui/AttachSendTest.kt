@@ -51,7 +51,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -71,7 +70,7 @@ class AttachSendTest : UiTest() {
     private val ctx get() = ApplicationProvider.getApplicationContext<Context>()
     @After fun tearDown() { local.close(); other.close() }
 
-    private fun settle(ms: Long = 400) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(); Thread.sleep(20) } }
+    private fun settle(ms: Long = 400) { Quiet.pass(ms) }
     private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun jpg() = ByteArrayOutputStream().also { Bitmap.createBitmap(60, 40, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()

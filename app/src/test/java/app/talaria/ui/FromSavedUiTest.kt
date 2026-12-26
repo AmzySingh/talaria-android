@@ -62,7 +62,7 @@ class FromSavedUiTest : UiTest() {
     @After fun tearDown() { local.close(); cloud.close() }
 
     private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun settle(ms: Long = 200) { compose.mainClock.advanceTimeBy(800); val end = System.currentTimeMillis() + ms; until(ms + 5000) { System.currentTimeMillis() >= end }; compose.waitForIdle() }
+    private fun settle(ms: Long = 200) { compose.mainClock.advanceTimeBy(800); compose.quiet(ms) }
     private fun tapTag(t: String) { compose.onNodeWithTag(t).performClick(); settle(100) }
     private fun back() { compose.runOnUiThread { backs.onBackPressed() }; settle(100) }
     private fun <T> apart(f: suspend () -> T): T { var out: Result<T>? = null; val t = Thread { out = runCatching { kotlinx.coroutines.runBlocking { f() } } }.apply { start() }; until(15_000) { !t.isAlive }; return out!!.getOrThrow() }

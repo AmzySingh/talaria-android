@@ -42,7 +42,7 @@ class AwayNoticesTest {
             ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); Thread.sleep(10)
         }
     }
-    private fun settle(ms: Long = 500) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); Thread.sleep(10) } }
+    private fun settle(ms: Long = 500) { app.talaria.ui.Quiet.pass(ms) }
 
     /** The app away from the screen, its service running, and its notices wired as [app.talaria.AppGraph] does when it watches the process. */
     private fun harness(away: Boolean = true, restartOf: UiHarness? = null, first: () -> Unit = {}, store: (HeldStore) -> Unit = {}) {

@@ -60,7 +60,7 @@ class AddedMessageTest : UiTest() {
         s = local.newSession("Web server"); if (rows) with(local) { s.addMessage(msg("user", "Is it up?", JsonObject(mapOf("display_kind" to JsonPrimitive("internal_notification"))))); s.addMessage(msg("assistant", "Yes.")) }
         h = UiHarness("Homelab" to local); graph.value = h.graph
         compose.setContent { TalariaTheme { androidx.compose.runtime.key(graph.value) { TalariaRoot(graph.value!!) } } }
-        open(); return ask(q)
+        open(); wait { read() }; return ask(q) // asked before that, the question would come with the chat's first rows: another case
     }
     private fun ask(q: String): FakeHermes.Run {
         val n = local.runs.size
@@ -89,8 +89,10 @@ class AddedMessageTest : UiTest() {
     private fun restart(atOnce: Boolean = false) {
         if (!atOnce) wait { saved() }
         compose.runOnUiThread { h.graph.runs.trackers.value.forEach { it.cancel() }; h.graph.runScope.cancel(); h.scope.cancel(); graph.value = UiHarness(restartOf = h).also { h = it }.graph }
-        open(); wait { h.graph.runs.restored.isCompleted && h.graph.runs.shownBy(chatKey("agent-0", s.id)).filterIsInstance<app.talaria.chat.ChatModel>().singleOrNull()?.let { !it.refreshing && !it.loadingFirst } == true }
+        open(); wait { h.graph.runs.restored.isCompleted && read() }
     }
+    /** The open chat has been read from the agent. */
+    private fun read() = h.graph.runs.shownBy(chatKey("agent-0", s.id)).filterIsInstance<app.talaria.chat.ChatModel>().singleOrNull()?.let { !it.refreshing && !it.loadingFirst } == true
     /** What the app knows of what was added, and its tasks, are in storage as they are. */
     private fun saved(): Boolean = kotlinx.coroutines.runBlocking {
         val key = chatKey("agent-0", s.id); val known = h.graph.added.of(key); val going = h.graph.runs.trackers.value.map { it.state.value }.filter { !it.synced }
@@ -111,7 +113,7 @@ class AddedMessageTest : UiTest() {
         assertEquals(listOf("Is it up?", "Check the disks", "Also check /var"), bubbles())
         assertEquals(listOf("Not read yet"), texts("notRead")); clean()
         // The step is over: the model hasn't got the words yet, and nothing says it has.
-        run.stepDone("c1"); quiet(); Thread.sleep(300); quiet(); assertTrue(has("Not read yet")); assertEquals("nothing was asked meanwhile", 0, looks())
+        run.stepDone("c1"); quiet(); Quiet.pass(300); quiet(); assertTrue(has("Not read yet")); assertEquals("nothing was asked meanwhile", 0, looks())
         run.step("c2", "du -sh /var"); wait { !has("Not read yet") }; quiet()
         assertEquals(listOf("Is it up?", "Check the disks", "Also check /var"), bubbles()); clean()
         val at = top("Also check /var"); val logs = topsOf("logHeader").takeLast(2)
@@ -246,7 +248,7 @@ class AddedMessageTest : UiTest() {
     /** The answer to the first was lost, and the owner added the same again: Hermes has both, in one row. */
     @Test fun theSameWordsAfterALostAnswerAreNeverOffered() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; addUnsure("Also check /var"); add("Also check /var"); run.stepDone("c1")
-        run.step("c2", "du -sh /var"); wait { !has("Not read yet") }; run.stepDone("c2"); run.finish(output = "All fine."); ended(); Thread.sleep(1_000); quiet()
+        run.step("c2", "du -sh /var"); wait { !has("Not read yet") }; run.stepDone("c2"); run.finish(output = "All fine."); ended(); Quiet.pass(1_000); quiet()
         repeat(2) {
             assertFalse(hasTag("undeliveredChip")); assertEquals(listOf("Is it up?", "Check the disks", "Also check /var", "Also check /var"), bubbles())
             assertFalse("both are there", hasTag("maybeAdded")); reopen()
@@ -257,13 +259,13 @@ class AddedMessageTest : UiTest() {
     /** Two during the last answer, the first unsure: Hermes's row has no mark, so it proves the one that was accepted, and not the other. */
     @Test fun twoInTheLastAnswerOneUnsure() {
         val run = start(); run.delta("All fine."); wait { has("All fine.") }; addUnsure("Which one?"); add("And why?")
-        run.answeredAndGoesOn("All fine."); run.delta("The blue one."); run.finish(output = "The blue one."); ended(); Thread.sleep(1_000); quiet()
+        run.answeredAndGoesOn("All fine."); run.delta("The blue one."); run.finish(output = "The blue one."); ended(); Quiet.pass(1_000); quiet()
         repeat(2) { assertFalse(hasTag("undeliveredChip")); assertFalse(hasTag("notRead")); assertTrue(hasTag("maybeAdded")); assertEquals(listOf("Is it up?", "Check the disks", "Which one?", "And why?"), bubbles()); reopen() }
     }
 
     @Test fun anotherDeviceAddedDuringTheSameAnswer() {
         val run = start(); run.delta("All fine."); wait { has("All fine.") }; add("Which one?"); run.waiting += "From the desk"
-        run.answeredAndGoesOn("All fine."); run.delta("The blue one."); run.finish(output = "The blue one."); ended(); Thread.sleep(1_000); quiet()
+        run.answeredAndGoesOn("All fine."); run.delta("The blue one."); run.finish(output = "The blue one."); ended(); Quiet.pass(1_000); quiet()
         repeat(2) { assertFalse(hasTag("undeliveredChip")); assertFalse(hasTag("notRead")); assertEquals(listOf("Is it up?", "Check the disks", "Which one?", "From the desk"), bubbles()); reopen() }
     }
 
@@ -271,7 +273,7 @@ class AddedMessageTest : UiTest() {
     @Test fun theSameWordsAsAMessageAreNoProof() {
         local.questionsMarked = false
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; addUnsure("Also check /var"); run.waiting.clear(); run.stepDone("c1"); run.finish(output = "All fine."); ended()
-        val next = ask("Also check /var"); next.delta("Fine too."); next.finish(output = "Fine too."); ended(); Thread.sleep(500); quiet()
+        val next = ask("Also check /var"); next.delta("Fine too."); next.finish(output = "Fine too."); ended(); Quiet.pass(500); quiet()
         repeat(2) { assertTrue("still not known", hasTag("maybeAdded")); assertEquals(listOf("Is it up?", "Check the disks", "Also check /var"), bubbles()); reopen() }
         assertEquals("a question of its own", emptyList<Any>(), h.graph.added.of(chatKey("agent-0", run.sessionId)))
     }
@@ -306,7 +308,7 @@ class AddedMessageTest : UiTest() {
     @Test fun itDoesNotLookBehindTheLock() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var"); run.stepDone("c1")
         compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = true }; quiet()
-        run.step("c2", "du -sh /var"); run.stepDone("c2"); run.step("c3", "date"); steps(3); Thread.sleep(2_500); quiet(); assertEquals(0, looks())
+        run.step("c2", "du -sh /var"); run.stepDone("c2"); run.step("c3", "date"); steps(3); Quiet.pass(2_500); quiet(); assertEquals(0, looks())
         compose.runOnUiThread { h.graph.lock.unlocked() }; wait { looks() == 1 }; wait { bubbles().isNotEmpty() && !has("Not read yet") }; assertEquals(1, looks())
         run.stepDone("c3"); run.finish(output = "Done."); ended()
     }
@@ -331,8 +333,8 @@ class AddedMessageTest : UiTest() {
         val run = start(); run.toolStart("c1", "terminal", "df -h"); wait { has("Running df -h") }; add("Also check /var"); if (locked) lock()
         run.finish("failed", output = "", usage = null, error = "HTTP 401: Unauthorized", transcript = emptyList()); wait(20_000) { h.graph.runs.trackers.value.all { it.state.value.outcome != null } }; if (locked) { Thread.sleep(1_500); unlock() }
         wait { has(MAY) }; quiet(); assertEquals(listOf(MAY), texts("notRead")); assertEquals(1, bubbles().count { it == "Also check /var" })
-        local.persistRunUserMessage = { true }; val next = ask("Go on"); Thread.sleep(500); quiet(); assertEquals(1, bubbles().count { it == "Also check /var" })
-        next.step("d1", "df -h"); next.stepDone("d1"); next.step("d2", "du"); wait { texts("notRead").isEmpty() }; next.stepDone("d2"); next.finish(output = "Fine."); wait { has("Fine.") }; Thread.sleep(2_000); quiet()
+        local.persistRunUserMessage = { true }; val next = ask("Go on"); Quiet.pass(500); quiet(); assertEquals(1, bubbles().count { it == "Also check /var" })
+        next.step("d1", "df -h"); next.stepDone("d1"); next.step("d2", "du"); wait { texts("notRead").isEmpty() }; next.stepDone("d2"); next.finish(output = "Fine."); wait { has("Fine.") }; Quiet.pass(2_000); quiet()
         assertEquals(1, bubbles().count { it == "Also check /var" }); assertEquals(emptyList<String>(), texts("notRead"))
     }
     @Test fun aCardThatStaysHasItOnce() = keptCard(false)
@@ -341,12 +343,12 @@ class AddedMessageTest : UiTest() {
     /** Shortened while it works: the question is only in the summary, the message and what follows it stay. Then it fails, and the app comes back. */
     @Test fun aShortenedChatAndACardHaveItOnce() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var"); run.stepDone("c1"); run.step("c2", "du -sh /var"); wait { !has("Not read yet") }; run.stepDone("c2"); steps(2)
-        local.compact(s, 3); run.finish("failed", output = "", usage = null, error = "HTTP 503: Service unavailable.", transcript = emptyList()); until(20_000) { hasTag("errorCard") && has("Continue from here") }; Thread.sleep(1_500); quiet()
+        local.compact(s, 3); run.finish("failed", output = "", usage = null, error = "HTTP 503: Service unavailable.", transcript = emptyList()); until(20_000) { hasTag("errorCard") && has("Continue from here") }; Quiet.pass(1_500); quiet()
         assertEquals(1, bubbles().count { it == "Also check /var" })
         // Read again, the chat's rows from the task stand beside its card.
         fun reads() = local.requests.count { it.path.endsWith("/messages") }
         val before = reads()
-        compose.runOnUiThread { h.graph.returns.value += 1 }; wait { reads() > before }; Thread.sleep(1_500); quiet(); wait { hasTag("errorCard") }
+        compose.runOnUiThread { h.graph.returns.value += 1 }; wait { reads() > before }; Quiet.pass(1_500); quiet(); wait { hasTag("errorCard") }
         assertEquals(1, bubbles().count { it == "Also check /var" })
     }
 
@@ -354,7 +356,7 @@ class AddedMessageTest : UiTest() {
     private fun atClock(ms: Long) {
         local.clockAheadMs = ms; val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var"); run.stepDone("c1"); run.step("c2", "du -sh /var"); wait { !has("Not read yet") }; run.stepDone("c2")
         run.delta("The disks are fine."); wait { has("The disks are fine.") }; add("Which one is the fullest?")
-        run.answeredAndGoesOn("The disks are fine."); run.delta("The blue one."); run.finish(output = "The blue one."); ended(); Thread.sleep(1_500); quiet()
+        run.answeredAndGoesOn("The disks are fine."); run.delta("The blue one."); run.finish(output = "The blue one."); ended(); Quiet.pass(1_500); quiet()
         assertFalse(hasTag("undeliveredChip")); assertFalse(hasTag("maybeAdded")); assertEquals(listOf("Is it up?", "Check the disks", "Also check /var", "Which one is the fullest?"), bubbles())
     }
     @Test fun theAgentsClockBehind() = atClock(-300_000)
@@ -363,8 +365,8 @@ class AddedMessageTest : UiTest() {
     /** In the last answer, the same words as the task's own question: it can't be told, so it is never offered. */
     @Test fun theQuestionsOwnWordsInTheLastAnswer() {
         val run = start("Go on"); run.delta("The disks are fine."); wait { has("The disks are fine.") }; compose.onNodeWithTag("composer").performTextInput("Go on"); compose.onNodeWithTag("send").performClick(); until { local.steers.size == 1 }; quiet()
-        run.answeredAndGoesOn("The disks are fine."); run.delta("The blue one."); run.finish(output = "The blue one."); ended(); Thread.sleep(1_500); quiet()
-        assertFalse(hasTag("undeliveredChip")); reopen(); Thread.sleep(1_500); quiet(); assertFalse(hasTag("undeliveredChip"))
+        run.answeredAndGoesOn("The disks are fine."); run.delta("The blue one."); run.finish(output = "The blue one."); ended(); Quiet.pass(1_500); quiet()
+        assertFalse(hasTag("undeliveredChip")); reopen(); Quiet.pass(1_500); quiet(); assertFalse(hasTag("undeliveredChip"))
     }
 
     // ---- the app away, other phones, a shortened chat ----
@@ -413,7 +415,7 @@ class AddedMessageTest : UiTest() {
     @Test fun readAndSummarisedBeforeALookIsRead() {
         val run = start(); run.delta("One moment."); wait { has("One moment.") }; add("Also check /var")
         with(local) { s.addMessage(steerRow("Also check /var")); s.addMessage(msg("assistant", "Will do.")) }; run.waiting.clear(); local.compact(s, 0)
-        run.delta(" All fine."); run.finish(output = "One moment. All fine."); endedAndKept(); Thread.sleep(1_500); quiet()
+        run.delta(" All fine."); run.finish(output = "One moment. All fine."); endedAndKept(); Quiet.pass(1_500); quiet()
         assertFalse(hasTag("undeliveredChip")); assertFalse(has("Not read yet"))
     }
 
@@ -437,12 +439,12 @@ class AddedMessageTest : UiTest() {
     /** What becomes of it is asked for only when a step begins, two seconds apart, and not at all once it is read. */
     @Test fun itLooksOnlyWhenAStepBegins() {
         val run = start(); run.step("c0", "true"); run.stepDone("c0"); run.step("c1", "df -h"); wait { has("Running df -h") }; assertEquals("nothing was added", 0, looks())
-        val held = "Also check /var"; add(held); Thread.sleep(2_500); quiet(); assertEquals("no timer", 0, looks())
+        val held = "Also check /var"; add(held); Quiet.pass(2_500); quiet(); assertEquals("no timer", 0, looks())
         run.toolDone("c1", "terminal"); run.waiting.clear() // the model doesn't get it for a while
         val from = System.nanoTime(); for (n in 2..9) { run.toolStart("q$n", "terminal", "ls $n"); run.toolDone("q$n", "terminal"); steps(n + 1); Thread.sleep(100) }
         val secs = (System.nanoTime() - from) / 1_000_000_000.0; assertTrue("${looks()} looks in $secs s", looks() in 1..(secs / 2).toInt() + 1)
         with(local) { s.addMessage(steerRow(held)); s.addMessage(toolCallMsg("c2", "terminal", "{}")) }; run.toolStart("c2", "terminal", "uptime"); wait { !has("Not read yet") }
-        val n = looks(); Thread.sleep(2_200); run.toolStart("c3", "terminal", "date"); steps(12); Thread.sleep(500); quiet(); assertEquals(n, looks())
+        val n = looks(); Thread.sleep(2_200); run.toolStart("c3", "terminal", "date"); steps(12); Quiet.pass(500); quiet(); assertEquals(n, looks())
         run.finish(output = "Done."); ended()
     }
 }
