@@ -1,6 +1,19 @@
 # Phone checks
 
-Three checks on real Android, in an emulator, with a fake agent: sending (`send151`), approvals (`approvals183`) and attachments (`attach16`). Each runs on Android 14 and Android 16, so there are six. They start on the release before, then update to the new version. They run on GitHub's machines, only when asked, and take about half an hour.
+Checks on real Android, in an emulator, with a fake agent. Each script runs on Android 14 and Android 16, starts on the release before, and updates to the new version. They run on GitHub's machines, side by side, only when asked, and take about 40 minutes.
+
+| Script | What it looks at |
+|---|---|
+| `send151` | Sending, also without a connection and on a full phone |
+| `attach16` | Attachments |
+| `approvals183` | Approvals: Deny, "Write it myself", needs you |
+| `title002` | The chat's name at the top |
+| `list1115` | The chat list, notices, and asking another agent |
+| `approve1122` | Long approvals, missed ones, a restart |
+| `ask1124` | Failed tasks, questions, and the message box |
+| `signature1110` | The agents' marks, and sliding up from New chat |
+
+`scripts/phone-checks/list.txt` says which scripts run, and on which Android.
 
 ## Before a release
 
@@ -11,8 +24,8 @@ Three checks on real Android, in an emulator, with a fake agent: sending (`send1
    gh pr edit <number> --add-label phone-checks
    ```
 
-   For a branch without a pull request: `gh workflow run phone-checks.yml --ref <branch>` (once this workflow is on `main`).
-3. Wait for **phone checks result**. It is green only when all six passed, and red when one failed, was cancelled or didn't run. Open it to see the version, the commit and the release it updated from.
+   For a branch without a pull request: `gh workflow run phone-checks.yml --ref <branch>`.
+3. Wait for **phone checks result**. It is green only when every job of the list passed, and red when one failed, was cancelled or didn't run. Open it to see the version, the commit and the release it updated from.
 4. A new commit is not checked by itself. Take the label off and put it on again:
 
    ```sh
@@ -30,8 +43,8 @@ It isn't a required check: nothing stops a merge without it.
 
 ## When it is red
 
-- Open the red job. Its last line starts with `RESULT` and names the steps that failed. Screenshots, the script's words and, after a failure, the phone's log are under *Artifacts* on the run's page, for 7 days, each attempt by itself.
-- Nothing is tried again by itself. The line `STOPPED outside the app` means the emulator or its network let the check down. Then *Re-run failed jobs* is fine, once: the result says it was a second attempt. It works for 3 days, while the builds are kept; after that, start afresh with the label. Write in the pull request why.
+- Open the red job. Its last line starts with `RESULT` and names the steps that failed. Screenshots, the script's words and, after a failure, the phone's log are under *Artifacts* on the run's page, each attempt by itself, for **1 day**. Copy them down first if you need them longer: `gh run download <run>`. A job that passed keeps none.
+- Nothing is tried again by itself. The line `STOPPED outside the app` means the emulator or its network let the check down. Then *Re-run failed jobs* is fine, once: the result says it was a second attempt. It works for 1 day, while the builds are kept; after that, start afresh with the label. Write in the pull request why.
 - `No release tag has a version code below …` means the version hasn't been raised yet.
 
 ## What it doesn't check
@@ -40,4 +53,20 @@ Both apps are test builds with a throwaway key, because the release key never co
 
 ## Changing a script
 
-They are in `scripts/phone-checks/`. Everything here is public, the logs and screenshots of each run too: use made-up names only.
+They are in `scripts/phone-checks/`, and this is the only copy that is kept up to date. Whoever changes a screen changes its script in the same pull request, and tries just that one on the branch:
+
+```sh
+gh workflow run phone-checks.yml --ref <branch> -f script=<name>
+```
+
+Its result is called **phone checks, one script only**: it says nothing about the others and doesn't stand for the whole set. The version must be higher than the last release's here too.
+
+A new script goes into `list.txt`. It counts once it has passed twice in a row on each Android it runs on. No script loses a check just to turn green.
+
+Everything here is public, the logs and screenshots of each run too: use made-up names only.
+
+## It stays free
+
+- **Standard machines only** (`ubuntu-latest`). They cost nothing for a public repository; larger ones always do.
+- Files are kept for 1 day: the two builds, and the pictures and logs of a job that failed. A pass leaves only its short result.
+- These checks read the build cache but never add to it.
