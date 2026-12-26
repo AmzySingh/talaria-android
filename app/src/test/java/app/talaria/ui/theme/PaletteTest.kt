@@ -32,11 +32,11 @@ class PaletteTest {
         val chosen = "chosen" to p.chosen; val row = "chosenRow" to p.chosenRow
         val sev = listOf("critical" to p.sevCritical, "high" to p.sevHigh, "medium" to p.sevMedium, "low" to p.sevLow)
         return on("text", p.text, bg, surface, surface2, surface3, raised, code, bubble, err, tBg, tSheet, tCard, chosen, row) +
-            on("text2", p.text2, "unread bubble" to p.bubble.copy(alpha = 0.5f).compositeOver(p.bg), bg, surface, surface2, surface3, raised, code, bubble, err, tBg, tSheet) +
+            on("text2", p.text2, "unread bubble" to p.bubble.copy(alpha = 0.5f).compositeOver(p.bg), bg, surface, surface2, surface3, raised, code, bubble, err, tBg, tSheet, tCard, chosen) +
             on("text3", p.text3, bg, surface, surface2, surface3, raised, code, bubble, tBg, tSheet, chosen) +
             on("heading", p.heading, bg, surface) + on("note", p.note, bg) + on("placeholder", p.placeholder, surface, surface2) +
             on("gold", p.gold, bg, surface, surface2, surface3, raised, code, bubble, tBg, tSheet, tCard, chosen) +
-            on("ok", p.ok, bg, surface, raised, surface2, code) + on("fail", p.fail, bg, surface, surface2, raised, err, bubble, code, tCard) + on("amber", p.amber, bg, surface) +
+            on("ok", p.ok, bg, surface, raised, surface2, code) + on("fail", p.fail, bg, surface, surface2, raised, err, bubble, code, tCard) + on("amber", p.amber, bg, surface, surface3, raised, chosen) +
             on("onGold", p.onGold, "gold" to p.gold) + on("bg", p.bg, "text" to p.text) + // filled buttons, toasts
             sev.flatMap { (n, s) -> on(n, s.first, "its tint" to s.second.compositeOver(p.bg), "its tint/surface" to s.second.compositeOver(p.surface)) } +
             T.tiles.mapIndexed { i, c -> Triple("letter on tile $i", p.bg, c) }
@@ -56,6 +56,31 @@ class PaletteTest {
         assertEquals(p.name, if (p.bg == Color.Black) Color.Transparent else p.surface, p.reply)
         assertTrue("${p.name} ${contrast(p.askBorder, p.raised)}", contrast(p.askBorder, p.raised) >= 2f && contrast(p.askBorder, p.raised) > 1.5f * contrast(p.lineSoft, p.surface))
     }
+    /** 0.0.4: the edge of what can be tapped is seen on every card in a dark look, as near to `line` as that allows; the light looks keep theirs. */
+    @Test fun whatCanBeTappedHasAnEdgeThatCanBeSeen() {
+        for (p in Palettes.dark) for ((n, on) in listOf("a card" to p.raised, "the page" to p.bg, "a sheet" to p.surface)) assertTrue("${p.name} on $n ${contrast(p.lineTap, on)}", contrast(p.lineTap, on) >= 3f)
+        for (p in Palettes.dark) assertTrue("${p.name}: no louder than that ${contrast(p.lineTap, p.raised)}", contrast(p.lineTap, p.raised) < 3.1f && contrast(p.lineStrong, p.raised) < 1.6f)
+        fun hex(c: Color) = "%06X".format(c.toArgb() and 0xFFFFFF)
+        assertEquals("636162 6F6A77", hex(Palettes.NightGold.lineTap) + " " + hex(Palettes.Lilac.lineTap))
+        assertEquals("the light looks are as they were", "D0C4B0 D0C4B0 BFCCDE BFCCDE", Palettes.light.joinToString(" ") { hex(it.lineStrong) + " " + hex(it.lineTap) })
+    }
+    /** 0.0.4: the same on an error's card, where the edge stays reddish and quieter than Deny's red words. In the light it was clear enough. */
+    @Test fun anErrorsButtonsHaveAnEdgeThatCanBeSeen() = Palettes.all.forEach { p ->
+        val c = contrast(p.errorTap, p.errorBg); val said = "${p.name} $c"
+        if (p.light) { assertEquals(said, p.errorLine, p.errorTap); assertTrue(said, c >= 1.6f) } else assertTrue(said, c >= 3f && c < 3.1f && contrast(p.errorLine, p.errorBg) < 1.8f)
+        assertTrue("$said: reddish", p.errorTap.red > p.errorTap.green && p.errorTap.red > p.errorTap.blue)
+        assertTrue("$said: quieter than Deny ${contrast(p.fail, p.raised)}", contrast(p.errorTap, p.raised) < 0.6f * contrast(p.fail, p.raised))
+    }
+    /** A look whose colours never get there still opens, with the strongest edge they give. (The looks there are all do: above.) */
+    @Test fun coloursThatNeverStandOutGiveTheStrongest() = assertEquals(Color(0xFF202020), clearEdge(Color(0xFF101010), Color(0xFF202020), Color(0xFF101010), SEEN))
+    /** 0.0.4: an approval's own edge still stands out most, also from its buttons'. Only Lilac's had to be a little stronger for that. */
+    @Test fun anApprovalStandsOutFromItsButtons() = Palettes.all.forEach { p ->
+        assertTrue("${p.name} ${contrast(p.askBorder, p.raised)} ${contrast(p.lineTap, p.raised)}", contrast(p.askBorder, p.raised) >= 1.1f * contrast(p.lineTap, p.raised))
+        if (p == Palettes.Lilac) assertEquals("FF8663B1", "%08X".format(p.askBorder.toArgb())) else assertEquals(p.name, Color(p.raised.red + (p.gold.red - p.raised.red) * 0.55f, p.raised.green + (p.gold.green - p.raised.green) * 0.55f, p.raised.blue + (p.gold.blue - p.raised.blue) * 0.55f), p.askBorder)
+    }
+    /** 0.0.4: a chosen filter has no edge and its words are no longer the look's colour: its ground still tells it from the page, in Graphite too. */
+    @Test fun aChosenFilterStandsOutFromThePage() = Palettes.all.forEach { p -> val c = contrast(p.goldTint.compositeOver(p.bg), p.bg); assertTrue("${p.name} $c", c >= 1.1f) }
+
     /** 0.0.3: the light on the box's edge is shades of the look's own colour, from dark to light; Lilac has the four of its picture. */
     @Test fun theEdgesLightIsTheLooksOwn() = Palettes.all.forEach { p ->
         if (p == Palettes.Lilac) return@forEach assertEquals(listOf("6200EE", "7C4DFF", "BB86FC", "E040FB"), p.glow.map { "%06X".format(it.toArgb() and 0xFFFFFF) })
@@ -161,6 +186,60 @@ class PaletteTest {
         }
         assertEquals("", bad.joinToString("\n"))
         assertEquals("an agent's own colour goes through T.agent", "", lines().filter { (_, l) -> Regex("""(?:[^.]|graphics\.)\bColor\((\w+\.)?(color|c)\)""").containsMatchIn(l) }.joinToString("\n"))
+    }
+    /**
+     * 0.0.4: gold words can be tapped, or an agent is waiting for the owner. Nothing else: a warning is a [app.talaria.ui.common.Warning]. A new gold
+     * word gets its line here, and with it the question which of the two it is.
+     */
+    @Test fun goldWordsMeanOneThing() {
+        val tap = """
+            ChatListScreen.kt Show ${'$'}folded more
+            ChatScreen.kt returnTo
+            ChatScreen.kt Show the whole chat, with summarised messages
+            ChatScreen.kt Retry
+            AgentScreens.kt Where do I find these?
+            Cards.kt MORE_BELOW
+            CollectedScreen.kt Keep it
+            Composer.kt Undo
+            GetMoreScreen.kt Add
+            HelperReport.kt Show less
+            JobsScreen.kt Last run
+            JobsScreen.kt Add a note for this run
+            ListTop.kt Details
+            MarkdownView.kt Wrap
+            MatchingResultsSheet.kt Show all
+            NeedsYou.kt Show
+            PickerSheet.kt Ask ${'$'}{o.name} instead
+            ProjectRoom.kt confirmLabel
+            ShareSheet.kt Choose another chat…
+            ShareSheet.kt if (keeping)
+            SlashMenu.kt c.cmd
+            StepBody.kt Show all · ${'$'}{
+            StepsSheet.kt failedWords(failed)
+            Toast.kt OK
+            Turns.kt if (opened)
+            Turns.kt All steps
+            Widgets.kt confirm
+            Widgets.kt confirm
+        """
+        val waits = """
+            Cards.kt val color = if (last)
+            ChatListScreen.kt val ink = when
+            Composer.kt Waiting for you · tap to see
+            Composer.kt Your answer
+            NeedsYou.kt ${'$'}{agent?.name ?:
+            NeedsYou.kt rememberTimeToAnswer(
+            NewChat.kt app.talaria.run.rowWords(run, agentName)
+            Waiting.kt words
+        """
+        val wanted = (tap + waits).lines().map { it.trim() }.filter { it.isNotEmpty() }.map { it.substringBefore(' ') to it.substringAfter(' ') }
+        val left = wanted.toMutableList()
+        // What is gold and has no words: marks, edges, grounds, the cursor.
+        val wordless = Regex("""cursorBrush = \S*SolidColor\(T\.gold\)|fill == T\.gold|fill = T\.gold|colors = SwitchDefaults.*|setColor\(T\.gold|val (gold|light) = (SolidColor\()?T\.gold|(background|border|drawRoundRect)\((1(\.5)?\.dp, |2\.dp, )?(if \((\w+)\) )?T\.gold[^)]*|background = if \([^)]*\) (T\.surface3 else )?T\.gold|(StrokeIcon|Spinner|Dot)\([^)]*T\.gold|color: Color = T\.gold|Said\(null, T\.gold""")
+        val more = lines().filter { (_, l) -> "T.gold" in l.replace(Regex("T\\.gold(Tint|Border)"), "").replace(wordless, "").replace("T.gold.copy(alpha = 0.4f)", "") }
+            .filterNot { (f, l) -> left.firstOrNull { it.first == f && it.second in l }?.let(left::remove) == true }
+        assertEquals("a gold word that isn't on the list", "", more.joinToString("\n") { "${it.first}: ${it.second.take(160)}" })
+        assertEquals("on the list, but not in the app", "", left.joinToString("\n"))
     }
     /** A kept colour is the last look's: no top-level val, and no remember that doesn't know of the palette. */
     @Test fun noColourIsKept() {

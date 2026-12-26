@@ -107,7 +107,7 @@ fun StepOutputSheet(
                 PillButton("Copy", { copy(original?.let { StepOutput.clip(it, StepOutput.MAX_SHOWN) } ?: shown) }, height = 48.dp, modifier = Modifier.padding(start = 10.dp).testTag("copyOutput"))
             }
             above()
-            if (note != null) Text(note, color = T.gold, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp).testTag("shortened"))
+            if (note != null) app.talaria.ui.common.Warning(note, Modifier.padding(bottom = 10.dp).testTag("shortened"))
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).heightIn(min = 48.dp).background(T.surface2, T.pill).border(1.dp, T.lineSoft, T.pill).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f).padding(end = if (words.isEmpty()) 14.dp else 0.dp, top = 8.dp, bottom = 8.dp), contentAlignment = Alignment.CenterStart) {
@@ -154,7 +154,7 @@ private fun marked(c: String, start: Int, spots: List<OutputSpot>, at: Int, leng
         var i = spots.binarySearchBy(start - length + 1) { it.start }.let { if (it >= 0) it else -it - 1 }
         while (i < spots.size && spots[i].start < start + c.length) {
             val from = (spots[i].start - start).coerceAtLeast(0); val to = (spots[i].start + length - start).coerceAtMost(c.length)
-            if (to > from) addStyle(SpanStyle(background = T.goldTint, color = if (i == at) T.gold else T.text, textDecoration = if (i == at) TextDecoration.Underline else null), from, to)
+            if (to > from) addStyle(SpanStyle(background = if (i == at) T.gold.copy(alpha = app.talaria.ui.theme.SELECTED) else T.goldTint, color = T.text, textDecoration = if (i == at) TextDecoration.Underline else null), from, to)
             i++
         }
     }

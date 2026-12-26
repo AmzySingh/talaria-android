@@ -170,7 +170,7 @@ private fun StateIcon(s: Said, size: androidx.compose.ui.unit.Dp) = if (s.icon =
 
 @Composable
 private fun StateLine(s: Said, color: Color, modifier: Modifier = Modifier) = Text(buildAnnotatedString {
-    withStyle(SpanStyle(color = s.color, fontWeight = FontWeight.SemiBold)) { append(s.state) }; append(s.more)
+    withStyle(SpanStyle(color = if (s.icon == null) T.text2 else s.color, fontWeight = FontWeight.SemiBold)) { append(s.state) }; append(s.more)
 }, color = color, fontFamily = Inter, fontSize = 13.sp, lineHeight = 20.sp, modifier = modifier)
 
 /** Over the message box, while a helper works or nobody knows whether one does: how many, and for how long. */

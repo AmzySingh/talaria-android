@@ -77,7 +77,7 @@ internal fun NewChatButton(agents: List<AgentConfig>, marks: Map<String, Mark>, 
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Signature(marks[a.id], T.agent(a.color), 14.dp)
-                    Text(a.name, color = if (on) T.gold else T.text, fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(a.name, color = T.text, fontFamily = Inter, fontSize = 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
         }

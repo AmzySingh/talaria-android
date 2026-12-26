@@ -348,7 +348,7 @@ internal fun Modifier.logRule(): Modifier = T.logRule.let { c -> padding(start =
 private fun LogRow(item: LogItem, open: Boolean, onShowAll: (LogItem.Tool) -> Unit, onToggle: () -> Unit) {
     when (item) {
         is LogItem.Note -> Text(app.talaria.history.AnswerCards.plain(item.text, LocalAnswerCards.current), color = T.note, fontFamily = Inter, fontSize = 13.5.sp, fontStyle = FontStyle.Italic, modifier = Modifier.padding(vertical = 4.dp))
-        is LogItem.You -> Text(item.text, color = T.gold, fontFamily = Inter, fontSize = 13.5.sp, modifier = Modifier.padding(vertical = 4.dp))
+        is LogItem.You -> Text(item.text, color = T.text2, fontFamily = Inter, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(vertical = 4.dp))
         is LogItem.Thought -> StepRow("Thought", item.seconds?.let { "for ${it}s" } ?: "", T.text3, StepStatus.Ok, null, item.text.isNotBlank(), open, onToggle, said = "Thought" + (item.seconds?.let { " for ${it}s" } ?: "")) { ThoughtBody(item.text) }
         is LogItem.Tool -> StepRow(item.verb, item.label, T.text, item.status, item.exit ?: item.durationS?.let { fmtDuration(it) }, opens(item), open, onToggle, said = said(item), labelEnd = nameLength(item),
             why = item.why, tick = item.exit == null && !item.unsure, long = item.exit == null && isLong(item)) { StepBody(item) { onShowAll(item) } }
