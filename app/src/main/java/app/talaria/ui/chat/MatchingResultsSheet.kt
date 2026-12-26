@@ -65,7 +65,7 @@ fun MatchingResultsSheet(ask: ResultsAsk, output: (LogItem.Tool) -> Pair<String,
             val f = found
             if (f == null) Text("Looking…", color = T.text3, fontFamily = Inter, fontSize = 13.sp)
             else {
-                Evidence.notes(f).forEach { Text(it, color = T.gold, fontFamily = Inter, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.testTag("resultsNote")) }
+                Evidence.notes(f).forEach { app.talaria.ui.common.Warning(it, Modifier.testTag("resultsNote"), lineHeight = 18.sp) }
                 var last: LogItem.Tool? = null
                 f.hits.forEach { h ->
                     // One heading per step, over its lines.
