@@ -123,7 +123,8 @@ def hidden(frame, w, look):
     """Nothing but [look]'s own colour with more or less black behind it, dark where a look is told from another: the app hidden from the
     recording while the start picture goes, bottom last. A person sees the look's plain background then."""
     h = len(frame) // (w * 3); want = bytes.fromhex(BG[look])
-    dots = [frame[(y * w + x) * 3:(y * w + x) * 3 + 3] for y in range(h * 8 // 100, h * 94 // 100, 9) for x in range(4, w - 4, 9)]
+    dots = [frame[(y * w + x) * 3:(y * w + x) * 3 + 3] for y in range(h * 8 // 100, h * 94 // 100, 9) for x in range(4, w - 4, 9)
+            if max(abs(x - w // 2), abs(y - h // 2)) > w * 22 // 100]  # but for the start picture's mark in the middle
     dimmed = lambda c: all(abs(a - b * max(c) / max(want)) <= 8 for a, b in zip(c, want))
     return max(pixels(frame, w)) < 0.9 * max(want) and all(map(dimmed, dots))
 
