@@ -63,6 +63,9 @@ class LookStoreTest {
     @Test fun aBadCardsSwitchLeavesTheLock() = runBlocking {
         saved("""{"appLock":true,"answerCards":"x"}""").let { assertTrue(it.appLock); assertFalse(it.answerCards) }
         saved("""{"appLock":null,"answerCards":true}""").let { assertTrue(it.appLock); assertTrue("the rest is kept", it.answerCards) }
+        // 0.0.5: the same for suggestions. Never turned on by itself.
+        saved("""{"appLock":true,"suggestNext":"x"}""").let { assertTrue(it.appLock); assertFalse(it.suggestNext) }
+        saved("""{"appLock":true,"answerCards":true}""").let { assertTrue(it.answerCards); assertFalse("it has a switch of its own", it.suggestNext) }
     }
     /** Review: only the lock is taken as locked; the colours are kept through another setting's save. A string isn't true or false either. */
     @Test fun aBadLockKeepsTheRest() = runBlocking {

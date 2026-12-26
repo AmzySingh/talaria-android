@@ -82,6 +82,10 @@ internal class Held {
         }
         stands.filterValues { it.gone && !it.waits && it.row != null && !isLive(it.row) }.keys.forEach { stands.remove(it); forgets(it) }
     }
+    /** 0.0.5: how much of a list with this much room the box is about to take, in this same layout ([keepsPlaceAbove]). */
+    var takes: Pair<Int, Int>? = null
+    fun taken(state: LazyListState) = takes?.takeIf { it.first == room(state) }?.second ?: 0 // once the list has been laid out, it has less room
+    fun roomLeft(state: LazyListState) = room(state) - taken(state)
     /** The keyboard went, or the row got shorter: all of [crossed] fits, and its end stays in sight as for anyone at the bottom. */
     fun fits(state: LazyListState, atBottom: MutableState<Boolean>) {
         val row = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == crossed } ?: return
@@ -188,7 +192,7 @@ internal fun KeepPlace(state: LazyListState, atBottom: MutableState<Boolean>): H
         }
     }
     LaunchedEffect(state) { snapshotFlow { state.isScrollInProgress }.collect { if (it) held.crossed = null } } // where they are now is their own choice
-    LaunchedEffect(state) { snapshotFlow { state.layoutInfo }.collect { held.tidy(state); held.fits(state, atBottom) } }
+    LaunchedEffect(state) { snapshotFlow { state.layoutInfo }.collect { held.takes = null; held.tidy(state); held.fits(state, atBottom) } }
     return held
 }
 
@@ -233,7 +237,7 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
         if (row == null) { done = true; stand?.gone = true }
         else {
             byTop = at.asked && (stand!!.top && held.crossed == at.from || row.offset + row.size <= stand.reply) // its reply is below the edge still
-            shown = row.size; reply = if (byTop) 0 else stand!!.reply; target = row.offset + row.size - reply; held.took = key
+            shown = row.size; reply = if (byTop) 0 else stand!!.reply; target = row.offset + row.size - reply - held.taken(state); held.took = key
             if (held.crossed == at.from) held.crossed = key
         }
     }
@@ -262,7 +266,7 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
                 !firstRow(state, key) -> h // another row is the list's anchor: this one grows away from it, nothing moves
                 else -> {
                     // Only as its start goes out of view: one whose start was already out of view is followed.
-                    crosses = atBottom.value && was <= room(state) && h > room(state) && key !in held.keys
+                    crosses = atBottom.value && was <= room(state) && h > held.roomLeft(state) && key !in held.keys
                     if (atBottom.value && !crosses) h
                     else { ask = !scrolling; was }
                 }
@@ -284,13 +288,46 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
                 // with it, at the asked place. No scroll, frame or change of rows can come in between.
                 else if (ask && (if (at.over) fromFirst(state, key) else firstRow(state, key)) && !state.isScrollInProgress) {
                     if (crosses) { held.keys.add(key); held.crossed = key; atBottom.value = false; if (at.over && stand != null) { stand.top = true; stand.gone = true } } // reading now: "Jump to latest" goes to the end
-                    val to = state.firstVisibleItemScrollOffset + if (crosses) h - room(state) else h - give
+                    val to = state.firstVisibleItemScrollOffset + if (crosses) h - held.roomLeft(state) else h - give
                     state.requestScrollToItem(state.firstVisibleItemIndex, if (state.firstVisibleItemIndex == 0) to.coerceAtLeast(0) else to)
                     shown = h
                 }
                 this@GrowsInPlaceNode.invalidateMeasurement()
             }
         }
+    }
+}
+
+/**
+ * On the message box, which is measured before the list over it. As a [suggestion] comes into it (in the frame the reply ends in) or goes, the box
+ * gets a line higher or lower: the list is moved by as much in the same layout, so what is read stays where it is. A reader at the end follows it,
+ * as always. Only for that: whatever else changes the box's height does what it did.
+ */
+internal fun Modifier.keepsPlaceAbove(state: LazyListState, atBottom: MutableState<Boolean>, held: Held, suggestion: String?, closed: Boolean): Modifier =
+    this then KeepsPlaceAbove(state, atBottom, held, suggestion, closed)
+
+private data class KeepsPlaceAbove(val state: LazyListState, val atBottom: MutableState<Boolean>, val held: Held, val suggestion: String?, val closed: Boolean) : ModifierNodeElement<KeepsPlaceAboveNode>() {
+    override fun create() = KeepsPlaceAboveNode(this)
+    override fun update(node: KeepsPlaceAboveNode) { node.at = this }
+}
+
+private class KeepsPlaceAboveNode(var at: KeepsPlaceAbove) : Modifier.Node(), LayoutModifierNode {
+    private var was: Pair<KeepsPlaceAbove, Int>? = null // as it was last measured, and its height
+
+    override fun onDetach() { was = null }
+
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val p = measurable.measure(constraints)
+        val (state, atBottom, held, suggestion, closed) = at
+        Snapshot.withoutReadObservation {
+            val (before, height) = was ?: return@withoutReadObservation
+            val more = p.height - height
+            if (more == 0 || before.suggestion == suggestion || !closed || !before.closed || held.landing()) return@withoutReadObservation
+            held.takes = room(state) to more
+            if (!atBottom.value && !state.isScrollInProgress) state.requestScrollToItem(state.firstVisibleItemIndex, (state.firstVisibleItemScrollOffset + more).let { if (state.firstVisibleItemIndex == 0) it.coerceAtLeast(0) else it })
+        }
+        was = at to p.height
+        return layout(p.width, p.height) { p.place(0, 0) }
     }
 }
 

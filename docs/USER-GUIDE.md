@@ -43,6 +43,7 @@ A thinking level stays in the chat you picked it in; new chats start at the agen
 - The magnifying glass at the top of a chat opens the same outline, with a box to find words. Tap a match to go to it; the arrows take you to the others.
 - A finished task is one quiet line above the answer. Its steps, changed files and sources are below the answer. Tap the steps, then one of them, to see the whole command, what it printed and how long it took.
 - **Answer cards** (App settings, off at first): an agent may end a reply with a small card of facts and up to four buttons. A tap on a button sends its words as your message, after 5 seconds in which you can undo it. What is in your message box stays there. Only the newest reply has buttons. They never allow or deny a step: that is asked on its own card. Still new: some models may not get it right.
+- **Suggest what to type next** (App settings, off at first): after a reply, the empty message box may show a short suggestion from the agent in faint words. **Space**, or a tap on **Space to use**, puts it in the box, for you to change or send. Any other key just types. Nothing is sent until you tap Send. Still new: some models may not get it right.
 - With two or more agents, **More** under a reply can put your question, or the reply too, to another one. You see exactly what will go, and nothing is sent until you do it.
 
 ## Files
@@ -73,4 +74,5 @@ The widget and the tiles show what needs you, what is ready to read and what is 
 
 - **Colours and notifications** are yours to choose. There are ten looks: eight dark ones and two light ones.
 - **Answer cards** lets agents end a reply with facts and buttons. See [Reading replies](#reading-replies).
+- **Suggest what to type next** shows a suggestion from the agent in the empty message box. It is there too.
 - **Lock the app** asks for your fingerprint or screen lock when Talaria opens or comes back. You choose how long it may be away first: at once, 30 seconds, 1 minute or 5 minutes.

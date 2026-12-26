@@ -85,6 +85,10 @@ class AppGraph(
     val answerCards: StateFlow<Boolean> = store.settings.map { it.answerCards }
         .let { f -> f.stateIn(scope, SharingStarted.Eagerly, runBlocking { f.first() }) }
 
+    /** Settings → Replies → Suggest what to type next. As [answerCards]. */
+    val suggestNext: StateFlow<Boolean> = store.settings.map { it.suggestNext }
+        .let { f -> f.stateIn(scope, SharingStarted.Eagerly, runBlocking { f.first() }) }
+
     /** #132: which notices the owner wants, read before any is posted. A phone that can't read it posts them as before. */
     val notifyPrefs: StateFlow<app.talaria.notify.NotifyPrefs> = store.notifyPrefs.stateIn(scope, SharingStarted.Eagerly, runBlocking { store.notifyPrefsNow() })
 
@@ -237,7 +241,7 @@ class AppGraph(
     val openHelpers = app.talaria.helpers.OpenHelpers(store, scope, ::client, helpers, away = { !foreground.value },
         isUp = { app.talaria.notify.Notifier.isUp(context, app.talaria.notify.Notifier.reportAbout(it.key)) }, tell = { s, end, words -> helpersEnded(s, end, words) })
     init { scope.launch { openHelpers.any.collect { if (it != null) app.talaria.notify.HelperJob.keep(context, it) } } }
-    val runs = RunRegistry(runScope, store, ::client, followAllowed, timing = timing, agents = { agents.value }, visible = foreground, kept = keptReplies, deferred = deferredRows, added = added, locked = { locked }, attached = attached, bootNow = bootNow ?: { app.talaria.run.Boot(bootId, android.os.SystemClock.elapsedRealtime()) }, cards = { answerCards.value })
+    val runs = RunRegistry(runScope, store, ::client, followAllowed, timing = timing, agents = { agents.value }, visible = foreground, kept = keptReplies, deferred = deferredRows, added = added, locked = { locked }, attached = attached, bootNow = bootNow ?: { app.talaria.run.Boot(bootId, android.os.SystemClock.elapsedRealtime()) }, cards = { answerCards.value }, suggests = { suggestNext.value })
     val health = AgentHealth(::client, scope, tailscaleOff = { Tailscale.off(context) }, now = android.os.SystemClock::elapsedRealtime)
     /** #203: the network changed, or the app came back to the front. Away, nothing is asked: coming back asks. */
     private fun checkAgents() { if (foreground.value) health.checkAgain({ agents.value.map { it.id } }) { foreground.value } }
