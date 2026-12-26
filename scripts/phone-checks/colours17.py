@@ -114,22 +114,30 @@ def choose(*tags):
 MIN_FRAMES = 15
 
 
-def hidden(frame, w):
-    """Black all over but for Android's own bars. Until the app has read whether its lock is on, it keeps itself out of every picture and recording
-    (as with the lock on): the recorder then writes black, while a person sees the look's plain background. No look is this black but Obsidian, which isn't forbidden anywhere."""
-    h = len(frame) // (w * 3)
-    return not any(b > 2 for b in frame[h * 8 // 100 * w * 3:h * 94 // 100 * w * 3:31])
+# Until the app has read whether its lock is on, it keeps itself out of every picture and recording: the recorder writes black for it, seen
+# through the start picture as that fades. Android 16 can record the app all the same, as root: there every frame counts. Android 14 can't.
+SEES_ALL = int(shell("getprop ro.build.version.sdk")) >= 36
+
+
+def hidden(frame, w, look):
+    """Nothing but [look]'s own colour with more or less black behind it, dark where a look is told from another: the app hidden from the
+    recording while the start picture goes, bottom last. A person sees the look's plain background then."""
+    h = len(frame) // (w * 3); want = bytes.fromhex(BG[look])
+    dots = [frame[(y * w + x) * 3:(y * w + x) * 3 + 3] for y in range(h * 8 // 100, h * 94 // 100, 9) for x in range(4, w - 4, 9)]
+    dimmed = lambda c: all(abs(a - b * max(c) / max(want)) <= 8 for a, b in zip(c, want))
+    return max(pixels(frame, w)) < 0.9 * max(want) and all(map(dimmed, dots))
 
 
 def start_without_flash(name, look, forbidden):
     """Every frame of a cold start: home screen, then only the look's own background. [forbidden] looks never show."""
     stop()
-    rec = subprocess.Popen([ADB, "shell", "screenrecord", "--time-limit", "8", "/sdcard/c17.mp4"])
+    at = "/data/local/tmp/c17.mp4"
+    rec = subprocess.Popen([ADB, "shell", f"su 0 screenrecord --capture-secure --time-limit 8 {at}; su 0 chmod 644 {at}" if SEES_ALL else f"screenrecord --time-limit 8 {at}"])
     time.sleep(1.5)
     shell(f"am start -n {PKG}/app.talaria.MainActivity")
     rec.wait()
     with tempfile.TemporaryDirectory() as d:
-        adb("pull", "/sdcard/c17.mp4", f"{d}/v.mp4"); shutil.copy(f"{d}/v.mp4", f"{OUT}/c17-{name.replace(', ', '-').replace(' ', '-')}.mp4")
+        adb("pull", at, f"{d}/v.mp4"); shell(f"su 0 rm {at}"); shutil.copy(f"{d}/v.mp4", f"{OUT}/c17-{name.replace(', ', '-').replace(' ', '-')}.mp4")
         raw = subprocess.run(["ffmpeg", "-v", "error", "-i", f"{d}/v.mp4", "-vf", "scale=270:-2,setsar=1", "-f", "rawvideo", "-pix_fmt", "rgb24", f"{d}/v.raw"], capture_output=True)
         probe = subprocess.run(["ffmpeg", "-i", f"{d}/v.mp4", "-vf", "scale=270:-2", "-vframes", "1", f"{d}/1.ppm"], capture_output=True)
         head = open(f"{d}/1.ppm", "rb").read(20).split() if probe.returncode == 0 else []
@@ -140,11 +148,11 @@ def start_without_flash(name, look, forbidden):
         data = open(f"{d}/v.raw", "rb").read()
     n = w * h * 3
     whole = [data[i:i + n] for i in range(0, len(data) - n + 1, n)]
-    black = [hidden(f, w) for f in whole]; shown_last = max((i for i, b in enumerate(black) if not b), default=-1); frames, begun = [], False
+    black = [not SEES_ALL and look in LIGHT and hidden(f, w, look) for f in whole]; shown_last = max((i for i, b in enumerate(black) if not b), default=-1); frames, begun = [], False
     for i, f in enumerate(whole):
         if black[i] and begun and i < shown_last: continue  # only between the look's own first colour and the app
         frames.append(pixels(f, w)); begun = begun or not black[i] and near(frames[-1], look, 24)
-    if len(frames) < len(whole): print(f"NOTE: {name}: {len(whole) - len(frames)} of {len(whole)} frames are black: the app hid itself from the recording; not judged", flush=True)
+    if len(frames) < len(whole): print(f"NOTE: {name}: {len(whole) - len(frames)} of {len(whole)} frames are dark because the app hid itself from the recording; not judged here, but on Android 16", flush=True)
     if len(frames) < MIN_FRAMES:
         check(name, False, f"the recording kept only {len(frames)} frames")  # nothing can be judged from so few
         return
