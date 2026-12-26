@@ -44,6 +44,8 @@ class RunRegistry(
     private val bootNow: () -> Boot = { Boot("", System.nanoTime() / 1_000_000) },
     /** Whether agents are told of answer cards, for what is sent from now on. */
     private val cards: () -> Boolean = { false },
+    /** The same for a suggestion of what to type next. */
+    private val suggests: () -> Boolean = { false },
 ) : RunHost {
     override val looking: kotlinx.coroutines.flow.Flow<Boolean> get() = combine(visible, locked()) { seen, lock -> seen && !lock }
     private val _trackers = MutableStateFlow<List<RunTracker>>(emptyList())
@@ -185,7 +187,7 @@ class RunRegistry(
         asked += initial
         born += initial.localId
         while (asked.size > 200) asked.poll()
-        return RunTracker(initial, { clients(agent.id) }, this, scope, timing, choice, instructions = FormattingNote.text(cards()), address = agent.baseUrl, after = after, asksModel = asksModel)
+        return RunTracker(initial, { clients(agent.id) }, this, scope, timing, choice, instructions = FormattingNote.text(cards(), suggests()), address = agent.baseUrl, after = after, asksModel = asksModel)
     }
 
     /** Retry a failed send with the same idempotency key. [now] (WRITE-3): what its chat shows now, for one that surely hasn't left. */
@@ -486,7 +488,7 @@ internal fun endingOf(s: RunUi, now: Long, why: (RunUi) -> String?): app.talaria
     return when {
         s.expired -> app.talaria.data.Ending(app.talaria.data.Ending.How.Finished, at)
         s.outcome == RunPhase.Cancelled -> app.talaria.data.Ending(app.talaria.data.Ending.How.Stopped, at)
-        s.outcome == RunPhase.Done && s.error !is RunError.Failed -> app.talaria.data.Ending(app.talaria.data.Ending.How.Finished, at, firstLine(s.finalText))
+        s.outcome == RunPhase.Done && s.error !is RunError.Failed -> app.talaria.data.Ending(app.talaria.data.Ending.How.Finished, at, firstLine(app.talaria.history.AnswerCards.plain(s.finalText, on = false)))
         else -> app.talaria.data.Ending(app.talaria.data.Ending.How.Failed, at, why(s)?.let { app.talaria.links.WebAddress.plain(it, LINE_CHARS) }?.trimEnd('.', '…', ' ')?.ifBlank { null })
     }
 }

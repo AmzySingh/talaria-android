@@ -132,7 +132,7 @@ class FindMatches(
     fun lookedThrough(key: String): List<String> = listOfNotNull(drawn[key]?.second, drawn["result-${key.removePrefix("turn-")}"]?.second)
 
     /** A reply's own words as [shown], then its card's. */
-    private fun found(reply: String, shown: (String) -> String): String = if (!cards) shown(reply) else AnswerCards.read(reply).let { it.copy(words = shown(it.words)).plain }
+    private fun found(reply: String, shown: (String) -> String): String = AnswerCards.read(reply, cards).let { it.copy(words = shown(it.words)).plain }
 
     private fun words(key: String, from: String, read: (String) -> String): String =
         (drawn[key]?.takeIf { it.first == from } ?: (from to read(from)).also { drawn[key] = it }).second

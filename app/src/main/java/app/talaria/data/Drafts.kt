@@ -1,6 +1,8 @@
 package app.talaria.data
 
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.setValue
 import app.talaria.attach.Attached
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -44,7 +46,9 @@ class Drafts(
 ) {
     private val map = mutableStateMapOf<String, ChatDraft>()
     private val deleted = HashSet<String>()
-    private var loaded = false
+    /** The saved ones are here: until then a box that is empty may not stay so. */
+    var loaded by androidx.compose.runtime.mutableStateOf(false)
+        private set
     private val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
     /** Being posted at this moment, by id: not yet "may have been added". */
     private val posting = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
