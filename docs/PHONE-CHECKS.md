@@ -1,6 +1,6 @@
 # Phone checks
 
-Checks on real Android, in an emulator, with a fake agent. Each script runs on Android 14 and Android 16 (`desk1110` and `sideways1125` on 14 only), starts on the release before, and updates to the new version (`settings002`, `backinfront1125`, `sideways1125`, `helpers1125` and `docs1123` are first installs). They run on GitHub's machines, side by side, only when asked, and take about an hour.
+Checks on real Android, in an emulator, with a fake agent. Each script runs on Android 14 and Android 16 (`desk1110`, `sideways1125` and `colours17` on 14 only), starts on the release before, and updates to the new version (`settings002`, `backinfront1125`, `sideways1125`, `helpers1125` and `docs1123` are first installs). They run on GitHub's machines, side by side, only when asked, and take about an hour.
 
 | Script | What it looks at |
 |---|---|
@@ -33,6 +33,7 @@ Checks on real Android, in an emulator, with a fake agent. Each script runs on A
 | `widget1111` | The widget from the home screen's own list, and the tile, also with the app lock on |
 | `share15` | Words shared from another app, the app lock, search, Tailscale off |
 | `project1111` | Projects: two agents' chats, and words sent across |
+| `colours17` | Every look, on a light and a dark phone, and no other colour at the start (Android 14 only for now) |
 | `docs1123` | PDFs, Word and Excel, shared and picked |
 
 `scripts/phone-checks/list.txt` says which scripts run, and on which Android.
@@ -74,6 +75,8 @@ It isn't a required check: nothing stops a merge without it.
 Both apps are test builds with a throwaway key, because the release key never comes to GitHub. So updating the really signed app still has to be tried on a phone.
 
 Android 16 is never really turned sideways: that can crash it in this emulator. `approve1122` gives it a wide screen instead; `title002`, `look003` and `calm003` leave it out there, and `desk1110` and `sideways1125` run on Android 14 only.
+
+`colours17` isn't in the list for Android 16 yet. There its recording also shows the app while it hides itself from pictures, and on a slow start it now and then caught a short dark moment between the start picture and the chat list. Once that is settled, add `36.1` to its line. Android 14 can't record that moment, so there it is left out, with a NOTE in the log.
 
 ## Changing a script
 
