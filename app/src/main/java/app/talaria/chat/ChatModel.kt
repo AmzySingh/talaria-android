@@ -7,6 +7,7 @@ import app.talaria.history.StepOutput
 import app.talaria.history.AddedRows
 import app.talaria.history.AddedWords
 import app.talaria.history.AnswerCards
+import app.talaria.history.CardedReply
 import app.talaria.history.Transcript
 import app.talaria.history.Turn
 import androidx.compose.runtime.getValue
@@ -1088,20 +1089,24 @@ class ChatModel(
      * The newest reply, if it ends with a card whose buttons can be tapped now; else null. Only here is that decided: for what is drawn, for the
      * tap, all through the wait and once more under the lock the message starts under. [starting]: asked there, where [moving] is this message's own.
      */
-    fun cardOpen(live: List<Pair<RunTracker, RunUi>>, turns: List<Turn>, starting: Boolean = false): String? {
-        if (!graph.answerCards.value || agent == null || moving && !starting) return null
+    fun cardOpen(live: List<Pair<RunTracker, RunUi>>, turns: List<Turn>, starting: Boolean = false): String? =
+        if (!graph.answerCards.value) null else replyAtRest(live, turns, starting) { !it.card?.buttons.isNullOrEmpty() }
+
+    /** The newest reply, whole, in a chat where nothing runs, waits or asks, if it [offers] something; else null. For a card's buttons and for the suggestion alike. */
+    private fun replyAtRest(live: List<Pair<RunTracker, RunUi>>, turns: List<Turn>, starting: Boolean, offers: (CardedReply) -> Boolean): String? {
+        if (agent == null || moving && !starting) return null
         val sid = sessionId ?: return null
         // Working, waiting for an approval or an answer, being sent, with something queued; another screen's too, before this one has taken it in.
         if (activeRun(graph.runs.trackers.value) != null || graph.runs.running(agentId, sid) != null || graph.runs.forChat(agentId, sid).any { it.localId !in myRuns }) return null
         if (undelivered != null || heldBack != null || maybeAdded().isNotEmpty() || looseAdded(live.map { it.second.localId }).isNotEmpty()) return null
         val last = live.lastOrNull()?.second
         val reply = if (last != null) last.takeIf { it.clean && it.prompts.isEmpty() && liveKept[it.localId] != true }?.finalText
-            else turns.lastOrNull()?.takeIf { t -> serverSynced && !showingSaved && t.endsWithAnswer && !t.cut && !t.goesOn && t.notice.isBlank() && meta[t.key].let { it == null || it.error == null && !it.stopped && it.restartedAfter == null } && offers(t.answer.trim()) && agentHasIt(t) }?.answer
-        return reply?.trim()?.takeIf { it.isNotEmpty() && offers(it) }
+            else turns.lastOrNull()?.takeIf { t -> serverSynced && !showingSaved && t.endsWithAnswer && !t.cut && !t.goesOn && t.notice.isBlank() && meta[t.key].let { it == null || it.error == null && !it.stopped && it.restartedAfter == null } && offers(asRead(t.answer.trim())) && agentHasIt(t) }?.answer
+        return reply?.trim()?.takeIf { it.isNotEmpty() && offers(asRead(it)) }
     }
-    /** The last one is remembered: it is asked again and again while one waits. */
-    private var offered: Pair<String, Boolean>? = null
-    private fun offers(reply: String): Boolean = offered?.takeIf { it.first == reply }?.second ?: (!AnswerCards.read(reply).card?.buttons.isNullOrEmpty()).also { offered = reply to it }
+    /** The last one is remembered: it is asked again and again while one waits, and each time the chat is drawn. */
+    private var lastRead: Pair<String, CardedReply>? = null
+    private fun asRead(reply: String): CardedReply = lastRead?.takeIf { it.first == reply }?.second ?: AnswerCards.read(reply).also { lastRead = reply to it }
     /** The agent has this reply in its own history: one only the phone kept is an offer the agent knows nothing of. */
     private fun agentHasIt(t: Turn): Boolean {
         if (kept.isEmpty()) return true
@@ -1137,6 +1142,17 @@ class ChatModel(
             startRun(a, words, From.Card, words, still = { stands(w, starting = true).also { if (it) sends++ } }) // counted (the chat goes to its end) only once it does go
         }
     }
+    /**
+     * 0.0.5: what the newest reply suggests to type next, while the box is an ordinary message's with nothing in it, nothing on its way into it and
+     * nothing waiting to go; else null. Worked out from the chat each time, never stored: with the reply or the chat, it is gone.
+     */
+    fun suggestion(live: List<Pair<RunTracker, RunUi>>, turns: List<Turn>): String? {
+        if (!graph.suggestNext.value || draft.isNotEmpty() || files.isNotEmpty() || attaching > 0 || holding != null || cardWait != null || answering != null || deniedFollowUp != null) return null
+        return replyAtRest(live, turns, starting = false) { it.next != null }?.let { asRead(it).next }
+    }
+    /** Space, or a tap on its label: the suggestion that was shown becomes the box's words, if it still is one at this moment. Nothing is sent. False: nothing was done. */
+    fun useSuggestion(shown: String): Boolean = (liveRuns(graph.runs.trackers.value).let { suggestion(it, shownTurns(it)) } == shown).also { if (it) draft = shown }
+
     /** What the button was under isn't the newest reply any more, or something else began: nothing goes. */
     fun cardGone(why: String = CARD_GONE) { if (cardWait != null) { undoCard(); toaster.show(why) } }
 

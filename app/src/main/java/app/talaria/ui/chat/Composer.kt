@@ -3,6 +3,7 @@ package app.talaria.ui.chat
 // The message box and what sits in it.
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,7 +40,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -67,6 +70,7 @@ import app.talaria.ui.common.StrokeIcon
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
 import androidx.compose.runtime.key
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.zIndex
 import app.talaria.api.Prompt
@@ -83,6 +87,8 @@ internal fun Composer(
     taskId: String? = null,
     /** 0.0.3: an agent works in this chat now ([atWork]): the edge is bright. Out of [sight] its light stands still. */
     working: Boolean = false, sight: Boolean = true,
+    /** 0.0.5: what the newest reply suggests to type next ([ChatModel.suggestion]): only there while the box is empty. [staysPut]: see [keepsPlaceAbove]. */
+    suggestion: String? = null, staysPut: Modifier = Modifier,
 ) {
     // Which question the box answers (null = the ordinary message). Typing and Send below are tied to this
     // value, so a question closing at that very moment can't turn an answer into a message, or the reverse.
@@ -190,7 +196,7 @@ internal fun Composer(
     }
     val under = if (WindowInsets.isImeVisible) 6.dp else 22.dp // #191: on the keyboard it needs no gap
     BoxWithConstraints(
-        Modifier.then(when (writing) { Writing.Full -> Modifier.fillMaxHeight(); Writing.Half -> Modifier.half(); Writing.Closed -> Modifier })
+        staysPut.then(when (writing) { Writing.Full -> Modifier.fillMaxHeight(); Writing.Half -> Modifier.half(); Writing.Closed -> Modifier })
             .pullSteps(writing, holding == null, onWriting).zIndex(-1f)
             .testTag("composerContainer").padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = under),
     ) {
@@ -217,8 +223,22 @@ internal fun Composer(
             var twoRows by remember(target) { mutableStateOf(false) }
             if (empty) twoRows = false
             else if (!open && maxWidth < minRowWidth && !twoRows) twoRows = hasExpand || measurer.measure(draft, style, softWrap = false, maxLines = 1).size.width > beside
+            // 0.0.5: the suggestion, not in the writing desk. The box keeps the room it was given until it is empty without one: using it, or typing over it, changes no height.
+            val offered = suggestion.takeIf { !open }
+            var roomFor by remember(model, target) { mutableStateOf<String?>(null) }
+            if (offered != null) roomFor = offered else if (draft.isEmpty() || open) roomFor = null
+            val low = LocalConfiguration.current.screenHeightDp < 480 // sideways: one line of it
+            // How wide its words are on one line, and its label beside them.
+            val wide = roomFor?.let { with(density) { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width to (USE_GAP + 2.dp).roundToPx() + 2 * usePad(fontScale).roundToPx() + measurer.measure(USE, useStyle, softWrap = false, maxLines = 1).size.width } }
+            // On a phone always a line of its own; where there is room for it and its label in the one row, that is all it needs.
+            val inOneRow = wide != null && maxWidth >= 420.dp && (low || wide.first + wide.second <= beside)
             // WRITE-1: the controls stand along the lower edge either way, so none of them moves when this changes. Large text always gets its own line.
-            val below = !open && (twoRows && maxWidth < 420.dp || density.fontScale >= 1.5f || holding != null)
+            val below = !open && (twoRows && maxWidth < 420.dp || density.fontScale >= 1.5f || holding != null || wide != null && !inOneRow)
+            val lineRoom = if (below) with(density) { (maxWidth - 36.dp).roundToPx() } else beside
+            val useBeside = wide != null && (!below || wide.first + wide.second <= lineRoom)
+            val wordsHigh = roomFor?.takeIf { wide!!.first > lineRoom && !low }?.let { with(density) { measurer.measure(androidx.compose.ui.text.AnnotatedString(it), style, maxLines = 3, overflow = TextOverflow.Ellipsis, constraints = androidx.compose.ui.unit.Constraints(maxWidth = lineRoom)).size.height.toDp() } }
+            val keyboard = LocalSoftwareKeyboardController.current
+            val useIt: () -> Unit = { if (offered != null && model.useSuggestion(offered)) { runCatching { focus.requestFocus() }; keyboard?.show() } } // the words are the draft now, unsent
             val undoWidth = (maxWidth - 64.dp).coerceAtLeast(48.dp)
             // WRITE-1: the left end: Stop while a task runs (nothing can be attached to it), else +.
             val left: @Composable () -> Unit = {
@@ -268,7 +288,11 @@ internal fun Composer(
                             BasicTextField(
                                 value = field,
                                 // The keyboard may report the same words once more after Send has emptied the box (only the cursor or its underline changed): nothing was written.
-                                onValueChange = { if (it.text != field.text) { sentOpen = false; setText(it.text) }; field = it }, readOnly = holding != null,
+                                onValueChange = {
+                                    // One space alone, into the empty box: the words that are suggested there. Anything else is the owner's own, as typed.
+                                    if (offered != null && field.text.isEmpty() && it.text == " " && model.useSuggestion(offered)) field = androidx.compose.ui.text.input.TextFieldValue(offered, androidx.compose.ui.text.TextRange(offered.length))
+                                    else { if (it.text != field.text) { sentOpen = false; setText(it.text) }; field = it }
+                                }, readOnly = holding != null,
                                 textStyle = style,
                                 cursorBrush = SolidColor(T.gold), maxLines = if (open) Int.MAX_VALUE else 6,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -281,10 +305,10 @@ internal fun Composer(
                                     }
                                     .testTag("composer").semantics { contentDescription = if (target != null) "Your answer" else "Message" },
                                 decorationBox = { inner ->
-                                    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = if (open) 8.dp else 4.dp),
-                                        contentAlignment = if (open) Alignment.TopStart else Alignment.CenterStart,
+                                    Box(Modifier.fillMaxWidth().heightIn(min = maxOf(48.dp, (wordsHigh ?: 0.dp) + 8.dp)).padding(vertical = if (open) 8.dp else 4.dp),
+                                        contentAlignment = if (open || wordsHigh != null) Alignment.TopStart else Alignment.CenterStart,
                                     ) {
-                                        if (draft.isEmpty()) Text(placeholder, color = T.placeholder, fontFamily = Inter, fontSize = 16.sp, maxLines = if (target != null && !answerFirst) 3 else 1, overflow = TextOverflow.Ellipsis,
+                                        if (draft.isEmpty() && offered == null) Text(placeholder, color = T.placeholder, fontFamily = Inter, fontSize = 16.sp, maxLines = if (target != null && !answerFirst) 3 else 1, overflow = TextOverflow.Ellipsis,
                                             // Keep the hint readable on its own, without merging it into the editable draft.
                                             modifier = Modifier.testTag("composerPlaceholder").semantics(mergeDescendants = true) {})
                                         // DEC-10: begun, the box still says what it is, not only by its edge (the desk's title says it there).
@@ -296,13 +320,22 @@ internal fun Composer(
                                 },
                             )
                         }
+                        // Over the field, which takes every tap but the label's. The words are not the field's own: a screen reader hears them from the label.
+                        if (offered != null) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = if (useBeside) 0.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(offered, style = style, color = T.placeholder, maxLines = if (low) 1 else 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).testTag("suggestion").clearAndSetSemantics {})
+                            if (useBeside) UseLabel(offered, Modifier.padding(start = USE_GAP), useIt)
+                        }
                     }
                     if (!open && !below) actions()
                 }
-                if (below || open) Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val useUnder = below && wide != null && !useBeside && holding == null
+                if (below || open) Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp), verticalAlignment = if (useUnder) Alignment.Bottom else Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     left() // where it was
                     if (short) { val m = Modifier.weight(1f).padding(start = 6.dp); if (writing == Writing.Full && waiting) lookFirst(m) else titled(m); smaller(); actions() } else
-                    FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(4.dp)) { actions() }
+                    {
+                        if (useUnder) Box(Modifier.weight(1f).padding(start = 2.dp)) { UseLabel(offered, Modifier, useIt) } // used or typed over, it leaves its room
+                        FlowRow(if (useUnder) Modifier else Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(4.dp)) { actions() }
+                    }
                 }
             }
         }
@@ -319,6 +352,21 @@ internal fun Composer(
             // Drawn just inside the edge, so that it cuts no gap in the light, and above the words' first line.
             Box(Modifier.align(Alignment.TopCenter).padding(top = 5.dp).size(width = 36.dp, height = 4.dp).testTag("deskGripHandle").background(T.lineStrong, T.chip))
         }
+    }
+}
+
+private const val USE = "Space to use" // 0.0.5, the label of the suggestion
+private val USE_GAP = 10.dp
+private val useStyle = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = 15.sp)
+private fun usePad(fontScale: Float) = (6 + 4 * fontScale).dp
+
+/** 0.0.5: the label beside the suggested [words], with 48 dp to tap; null: only its room. For a screen reader it is the suggestion, which the box's own text never is. */
+@Composable
+private fun UseLabel(words: String?, modifier: Modifier, onUse: () -> Unit) {
+    val taps = if (words == null) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier.testTag("useSuggestion").clip(T.pill).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onUse)
+        .clearAndSetSemantics { contentDescription = "Suggestion: $words"; role = androidx.compose.ui.semantics.Role.Button; onClick("Put it in the box") { onUse(); true } }
+    Box(modifier.then(taps).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+        Text(USE, style = useStyle, color = T.text2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.border(1.dp, T.lineTap, T.pill).padding(horizontal = usePad(LocalDensity.current.fontScale), vertical = 6.dp))
     }
 }
 

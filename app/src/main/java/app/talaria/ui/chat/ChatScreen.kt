@@ -196,9 +196,9 @@ fun ChatScreen(
 
     /** KEEP-3: this chat's questions with their replies, as shown: what can be put to another agent. */
     val asked by remember(model, turns, cards) { androidx.compose.runtime.derivedStateOf { turns.map { Opinions.of(it, model.meta[it.key], cards) } } }
-    /** With answer cards on, a finished task's reply is read once, not at each word of the next one's. */
-    val read = remember(model) { HashMap<String, Pair<app.talaria.run.RunUi, Asked>>() }
-    fun asks(): List<Asked> = asked + live.map { (_, s) -> if (!cards) Opinions.of(s) else read[s.localId]?.takeIf { it.first === s }?.second ?: Opinions.of(s, cards).also { read[s.localId] = s to it } }
+    /** A finished task's reply is read once, not at each word of the next one's. */
+    val read = remember(model, cards) { HashMap<String, Pair<app.talaria.run.RunUi, Asked>>() }
+    fun asks(): List<Asked> = asked + live.map { (_, s) -> read[s.localId]?.takeIf { it.first === s }?.second ?: Opinions.of(s, cards).also { read[s.localId] = s to it } }
 
     // "Edit and ask again": a question that was answered goes back in the box. Nothing is sent, nothing is overwritten.
     fun edit(text: String, images: Int) {
@@ -240,6 +240,10 @@ fun ChatScreen(
     LaunchedEffect(lockedNow, find.open, model.answering, model.covered, coveredBeside) { if (lockedNow || find.open || model.answering != null || model.covered || coveredBeside) model.undoSend() }
     // Answer cards: whose buttons can be tapped, and what was said after each. One that waits goes on only while its button is there.
     val openCard = if (!cards || find.open || coveredBeside || model.answering != null) null else model.cardOpen(live, turns)
+    // 0.0.5: faint in the empty box, from the frame the reply ends in. A new one waits until the chat stands still: the box grows for it, and the chat goes where the finger goes.
+    val suggests by graph.suggestNext.collectAsState()
+    val suggested = remember(model) { arrayOfNulls<String>(1) }
+    val suggestion = (if (!suggests || find.open) null else model.suggestion(live, turns))?.takeIf { it == suggested[0] || !listState.isScrollInProgress }.also { suggested[0] = it }
     val cardWait = model.cardWait
     LaunchedEffect(openCard, cardWait) { if (cardWait != null && cardWait.reply != openCard) model.cardGone() }
     val next = if (cards) remember(turns, live.map { it.second.localId to it.second.userText }) { saidNext(turns, live.map { it.second }) { model.saidIn(it).firstOrNull()?.first } } else emptyMap()
@@ -585,6 +589,7 @@ fun ChatScreen(
                     waiting = active?.prompts.orEmpty().any { p -> model.answering?.let { it.id == p.id && it.generation == p.generation } != true },
                     taskId = activeTracker?.localId, plan = plan,
                     working = atWork(active), sight = !coveredBeside && !sharing,
+                    suggestion = suggestion, staysPut = Modifier.keepsPlaceAbove(listState, atBottom, held, suggestion, closed = desk == Writing.Closed),
                 )
                 }
             }

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -174,6 +175,55 @@ class EndOfReplyTest : UiTest() {
         assertEquals("its height", 1, heights.size); assertTrue("live now", hasTag("cardButton0")); assertFalse(hasTag("jumpLatest"))
         val joins = tops.indexOfFirst { "in its place" in it.first }; val was = tops[joins - 1]; assertTrue(was.first, "ended: true" in was.first)
         val moved = tops.drop(joins).filter { abs(it.second - was.second) > 4f }; assertTrue("moved as it joined the history, from ${was.second}: ${moved.take(3)}", moved.isEmpty())
+    }
+
+    // ---- with a suggestion for the empty box, which gets a line higher for it as the task ends ----
+
+    private val NEXT = "Remove the old images"
+    private fun suggesting(): FakeHermes.Run {
+        reply += "\n\n```talaria-card\nnext: $NEXT\n```"
+        val run = working(); h.write { updateSettings { it.copy(suggestNext = true) } }; until { h.graph.suggestNext.value }; run.says(); assertFalse("only when it has ended", hasTag("suggestion")); return run
+    }
+    private fun boxTop() = nodes(hasTestTag("composerSurface")).single().positionInRoot.y
+    /** The box did get higher, once, and by one line; [stays] and the like have looked at what is over it. */
+    private fun grew(from: Float) { settle(); assertTrue("it is suggested", hasTag("suggestion")); assertEquals("a line higher", 54f, (from - boxTop()) / compose.density.density, 1f) }
+
+    @Test fun aSuggestionMovesNothingAtItsStart() { val run = suggesting(); val was = boxTop(); stays(1_000, end = done(run)); grew(was) }
+    @Test fun norWithTheHistoryThereAtOnce() { val run = suggesting(); val was = boxTop(); stays(0, end = done(run)); grew(was) }
+    /** The history can't be had: nobody knows if the agent has this reply. As with a card's buttons nothing is offered then, and the box is as it was. */
+    @Test fun norWithoutTheHistory() {
+        val run = suggesting(); val was = boxTop(); stays(0, comes = false) { local.messagesFail = true; run.finish(output = reply) }
+        settle(); assertFalse(hasTag("suggestion")); assertEquals(was, boxTop(), 1f)
+    }
+    @Test fun norInTheMiddleOfIt() {
+        val run = suggesting(); toTheEnd(); compose.onNodeWithTag("conversation").performTouchInput { swipeDown(durationMillis = 400) }; settle(2_000)
+        val was = boxTop(); assertTrue(hasTag("jumpLatest")); stays(1_000, MIDDLE, START, end = done(run)); grew(was)
+    }
+    @Test fun norInAnOlderAnswer() {
+        val run = suggesting(); compose.onNodeWithTag("conversation").performScrollToIndex(4); settle(); val was = boxTop()
+        val older = (0..11).map { "Answer $it." }.first { t -> nodes(hasText(t, substring = true)).size == 1 }; stays(1_000, older, end = done(run)); grew(was)
+    }
+    @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun norInTwoPanesWithOne() { val run = suggesting(); val was = boxTop(); stays(1_000, end = done(run)); assertTrue(hasTag("suggestion")); assertEquals(was, boxTop(), 1f) }
+    @Test fun withTheAnimationsOffNeither() { animationsOff(); val run = suggesting(); val was = boxTop(); stays(300, end = done(run)); grew(was) }
+    /** The box has its new height in the frame the reply ends in, not one later. */
+    @Test fun theBoxGrowsInTheFrameTheReplyEndsIn() {
+        val run = suggesting(); val was = boxTop(); val seen = mutableListOf<Pair<Boolean, Float>>(); watch(1_000, end = done(run)) { seen += hasTag("suggestion") to boxTop() }
+        assertEquals("one height without it, one with, and one change", 1, seen.zipWithNext().count { (a, b) -> a != b }); assertTrue(seen.all { (there, top) -> there == (top < was - 4f) })
+    }
+    /** At its end the end stays in sight: over the box, as high as that is by then. */
+    @Test fun atItsEndItStaysInSightOverTheHigherBox() {
+        val run = suggesting(); toTheEnd(); val was = boxTop(); val list = compose.onNodeWithTag("conversation")
+        watch(1_000, end = done(run)) { w -> val e = node(END); val top = e.positionInRoot.y; val r = list.fetchSemanticsNode().boundsInRoot; assertTrue("$w: $top..${top + e.size.height} in $r", top >= r.top && top + e.size.height <= r.bottom) }
+        assertFalse(hasTag("jumpLatest")); grew(was)
+    }
+    /** Used, typed over, emptied: the box keeps its height, and what is read its place. */
+    @Test fun norWhenItIsUsed() {
+        val run = suggesting(); stays(300, end = done(run)); settle(); val at = y(START) to boxTop(); val box = compose.onNodeWithTag("composer")
+        for (key in listOf("r", " ")) { box.performTextInput(key); settle(); assertEquals("typed '$key'", at, y(START) to boxTop()); box.performTextClearance(); settle(); assertEquals("emptied after '$key'", at, y(START) to boxTop()) }
+    }
+    /** It goes as another task starts, from another phone say: nothing moves then either. */
+    @Test fun norWhenItGoes() {
+        val run = suggesting(); stays(300, end = done(run)); settle(); val was = y(START); h.write { updateSettings { it.copy(suggestNext = false) } }; until { !hasTag("suggestion") }; settle(); assertEquals(was, y(START), 4f)
     }
 
     // ---- a finger ----

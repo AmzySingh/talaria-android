@@ -33,7 +33,7 @@ Per agent, off by default (the agent's screen). Send waits 5 s first, showing "S
 
 ## A button of an answer card (0.0.4)
 
-Only with "Answer cards" on in App settings; off, none of this exists. A card (SPEC 7.5b) stands at the end of a reply. A tap on one of its buttons makes a message of the button's words, exactly as they are written there. What an agent writes can come from a page it read, so:
+Only with "Answer cards" on in App settings; off, there are no buttons, and nothing below happens. (One thing is the same whatever the switches say: a block that holds only a suggestion, see [below](#a-suggestion-in-the-empty-box-005), is never shown.) A card (SPEC 7.5b) stands at the end of a reply. A tap on one of its buttons makes a message of the button's words, exactly as they are written there. What an agent writes can come from a page it read, so:
 
 - **It always waits 5 s first**, whatever the agent's own Undo setting says: "4 s · Undo" in the button itself, in real time. Until then the words are only on the card: nothing is saved, and nothing has to be put back.
 - **The box is not touched.** What is typed and attached there is neither sent nor changed, before, during and after.
@@ -45,6 +45,10 @@ Only with "Answer cards" on in App settings; off, none of this exists. A card (S
 - **One waits at a time.** Send in the box, or another button, does nothing meanwhile and says "A message is about to go. Undo it first." So does a button while the box waits for its own Undo. "Send again", "Send now" and the like take it back first, as they do with the box's.
 
 Once the 5 s are over it is a message like any other, with one key and every rule here. "Not sent" or "May have arrived" is then said of it as of any, and its card counts as answered: the options are words, the one that was said has a tick. Nothing is stored for that: it is the owner's next message in the chat.
+
+## A suggestion in the empty box (0.0.5)
+
+Only with "Suggest what to type next" on in App settings, which has nothing to do with the cards' switch. The newest reply may bring a few words for the empty message box (SPEC 7.5b). **A suggestion never sends anything.** Space or a tap on "Space to use" makes the words the draft, if the box is still empty and the suggestion still stands at that moment; from then on they are the box's words like any others, and go only when Send is tapped, by every rule here. Until then they are only drawn: they are no draft, nothing is stored, and Send stays faded.
 
 ## A message: states
 
