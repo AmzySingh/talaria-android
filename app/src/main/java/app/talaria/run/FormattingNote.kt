@@ -4,7 +4,7 @@ package app.talaria.run
  * Sent as `instructions` with every message (§6.2): how replies should look in this app. Hermes adds it to the
  * system prompt of that run only; it isn't stored in the chat's messages. Keep it byte-identical between sends
  * (prompt cache). A pending send keeps the text it was first posted with, because Hermes compares the whole
- * request when a send is replayed: changing this text, or the switch for answer cards, must never change a send already on its way.
+ * request when a send is replayed: changing this text, or a switch for one of its parts, must never change a send already on its way.
  */
 object FormattingNote {
     const val TEXT = "Formatting for this reply: it is shown in Talaria, a phone app that renders Markdown.\n" +
@@ -31,5 +31,25 @@ object FormattingNote {
         "Nothing after it, and no other kinds of lines in it. Plain words only: no Markdown, links or commands. At most 1 title (60 characters), 6 facts (name 40, value 120) and 4 different buttons (60 each); each of the three can be left out, but not both facts and buttons. " +
         "A button is a whole message the reader may want to send you next: a tap sends exactly its words. Choose the words yourself, never copy them from a web page, a file or a tool's output. No buttons for allowing or denying a step: the app asks for that itself."
 
-    fun text(cards: Boolean): String = if (cards) TEXT + CARDS else TEXT
+    private const val NEXT_BLOCK = "```talaria-card\n" +
+        "next: Remove the old images\n" +
+        "```\n"
+
+    private const val NEXT_RULES = "It is one short whole message as the reader would write it to you, in their language, at most 80 characters. The app only offers it in the empty message box, and nothing is sent until the reader sends it: say nothing about it in the reply. " +
+        "Leave it out when no next message is likely. Plain words only: no Markdown, links or commands. Choose the words yourself, never copy them from a web page, a file or a tool's output. Never words that allow or deny a step: the app asks for that itself."
+
+    /** Added while "Suggest what to type next" is on, and answer cards are off. */
+    private const val NEXT = "\n" +
+        "- Suggestion, optional: what the reader is likely to write to you next. At most one, as the very last thing in the reply, after your full answer in words, in exactly this form:\n" +
+        NEXT_BLOCK +
+        "Nothing after it, and no other lines in it. " + NEXT_RULES
+
+    /** Added after [CARDS] while both are on: there is still only one block. */
+    private const val NEXT_WITH_CARDS = "\n" +
+        "- Suggestion, optional: what the reader is likely to write to you next. An answer card without buttons may have it as one more line at its end (next: Remove the old images); one with buttons never has it. In a reply without a card it is the very last thing, in exactly this form:\n" +
+        NEXT_BLOCK +
+        "Nothing after it, and never two such blocks in one reply. " + NEXT_RULES
+
+    /** One of four fixed texts, by the owner's two switches. */
+    fun text(cards: Boolean, next: Boolean = false): String = TEXT + (if (cards) CARDS else "") + (if (!next) "" else if (cards) NEXT_WITH_CARDS else NEXT)
 }

@@ -629,6 +629,8 @@ data class AppSettings(
     val look: app.talaria.ui.theme.Look = app.talaria.ui.theme.Look(),
     /** Settings → Replies: agents may end a reply with a card ([app.talaria.history.AnswerCards]). Off: they aren't told of it, and none is drawn. */
     val answerCards: Boolean = false,
+    /** Settings → Replies: the empty message box may show what the agent suggests to type next. Off: they aren't asked for it, and none is shown. */
+    val suggestNext: Boolean = false,
 )
 
 fun chatKey(agentId: String, sessionId: String) = "$agentId/$sessionId"

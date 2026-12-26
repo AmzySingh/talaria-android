@@ -10,8 +10,8 @@ import app.talaria.markdown.MdBlock
 import java.lang.Character.UnicodeScript
 import java.text.Normalizer
 
-/** This turn with the card its reply ends with as words; as it is with the switch off ([on]). */
-fun Turn.cardsAsWords(on: Boolean): Turn = if (!on) this else copy(answer = AnswerCards.plain(answer, true), result = AnswerCards.plain(result, true), log = log.map { if (it is app.talaria.run.LogItem.Note) it.copy(text = AnswerCards.plain(it.text, true)) else it })
+/** This turn with its words as [AnswerCards.plain] has them. */
+fun Turn.cardsAsWords(on: Boolean): Turn = copy(answer = AnswerCards.plain(answer, on), result = AnswerCards.plain(result, on), log = log.map { if (it is app.talaria.run.LogItem.Note) it.copy(text = AnswerCards.plain(it.text, on)) else it })
 
 /** The small card an agent may end a reply with. All of it is plain text: never read as Markdown, a link or a colour. */
 data class AnswerCard(val title: String?, val facts: List<Pair<String, String>>, val buttons: List<String>) {
@@ -19,8 +19,8 @@ data class AnswerCard(val title: String?, val facts: List<Pair<String, String>>,
     val plain: String get() = (listOfNotNull(title) + facts.map { (name, value) -> "$name: $value" }).joinToString("\n")
 }
 
-/** A reply as it is shown: its [words] and, under them, its [card]. Without one, [words] is the whole reply as it was written. */
-data class CardedReply(val words: String, val card: AnswerCard?) {
+/** A reply as it is shown: its [words] and, under them, its [card]. [next]: what the agent suggests to type next, for the empty box only: never part of the reply. */
+data class CardedReply(val words: String, val card: AnswerCard?, val next: String? = null) {
     val plain: String get() = if (card == null) words else listOf(words, card.plain).filter { it.isNotEmpty() }.joinToString("\n\n")
 }
 
@@ -35,6 +35,10 @@ data class CardedReply(val words: String, val card: AnswerCard?) {
  *
  * Exactly this form (empty lines aside), or the whole block stays text, in the ordinary code box: nothing is mended or guessed. What an agent writes
  * can come from a page it read, so none of it may pass for an approval, and a button is held to more: only words, and the owner's.
+ *
+ * One more line may be in it, `next: Remove the old images`: a suggestion of what to type (SPEC 7.5b), held to all that a button is. It is no part
+ * of the card and changes nothing about it. A block of nothing else draws no card, and is taken out of the reply whatever the switches say, also
+ * when its words are refused.
  */
 object AnswerCards {
     private const val NAME = "talaria-card"
@@ -45,10 +49,15 @@ object AnswerCards {
     private const val MAX_WORDS = 60
     private const val MAX_NAME = 40
     private const val MAX_VALUE = 120
+    private const val NEXT = "next:"
+    private const val MAX_NEXT = 80
     private val anyBlock = Regex("[`~]{3,}\\s*$NAME", RegexOption.IGNORE_CASE)
 
-    /** [arriving]: the reply is still being written: a block that isn't closed yet, or whose first line is still coming, isn't shown. */
-    fun read(reply: String, arriving: Boolean = false): CardedReply {
+    /**
+     * [on]: the owner's switch for cards; off, a card stays the text it is, but for its `next:` line.
+     * [arriving]: the reply is still being written: a block that isn't closed yet, or whose first line is still coming, isn't shown.
+     */
+    fun read(reply: String, on: Boolean = true, arriving: Boolean = false): CardedReply {
         val whole = CardedReply(reply, null)
         val growing = arriving && reply.substring(reply.lastIndexOf('\n') + 1).let { it.isNotEmpty() && OPENS.startsWith(it) }
         if (NAME !in reply && !growing) return whole // nearly every reply: read no further
@@ -63,16 +72,30 @@ object AnswerCards {
         // A line of ` alone can begin a block, or end the one it is in.
         if (!(growing && open == last) && (block == null || lines[open].trimEnd() != OPENS)) return whole
         val before = lines.take(open).dropLastWhile { it.isBlank() }
-        if (before.none { l -> l.any(Char::isLetterOrDigit) } || lines.indices.any { it != open && anyBlock.containsMatchIn(lines[it]) }) return whole
+        if (before.isEmpty()) return whole // the block is all there is: without it there would be no reply
         val closed = last > open && Fence.open(lines[open])?.closedBy(lines[last]) == true
-        val inside = lines.subList(open + 1, if (closed) last else lines.size)
+        val closing = last > open && lines[last].all { it == '`' } // it, or the first signs of it
+        val inside = lines.subList(open + 1, if (closed || closing) last else lines.size)
         if (inside.sumOf { it.length + 1 } > MAX_BLOCK) return whole // also while it arrives: nothing long is kept from the reader
-        if (!closed) return if (arriving) CardedReply(before.joinToString("\n"), null) else whole
-        return card(inside)?.let { CardedReply(before.joinToString("\n"), it) } ?: whole
+        val another = lines.indices.any { it != open && anyBlock.containsMatchIn(lines[it]) }
+        val rest = CardedReply(before.joinToString("\n"), null)
+        // The suggestion's line; also its first letters alone, as the last of what there is: more of it is coming, or it was cut off there.
+        val (next, others) = inside.indices.partition { i -> inside[i].startsWith(NEXT) || !closed && i == inside.lastIndex && inside[i].isNotEmpty() && NEXT.startsWith(inside[i]) }
+        val said = if (closed && !another) suggestion(next.map { inside[it] }) else null
+        if (others.all { inside[it].isBlank() } && (next.isNotEmpty() || arriving && !closed)) return rest.copy(next = said)
+        if (another || before.none { l -> l.any(Char::isLetterOrDigit) }) return whole
+        val asText = if (next.isEmpty()) whole else CardedReply(lines.filterIndexed { i, _ -> i - open - 1 !in next }.joinToString("\n"), null)
+        if (!closed) return if (!arriving) whole else if (on) rest else asText
+        val card = card(others.map { inside[it] }) ?: return whole
+        return (if (on) rest.copy(card = card) else asText).copy(next = said.takeIf { card.buttons.isEmpty() }) // its buttons are what to say next
     }
 
-    /** [reply] wherever it is used outside its own card in the chat. [on]: the owner's switch; off, it is as it was written. */
-    fun plain(reply: String, on: Boolean, arriving: Boolean = false): String = if (on) read(reply, arriving).plain else reply
+    /** [reply] wherever it is used outside its own card in the chat. [on]: the owner's switch for cards; off, a card is as it was written. */
+    fun plain(reply: String, on: Boolean, arriving: Boolean = false): String = read(reply, on, arriving).plain
+
+    /** The words of the one `next:` line. None: there is more than one, or it has anything a button may not say. */
+    private fun suggestion(lines: List<String>): String? = lines.singleOrNull()?.takeIf { !odd(it) }?.substringAfter(':')?.trim()
+        ?.takeIf { fits(it, MAX_NEXT) && ownersWords(it) && !asksForApproval(null, emptyList(), listOf(it)) }
 
     private fun card(lines: List<String>): AnswerCard? {
         var title: String? = null
@@ -89,7 +112,7 @@ object AnswerCards {
                     if (!fits(name, MAX_NAME) || !fits(value, MAX_VALUE)) return null
                     facts += name to value
                 }
-                "button" -> { if (!fits(said, MAX_WORDS) || !onlyWords(said) || likeAnApproval(said) || notTheirs(said)) return null; buttons += said }
+                "button" -> { if (!fits(said, MAX_WORDS) || !ownersWords(said)) return null; buttons += said }
                 else -> return null
             }
         }
@@ -110,7 +133,9 @@ object AnswerCards {
     /** Counted as people count: an emoji is one. */
     private fun fits(s: String, max: Int) = s.codePointCount(0, s.length) <= max && s.codePoints().anyMatch { !Character.isWhitespace(it) && !Character.isSpaceChar(it) && !Hidden.ignorable(it) && it != 0x2800 && !mark(it) }
 
-    // ---- what a button may say ----
+    // ---- what a button or a suggestion may say ----
+
+    private fun ownersWords(s: String) = onlyWords(s) && !likeAnApproval(s) && !notTheirs(s)
 
     private val address = Regex("://|\\bwww\\.|\\b(?:mailto|tel):", RegexOption.IGNORE_CASE)
     private const val SLASHES = "/\u2044\u2215\u29F8"
