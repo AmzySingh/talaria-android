@@ -143,6 +143,26 @@ class EndOfReplyTest : UiTest() {
         stays(1_000, older, end = done(run))
     }
 
+    // ---- with an answer card at its end, whose buttons wake as the task ends ----
+
+    private fun carded(): FakeHermes.Run {
+        reply += "\n\n```talaria-card\ntitle: Disk on ci-1\nfact: Used | 94% of 200 GB\nbutton: Remove the old images\nbutton: Show me the list first\n```"
+        val run = working(); h.write { updateSettings { it.copy(answerCards = true) } }; until { h.graph.answerCards.value }; run.says(); until { hasTag("cardRest0") }; settle(); return run
+    }
+    @Test fun atTheStartOfAReplyWithACardNothingMoves() { val run = carded(); stays(1_000, end = done(run)); assertTrue(hasTag("cardButton0")) }
+    /** The buttons under the reply come as it ends, and move it up once; as the saved reply takes its place nothing moves. The card keeps its height all along. */
+    @Test fun atItsEndTheCardStaysInSightAndStandsStill() {
+        val run = carded(); toTheEnd(); val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
+        val tops = mutableListOf<Pair<String, Float>>(); val heights = mutableSetOf<Int>()
+        watch(1_000, end = done(run)) { w ->
+            val c = nodes(hasTestTag("answerCard")).also { assertEquals("$w: one card", 1, it.size) }.single(); val top = c.positionInRoot.y; tops += w to top; heights += c.size.height
+            assertTrue("$w: $top..${top + c.size.height} in $list", top >= list.top && top + c.size.height <= list.bottom)
+        }
+        assertEquals("its height", 1, heights.size); assertTrue("live now", hasTag("cardButton0")); assertFalse(hasTag("jumpLatest"))
+        val joins = tops.indexOfFirst { "in its place" in it.first }; val was = tops[joins - 1]; assertTrue(was.first, "ended: true" in was.first)
+        val moved = tops.drop(joins).filter { abs(it.second - was.second) > 4f }; assertTrue("moved as it joined the history, from ${was.second}: ${moved.take(3)}", moved.isEmpty())
+    }
+
     // ---- a finger ----
 
     /** While a finger moves the chat, the chat goes where the finger goes, and nowhere else. */

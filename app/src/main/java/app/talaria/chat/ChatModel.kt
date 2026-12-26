@@ -6,6 +6,7 @@ import app.talaria.history.ReplyQuote
 import app.talaria.history.StepOutput
 import app.talaria.history.AddedRows
 import app.talaria.history.AddedWords
+import app.talaria.history.AnswerCards
 import app.talaria.history.Transcript
 import app.talaria.history.Turn
 import androidx.compose.runtime.getValue
@@ -1026,7 +1027,7 @@ class ChatModel(
         trackers(all).lastOrNull { it.state.value.outcome == null && !it.state.value.sendFailed }
 
     /** Where the words are until they belong to a message: [Nowhere], they are sent again and stay where they are shown. */
-    private enum class From { Box, Undelivered, Held, Nowhere }
+    private enum class From { Box, Undelivered, Held, Nowhere, /** A button of an answer card ([sendCard]): its words belong to no box, and go as a message of their own or not at all. */ Card }
 
     /** Where the words wait in storage until they are sent: none for the box (it is saved as the box). */
     private fun waiting(from: From, key: String, words: String): Waiting? = when (from) { From.Undelivered -> Waiting.Undelivered(key); From.Held -> Waiting.Held(key, words); else -> null }
@@ -1039,6 +1040,7 @@ class ChatModel(
 
     /** Composer send (§6.2, §7.7, §7.8). With undo send (#57), it waits first; see [hold]. [seen] (WRITE-2): what Send was drawn to do at the tap, whatever its task has come to since. */
     fun send(seen: Plan = plan()) {
+        if (cardWait != null) return toaster.show(ONE_WAITS) // the box keeps its words
         if (holding != null) return
         // What can't go (nothing in it, a quote alone, something still being read) says so at once, not after the wait.
         if (agent?.undoSend != true || attaching > 0 || (ReplyQuote.split(draft).second.isBlank() && files.isEmpty()) || seen.goes == Goes.Now && tooLongToAdd(draft.trim())) return dispatch(draft, From.Box, seen)
@@ -1066,7 +1068,75 @@ class ChatModel(
         private set
     private var hold: kotlinx.coroutines.Job? = null
     /** #57: the words stay in the box, unsent. (Leaving the chat ends the wait too: its scope goes; UndoSendTest.leavingTheChatLeavesItInTheBox.) */
-    fun undoSend() { hold?.cancel(); hold = null; holding = null; sending = null }
+    fun undoSend() { hold?.cancel(); hold = null; holding = null; sending = null; undoCard() }
+
+    // ---- a tapped button of an answer card (docs/SENDING.md). With the switch off [cardOpen] is null, and nothing here does anything.
+
+    /** Waiting to go: the button's [words], for the card under [reply] in this chat. Nothing else holds them: gone with the screen, they were never sent. [seen]: some of its Undo is on screen. */
+    class CardWait internal constructor(internal val agent: String, internal val chat: String, val reply: String, val words: String, internal val seen: () -> Boolean)
+    var cardWait by mutableStateOf<CardWait?>(null)
+        private set
+    /** How long is left (ms). */
+    var cardLeft by mutableStateOf(0L)
+        private set
+    private var cardHold: kotlinx.coroutines.Job? = null
+    private fun undoCard() { cardHold?.cancel(); cardHold = null; cardWait = null }
+
+    /**
+     * The newest reply, if it ends with a card whose buttons can be tapped now; else null. Only here is that decided: for what is drawn, for the
+     * tap, all through the wait and once more under the lock the message starts under. [starting]: asked there, where [moving] is this message's own.
+     */
+    fun cardOpen(live: List<Pair<RunTracker, RunUi>>, turns: List<Turn>, starting: Boolean = false): String? {
+        if (!graph.answerCards.value || agent == null || moving && !starting) return null
+        val sid = sessionId ?: return null
+        // Working, waiting for an approval or an answer, being sent, with something queued; another screen's too, before this one has taken it in.
+        if (activeRun(graph.runs.trackers.value) != null || graph.runs.running(agentId, sid) != null || graph.runs.forChat(agentId, sid).any { it.localId !in myRuns }) return null
+        if (undelivered != null || heldBack != null || maybeAdded().isNotEmpty() || looseAdded(live.map { it.second.localId }).isNotEmpty()) return null
+        val last = live.lastOrNull()?.second
+        val reply = if (last != null) last.takeIf { it.clean && it.prompts.isEmpty() && liveKept[it.localId] != true }?.finalText
+            else turns.lastOrNull()?.takeIf { t -> serverSynced && !showingSaved && t.endsWithAnswer && !t.cut && !t.goesOn && t.notice.isBlank() && meta[t.key].let { it == null || it.error == null && !it.stopped && it.restartedAfter == null } && offers(t.answer.trim()) && agentHasIt(t) }?.answer
+        return reply?.trim()?.takeIf { it.isNotEmpty() && offers(it) }
+    }
+    /** The last one is remembered: it is asked again and again while one waits. */
+    private var offered: Pair<String, Boolean>? = null
+    private fun offers(reply: String): Boolean = offered?.takeIf { it.first == reply }?.second ?: (!AnswerCards.read(reply).card?.buttons.isNullOrEmpty()).also { offered = reply to it }
+    /** The agent has this reply in its own history: one only the phone kept is an offer the agent knows nothing of. */
+    private fun agentHasIt(t: Turn): Boolean {
+        if (kept.isEmpty()) return true
+        looked?.let { (turn, rows, has) -> if (turn === t && rows === history) return has } // the screen asks each time it is drawn, for the same turn
+        return turnsNow().any { it.key == t.key && it.answer == t.answer }.also { looked = Triple(t, history, it) }
+    }
+    private var looked: Triple<Turn, List<MessageDto>, Boolean>? = null
+    /** As it is at this moment (what is drawn can be a frame behind). */
+    private fun cardOpen(starting: Boolean = false): String? = liveRuns(graph.runs.trackers.value).let { cardOpen(it, shownTurns(it), starting) }
+    private fun stands(w: CardWait, starting: Boolean = false) = agentId == w.agent && sessionId == w.chat && cardOpen(starting) == w.reply
+
+    /** A button of the card under [reply] was tapped: always 5 s to undo it, then its [words] go as an ordinary message, never into a task or behind one. The box isn't touched. [seen]: see [CardWait]. */
+    fun sendCard(reply: String, words: String, seen: () -> Boolean) {
+        if (cardWait != null || holding != null) return toaster.show(ONE_WAITS)
+        if (cardOpen() != reply || words !in AnswerCards.read(reply).card?.buttons.orEmpty()) return
+        val w = CardWait(agentId, sessionId ?: return, reply, words, seen)
+        cardLeft = graph.undoMs; cardWait = w
+        cardHold = scope.launch {
+            val end = System.nanoTime() + graph.undoMs * 1_000_000 // real time, as in [send]
+            var unseen = 0; var shown = false
+            while (true) {
+                if (!stands(w)) return@launch cardGone()
+                // #57's rule: it goes only while its Undo can be seen. Looked at twice, as the button changes rows when a task joins the history; never sent on a look that missed it.
+                if (w.seen()) { unseen = 0; shown = true } else if (++unseen > if (shown) 1 else 4) return@launch cardGone(CARD_UNSEEN) // (a slow phone may take a moment to draw it)
+                val left = (end - System.nanoTime()) / 1_000_000
+                if (left <= 0 && unseen == 0) break
+                cardLeft = left.coerceAtLeast(0)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { kotlinx.coroutines.delay(left.coerceIn(50, 250)) }
+            }
+            val a = agent ?: return@launch cardGone()
+            cardHold = null; cardWait = null
+            deniedFollowUp = null
+            startRun(a, words, From.Card, words, still = { stands(w, starting = true).also { if (it) sends++ } }) // counted (the chat goes to its end) only once it does go
+        }
+    }
+    /** What the button was under isn't the newest reply any more, or something else began: nothing goes. */
+    fun cardGone(why: String = CARD_GONE) { if (cardWait != null) { undoCard(); toaster.show(why) } }
 
     /** [seen]: what Send was drawn to do with the box. Words from elsewhere go into the task that runs, if it can take them: the box's choice is never for them. */
     private fun dispatch(words: String, from: From, seen: Plan? = null, again: Again? = null) {
@@ -1278,7 +1348,8 @@ class ChatModel(
     fun startRun(a: AgentConfig, body: String) = startRun(a, body, From.Nowhere, body)
 
     /** The message is saved and the box emptied in one write, and only then does anything leave the phone. */
-    private fun startRun(a: AgentConfig, body: String, from: From, words: String, with: List<Attached> = emptyList(), again: Again? = null, made: Later? = null) {
+    private fun startRun(a: AgentConfig, body: String, from: From, words: String, with: List<Attached> = emptyList(), again: Again? = null, made: Later? = null,
+                         /** Asked at the very last moment: no, and nothing is sent. */ still: () -> Boolean = { true }) {
         again?.placing = true
         val key = draftKey
         val deferredBoundary = when {
@@ -1298,8 +1369,10 @@ class ChatModel(
         moving = true
         graph.scope.launch {
             var next: (() -> Unit)? = null
+            var gone = false
             // One door for all of the app's sends, one at a time: two that waited for the same task to end would else both find nothing running, and work side by side.
             val now = graph.starting.withLock {
+                if (!still()) { gone = true; moving = false; return@withLock null }
                 current()?.let { moving = false; return@withLock it }
                 val moved = try { graph.drafts.move(key, put = { graph.runs.record(t) }, from = waiting(from, key, words), asItWas = asItWas(from, words, with), change = taken(from)) } finally { moving = false; next = behind; behind = null }
                 if (moved != Drafts.Moved.Yes) { again?.at(null); notMoved(from, moved); return@launch } // [next] isn't sent either: its words are in the box, after these
@@ -1310,7 +1383,8 @@ class ChatModel(
                 again?.at(t)
                 null
             }
-            if (now != null) { // another one runs by now: after it
+            if (gone) { next = behind; behind = null; toaster.show(CARD_GONE) }
+            else if (now != null) { // another one runs by now: after it
                 if (sessionId == null) planned = now.state.value.plannedSessionId
                 next = behind; behind = null
                 if (with.isEmpty()) { queueOrSend(now, a, body, from, words, again = again, made = made); if (now.state.value.lost) now.closeRestarted() } else toaster.explain(ATTACHED_WAITS)
@@ -1681,6 +1755,10 @@ class ChatModel(
         /** CMP-1. */
         const val ASK_AGAIN = "A command you asked me to approve timed out while I was away. If it's still needed, ask me again now."
         private const val RESTART_ENDS_MS = 15_000L
+        /** One message waits for its Undo at a time: the box's, or a card's button. */
+        const val ONE_WAITS = "A message is about to go. Undo it first."
+        const val CARD_GONE = "Nothing was sent: the chat has moved on."
+        const val CARD_UNSEEN = "Not sent: Undo was out of sight."
         const val SENDS_ONCE_CLOSED = "Sends once the last task is closed. Keep this chat open."
         const val CONTINUE = "Please continue from where you stopped. First check what you already completed, then finish the rest of the task."
     }

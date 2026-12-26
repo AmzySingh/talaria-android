@@ -34,6 +34,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.talaria.chat.ChatModel
+import app.talaria.history.AnswerCards
 import app.talaria.history.Turn
 import app.talaria.links.Sources
 import app.talaria.markdown.drawnWords
@@ -71,7 +72,7 @@ fun findSpots(live: List<RunUi>, turns: List<Turn>, text: String, above: Int = 0
  * index is its row's. What matched in the history is kept while the history and the words stay the same: a word streamed
  * into a live turn looks through the live turns again, not every turn before them.
  */
-class FindMatches {
+class FindMatches(/** Answer cards are on: one is looked through as words, without its options. */ private val cards: Boolean = false) {
     private var looked: List<Turn>? = null
     private var words = ""
     /** Indexed among the history turns alone. */
@@ -85,15 +86,18 @@ class FindMatches {
         if (looked !== turns || words != q) {
             looked = turns; words = q
             inHistory = turns.asReversed().mapIndexedNotNull { i, t ->
-                val asked = t.userText?.let(::ownWords) ?: words("result-${t.key}", t.result) { drawnWords(it) }
+                val asked = t.userText?.let(::ownWords) ?: words("result-${t.key}", t.result) { drawnWords(AnswerCards.plain(it, cards)) }
                 // A finished reply is shown without its trailing sources: those are behind their button.
-                val reply = words("turn-${t.key}", t.readable) { drawnWords(if (t.answer.isBlank()) it else Sources.read(it, t.pages).text, t.pages) }
+                val reply = words("turn-${t.key}", t.readable) { found(it) { w -> if (t.answer.isBlank()) w else Sources.read(w, t.pages).text }.let { w -> drawnWords(w, t.pages) } }
                 down(asked, reply, pattern)?.let { FindSpot("turn-${t.key}", i, it) }
             }
         }
-        return live.asReversed().mapIndexedNotNull { i, r -> down(ownWords(r.userText), words("live-${r.localId}", liveWords(r)) { drawnWords(it) }, pattern)?.let { FindSpot("live-${r.localId}", above + i, it) } } +
+        return live.asReversed().mapIndexedNotNull { i, r -> down(ownWords(r.userText), words("live-${r.localId}", liveWords(r, cards)) { drawnWords(it) }, pattern)?.let { FindSpot("live-${r.localId}", above + i, it) } } +
             inHistory.map { it.copy(index = above + live.size + it.index) }
     }
+
+    /** A reply's own words as [shown], then its card's. */
+    private fun found(reply: String, shown: (String) -> String): String = if (!cards) shown(reply) else AnswerCards.read(reply).let { it.copy(words = shown(it.words)).plain }
 
     private fun words(key: String, from: String, read: (String) -> String): String =
         (drawn[key]?.takeIf { it.first == from } ?: (from to read(from)).also { drawn[key] = it }).second
@@ -113,9 +117,9 @@ class FindMatches {
 internal fun ownWords(t: String) = app.talaria.history.ReplyQuote.split(t).second
 
 /** #223: a live reply with what was added to it, in the order it is drawn. */
-private fun liveWords(r: RunUi): String = LiveParts.of(r).let { parts ->
-    val reply = r.finalText.ifBlank { parts.commentary }
-    (parts.done.flatMap { p -> listOf(p.said) + p.then.map { it.words } } + reply + parts.unread.map { it.words }).filter { it.isNotBlank() }.joinToString("\n\n")
+private fun liveWords(r: RunUi, cards: Boolean): String = LiveParts.of(r).let { parts ->
+    val reply = AnswerCards.plain(r.finalText.ifBlank { parts.commentary }, cards, arriving = r.outcome == null)
+    (parts.done.flatMap { p -> listOf(AnswerCards.plain(p.said, cards)) + p.then.map { it.words } } + reply + parts.unread.map { it.words }).filter { it.isNotBlank() }.joinToString("\n\n")
 }
 
 /** Questions and replies that were looked through. */

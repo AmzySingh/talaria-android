@@ -55,6 +55,14 @@ class WholeChatTest {
 
     @Test fun nothingSaysNothing() { assertEquals("" to 0, WholeChat.forClipboard(emptyList(), emptyList(), "Homelab").let { it.text to it.count }) }
 
+    /** An answer card is words without its options, once cards are on; off, or broken, as it was written. */
+    @Test fun aCardIsWords() {
+        val good = "It is full.\n\n```talaria-card\nfact: Used | 94%\nbutton: Go on\n```"; val broken = good.replace("fact", "chart")
+        fun of(answer: String, cards: Boolean) = WholeChat.forClipboard(listOf(turn("1", null, answer)), listOf(RunUi("l", "a", "s", runId = "r", userText = "q", answer = answer)), "Local", cards).text
+        assertEquals("Local:\nIt is full.\n\nUsed: 94%\n\nYou:\nq\n\nLocal:\nIt is full.\n\nUsed: 94%", of(good, true))
+        assertEquals("Local:\n$good\n\nYou:\nq\n\nLocal:\n$good", of(good, false)); assertEquals(of(broken, false), of(broken, true))
+    }
+
     @Test fun theNoteAsksForCodeBlocks() {
         assertTrue(FormattingNote.TEXT.contains("anything meant to be copied: in fenced code blocks with a language tag, one block per separate item."))
         assertTrue(FormattingNote.TEXT.length < 1500 && FormattingNote.TEXT.all { it.code < 0x7f })

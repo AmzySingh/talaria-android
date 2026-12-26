@@ -138,6 +138,23 @@ class LongLogTest : UiTest() {
         assertEquals(0, built.get())
     }
 
+    /** 0.0.4: the same with answer cards on, and one in the chat. */
+    @Test fun norWithAnAnswerCardInIt() {
+        val s = local.newSession("Builds"); val card = "Hi there.\n\n```talaria-card\nfact: Used | 94%\nbutton: Show me the list\n```"
+        with(local) { s.addMessage(msg("user", "Hello")); s.addMessage(msg("assistant", card)) }
+        val h = open("Builds", "Hi there."); h.write { updateSettings { it.copy(answerCards = true) } }; until { tag("cardButton0") }
+        fun send(text: String): FakeHermes.Run { val n = local.runs.size; compose.onNodeWithTag("composer").performTextInput(text); compose.onNodeWithTag("send").performClick(); until { local.runs.size > n }; return local.latestRun() }
+        send("Build it").finish(status = "failed", error = "Invalid input")
+        until { h.graph.runs.trackers.value.all { it.state.value.synced } && tag("errorCard") }; settle()
+        val run = send("Again, please")
+        run.delta("Word"); until { has("Word") }; settle()
+        assertTrue("the failed one is still on the screen", tag("errorCard")); assertTrue("and the card", tag("answerCard"))
+        val built = java.util.concurrent.atomic.AtomicInteger() // the chat's rows, or the card read again (its button is looked at as a message would be)
+        Transcript.onTurns = { rows -> if (rows.any { it.text == card || it.text == "Show me the list" }) built.incrementAndGet() }
+        try { repeat(20) { run.delta(" w$it"); until { has(" w$it") }; settle(50) } } finally { Transcript.onTurns = null }
+        assertEquals(0, built.get())
+    }
+
     /** CHAT-3: a step's label is read from its arguments once (they can hold a whole file). */
     @Test fun aStepsLabelIsReadOncePerRow() {
         val rows = with(local) { listOf(toolCallMsg("c1", "write_file", "{\"path\": \"/srv/a.kt\", \"content\": \"x\"}")) }.map { app.talaria.api.HermesJson.decodeFromJsonElement(app.talaria.api.MessageDto.serializer(), it) }

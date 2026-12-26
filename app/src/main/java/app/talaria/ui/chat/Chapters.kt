@@ -51,13 +51,13 @@ object Chapters {
         val inSight: List<LogItem> get() = items.filter { it is LogItem.You || it is LogItem.Tool && (it.status != StepStatus.Ok || it.tool == "clarify") }
     }
 
-    /** Null with fewer than two notes: the log is shown as it is. */
-    fun of(items: List<LogItem>): List<Chapter>? {
+    /** Null with fewer than two notes: the log is shown as it is. [cards]: answer cards are on, so one at the end of a note is words here too. */
+    fun of(items: List<LogItem>, cards: Boolean = false): List<Chapter>? {
         val notes = items.indices.filter { (items[it] as? LogItem.Note)?.text?.isNotBlank() == true }
         if (notes.size < 2) return null
         val before = items.subList(0, notes[0])
         return listOfNotNull(before.takeIf { it.isNotEmpty() }?.let { Chapter("chapter:${it[0].id}", "Start".takeIf { _ -> before.any { i -> i !is LogItem.Thought } }, it) }) +
-            notes.mapIndexed { k, at -> Chapter("chapter:${items[at].id}", InlineParser.plain(InlineParser.parse((items[at] as LogItem.Note).text)).trim(), items.subList(at + 1, notes.getOrElse(k + 1) { items.size })) }
+            notes.mapIndexed { k, at -> Chapter("chapter:${items[at].id}", InlineParser.plain(InlineParser.parse(app.talaria.history.AnswerCards.plain((items[at] as LogItem.Note).text, cards))).trim(), items.subList(at + 1, notes.getOrElse(k + 1) { items.size })) }
     }
 }
 

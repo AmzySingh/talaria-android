@@ -56,7 +56,8 @@ private fun names(ids: List<String>): List<String> { val seen = HashMap<String, 
 @Composable
 fun StepsSheet(ask: StepsAsk, failedOnly: Boolean, onFailedOnly: (Boolean) -> Unit, isStepOpen: (String) -> Boolean, onToggleStep: (String) -> Unit, onShowAll: (LogItem.Tool) -> Unit, onDismiss: () -> Unit, state: LazyListState = rememberLazyListState()) {
     val failed = failedIn(ask.items); val filtered = failedOnly && failed > 0
-    val log = remember(ask.items, filtered, ask.folds) { LogLayout.of(ask.items, filtered, ask.folds, running = false) }
+    val cards = LocalAnswerCards.current
+    val log = remember(ask.items, filtered, ask.folds, cards) { LogLayout.of(ask.items, filtered, ask.folds, running = false, cards) }
     val names = remember(log) { names(log.chapters?.map { it.id } ?: log.lines.map { if (it is Typeset.Fold) it.id else (it as Typeset.One).item.id }) }
     Sheet(onDismiss) {
         LazyColumn(Modifier.fillMaxWidth().fillMaxHeight().testTag("stepsSheet"), state) {

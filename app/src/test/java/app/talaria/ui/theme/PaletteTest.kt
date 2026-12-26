@@ -199,6 +199,7 @@ class PaletteTest {
             ChatScreen.kt Retry
             AgentScreens.kt Where do I find these?
             Cards.kt MORE_BELOW
+            CardView.kt Undo
             CollectedScreen.kt Keep it
             Composer.kt Undo
             GetMoreScreen.kt Add

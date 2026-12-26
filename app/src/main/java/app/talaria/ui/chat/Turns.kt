@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -304,7 +305,8 @@ fun WorkLog(
         val filtered = failedOnly && failed > 0
         if (open && filtered) OnlyFailed(failed, Modifier.besideCards().padding(start = 6.dp)) { onFailedOnly?.invoke(false) }
         if (open && items.isNotEmpty()) {
-            val log = remember(items, filtered, foldRepeats, running) { LogLayout.of(items, filtered, foldRepeats, running) }
+            val cards = LocalAnswerCards.current
+            val log = remember(items, filtered, foldRepeats, running, cards) { LogLayout.of(items, filtered, foldRepeats, running, cards) }
             Column(Modifier.besideCards()) { if (log.chapters != null) ChapterRows(log.chapters, isStepOpen, onToggleStep) { LogLine(it, isStepOpen, onToggleStep, onShowAll) }
             else Column(Modifier.logRule(), verticalArrangement = Arrangement.spacedBy(2.dp)) { log.lines.forEach { LogLine(it, isStepOpen, onToggleStep, onShowAll) } } }
         }
@@ -324,8 +326,8 @@ internal class LogLayout(val chapters: List<Chapters.Chapter>?, val lines: List<
     companion object {
         // READ-5: a finished task's log with two notes or more reads as chapters. Only the failed steps are asked for: as before.
         // 1.11.0 (#117): in history, repeated steps fold under their folder; everything else, as before, in its own order.
-        fun of(items: List<LogItem>, filtered: Boolean, foldRepeats: Boolean, running: Boolean): LogLayout {
-            val chapters = if (foldRepeats && !running && !filtered) Chapters.of(items) else null
+        fun of(items: List<LogItem>, filtered: Boolean, foldRepeats: Boolean, running: Boolean, cards: Boolean): LogLayout {
+            val chapters = if (foldRepeats && !running && !filtered) Chapters.of(items, cards) else null
             val shown = if (filtered) items.filter { it is LogItem.Tool && it.status == StepStatus.Fail } else items
             return LogLayout(chapters, if (chapters != null) emptyList() else if (foldRepeats) Typeset.lines(shown) else shown.map(Typeset::One))
         }
@@ -345,7 +347,7 @@ internal fun Modifier.logRule(): Modifier = T.logRule.let { c -> padding(start =
 @Composable
 private fun LogRow(item: LogItem, open: Boolean, onShowAll: (LogItem.Tool) -> Unit, onToggle: () -> Unit) {
     when (item) {
-        is LogItem.Note -> Text(item.text, color = T.note, fontFamily = Inter, fontSize = 13.5.sp, fontStyle = FontStyle.Italic, modifier = Modifier.padding(vertical = 4.dp))
+        is LogItem.Note -> Text(app.talaria.history.AnswerCards.plain(item.text, LocalAnswerCards.current), color = T.note, fontFamily = Inter, fontSize = 13.5.sp, fontStyle = FontStyle.Italic, modifier = Modifier.padding(vertical = 4.dp))
         is LogItem.You -> Text(item.text, color = T.text2, fontFamily = Inter, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(vertical = 4.dp))
         is LogItem.Thought -> StepRow("Thought", item.seconds?.let { "for ${it}s" } ?: "", T.text3, StepStatus.Ok, null, item.text.isNotBlank(), open, onToggle, said = "Thought" + (item.seconds?.let { " for ${it}s" } ?: "")) { ThoughtBody(item.text) }
         is LogItem.Tool -> StepRow(item.verb, item.label, T.text, item.status, item.exit ?: item.durationS?.let { fmtDuration(it) }, opens(item), open, onToggle, said = said(item), labelEnd = nameLength(item),
@@ -565,10 +567,19 @@ internal fun Modifier.besideCards(): Modifier = padding(horizontal = 20.dp - cha
 
 /** 0.0.3: an agent's words in the chat, in a soft card: the same one while they come in, when they are complete and in the history. Nothing to show: no card. */
 @Composable
-fun Reply(text: String, images: Int, onCopied: () -> Unit, pages: Pages = Pages.None, complete: Boolean = true) {
-    if (text.isBlank() && images == 0) return
+fun Reply(text: String, images: Int, onCopied: () -> Unit, pages: Pages = Pages.None, complete: Boolean = true, /** The answer card it ends with, under a line as wide as the reply. */ card: (@Composable () -> Unit)? = null) {
+    if (text.isBlank() && images == 0 && card == null) return
     val side = if (tight()) 14.dp else 16.dp
-    Box(Modifier.testTag("replyCard").fillMaxWidth().background(T.reply, T.card).border(1.dp, T.lineSoft, T.card).padding(horizontal = side, vertical = 14.dp)) { Answer(text, images, onCopied, pages, complete) }
+    Box(Modifier.testTag("replyCard").fillMaxWidth().background(T.reply, T.card).border(1.dp, T.lineSoft, T.card).then(if (card == null) Modifier.padding(horizontal = side, vertical = 14.dp) else Modifier)) {
+        if (card == null) Answer(text, images, onCopied, pages, complete)
+        else Column {
+            if (text.isNotBlank() || images > 0) {
+                Box(Modifier.padding(start = side, end = side, top = 14.dp)) { Answer(text, images, onCopied, pages, complete) }
+                Box(Modifier.padding(top = 14.dp).fillMaxWidth().height(1.dp).background(T.line))
+            }
+            Box(Modifier.padding(start = side, end = side, top = 12.dp, bottom = 14.dp)) { card() }
+        }
+    }
 }
 
 /** The words and tables of a reply or a helper's report, without a card: a report has its own. */
