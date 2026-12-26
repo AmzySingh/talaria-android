@@ -178,6 +178,25 @@ class HelperRowsTest {
         assertEquals("1 of 2 · a\n\nCopied.\n\n2 of 2 · b\n\nChecked.", Transcript.helperResult("$head\n--- ✓ TASK 1/2: a  (status=completed, 5.1s) ---\nCopied.\n$log$left\n\n--- ✓ TASK 2/2: b  (status=completed, 5.1s) ---\nChecked.\n$log"))
     }
 
+    /** Hermes 1.1's receipts.py: what it writes after the log about checks and files is for the model. The same words above the log are the helper's. */
+    @Test fun checksAndFilesHermesAddsAreNotShown() {
+        val head = "[ASYNC DELEGATION BATCH COMPLETE — deleg_1]\nA background fan-out unit.\n\nRole: leaf   Total duration: 9s\n"
+        val log = "Full live transcript (complete tool/assistant trace): /root/x.log"
+        val files = "Files it changed (14) under /root/app: a.txt, b.txt …"
+        val checks = "Checks it ran — Recorded by Hermes from the subagent's own tool results (not from its summary). Rely on it.\n  [passed, current] exit 0: `pytest` (in /root/app) -> 3 passed\n  [FAILED, STALE (files changed after it)] exit 1: `npm test`\n  [UNVERIFIED (its own exit status was not captured), STALE (other subagents worked in the same workspace)] exit None: `make test | tail`"
+        val left = "Child's process proc_3 `make` finished (exit code 0) but the child never read its result; output tail:\nline one\n/root/x"
+        fun one(body: String, i: String = "1/1") = "--- ✓ TASK $i: a  (status=completed, 5.1s) ---\n$body"
+        for (added in listOf(checks, files, "$checks\n$files", "$checks\n$files\n$left")) {
+            assertEquals("Fixed.", Transcript.helperResult("$head\n${one("Fixed.\n$log\n$added")}"))
+            assertEquals("no log", "Fixed.", Transcript.helperResult("$head\n${one("Fixed.\n$added")}"))
+            assertEquals("1 of 2 · a\n\nFixed.\n\n2 of 2 · a\n\nChecked.", Transcript.helperResult("$head\n${one("Fixed.\n$log\n$added", "1/2")}\n\n${one("Checked.\n$log", "2/2")}"))
+        }
+        val own = "Files it changed (2): a.txt, b.txt\n  [passed, current] exit 0: `pytest`"
+        assertEquals("the helper's own words stay", "It works.\n$own", Transcript.helperResult("$head\n${one("It works.\n$own\n$log\n$checks\n$files")}"))
+        val t = Transcript.turns(listOf(joined("$head\n${one("Fixed.\n$log\n$checks\n$files")}\n\nThanks"))) // one row with the owner's next words
+        assertEquals(listOf(null, "Thanks"), t.map { it.userText }); assertEquals("Fixed.", t[0].result)
+    }
+
     @Test fun theOtherShapesAreReadToo() {
         assertEquals("Didn't finish\n\nno model is set.", Transcript.helperResult("[ASYNC DELEGATION BATCH COMPLETE — deleg_1]\nIntro.\n\nRole: leaf   Total duration: ?s\n--- ERROR ---\nThe batch did not complete successfully: no model is set."))
         val single = "[ASYNC DELEGATION COMPLETE — deleg_1]\nA background subagent you dispatched earlier has finished.\n\nOriginal goal: Watch the copy\nRole: leaf   Model: m-one\nStatus: %s   API calls: 3   Duration: 9s\n--- RESULT ---\n%s"
