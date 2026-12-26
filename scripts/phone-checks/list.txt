@@ -13,7 +13,6 @@ ask1124         34 36.1
 desk1110        34
 look003         34 36.1
 title002        34 36.1
-writingdesk1110 34 36.1
 signature1110   34 36.1
 format12        34 36.1
 approvals183    34 36.1

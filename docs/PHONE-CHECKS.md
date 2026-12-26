@@ -17,7 +17,6 @@ Checks on real Android, in an emulator, with a fake agent. Each script runs on A
 | `reading1122` | Reading a long reply: where it opens, its steps, the outline, a table |
 | `added1124` | A message added to a running task |
 | `settings002` | The first agent's form, names of icons, a shared picture, Run now |
-| `writingdesk1110` | The message box pulled up to half and the whole screen |
 | `desk1110` | An approval pulled up over the chat (Android 14 only) |
 | `format12` | A draft and a message on its way through an update, sources, archiving |
 | `look003` | The look Lilac, reply cards, and the light on the message box's edge |
