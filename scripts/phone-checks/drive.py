@@ -214,6 +214,9 @@ def has(rid=None, text=None, contains=None):
 
 
 def _input_text(s):
+    # A space right after a word already there, by itself: in one go with what follows, the keyboard once put it behind the next letter.
+    if s.startswith(" ") and s.strip():
+        shell("input keyevent KEYCODE_SPACE"); time.sleep(0.5); s = s[1:]
     # adb input text needs spaces as %s and shell metacharacters escaped.
     esc = s.replace("\\", "\\\\").replace(" ", "%s").replace("'", "\\'").replace('"', '\\"')
     for ch in "&|;<>()$`":
@@ -263,6 +266,13 @@ def type_text(s):
                 _input_text(s[k:]); time.sleep(min(3.0, 0.05 * (len(s) - k)))
                 end = time.time() + 10
                 continue
+        # Now and then the keyboard makes another letter of one ("Koo late" for "too late").
+        if time.time() - start > 4 and again < 2 and any(len(b) == len(s) and 0 < sum(x != y for x, y in zip(b.lower(), s.lower())) <= 2 for b in box):
+            again += 1
+            print(f"typing: the box holds {box!r}, not {s!r}; typing it again", flush=True)
+            clear_field(); time.sleep(1); _input_text(s); time.sleep(min(3.0, 0.05 * len(s)))
+            end = time.time() + 10
+            continue
         time.sleep(1)  # each look is a screen reading, which itself loads a busy phone
     if hidden: print(f"typing: a hidden box shows {len(hidden[0])} characters, not {len(s)}", flush=True); return
     print("typing: the box never showed it " + (f"(it holds {box!r})" if capitals else "(hidden?)"), flush=True)
@@ -341,6 +351,24 @@ def open_agents():
 
 def open_app_settings():
     _from_menu("App settings")
+
+
+def open_saved():
+    _from_menu("Saved")
+
+
+def open_projects():
+    _from_menu("Projects")
+
+
+def open_search():
+    if not has(rid="search"): tap(rid="openSearch")
+    tap(rid="search")
+
+
+def open_status(agent):
+    """What is known of one of several agents: Details, under the chips once it is chosen."""
+    tap(rid=f"filter-{agent}"); tap(rid="agentDetails")
 
 
 def screenshot(path):
