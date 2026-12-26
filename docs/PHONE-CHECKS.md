@@ -34,7 +34,6 @@ Checks on real Android, in an emulator, with a fake agent. Each script runs on A
 | `share15` | Words shared from another app, the app lock, search, Tailscale off |
 | `project1111` | Projects: two agents' chats, and words sent across |
 | `docs1123` | PDFs, Word and Excel, shared and picked |
-| `colours17` | Every look, on a light and a dark phone, and no other colour at the start |
 
 `scripts/phone-checks/list.txt` says which scripts run, and on which Android.
 
