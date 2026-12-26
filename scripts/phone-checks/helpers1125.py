@@ -115,7 +115,8 @@ def main():
     send("zebra sync", "Wait for the sync"); closed(); cmd("helperskilled"); woken(); check("one_look_is_not_enough", not any("Helper stopped" in x[0] for x in notices()), notices())
     time.sleep(35); woken(); n = said("Helper stopped · ", 30); check("restarted_nobody_knows", n is not None and n[1] == "Local restarted while it worked. Nobody knows if it finished.", n or notices())
     cmd("helpersunknown"); launch(); to_list(); tap(contains="zebra sync"); check("no_report_card", until(lambda: has(contains="No report")), screen_text()); screenshot(f"{OUT}/h1125-lost.png")
-    tap(rid="lostAsk"); time.sleep(2); check("ask_only_types", has(contains="How is this going"), screen_text()); before = q.runs()
+    before = q.runs(); tap(rid="lostAsk"); time.sleep(2); box = find(rid="composer")
+    check("ask_only_types", box is not None and "How is this going" in (box.get("text") or ""), screen_text())
     time.sleep(3); check("nothing_was_sent", q.runs() == before)
 
     # 5. With the app lock on it says nothing of the chat.

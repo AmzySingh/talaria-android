@@ -211,7 +211,8 @@ def main():
     check("local_off", bool(agent_switches()) and agent_switches()[0].get("checked") == "false")
     new_chat_send("restart the web server")
     check("muted_agent_no_approval_notice", not away_then("approval", "Needs your approval · "), titles())
-    launch(); cmd("finish Left it.")
+    launch(); wait(rid="approvalCard", timeout=30); check("the_approval_was_there", True)  # else no notice says nothing
+    cmd("finish Left it.")
 
     check("no_crash", app_crashes() == 0)
     print(f"{sum(res)}/{len(res)} passed")

@@ -26,7 +26,7 @@ def main():
         time.sleep(wait_s); launch()
         check(f"{turn}_back_on_the_chat", has(rid="composer"), screen_text())
         check(f"{turn}_its_notice_goes", gone("Done · "), notices())
-        time.sleep(2); to_list(); time.sleep(2)
+        time.sleep(2); to_list(); time.sleep(2); wait(rid="newChat")
         news = [t for t in (n.get("text") or n.get("content-desc") or "" for n in nodes()) if "Finished ·" in t or "nread" in t]
         check(f"{turn}_it_is_read", not news, news)
     check("no_crash", app_crashes() == 0)

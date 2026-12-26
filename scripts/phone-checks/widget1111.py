@@ -677,7 +677,8 @@ try:
     check("tile_review", q is not None and "1 needs you" in q, q or qerr)
     collapse()
 
-    # 3. The tile opens what it announces: one task, so its chat. Several: jobs1123.py.
+    # 3. The tile opens what it announces: one task, so its chat, though the list was the last screen. Several: jobs1123.py.
+    launch(); to_list(); home()
     shell(f"cmd statusbar click-tile {TILE}"); time.sleep(4)
     check("tile_opens_the_chat", has(rid="approvalCard") and has(rid="composer"))
     screenshot(f"{OUT}/w118-tile-opened.png")

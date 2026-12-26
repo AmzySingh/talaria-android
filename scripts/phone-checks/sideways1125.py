@@ -11,7 +11,7 @@ import time
 
 import notify132 as switches
 import quick1120 as q
-from drive import adb, add_first_agent, app_crashes, bounds, find, has, screen_text, screenshot, shell, tap, type_text, wait
+from drive import adb, add_first_agent, app_crashes, bounds, find, has, nodes, screen_text, screenshot, shell, tap, type_text, wait
 from quick1120 import OUT, PKG, check, cmd, launch
 
 LEAST_DP = 48  # a line or two of the chat
@@ -46,6 +46,7 @@ def main():
         shell("settings put system accelerometer_rotation 0"); shell("settings put system user_rotation 1"); time.sleep(4)
         if keyboard(): shell("input keyevent KEYCODE_BACK"); time.sleep(1.5)
         screenshot(f"{OUT}/s1125-sideways.png")
+        b = bounds(nodes()[0]); check("it_is_sideways", b[2] - b[0] > b[3] - b[1], b)
         check("sideways_send_and_stop", has(rid="send") and has(rid="stop"), screen_text())
         check("sideways_the_chat_keeps_room", room() >= LEAST_DP, f"{room()} dp")
         tap(rid="composer"); time.sleep(3); screenshot(f"{OUT}/s1125-sideways-keyboard.png"); print("with the keyboard:", keyboard(), room(), "dp for the chat")

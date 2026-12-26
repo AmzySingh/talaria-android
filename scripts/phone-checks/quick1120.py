@@ -45,6 +45,12 @@ def reqs(part):
     return sum(1 for l in open(LOG).read().splitlines() if l.startswith("REQ ") and " POST " in l and part in l)
 
 
+def answer():
+    """The last answer to a question, as the agent got it."""
+    got = [l for l in open(LOG).read().splitlines() if l.startswith("REQ ") and " ANSWER " in l]
+    return got[-1].split(" ANSWER ", 1)[1] if got else ""
+
+
 def runs():
     return sum(l.startswith("RUN ") for l in open(LOG).read().splitlines())
 
@@ -219,13 +225,13 @@ def main():
     check("buttons_in_the_shade", ok)
     if ok: tap(text="Yes")
     n = said("Your answer was sent."); closed_shade()
-    check("answered", n is not None and reqs("/clarify") == before + 1, (n, reqs("/clarify") - before))
+    check("answered", n is not None and reqs("/clarify") == before + 1 and "Yes" in answer(), (n, reqs("/clarify") - before, answer()))
 
     # 3. Typed in Android's own Reply box. The next question takes the last answer's place, so what is read is this one's.
     away(); asks(); check("second_question_said", said("Has a question") is not None and gone("Your answer was sent."), notices())
     before = reqs("/clarify"); ok = reply("Use the spare one", f"{OUT}/q1120-reply.png")
     n = said("Your answer was sent."); closed_shade()
-    check("typed_reply", ok and n is not None and reqs("/clarify") == before + 1, n or notices())
+    check("typed_reply", ok and n is not None and reqs("/clarify") == before + 1 and "Use the spare one" in answer(), (n or notices(), answer()))
 
     # 4. Answered elsewhere: the notice goes, nothing is sent.
     away(); asks(); check("third_question_said", said("Has a question") is not None, notices())
@@ -282,8 +288,11 @@ def main():
     away(); check("nothing_asked_yet", not any(x[0] == "A task needs you" for x in notices()), notices())
     asks(); n = said("A task needs you")
     check("lock_question_has_nothing", n is not None and n[0] == "A task needs you" and n[1] == "" and n[2] == [] and not any("bastion" in x[0] + x[1] for x in notices()), n or notices())
-    shell(f"am force-stop {PKG}"); time.sleep(1); shortcut(None); time.sleep(5)
-    check("lock_comes_first", not has(rid="composer")); screenshot(f"{OUT}/q1120-locked.png")
+    shell(f"am force-stop {PKG}"); time.sleep(1); shortcut(None)
+    is_locked = lambda: has(rid="unlock") or has(contains="Unlock Talaria") or has(contains="Talaria is locked")
+    end = time.time() + 40
+    while not is_locked() and time.time() < end: time.sleep(1)
+    check("lock_comes_first", is_locked() and not has(rid="composer")); screenshot(f"{OUT}/q1120-locked.png")
     shell(f"locksettings clear --old {PIN}")
 
     check("no_crash", app_crashes() == 0)
