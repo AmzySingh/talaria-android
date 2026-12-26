@@ -221,7 +221,7 @@ else:
     as_words("form.pdf", "Name and yearly income:"); as_words("signed.pdf", "Please sign this letter")
 
 # ---- kept while the app is away ----
-share("report.docx"); arrived("Words only"); hide_keyboard(); shell("input keyevent KEYCODE_HOME"); time.sleep(3); shell(f"am kill {PKG}"); time.sleep(2); launch(); to_list(); tap(rid="newChat"); wait(rid="composer", timeout=20)
+share("report.docx"); arrived("Words only"); hide_keyboard(); shell("input keyevent KEYCODE_HOME"); time.sleep(3); shell(f"am kill {PKG}"); time.sleep(2); check("closed", not shell(f"pidof {PKG} || true").strip()); launch(); to_list(); tap(rid="newChat"); wait(rid="composer", timeout=20)
 check("kept_after_the_app_was_closed", until(lambda: words_chip("report.docx") and has(contains="report.docx: Text deleted with"), 20), screen_text()[-14:]); t, p = send("now"); check("then_sent", "4.1 Within 30 days" in t)
 # ---- refused, in plain words ----
 for name, words in (("locked.docx", "is protected with a password. Save a copy without one"), ("half.docx", "is damaged, or only a part of it is there")):

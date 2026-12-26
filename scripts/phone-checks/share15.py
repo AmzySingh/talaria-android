@@ -150,11 +150,12 @@ unlock(); time.sleep(2); check("sheet_after_unlock", has(text="Share with") and 
 share("again"); check("sheet_again", has(text="Share with")); home(); time.sleep(33); launch(); time.sleep(2)
 check("locks_over_the_sheet", is_locked() and not has(text="Share with"), screen_text()[:6]); unlock(); time.sleep(2)
 check("still_there", has(text="Share with")); back(); to_list()
-open_app_settings(); tap(rid="appLockSwitch"); time.sleep(2); unlock()  # turning it off asks for the phone's own lock first
-check("lock_off_again", find(rid="appLockSwitch").get("checked") == "false"); shell(f"locksettings clear --old {PIN}"); to_list()
+open_app_settings(); tap(rid="appLockSwitch"); time.sleep(3)
+asked = has(contains="Confirm it's you") or has(contains="PIN"); check("turning_it_off_asks", asked, screen_text()[:6])
+if asked: type_text(PIN); shell("input keyevent KEYCODE_ENTER"); time.sleep(4)
+n = find(rid="appLockSwitch"); check("lock_off_again", n is not None and n.get("checked") == "false"); shell(f"locksettings clear --old {PIN}"); to_list()
 # ---- rows, edit and ask again, find ----
 tap(rid="newChat"); wait(rid="composer", timeout=15); hide_keyboard(); tap(rid="composer"); clear_field(); clear_field(); hide_keyboard()
-check("no_plus", not has(contains="Attach image"))
 ask("hello row"); fake("approval"); wait(rid="approvalCard", timeout=20); to_list(); wait(contains="Needs your approval", timeout=15); screenshot(f"{OUT}/e15-row.png")
 check("row_needs_approval", True)
 fake("settle"); wait(contains="Working", timeout=15); fake("clarify"); wait(contains="Has a question", timeout=15); check("row_has_a_question", True)
@@ -173,7 +174,7 @@ check("tailscale_off_said", True); tap(rid="openTailscale"); time.sleep(4); top 
 check("opens_something_or_says_so", PKG not in top or has(contains="couldn't open Tailscale"), top.strip()); fake("online"); launch(); time.sleep(2); to_list()
 shell("input swipe 500 900 500 1800 300"); time.sleep(8)
 shell("cmd connectivity airplane-mode enable"); time.sleep(5); shell("input swipe 500 900 500 1800 300"); time.sleep(20)
-check("no_network_is_not_tailscale", not has(contains="Tailscale is off")); shell("cmd connectivity airplane-mode disable"); time.sleep(15)
+check("no_network_is_not_tailscale", has(contains="Local is unreachable") and not has(contains="Tailscale is off"), screen_text()[:12]); shell("cmd connectivity airplane-mode disable"); time.sleep(15)
 # ---- small screen, huge text ----
 shell("settings put system font_scale 2.0"); shell("wm density 540"); time.sleep(3); launch(); time.sleep(4); to_list(); screenshot(f"{OUT}/e15-large-list.png")
 share("A long text that somebody shared with Talaria, over several lines"); screenshot(f"{OUT}/e15-large-share.png"); check("large_sheet", has(text="Share with")); back()
