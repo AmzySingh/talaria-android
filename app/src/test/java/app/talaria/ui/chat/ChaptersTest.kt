@@ -39,6 +39,14 @@ class ChaptersTest {
         assertEquals(listOf("Now nginx.", "See the docs"), Chapters.of(listOf(note("Now **nginx**."), note("See [the docs](https://example.com/x)")))!!.map { it.title })
     }
 
+    /** An answer card at the end of a note is words in its heading too, once cards are on. */
+    @Test fun aCardInANoteIsWords() {
+        val items = listOf(note("The disk is full.\n\n```talaria-card\ntitle: Disk\nfact: Used | 94%\nbutton: Go on\n```"), step(), note("Two"), step())
+        for (c in listOf(Chapters.of(items, cards = true), LogLayout.of(items, filtered = false, foldRepeats = true, running = false, cards = true).chapters)) // (as the log and its sheet ask for them)
+            c!!.first().title!!.let { assertTrue(it, "Used: 94%" in it && "talaria-card" !in it && "button" !in it && "Go on" !in it) }
+        assertTrue("off: as it was", "button: Go on" in Chapters.of(items)!!.first().title!!)
+    }
+
     /** READ-12: a question a page long is folded, so what is under it is looked for further up. */
     @Test fun aHeadingUnderALongQuestionIsFoundWhereItIsDrawn() {
         val short = Outline.headings("q", "Words. ".repeat(100) + "\n\n## Next").single().down

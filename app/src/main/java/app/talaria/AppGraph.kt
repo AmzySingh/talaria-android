@@ -81,6 +81,10 @@ class AppGraph(
     val look: StateFlow<app.talaria.ui.theme.Look> = store.settings.map { it.look }
         .let { f -> f.stateIn(scope, SharingStarted.Eagerly, runBlocking { f.first() }) }
 
+    /** Settings → Replies → Answer cards. Read before anything is drawn or sent; a phone that can't read it has none. */
+    val answerCards: StateFlow<Boolean> = store.settings.map { it.answerCards }
+        .let { f -> f.stateIn(scope, SharingStarted.Eagerly, runBlocking { f.first() }) }
+
     /** #132: which notices the owner wants, read before any is posted. A phone that can't read it posts them as before. */
     val notifyPrefs: StateFlow<app.talaria.notify.NotifyPrefs> = store.notifyPrefs.stateIn(scope, SharingStarted.Eagerly, runBlocking { store.notifyPrefsNow() })
 
@@ -233,7 +237,7 @@ class AppGraph(
     val openHelpers = app.talaria.helpers.OpenHelpers(store, scope, ::client, helpers, away = { !foreground.value },
         isUp = { app.talaria.notify.Notifier.isUp(context, app.talaria.notify.Notifier.reportAbout(it.key)) }, tell = { s, end, words -> helpersEnded(s, end, words) })
     init { scope.launch { openHelpers.any.collect { if (it != null) app.talaria.notify.HelperJob.keep(context, it) } } }
-    val runs = RunRegistry(runScope, store, ::client, followAllowed, timing = timing, agents = { agents.value }, visible = foreground, kept = keptReplies, deferred = deferredRows, added = added, locked = { locked }, attached = attached, bootNow = bootNow ?: { app.talaria.run.Boot(bootId, android.os.SystemClock.elapsedRealtime()) })
+    val runs = RunRegistry(runScope, store, ::client, followAllowed, timing = timing, agents = { agents.value }, visible = foreground, kept = keptReplies, deferred = deferredRows, added = added, locked = { locked }, attached = attached, bootNow = bootNow ?: { app.talaria.run.Boot(bootId, android.os.SystemClock.elapsedRealtime()) }, cards = { answerCards.value })
     val health = AgentHealth(::client, scope, tailscaleOff = { Tailscale.off(context) }, now = android.os.SystemClock::elapsedRealtime)
     /** #203: the network changed, or the app came back to the front. Away, nothing is asked: coming back asks. */
     private fun checkAgents() { if (foreground.value) health.checkAgain({ agents.value.map { it.id } }) { foreground.value } }
@@ -697,7 +701,7 @@ class AppGraph(
             app.talaria.notify.Notifier.notice(context, app.talaria.notify.Notifier.CH_DONE, chatTitle(s.agentId, sid, s.userText), agentSays(s.agentId, "finished, but missed your approval"), s.agentId, sid, tag = tag, quiet = quiet, plain = app.talaria.notify.Notifier.Plain.Finished)
             return true
         }
-        val preview = app.talaria.notify.finishedPreview(s.finalText)
+        val preview = app.talaria.notify.finishedPreview(app.talaria.history.AnswerCards.plain(s.finalText, answerCards.value))
         app.talaria.notify.Notifier.notice(context, app.talaria.notify.Notifier.CH_DONE, titled(state, s.agentId, sid, s.userText), if (failed) failedSays(s, preview) else agentSays(s.agentId, preview), s.agentId, sid, tag = tag, quiet = quiet,
             plain = when (state) { "Done" -> app.talaria.notify.Notifier.Plain.Finished; "Couldn't finish" -> app.talaria.notify.Notifier.Plain.Failed; else -> app.talaria.notify.Notifier.Plain.Update })
         return true
@@ -725,7 +729,7 @@ class AppGraph(
         val how = deliver(app.talaria.notify.NoticeKind.Reply, s.agent)
         if (how == app.talaria.notify.Delivery.Skip) return
         val (state, text) = when (end) {
-            app.talaria.helpers.StepEnd.Reported -> "Helper reported back" to agentSays(s.agent, app.talaria.notify.finishedPreview(words.orEmpty()))
+            app.talaria.helpers.StepEnd.Reported -> "Helper reported back" to agentSays(s.agent, app.talaria.notify.finishedPreview(app.talaria.history.AnswerCards.plain(words.orEmpty(), answerCards.value)))
             app.talaria.helpers.StepEnd.Unfinished -> "Helper didn't finish" to about(s.agent, "Open the chat to look.")
             app.talaria.helpers.StepEnd.Stopped -> "Helper stopped" to "${nameOf(s.agent)} restarted while it worked. Nobody knows if it finished."
             app.talaria.helpers.StepEnd.NoNews -> "Talaria stopped watching" to agentSays(s.agent, "no news for a day. Open the chat to look.")

@@ -108,10 +108,11 @@ object HelperRows {
     /** One helper's words: what went wrong without Hermes's brackets, and none of the lines it adds for the model. */
     private fun said(block: String): String {
         val b = block.trim().replace(NOTHING) { it.groupValues[1] }.replace(WRONG) { it.groupValues[1] }
-        val out = ArrayList<String>(); var tail = false
-        for (l in b.lines()) {
+        val out = ArrayList<String>(); var tail = false; val lines = b.lines()
+        val log = lines.indexOfLast { it.startsWith("Full live transcript") } // the checks come after it: such a line above it is the helper's own
+        for ((i, l) in lines.withIndex()) {
             if (OUTPUT_FOLLOWS.containsMatchIn(l)) tail = true // a program's output, up to the next such line
-            else if (FOR_THE_MODEL.containsMatchIn(l)) tail = false
+            else if (FOR_THE_MODEL.containsMatchIn(l) || i > log && CHECKS.containsMatchIn(l)) tail = false
             else if (!tail) out += l
         }
         return out.joinToString("\n").trim()
@@ -122,6 +123,8 @@ object HelperRows {
     private val RECOVERED = Regex("""(?m)^(?:Last persisted unit status: .*|Task index \d+ transcript \(may be incomplete\): .*|--- last lines of task \d+ transcript ---\n[\s\S]*?\n--- end ---|Owner working tree at recovery: .*)$\n?""")
     private val OUTPUT_FOLLOWS = Regex("""^(?:Child's process .* but the child never read its result; output tail:|Last transcript tail:)$""")
     private val FOR_THE_MODEL = Regex("""^(?:\s*Full live transcript|\[TRUNCATED — subagent hit its iteration cap|Handed off to you: .* its completion notice will arrive here\.|Child left \d+ background process\(es\) running that were TERMINATED with it|This failure \([a-z_]+\) repeats for the same task on the same model|This model's provider refused the task \(content_policy_blocked\)|Not resumed automatically any more; continue it by hand|Automatic resume of subagent |Subagent \S+ is .*Do not re-dispatch it: )""")
+    /** Since Hermes 1.1: the checks it saw the helper run, and the files it changed (agent/subagents/receipts.py). */
+    private val CHECKS = Regex("""^(?:Checks it ran — Recorded by Hermes|  \[(?:passed|FAILED|UNVERIFIED \([^)]*\)), (?:current|STALE \([^)]*\))] exit \S+: `|Files it changed \(\d+\)(?: under .+)?: )""")
 
     /** What a step answered, if it only sent helpers off. */
     fun sent(text: String): SentOff? {

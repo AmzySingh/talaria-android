@@ -297,7 +297,7 @@ fun TalariaRoot(
     BackHandler(enabled = locked) { activity?.moveTaskToBack(true) }
 
     val opening = app.talaria.ui.settings.rememberOpening(locked, lockKnown) // VIS-14: the lock screen a moment longer, for the eye only: nothing on it is read out or works any more
-    CompositionLocalProvider(LocalToaster provides toaster, app.talaria.ui.common.LocalLocked provides locked, app.talaria.ui.common.LocalCovered provides (locked || opening)) {
+    CompositionLocalProvider(LocalToaster provides toaster, app.talaria.ui.common.LocalLocked provides locked, app.talaria.ui.common.LocalCovered provides (locked || opening), app.talaria.ui.chat.LocalAnswerCards provides graph.answerCards.collectAsState().value) {
         // In landscape a camera cutout is at a side: nothing is drawn under it (the screens pad only for the bars).
         Box(Modifier.fillMaxSize().background(T.bg).windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.displayCutout.only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal))) {
             // While locked, the app stays composed (so drafts and the open chat survive) but is invisible,

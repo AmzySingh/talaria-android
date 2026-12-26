@@ -53,7 +53,7 @@ private fun Tile(site: String, size: Dp, font: Float, modifier: Modifier = Modif
 fun SourcesPill(sources: List<Source>, onClick: () -> Unit) {
     val words = if (sources.size == 1) "1 source" else "${sources.size} sources"
     Row(
-        Modifier.heightIn(min = 48.dp).clip(T.chip).border(1.dp, T.lineStrong, T.chip).clickable(role = Role.Button, onClick = onClick)
+        Modifier.heightIn(min = 48.dp).clip(T.chip).border(1.dp, T.lineTap, T.chip).clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = words }.padding(start = 8.dp, end = 13.dp, top = 6.dp, bottom = 6.dp).testTag("sources"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

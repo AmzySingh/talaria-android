@@ -29,7 +29,7 @@ The [user guide](docs/USER-GUIDE.md) covers all of it, and [docs/screenshots](do
 ## What you need
 
 - A phone or tablet with Android 10 or newer.
-- At least one [Hermes Agent](https://github.com/NousResearch/hermes-agent) of your own with its API server switched on. Talaria is tested with Hermes 1.0.0 and 1.0.8.
+- At least one [Hermes Agent](https://github.com/NousResearch/hermes-agent) of your own with its API server switched on. Talaria is tested with Hermes 1.0.0, 1.0.8 and 1.1.1.
 - An HTTPS address for it that your phone can reach. [Tailscale](https://tailscale.com) with `tailscale serve` is the easy way, and keeps your agent off the public internet.
 
 Talaria is only the app. It comes with no agent, model or account.

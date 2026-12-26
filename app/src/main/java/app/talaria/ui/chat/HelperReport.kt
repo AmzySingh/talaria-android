@@ -65,7 +65,7 @@ internal fun HelperReport(turn: Turn, agent: String, isOpen: (String) -> Boolean
             }
         }
     }
-    val text = turn.result
+    val text = app.talaria.history.AnswerCards.plain(turn.result, LocalAnswerCards.current)
     // By its step, not its row: opened, it stays so when the chat's own row takes the place of the one fetched from the helper.
     val key = "report-$id"; val long = text.length > 400; val open = !long || isOpen(key)
     ReportCard(Ico.lines, T.text2, "Report from a helper", turn, text, "Copy the helper's report", onCopied) {

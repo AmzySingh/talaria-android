@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.talaria.api.HermesClient
 import app.talaria.history.Transcript
+import app.talaria.history.cardsAsWords
 import app.talaria.chat.WholeChatPages
 import app.talaria.markdown.MarkdownView
 import app.talaria.markdown.drawnWords
@@ -59,7 +60,8 @@ fun WholeChatSheet(client: HermesClient, sessionId: String, agentName: String, f
     val pages = remember(sessionId) { WholeChatPages(client, sessionId) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(pages) { pages.loadMore() }
-    val turns = remember(pages.rows) { Transcript.turns(pages.rows) }
+    val cards = LocalAnswerCards.current
+    val turns = remember(pages.rows, cards) { Transcript.turns(pages.rows).map { it.cardsAsWords(cards) } }
     val searching = remember { find.isNotBlank() }
     var words by remember { mutableStateOf(find) }
     val q = words.trim()

@@ -286,7 +286,7 @@ private fun ModelRow(name: String, after: String, on: Boolean, modifier: Modifie
 @Composable
 private fun Warnings(agent: String, r: app.talaria.ui.agents.Readiness?) {
     r?.warnings?.takeIf { it.isNotEmpty() }?.let { w ->
-        Text(w.joinToString(" · "), color = T.gold, fontFamily = Inter, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("agentWarning-$agent"))
+        app.talaria.ui.common.Warning(w.joinToString(" · "), Modifier.testTag("agentWarning-$agent"), maxLines = 2)
     }
 }
 

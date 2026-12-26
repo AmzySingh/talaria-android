@@ -174,6 +174,7 @@ fun ChatScreen(
     val helpers = sent.seen; val sentOff = sent.steps; val whole = !model.hasOlder && model.history.isNotEmpty()
     val turns = remember(saved, sent, whole) { app.talaria.helpers.LateReports.into(saved, sent.open, helpers, whole) { id -> model.sessionId?.let { graph.helpers.lastRow(model.agentId, it, id) } } }
     ReadReports(graph, model, sent.ended, turns)
+    val cards = LocalAnswerCards.current
     val conn = active?.conn ?: Conn.Live
     val modelOptions by graph.models.options.collectAsState()
     /** What an error's one button does. The text is always kept: in its bubble, and in the box where it has to be sent again by hand. */
@@ -194,8 +195,10 @@ fun ChatScreen(
     }
 
     /** KEEP-3: this chat's questions with their replies, as shown: what can be put to another agent. */
-    val asked by remember(model, turns) { androidx.compose.runtime.derivedStateOf { turns.map { Opinions.of(it, model.meta[it.key]) } } }
-    fun asks(): List<Asked> = asked + live.map { Opinions.of(it.second) }
+    val asked by remember(model, turns, cards) { androidx.compose.runtime.derivedStateOf { turns.map { Opinions.of(it, model.meta[it.key], cards) } } }
+    /** With answer cards on, a finished task's reply is read once, not at each word of the next one's. */
+    val read = remember(model) { HashMap<String, Pair<app.talaria.run.RunUi, Asked>>() }
+    fun asks(): List<Asked> = asked + live.map { (_, s) -> if (!cards) Opinions.of(s) else read[s.localId]?.takeIf { it.first === s }?.second ?: Opinions.of(s, cards).also { read[s.localId] = s to it } }
 
     // "Edit and ask again": a question that was answered goes back in the box. Nothing is sent, nothing is overwritten.
     fun edit(text: String, images: Int) {
@@ -235,6 +238,14 @@ fun ChatScreen(
     val lockedNow = app.talaria.ui.common.LocalLocked.current
     // A sheet or dialog over the box (model.covered) hides it too.
     LaunchedEffect(lockedNow, find.open, model.answering, model.covered, coveredBeside) { if (lockedNow || find.open || model.answering != null || model.covered || coveredBeside) model.undoSend() }
+    // Answer cards: whose buttons can be tapped, and what was said after each. One that waits goes on only while its button is there.
+    val openCard = if (!cards || find.open || coveredBeside || model.answering != null) null else model.cardOpen(live, turns)
+    val cardWait = model.cardWait
+    LaunchedEffect(openCard, cardWait) { if (cardWait != null && cardWait.reply != openCard) model.cardGone() }
+    val next = if (cards) remember(turns, live.map { it.second.localId to it.second.userText }) { saidNext(turns, live.map { it.second }) { model.saidIn(it).firstOrNull()?.first } } else emptyMap()
+    val undoSight = remember(model) { UndoSight() }
+    /** At its full size from its first frame, at rest until its buttons may work; only a card something came after is an old one. */
+    fun cardAt(key: String, newest: Boolean) = if (!cards) NoCard else if (!newest) CardState(chosen = next[key]) else if (openCard == null) CardState(rests = true) else CardState(live = cardWait == null, waits = cardWait?.words, sight = undoSight)
     LaunchedEffect(nearTop, model.history.size, model.hasOlder, model.loadingOlder, find.open) {
         if (find.open) return@LaunchedEffect // then older messages are loaded only when asked for
         val oldestHasQuestion = turns.firstOrNull()?.let { it.userText != null && !it.added || it.machine } == true // KEEP-3: words added to a task aren't its question
@@ -243,10 +254,13 @@ fun ChatScreen(
     // Scroll by itself only after the owner's own send, or while already at the bottom (§5.3).
     val newest = live.lastOrNull()?.second?.localId ?: turns.lastOrNull()?.key
     val atBottom = rememberAtBottom(listState)
-    LaunchedEffect(newest) { if (atBottom.value && !model.landing) listState.scrollToItem(0) } // READ-1: landing, LandOnReply alone moves it
-    LaunchedEffect(model.sends) { if (model.sends > model.sendsShown) { model.sendsShown = model.sends; model.readerMoved(); atBottom.value = true; listState.animateScrollToItem(0) } }
     val held = KeepPlace(listState, atBottom)
+    LaunchedEffect(newest) { if (atBottom.value && !model.landing) listState.scrollToItem(0) } // READ-1: landing, LandOnReply alone moves it
+    LaunchedEffect(model.sends) { if (model.sends > model.sendsShown) { model.sendsShown = model.sends; model.readerMoved(); held.letGo(); atBottom.value = true; listState.animateScrollToItem(0) } }
     held.landing = { model.landing }
+    held.moves = { model.moves }
+    held.forgets = { task -> model.tookOver.values.remove(task) }
+    val follows = remember(atBottom, model) { { atBottom.value || model.landing } }
     // And what the phone said of it meanwhile has been seen: its notices go, and it is read. Not while a tapped notice is about to show another chat.
     val inFront by graph.foreground.collectAsState(); val elsewhere by graph.elsewhere.collectAsState(initial = false)
     // Asked twice, a frame apart: a tapped notice that was just taken up has replaced this screen by then, and its chat wasn't looked at.
@@ -304,10 +318,11 @@ fun ChatScreen(
         }
     }
     // READ-12: the long questions the reader opened. Its row's top is kept still as one opens; as one closes the list keeps what is under it still by itself.
-    val unfolding = remember(model, listState) { HashMap<String?, Unfolded>() }
-    fun unfolded(key: String?) = unfolding.getOrPut(key) { Unfolded(model.stepOpen) { opening ->
+    val unfolding = remember(model, listState) { HashMap<String, Unfolded>() }
+    fun unfolded(key: String) = unfolding.getOrPut(key) { Unfolded(model.stepOpen) { opening ->
         model.readerMoved()
-        if (key == null) atBottom.value = false else if (opening) scope.holdTop(held, key) else { held.times++; held.opening = null }
+        if (key.startsWith("live-")) atBottom.value = false
+        if (opening) scope.holdTop(held, key) else { held.times++; held.opening = null }
     } }
     // #222: a report that never came: that helper's steps, and words to ask after it, below what is in the box. Nothing is sent.
     fun helperStep(id: String) = sentOff.firstOrNull { it.id == id || id in it.units }
@@ -384,7 +399,7 @@ fun ChatScreen(
                 if (!besideList && (!bare || app.talaria.ui.common.needsYou(otherStates, thisChat) != null)) app.talaria.ui.common.TasksBar(otherStates, thisChat, "needsYou", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), onTasks)
                 // #64's "new steps" lines of tasks no longer shown as working: the first rows of the list, before the live turns.
                 val doneNewSince = newStepsLines(model, live)
-                val matches = remember { FindMatches() }
+                val matches = remember(cards) { FindMatches(cards) }
                 if (find.open) FindBar(find, matches.spots(live.map { it.second }, turns, find.text, above = doneNewSince.size), listState, model, countMessages(live.map { it.second }, turns),
                     onSummarised = { wholeFind = find.text; overlay = ChatOverlay.Whole })
 
@@ -423,26 +438,28 @@ fun ChatScreen(
                                 NewSince(model, id, model.newSince(id, allTrackers), settled = true, name = model.doneText(id) ?: myStates.firstOrNull { it.localId == id }?.userText)
                             }
                             for ((t, s) in live.asReversed()) {
-                                item(key = "live-${s.localId}") { Box(Modifier.growsInPlace(listState, "live-${s.localId}", atBottom, held).marksRow(rowMarks.takeIf { s.localId == newest })) {
-                                    androidx.compose.runtime.CompositionLocalProvider(LocalPin provides pinFor(s.localId).takeIf { s.outcome != null }, LocalRowMarks provides rowMarks.takeIf { s.localId == newest }, LocalUnfolded provides unfolded(null)) {
+                                item(key = "live-${s.localId}") { Box(Modifier.growsInPlace(listState, "live-${s.localId}", atBottom, held, held.stand(s.localId), over = s.outcome != null || s.lost).marksRow(rowMarks.takeIf { s.localId == newest })) {
+                                    androidx.compose.runtime.CompositionLocalProvider(LocalPin provides pinFor(s.localId).takeIf { s.outcome != null }, LocalRowMarks provides rowMarks.takeIf { s.localId == newest }, LocalUnfolded provides unfolded("live-${s.localId}"), LocalStand provides held.stand(s.localId), LocalFollows provides follows) {
                                     LiveTurn(model, t, s, agent?.name ?: "The agent",
                                         onCopied = { toaster.show("Copied") }, onRetry = { model.retrySend(t) },
                                         limit = model.limitOf(s, modelOptions[model.agentId]), onFix = fix(s.userText, s.files.isNotEmpty()) { model.resend(s.userText, s.localId) }, onStop = { model.activeRun(graph.runs.trackers.value)?.let { a -> scope.launch { a.stop() } } }, onEdit = editAgain,
-                                        onDetails = { overlay = ChatOverlay.Details(it) }, onSecondOpinion = if (s.outcome == null) null else asks().let { all -> Opinions.on(all, turns.size + live.indexOfFirst { it.second === s }) }?.let { a -> { overlay = ChatOverlay.Opinion(a) } }, onReusable = { q, a -> overlay = ChatOverlay.Reusable(q, a) }, askOther = askOther, onSteps = { a, f -> overlay = ChatOverlay.Steps(a, f) })
+                                        onDetails = { overlay = ChatOverlay.Details(it) }, onSecondOpinion = if (s.outcome == null) null else asks().let { all -> Opinions.on(all, turns.size + live.indexOfFirst { it.second === s }) }?.let { a -> { overlay = ChatOverlay.Opinion(a) } }, onReusable = { q, a -> overlay = ChatOverlay.Reusable(q, a) }, askOther = askOther, onSteps = { a, f -> overlay = ChatOverlay.Steps(a, f) },
+                                        onLog = { scope.holdTop(held, "live-${s.localId}") }, card = cardAt("live-${s.localId}", s.localId == newest))
                                     }
                                 } }
                             }
                             for (turn in turns.asReversed()) {
                                 for (a in unsure.filter { placeOf(it) == turn.key }.asReversed()) item(key = "added-${a.id}") { MaybeAdded(a, { toaster.show("Copied") }) { model.dismissAddition(a) } }
                                 loose(turn.key)
-                                item(key = "turn-${turn.key}") { Box(Modifier.holdsItsTop(listState, "turn-${turn.key}", atBottom, held).marksRow(rowMarks.takeIf { turn.key == newest })) {
+                                val from = model.tookOver[turn.key]
+                                item(key = "turn-${turn.key}") { Box((if (from == null) Modifier else Modifier.growsInPlace(listState, "turn-${turn.key}", atBottom, held, held.stand(from), over = true, from = "live-$from", asked = !turn.added)).holdsItsTop(listState, "turn-${turn.key}", atBottom, held).marksRow(rowMarks.takeIf { turn.key == newest })) {
                                     val pin = remember(turn.key, model.sessionId) { pinFor(turn.key) }
                                     val canEdit = editAgain != null
                                     // #223: a task is asked again with its question, not with what was added to it.
                                     val q = if (!turn.added) turn else remember(turn, turns) { turns.take(turns.indexOf(turn)).lastOrNull { !it.added } ?: turn }
                                     val onEdit = remember(turn, q, canEdit) { q.userText?.takeIf { canEdit && !turn.machine && turn.notice.isBlank() && !turn.cut }?.let { text -> { editNow?.invoke(text, q.userImages + q.userFiles.size); Unit } } }
                                     val onFix = remember(turn, q, model) { q.userText?.takeIf { !turn.machine }?.let { text -> { f: Fix -> fixNow(text, q.userImages > 0 || q.userFiles.isNotEmpty()) { model.resend(text, turn.key) }(f) } } }
-                                    androidx.compose.runtime.CompositionLocalProvider(LocalPin provides pin, LocalRowMarks provides rowMarks.takeIf { turn.key == newest }, LocalUnfolded provides unfolded("turn-${turn.key}")) {
+                                    androidx.compose.runtime.CompositionLocalProvider(LocalPin provides pin, LocalRowMarks provides rowMarks.takeIf { turn.key == newest }, LocalUnfolded provides unfolded("turn-${turn.key}"), LocalStand provides from?.let(held::stand), LocalFollows provides follows) {
                                     val meta = model.meta[turn.key]
                                     val opinion = remember(turn, asked) { Opinions.on(asked, turns.indexOf(turn)) }
                                     HistoryTurn(model, turn, agent?.name ?: "The agent", onCopied = { toaster.show("Copied") }, onEdit = onEdit,
@@ -451,10 +468,11 @@ fun ChatScreen(
                                         onShowAll = { overlay = ChatOverlay.FullStep(it) }, last = live.isEmpty() && turn.key == turns.last().key,
                                         onDetails = { overlay = ChatOverlay.Details(it) }, onSecondOpinion = opinion?.let { a -> { overlay = ChatOverlay.Opinion(a) } }, onChanges = { overlay = ChatOverlay.Changes(it) },
                                         onShowInResults = { overlay = ChatOverlay.Results(it) }, onReusable = { q, a -> overlay = ChatOverlay.Reusable(q, a) },
-                                        onLog = { model.readerMoved(); scope.holdTop(held, "turn-${turn.key}") }, askOther = askOther, question = q, onSteps = { a, f -> overlay = ChatOverlay.Steps(a, f) })
+                                        onLog = { model.readerMoved(); from?.let { held.stand(it).gone = true }; scope.holdTop(held, "turn-${turn.key}") }, askOther = askOther, question = q, onSteps = { a, f -> overlay = ChatOverlay.Steps(a, f) }, card = cardAt("turn-${turn.key}", live.isEmpty() && turn.key == newest))
                                     }
                                 } }
                             }
+                            loose(ABOVE_ALL)
                             if (model.loadingOlder || (model.loadingFirst && turns.isEmpty())) item("older") { SkeletonRow() }
                             else if (!model.hasOlder && model.compactedOffered) item("compacted") { // #56
                                 Text("Show the whole chat, with summarised messages", color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium,
@@ -475,9 +493,10 @@ fun ChatScreen(
                     val away by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 400 } }
                     // The steps line under the task says it better than "Back online · caught up".
                     val noticeConn = if (conn is Conn.CaughtUp && model.lookedSteps.keys.any { model.newSince(it, allTrackers) > 0 }) Conn.Live else conn
-                    LatestNavigation(away, active, prompts.isNotEmpty() || model.answering != null, find.open, noticeConn,
+                    LatestNavigation(away && cardWait == null, active, // it would lie on a waiting card's Undo
+                        prompts.isNotEmpty() || model.answering != null, find.open, noticeConn,
                         model.showingSaved, model.refreshing, model::refreshLatest, agentName = agent?.name ?: "The agent", onOutline = if (away && live.map { it.second }.let { l -> remember(turns, l) { Outline.worthIt(turns, l) } }) ({ overlay = ChatOverlay.Outline }) else null, onJump = {
-                        model.readerMoved(); atBottom.value = true
+                        model.readerMoved(); held.letGo(); atBottom.value = true
                         scope.launch { if (jumpImmediately) listState.scrollToItem(0) else listState.animateScrollToItem(0) }
                     })
                 }
@@ -676,7 +695,7 @@ fun ChatScreen(
             } }
             SheetItem("Copy whole chat") {
                 overlay = null
-                val c = app.talaria.chat.WholeChat.forClipboard(turns, live.map { it.second }, agent?.name ?: "Agent")
+                val c = app.talaria.chat.WholeChat.forClipboard(turns, live.map { it.second }, agent?.name ?: "Agent", cards)
                 fun messages(n: Int) = "$n ${if (n == 1) "message" else "messages"}"
                 val older = if (model.hasOlder) " Older ones aren't loaded yet: scroll up to the start first to copy them too." else ""
                 when {
