@@ -225,6 +225,8 @@ internal fun Composer(
             else if (!open && maxWidth < minRowWidth && !twoRows) twoRows = hasExpand || measurer.measure(draft, style, softWrap = false, maxLines = 1).size.width > beside
             // 0.0.5: the suggestion, not in the writing desk. The box keeps the room it was given until it is empty without one: using it, or typing over it, changes no height.
             val offered = suggestion.takeIf { !open }
+            // Come up by itself, its label is under a finger that was on its way to the box: for the usual moment that finger finds the box. Space isn't paused, nor is one that is back because the owner emptied the box.
+            val useHold by pausedAfter(offered, own = empty to open)
             var roomFor by remember(model, target) { mutableStateOf<String?>(null) }
             if (offered != null) roomFor = offered else if (draft.isEmpty() || open) roomFor = null
             val low = LocalConfiguration.current.screenHeightDp < 480 // sideways: one line of it
@@ -323,7 +325,7 @@ internal fun Composer(
                         // Over the field, which takes every tap but the label's. The words are not the field's own: a screen reader hears them from the label.
                         if (offered != null) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = if (useBeside) 0.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(offered, style = style, color = T.placeholder, maxLines = if (low) 1 else 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).testTag("suggestion").clearAndSetSemantics {})
-                            if (useBeside) UseLabel(offered, Modifier.padding(start = USE_GAP), useIt)
+                            if (useBeside) UseLabel(offered, Modifier.padding(start = USE_GAP), useHold, useIt)
                         }
                     }
                     if (!open && !below) actions()
@@ -333,7 +335,7 @@ internal fun Composer(
                     left() // where it was
                     if (short) { val m = Modifier.weight(1f).padding(start = 6.dp); if (writing == Writing.Full && waiting) lookFirst(m) else titled(m); smaller(); actions() } else
                     {
-                        if (useUnder) Box(Modifier.weight(1f).padding(start = 2.dp)) { UseLabel(offered, Modifier, useIt) } // used or typed over, it leaves its room
+                        if (useUnder) Box(Modifier.weight(1f).padding(start = 2.dp)) { UseLabel(offered, Modifier, useHold, useIt) } // used or typed over, it leaves its room
                         FlowRow(if (useUnder) Modifier else Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(4.dp)) { actions() }
                     }
                 }
@@ -360,10 +362,10 @@ private val USE_GAP = 10.dp
 private val useStyle = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = 15.sp)
 private fun usePad(fontScale: Float) = (6 + 4 * fontScale).dp
 
-/** 0.0.5: the label beside the suggested [words], with 48 dp to tap; null: only its room. For a screen reader it is the suggestion, which the box's own text never is. */
+/** 0.0.5: the label beside the suggested [words], with 48 dp to tap; null: only its room. [held]: a tap goes to what is under it. For a screen reader it is the suggestion, which the box's own text never is. */
 @Composable
-private fun UseLabel(words: String?, modifier: Modifier, onUse: () -> Unit) {
-    val taps = if (words == null) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier.testTag("useSuggestion").clip(T.pill).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onUse)
+private fun UseLabel(words: String?, modifier: Modifier, held: Boolean, onUse: () -> Unit) {
+    val taps = if (words == null) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier.testTag("useSuggestion").clip(T.pill).then(if (held) Modifier else Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onUse))
         .clearAndSetSemantics { contentDescription = "Suggestion: $words"; role = androidx.compose.ui.semantics.Role.Button; onClick("Put it in the box") { onUse(); true } }
     Box(modifier.then(taps).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
         Text(USE, style = useStyle, color = T.text2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.border(1.dp, T.lineTap, T.pill).padding(horizontal = usePad(LocalDensity.current.fontScale), vertical = 6.dp))

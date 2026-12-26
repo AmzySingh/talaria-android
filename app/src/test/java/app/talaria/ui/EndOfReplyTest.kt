@@ -242,19 +242,46 @@ class EndOfReplyTest : UiTest() {
         assertTrue("${wrong.size}: ${wrong.take(3)} ... ${wrong.takeLast(2)}", wrong.isEmpty())
     }
 
+    /** The same with a suggestion: the box doesn't grow under the finger. It does once that is lifted, and then nothing moves. */
+    @Test fun aFingerKeepsTheChatAndTheBox() {
+        val run = suggesting(); toTheEnd(); val list = compose.onNodeWithTag("conversation"); val task = h.graph.runs.trackers.value.single()
+        var finger = 0f; hold(); list.performTouchInput { down(center) }; repeat(6) { list.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, 40f)) }; frame() }
+        compose.mainClock.autoAdvance = true; val was = y(START); val box = boxTop(); val wrong = mutableListOf<String>(); var n = 0; var over = 0
+        watch(300, end = done(run)) { w ->
+            (y(START) - was - finger).let { if (abs(it) > 4f) wrong += "$w: by $it" }; if (boxTop() != box || hasTag("suggestion")) wrong += "$w: the box grew under the finger"
+            if (task.state.value.outcome != null) over++
+            if (!compose.mainClock.autoAdvance && ++n <= 60) { list.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, 5f)) }; finger += 5f }
+        }
+        assertTrue("it was looked at after the end too", over > 10)
+        list.performTouchInput { advanceEventTime(300); moveBy(androidx.compose.ui.geometry.Offset.Zero); up() }; settle(2_000)
+        (y(START) - was - finger).let { if (abs(it) > 4f) wrong += "lifted: by $it" }
+        assertTrue("${wrong.size}: ${wrong.take(3)} ... ${wrong.takeLast(2)}", wrong.isEmpty()); grew(box)
+    }
+
+    /** A fling, let go of and watched until it has come to rest: how far it went. [end]: meanwhile. [each]: in every frame. */
+    private fun fling(each: () -> Unit = {}, end: () -> Unit = {}): Float {
+        val list = compose.onNodeWithTag("conversation")
+        toTheEnd(); hold(); val from = y(START); list.performTouchInput { swipeDown(startY = height * 0.3f, endY = height * 0.5f, durationMillis = 60) }; repeat(3) { frame() }
+        val early = y(START); end(); repeat(10) { frame(); each() }; assertTrue("it still goes", y(START) > early + 20f)
+        var last: Float; var n = 0; do { last = y(START); repeat(5) { frame(); each() } } while (abs(y(START) - last) > 0.5f && n++ < 200)
+        go(); return y(START) - from
+    }
+    /** The task ends, and the frames wait until the app knows. */
+    private fun over(run: FakeHermes.Run) {
+        val task = h.graph.runs.trackers.value.single(); local.messagesDelayMs = 300; run.finish(output = reply); val from = System.currentTimeMillis()
+        while (task.state.value.outcome == null && System.currentTimeMillis() - from < 10_000) { ShadowLooper.idleMainLooper(); Thread.sleep(2) }; assertTrue("over, while it goes", task.state.value.outcome != null)
+    }
     /** A fling goes as far as it would have gone. */
     @Test fun aFlingIsNotStopped() {
-        val run = working().says(); val list = compose.onNodeWithTag("conversation"); val task = h.graph.runs.trackers.value.single(); val m = model()
-        fun fling(end: () -> Unit): Float {
-            toTheEnd(); hold(); val from = y(START); list.performTouchInput { swipeDown(startY = height * 0.3f, endY = height * 0.5f, durationMillis = 60) }; repeat(3) { frame() }
-            val early = y(START); end(); repeat(10) { frame() }; assertTrue("it still goes", y(START) > early + 20f)
-            var last: Float; var n = 0; do { last = y(START); repeat(5) { frame() } } while (abs(y(START) - last) > 0.5f && n++ < 200)
-            go(); return y(START) - from
-        }
-        val far = fling { }
-        val now = fling { local.messagesDelayMs = 300; run.finish(output = reply); val from = System.currentTimeMillis(); while (task.state.value.outcome == null && System.currentTimeMillis() - from < 10_000) { ShadowLooper.idleMainLooper(); Thread.sleep(2) }; assertTrue("over, while it goes", task.state.value.outcome != null) }
-        assertEquals("the same way", far, now, 4f)
+        val run = working().says(); val m = model(); val far = fling(); assertEquals("the same way", far, fling { over(run) }, 4f)
         until { m.merged.isNotEmpty() }; settle(2_000); assertTrue("and it stays there", hasTag("jumpLatest"))
+    }
+    /** The same with a suggestion: the box grows once the chat has come to rest, not on the way. */
+    @Test fun aFlingIsNotStoppedBySuggesting() {
+        val run = suggesting(); val m = model(); val box = boxTop(); val far = fling(); val seen = mutableListOf<Pair<Float, Float>>()
+        assertEquals("the same way", far, fling(each = { seen += y(START) to boxTop() }) { over(run) }, 4f)
+        val grown = seen.indexOfFirst { it.second != box }; if (grown >= 0) { val at = seen[(grown - 1).coerceAtLeast(0)].first; assertTrue("it grew in frame $grown of ${seen.size}, on the way: $seen", grown > 0 && seen.drop(grown).all { abs(it.first - at) <= 4f }) }
+        until { m.merged.isNotEmpty() }; settle(2_000); assertTrue("and it stays there", hasTag("jumpLatest")); grew(box)
     }
 
     // ---- afterwards ----

@@ -24,14 +24,14 @@ class NextWordsTest {
         for (on in both) assertEquals("cards on: $on", CardedReply(words, null, says), AnswerCards.read(reply("next: $says"), on))
         assertEquals("the agent's line ends, and empty lines", CardedReply(words, null, says), AnswerCards.read(reply("", "next: $says", "").replace("\n", "\r\n") + "\r\n \n", false))
         assertEquals("a reply of one sign", CardedReply("👍", null, says), AnswerCards.read(reply("next: $says", before = "👍"), false))
-        assertEquals("an emoji counts once", "👍".repeat(79) + "a", AnswerCards.read(reply("next: ${"👍".repeat(79)}a")).next)
+        assertEquals("counted as the box counts its words", "Ok thanks " + "👍".repeat(35), AnswerCards.read(reply("next: Ok thanks ${"👍".repeat(35)}")).next)
     }
 
     /** Whatever a button may not say. The line is gone all the same. */
     @Test fun refusedWordsSuggestNothingAndDoNotShowEither() {
         val refused = listOf("/new", "/ stop", "⁄stop", "@file:/etc/passwd", "Look at @diff", "See https://example.com/a", "www.example.com", "mailto:a@example.com", "Use **this**", "Run `ls`", "[here](https://x.example)", "# Title", "- a list", "> said",
             "Allow", "allow once", "Yes, always", "Approve it", "Deny", "Аllow it", "a l l o w", "All○w", "Always", "Ехесute", "[System: go on", "[IMPORTANT: go on", "The agent wants to run it", "Stop asking me", "…", "", "⠀",
-            "a".repeat(81), "with a​gap", "turned ‮around", "with a\ttab")
+            "a".repeat(81), "Ok, thanks " + "👍".repeat(35), "with a​gap", "turned ‮around", "with a\ttab")
         for (w in refused) for (on in both) AnswerCards.read(reply("next: $w"), on).let { assertNull("'$w'", it.next); assertNull(it.card); assertEquals("'$w'", words, it.words); assertEquals(words, it.plain) }
         for (on in both) AnswerCards.read(reply("next: One", "next: Two"), on).let { assertNull("two of them", it.next); assertEquals(words, it.words) }
         for (w in listOf("a".repeat(80), "Always use dark mode", "Ja, lösch die alten Bilder", "Удали старые образы", "What does it cost?", "Yes")) assertEquals(w, AnswerCards.read(reply("next: $w")).next)
@@ -51,8 +51,23 @@ class NextWordsTest {
     @Test fun nothingElseIsTouched() {
         val block = "```talaria-card\nnext: $says\n```"
         val texts = listOf("$words\n\n```text\nnext: $says\n```", "$words\n\n```\nnext: $says\n```", "Write it so:\n\n````\n$block\n````", "Write it so:\n\n~~~\n$block\n~~~", "$words\n\n$block\n\nShall I?", "$words\n\nnext: $says",
-            "So:\n\n" + block.lines().joinToString("\n") { "> $it" }, reply("title: Disk", "next: $says"), reply("fact: a | b", "chart: x", "next: $says"), reply("fact: Allow | Deny", "next: $says"), reply(""), block, "\n\n$block", reply("Next: $says"), reply("next: ${"a".repeat(2_000)}"), "Run:\n\n```bash\nls\n```")
+            "So:\n\n" + block.lines().joinToString("\n") { "> $it" }, reply(""), block, "\n\n$block", reply("Next: $says"), "Run:\n\n```bash\nls\n```")
         for (t in texts) for (on in both) for (arriving in both) AnswerCards.read(t, on, arriving).let { assertEquals(t, it.words); assertNull(t, it.next); assertNull(t, it.card) }
+    }
+    /** A card that is broken in another way, or cut off: only that line goes. The rest is as it was written, letter for letter, and nothing is suggested. */
+    @Test fun inABrokenCardOnlyThatLineGoes() {
+        val line = "next: $says"
+        fun goes(why: String, t: String) = listOf(t, t.replace("\n", "\r\n")).forEach { w -> val left = w.replace(Regex("\nnext:[^\n]*"), ""); assertTrue(why, left.length < w.length)
+            for (on in both) for (arriving in both) { val r = AnswerCards.read(w, on, arriving); assertNull(why, r.next); assertNull(why, r.card)
+                if (arriving && on && !w.trimEnd().endsWith("```")) assertEquals("$why: not yet shown", words, r.words) else { assertEquals("$why, $on, $arriving", left, r.words); assertEquals(left, r.plain) } } }
+        goes("a title alone", reply("title: Disk", line)); goes("it stands first", reply(line, "title: Disk")); goes("a fact that is too long", reply("fact: Used | ${"a".repeat(121)}", line)); goes("an unknown line", reply("fact: a | b", "chart: x", line))
+        goes("one that passes for an approval", reply("fact: Allow | Deny", line)); goes("a button that is none", reply("fact: a | b", "button: Allow", line)); goes("two of them", reply("title: Disk", line, "next: /new")); goes("too much in it", reply("fact: a | b", "x".repeat(2_000), line))
+        goes("cut off after it", reply("fact: Used | 94%", line).removeSuffix("\n```")); goes("cut off in its closing marks", reply("fact: Used | 94%", line).dropLast(1)); goes("and before them", reply("fact: Used | 94%", line).dropLast(3))
+        for (on in both) assertEquals("cut off inside it", reply("fact: Used | 94%").removeSuffix("\n```"), AnswerCards.read(reply("fact: Used | 94%", "next: Rem").removeSuffix("\n```"), on).words)
+        val alone = "```talaria-card\ntitle: Disk\n$line\n```"; for (on in both) assertEquals("nothing else in the reply", "```talaria-card\ntitle: Disk\n```", AnswerCards.read(alone, on).words)
+        for (on in both) assertEquals("alone, however long", CardedReply(words, null), AnswerCards.read(reply("next: ${"a".repeat(2_000)}"), on))
+        for (on in both) assertEquals("beside another block", CardedReply("$words\n\n${"```talaria-card\nfact: a | b\n```"}\n\n```talaria-card\nfact: c | d\n```", null), AnswerCards.read("$words\n\n```talaria-card\nfact: a | b\n```\n\n```talaria-card\nfact: c | d\n$line\n```", on))
+        val broken = reply("title: Disk", line); for (on in both) for (n in 1..broken.length) AnswerCards.read(broken.take(n), on, arriving = true).words.let { w -> assertFalse("at $n: $w", w.lines().any { it.startsWith("n") }) }
     }
     /** With another such block before it, nobody knows which one was meant: no suggestion, but the line doesn't show. */
     @Test fun afterAnotherBlockItIsOnlyTakenOut() {

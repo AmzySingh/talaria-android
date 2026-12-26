@@ -67,6 +67,8 @@ class SuggestionTest : UiTest() {
     private lateinit var h: UiHarness
     private lateinit var sid: String
     private val nav = Navigator(Screen.List)
+    private var keyboardShown = 0
+    private val keyboard = object : androidx.compose.ui.platform.SoftwareKeyboardController { override fun show() { keyboardShown++ }; override fun hide() {} }
     private val shown = mutableStateOf<UiHarness?>(null)
     private val model get() = h.graph.runs.shownBy(chatKey("agent-0", sid)).filterIsInstance<ChatModel>().first()
 
@@ -93,7 +95,7 @@ class SuggestionTest : UiTest() {
 
     private fun start(on: Boolean = true, cards: Boolean = false, scale: Float = 1f) {
         h = UiHarness("Local" to local, timing = app.talaria.run.Timing(undoMs = 1500, answerGapsMs = listOf(100, 200, 400), endedGapsMs = listOf(100))); if (on || cards) switchTo(on, cards); shown.value = h
-        compose.setContent { shown.value?.let { now -> key(now) { CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) { TalariaTheme { TalariaRoot(now.graph, nav = nav) } } } } }
+        compose.setContent { shown.value?.let { now -> key(now) { CompositionLocalProvider(androidx.compose.ui.platform.LocalSoftwareKeyboardController provides keyboard, LocalDensity provides Density(LocalDensity.current.density, scale)) { TalariaTheme { TalariaRoot(now.graph, nav = nav) } } } } }
     }
     private fun open(answer: String = reply(), on: Boolean = true, cards: Boolean = false, scale: Float = 1f) {
         sid = with(local) { newSession("Web server").also { it.addMessage(msg("user", "Why is it full?")); it.addMessage(msg("assistant", answer)) } }.id
@@ -117,9 +119,32 @@ class SuggestionTest : UiTest() {
     @Test fun twoSpacesAtOnceAreTheOwners() { open(); type("  "); assertEquals("  ", box()); assertEquals(null, offered) }
     @Test fun theLabelDoesTheSameAndOpensTheKeyboard() {
         open(); val r = rect(hasTestTag("useSuggestion")); assertTrue("48 dp: $r", r.height >= 96f && r.width >= 96f)
-        compose.onNodeWithTag("useSuggestion", useUnmergedTree = true).performTouchInput { down(center); advanceEventTime(40); up() }; compose.waitForIdle(); assertEquals(says, box()); assertEquals(says, draft())
+        rested(); keyboardShown = 0; tapLabel(); compose.waitForIdle(); assertEquals(says, box()); assertEquals(says, draft()); assertTrue("it asks for the keyboard", keyboardShown > 0)
         assertEquals("ready to go on", true, field()[SemanticsProperties.Focused]); assertEquals(TextRange(says.length), field()[SemanticsProperties.TextSelectionRange]); nothingWent()
     }
+    private fun tapLabel() = compose.onNodeWithTag("useSuggestion", useUnmergedTree = true).performTouchInput { down(center); advanceEventTime(40); up() }
+    /** Longer than the moment a label that has just come up takes no tap. */
+    private fun rested() { compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle() }
+    private fun frames(n: Int) = repeat(n) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); ShadowLooper.idleMainLooper(); compose.mainClock.advanceTimeByFrame() }
+    /** It comes up by itself with the clock held: the very first frame it is there. */
+    private fun comesUp() {
+        open(on = false); compose.mainClock.autoAdvance = false; h.write { updateSettings { it.copy(suggestNext = true) } }
+        val from = System.currentTimeMillis(); while (!hasTag("useSuggestion")) { assertTrue("it never came", System.currentTimeMillis() - from < 10_000); frames(1); Thread.sleep(2) }
+    }
+    /** The finger was on its way to the empty box: that is what it finds. */
+    @Test fun aLabelThatJustCameUpTakesNoTap() {
+        comesUp(); tapLabel(); frames(5); assertEquals("not used", "", box()); assertEquals("", draft()); assertEquals("still offered", says, offered); assertEquals("the tap was the box's", true, field()[SemanticsProperties.Focused])
+        compose.mainClock.advanceTimeBy(1_000); frames(2); tapLabel(); frames(5); assertEquals("a moment later it works", says, box()); compose.mainClock.autoAdvance = true; nothingWent()
+    }
+    @Test fun spaceIsNotPaused() { comesUp(); type(" "); frames(2); assertEquals(says, box()); compose.mainClock.autoAdvance = true; nothingWent() }
+    @Test fun norIsALabelTheOwnerBroughtBack() {
+        open(); rested(); type("r"); compose.mainClock.autoAdvance = false; compose.onNodeWithTag("composer").performTextClearance(); frames(3); assertEquals(says, offered); tapLabel(); frames(5); assertEquals(says, box()); compose.mainClock.autoAdvance = true
+    }
+    /** As long as one can be, in letters of two: used, it brings up no other control. */
+    @Test fun theLongestBringsUpNoLargerWritingSpace() {
+        val most = "Ok thanks " + "👍".repeat(35); open(reply(next = most)); assertEquals(most, offered); type(" "); assertEquals(most, box()); assertFalse("no larger writing space", hasTag("expand")); type("a"); assertTrue("one letter more has it, as always", hasTag("expand"))
+    }
+    @Test fun oneLetterMoreIsNotSuggested() { open(reply(next = "Ok, thanks " + "👍".repeat(35))); assertEquals(null, offered); assertFalse(has("next:") || has("talaria-card")) }
     @Test fun theLabelTappedTwiceDoesItOnce() { open(); twoTapsAtOnce(compose.onNodeWithTag("useSuggestion", useUnmergedTree = true)); assertEquals(says, box()); nothingWent() }
 
     // ---- the owner's own words ----
@@ -157,6 +182,17 @@ class SuggestionTest : UiTest() {
         off("words that may have been added", { box { it.copy(additions = listOf(Addition("a1", "And the logs", "gone", "Why is it full?", 1))) } }, { box { it.copy(additions = emptyList()) } })
         off("what to do after a Deny", { model.deniedFollowUp = "p1" to 1 }, { model.deniedFollowUp = null })
         assertEquals("", draft()); nothingWent()
+    }
+    /** Its first moment: nothing of it is in the box yet. */
+    @Test fun notWhileAFileIsStillBeingRead() {
+        open(); val gate = kotlinx.coroutines.CompletableDeferred<ByteArray?>(); onMain { h.graph.importer.addKept(chatKey("agent-0", sid)) { gate.await() } }; assertEquals(1, model.attaching); assertTrue("nothing in the box yet", model.files.isEmpty())
+        assertEquals(null, offered); onMain { assertFalse(model.useSuggestion(says)) }; type(" "); assertEquals(" ", box()); compose.onNodeWithTag("composer").performTextClearance()
+        gate.complete(null); until { model.attaching == 0 }; compose.waitForIdle(); assertEquals("it couldn't be read, and the box is empty again", says, offered)
+    }
+    /** Words written before the app was closed may still come into the box. */
+    @Test fun notBeforeTheSavedDraftsAreRead() {
+        open(); @Suppress("UNCHECKED_CAST") val read = app.talaria.data.Drafts::class.java.getDeclaredField("loaded\$delegate").apply { isAccessible = true }.get(h.graph.drafts) as androidx.compose.runtime.MutableState<Boolean>; assertTrue(read.value)
+        onMain { read.value = false }; assertEquals(null, offered); onMain { assertFalse(model.useSuggestion(says)) }; assertEquals("", draft()); onMain { read.value = true }; assertEquals(says, offered)
     }
     @Test fun aReplyWithButtonsHasNone() {
         open(reply(more = arrayOf("fact: Used | 94%", "button: Go on")), cards = true); assertTrue(hasTag("cardButton0")); assertEquals(null, offered)

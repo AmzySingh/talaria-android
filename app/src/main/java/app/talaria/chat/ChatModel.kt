@@ -1147,7 +1147,7 @@ class ChatModel(
      * nothing waiting to go; else null. Worked out from the chat each time, never stored: with the reply or the chat, it is gone.
      */
     fun suggestion(live: List<Pair<RunTracker, RunUi>>, turns: List<Turn>): String? {
-        if (!graph.suggestNext.value || draft.isNotEmpty() || files.isNotEmpty() || attaching > 0 || holding != null || cardWait != null || answering != null || deniedFollowUp != null) return null
+        if (!graph.suggestNext.value || !graph.drafts.loaded || draft.isNotEmpty() || files.isNotEmpty() || attaching > 0 || holding != null || cardWait != null || answering != null || deniedFollowUp != null) return null
         return replyAtRest(live, turns, starting = false) { it.next != null }?.let { asRead(it).next }
     }
     /** Space, or a tap on its label: the suggestion that was shown becomes the box's words, if it still is one at this moment. Nothing is sent. False: nothing was done. */

@@ -50,7 +50,7 @@ object AnswerCards {
     private const val MAX_NAME = 40
     private const val MAX_VALUE = 120
     private const val NEXT = "next:"
-    private const val MAX_NEXT = 80
+    private const val MAX_NEXT = 80 // counted as the box counts its own (an emoji is two or more): used, it never brings up "Larger writing space"
     private val anyBlock = Regex("[`~]{3,}\\s*$NAME", RegexOption.IGNORE_CASE)
 
     /**
@@ -72,21 +72,24 @@ object AnswerCards {
         // A line of ` alone can begin a block, or end the one it is in.
         if (!(growing && open == last) && (block == null || lines[open].trimEnd() != OPENS)) return whole
         val before = lines.take(open).dropLastWhile { it.isBlank() }
-        if (before.isEmpty()) return whole // the block is all there is: without it there would be no reply
         val closed = last > open && Fence.open(lines[open])?.closedBy(lines[last]) == true
         val closing = last > open && lines[last].all { it == '`' } // it, or the first signs of it
         val inside = lines.subList(open + 1, if (closed || closing) last else lines.size)
-        if (inside.sumOf { it.length + 1 } > MAX_BLOCK) return whole // also while it arrives: nothing long is kept from the reader
         val another = lines.indices.any { it != open && anyBlock.containsMatchIn(lines[it]) }
         val rest = CardedReply(before.joinToString("\n"), null)
         // The suggestion's line; also its first letters alone, as the last of what there is: more of it is coming, or it was cut off there.
         val (next, others) = inside.indices.partition { i -> inside[i].startsWith(NEXT) || !closed && i == inside.lastIndex && inside[i].isNotEmpty() && NEXT.startsWith(inside[i]) }
         val said = if (closed && !another) suggestion(next.map { inside[it] }) else null
-        if (others.all { inside[it].isBlank() } && (next.isNotEmpty() || arriving && !closed)) return rest.copy(next = said)
-        if (another || before.none { l -> l.any(Char::isLetterOrDigit) }) return whole
-        val asText = if (next.isEmpty()) whole else CardedReply(lines.filterIndexed { i, _ -> i - open - 1 !in next }.joinToString("\n"), null)
-        if (!closed) return if (!arriving) whole else if (on) rest else asText
-        val card = card(others.map { inside[it] }) ?: return whole
+        if (others.all { inside[it].isBlank() }) {
+            if (before.isEmpty()) return whole // the block is all there is: without it there would be no reply
+            if (next.isNotEmpty() || arriving && !closed) return rest.copy(next = said)
+        }
+        // As text the block is what was written, letter for letter, but for that line: it never shows, whatever else is wrong with the block.
+        val asText = if (next.isEmpty()) whole else CardedReply(reply.split('\n').filterIndexed { i, _ -> i - open - 1 !in next }.joinToString("\n"), null)
+        if (inside.sumOf { it.length + 1 } > MAX_BLOCK) return asText // also while it arrives: nothing long is kept from the reader
+        if (another || before.none { l -> l.any(Char::isLetterOrDigit) }) return asText
+        if (!closed) return if (arriving && on) rest else asText
+        val card = card(others.map { inside[it] }) ?: return asText
         return (if (on) rest.copy(card = card) else asText).copy(next = said.takeIf { card.buttons.isEmpty() }) // its buttons are what to say next
     }
 
@@ -95,7 +98,7 @@ object AnswerCards {
 
     /** The words of the one `next:` line. None: there is more than one, or it has anything a button may not say. */
     private fun suggestion(lines: List<String>): String? = lines.singleOrNull()?.takeIf { !odd(it) }?.substringAfter(':')?.trim()
-        ?.takeIf { fits(it, MAX_NEXT) && ownersWords(it) && !asksForApproval(null, emptyList(), listOf(it)) }
+        ?.takeIf { it.length <= MAX_NEXT && fits(it, MAX_NEXT) && ownersWords(it) && !asksForApproval(null, emptyList(), listOf(it)) }
 
     private fun card(lines: List<String>): AnswerCard? {
         var title: String? = null
