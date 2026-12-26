@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
@@ -447,4 +448,47 @@ class AddedMessageTest : UiTest() {
         val n = looks(); Thread.sleep(2_200); run.toolStart("c3", "terminal", "date"); steps(12); Quiet.pass(500); quiet(); assertEquals(n, looks())
         run.finish(output = "Done."); ended()
     }
+
+    // ---- added before the chat could be read, and shortened by the agent since ----
+
+    private fun late(row: JsonObject, ms: Long) = JsonObject(row + ("timestamp" to JsonPrimitive((System.currentTimeMillis() + ms) / 1000.0)))
+    private fun model() = h.graph.runs.shownBy(chatKey("agent-0", s.id)).filterIsInstance<app.talaria.chat.ChatModel>().single()
+    /** The chat can be read again, once; not further back than its newest page. */
+    private fun readsOnce() { local.messagesFail = false; val from = local.requests.count { it.path.endsWith("/messages") }; compose.runOnUiThread { model().refreshLatest() }; wait { local.requests.count { it.path.endsWith("/messages") } > from && read() }; local.messagesFail = true; quiet(); quiet() }
+    /** It can be found in the chat, by scrolling, with nothing more loaded. */
+    private fun found(text: String): Boolean {
+        for (row in 0..80) { if (text in bubbles()) return true; if (runCatching { compose.onNodeWithTag("conversation").performScrollToIndex(row) }.isFailure) return false; compose.waitForIdle() }
+        return false
+    }
+    private fun unread(): FakeHermes.Run {
+        s = local.newSession("Web server"); with(local) { s.addMessage(msg("user", "Is it up?")); s.addMessage(msg("assistant", "Yes.")) }; local.messagesFail = true
+        h = UiHarness("Local" to local); graph.value = h.graph; compose.setContent { TalariaTheme { androidx.compose.runtime.key(graph.value) { TalariaRoot(graph.value!!) } } }
+        open(); val run = ask("Check the disks"); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var"); return run
+    }
+    private fun failsUnread(run: FakeHermes.Run) { run.stepDone("c1"); run.finish("failed", output = "", usage = null, error = "HTTP 401: Unauthorized", transcript = run.failedTurn()); wait(20_000) { h.graph.runs.trackers.value.all { it.state.value.outcome != null } }; quiet() }
+
+    /** The task still runs, and its question is only in the summary by the time the chat can be read. */
+    @Test fun addedBeforeTheChatWasReadAndShortenedWhileItRuns() {
+        val run = unread(); run.stepDone("c1"); local.compact(s, 1); readsOnce(); assertEquals("unread", 1, bubbles().count { it == "Also check /var" })
+        local.messagesFail = false; run.step("c2", "du -sh /var"); wait { !has("Not read yet") }; quiet(); assertEquals("read", 1, bubbles().count { it == "Also check /var" })
+        run.stepDone("c2"); local.compact(s, 1); run.finish(output = "All fine."); endedAndKept(); Quiet.pass(1_000); quiet(); assertEquals("over", 1, bubbles().count { it == "Also check /var" })
+    }
+    /**
+     * The chat can be read again and the task's card has become part of it; then come rows from elsewhere, the agent shortens the chat to those, and the
+     * app is opened: the message still waits for the next task, so it has to be there.
+     */
+    private fun shortenedAfterItsTask(run: FakeHermes.Run, rows: List<JsonObject>, last: String) {
+        failsUnread(run); local.messagesFail = false; compose.runOnUiThread { model().refreshLatest() }; restart(); wait { h.graph.runs.trackers.value.isEmpty() }; quiet(); assertEquals(1, bubbles().count { it == "Also check /var" })
+        wait { saved() }; local.messagesFail = true; restart(); with(local) { rows.forEach { s.addMessage(it) } }; local.compact(s, rows.size); readsOnce()
+        assertTrue(has(last)); assertTrue("it can still be found", found("Also check /var"))
+    }
+    /** A long answer is all that is left, and what the phone had saved of the chat has none of its rows. */
+    @Test fun addedToASavedChatThatIsShortenedThen() {
+        val first = start(); first.finish(output = "Fine."); ended(); wait { saved() }; local.messagesFail = true; restart()
+        val run = ask("Check them again"); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var")
+        shortenedAfterItsTask(run, with(local) { listOf(late(msg("user", "From the desk"), 60_000), late(msg("assistant", (1..60).joinToString("\n\n") { "Paragraph $it of a long answer." }), 70_000)) }, "Paragraph 60")
+    }
+    /** More rows are left than one page has. */
+    @Test fun addedBeforeTheChatWasReadAndAWholePageCameSince() =
+        shortenedAfterItsTask(unread(), (0 until 20).flatMap { with(local) { listOf(late(msg("user", "From the desk $it"), 60_000L + it * 1000), late(msg("assistant", "Answer $it."), 60_500L + it * 1000)) } }, "Answer 19.")
 }

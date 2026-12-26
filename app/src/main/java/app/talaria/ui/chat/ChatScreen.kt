@@ -457,6 +457,7 @@ fun ChatScreen(
                                     }
                                 } }
                             }
+                            loose(ABOVE_ALL)
                             if (model.loadingOlder || (model.loadingFirst && turns.isEmpty())) item("older") { SkeletonRow() }
                             else if (!model.hasOlder && model.compactedOffered) item("compacted") { // #56
                                 Text("Show the whole chat, with summarised messages", color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium,
