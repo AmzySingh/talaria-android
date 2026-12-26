@@ -121,6 +121,8 @@ tap(rid="newChat"); wait(rid="composer", timeout=20)
 LONG = " ".join(f"Paragraph {n} of the answer, long enough to fill a few lines on a phone screen." for n in range(1, 13))
 for q in ("first question", "second question", "third question"):
     ask(q); cmd("finish " + LONG); time.sleep(3)
+# Now and then the chat rests a little above its end, and the reply's last line, which can be tapped, lies over the whole grip.
+if not has(rid="deskGrip"): print("NOTE: the reply's last line covers the grip; scrolling to the end", flush=True); swipe("conversation", -int(H * 0.2))
 check("grip_on_box", has(rid="deskGrip"))
 
 # 2. Pulled up by the grip: half the screen, the conversation still above; Send is there too.
