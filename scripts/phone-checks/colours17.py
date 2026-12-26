@@ -114,6 +114,13 @@ def choose(*tags):
 MIN_FRAMES = 15
 
 
+def hidden(frame, w):
+    """Black all over but for Android's own bars. Until the app has read whether its lock is on, it keeps itself out of every picture and recording
+    (as with the lock on): the recorder then writes black, while a person sees the app. No look is this black but Obsidian, which isn't forbidden anywhere."""
+    h = len(frame) // (w * 3)
+    return not any(b > 2 for b in frame[h * 8 // 100 * w * 3:h * 94 // 100 * w * 3:31])
+
+
 def start_without_flash(name, look, forbidden):
     """Every frame of a cold start: home screen, then only the look's own background. [forbidden] looks never show."""
     stop()
@@ -132,7 +139,9 @@ def start_without_flash(name, look, forbidden):
         w, h = int(head[1]), int(head[2])
         data = open(f"{d}/v.raw", "rb").read()
     n = w * h * 3
-    frames = [pixels(data[i:i + n], w) for i in range(0, len(data) - n + 1, n)]
+    whole = [data[i:i + n] for i in range(0, len(data) - n + 1, n)]
+    frames = [pixels(f, w) for f in whole if not hidden(f, w)]
+    if len(frames) < len(whole): print(f"NOTE: {name}: {len(whole) - len(frames)} of {len(whole)} frames are black: the app hid itself from the recording; not judged", flush=True)
     if len(frames) < MIN_FRAMES:
         check(name, False, f"the recording kept only {len(frames)} frames")  # nothing can be judged from so few
         return
