@@ -48,7 +48,11 @@ import kotlin.math.abs
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class EndOfReplyTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
+    /** The phone's animations are off: nothing takes time, a scroll neither. */
+    private var still = false
+    private val pace = object : androidx.compose.ui.MotionDurationScale { override val scaleFactor get() = if (still) 0f else 1f }
+    @get:Rule override val compose = androidx.compose.ui.test.junit4.createComposeRule(kotlinx.coroutines.test.StandardTestDispatcher() + pace)
+    private fun animationsOff() { still = true; android.provider.Settings.Global.putFloat(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f) }
     private val local = FakeHermes()
     private lateinit var h: UiHarness
     private lateinit var s: FakeHermes.Session
@@ -316,7 +320,9 @@ class EndOfReplyTest : UiTest() {
         say(question); until { local.runs.isNotEmpty() && hasTag("liveLine") }; settle(); keyboard(up = false); return local.latestRun()
     }
     /** Words were added over the keyboard, which then went; the task fails. */
-    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun afterTheKeyboardWentTheEndStaysInSight() {
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun afterTheKeyboardWentTheEndStaysInSight() = failsAfterTheKeyboard()
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun soItDoesWithoutAnimations() { animationsOff(); failsAfterTheKeyboard() }
+    private fun failsAfterTheKeyboard() {
         val run = shortChat("Try the key"); run.delta("Trying"); until { has("Trying") }; settle(2_000); keyboard(up = true)
         say("Mind the port"); until { local.steers.isNotEmpty() && has("Mind the port") }; settle()
         keyboard(up = false)
@@ -339,6 +345,35 @@ class EndOfReplyTest : UiTest() {
     }
     @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun aReplyThatFitsWithoutTheKeyboardIsFollowedAgain() = fitsAgain(scrolls = false)
     @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun butAReaderWhoScrolledUpKeepsTheirPlace() = fitsAgain(scrolls = true)
+
+    private val WORDS = "More words about the setup. ".repeat(12).trim()
+    private fun FakeHermes.Run.streams(text: String, last: String) { text.chunked(70).forEach { delta(it); settle(40) }; until { has(last) }; settle() }
+    /** Gone to its end by "Jump to latest", the rest of the reply is followed: also once the keyboard went, and past the whole screen. */
+    private fun followedAfterTheJump() {
+        val run = shortChat(QUESTION); keyboard(up = true); run.streams("$START\n\n$WORDS\n\n$WORDS\n\nHalf way.", "Half way."); assertTrue("it is held at its question", hasTag("jumpLatest"))
+        toTheEnd(); keyboard(up = false); settle(); assertFalse(hasTag("jumpLatest"))
+        run.streams("\n\n$WORDS\n\n$WORDS\n\n$WORDS\n\n$WORDS\n\n$WORDS\n\n$END", END)
+        val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot; val e = node(END).let { it.positionInRoot.y + it.size.height }
+        assertTrue("followed to its end: $e in $list", e <= list.bottom + 1f && !hasTag("jumpLatest"))
+    }
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun theRestIsFollowedAfterTheJump() = followedAfterTheJump()
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun soItIsWithoutAnimations() { animationsOff(); followedAfterTheJump() }
+    /** A place chosen in the outline stays, though the reply under it comes to fit the screen. */
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun aPlaceChosenInTheOutlineStays() {
+        val run = shortChat(QUESTION); keyboard(up = true); run.streams("$START\n\n$WORDS\n\n$WORDS\n\n$END", END)
+        compose.onNodeWithTag("jumpOutline").performClick(); until { hasTag("outline") }; settle()
+        compose.onNode(hasTestTag("outlineQuestion") and hasText("Question 5")).performClick(); until { !hasTag("outline") }; settle()
+        fun at() = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot.let { l -> listOf("Question 5", QUESTION).map { t -> y(t) - l.bottom } }
+        val was = at(); assertTrue("the new question is still on the screen: $was", was[1] < 0f); keyboard(up = false); settle(); assertEquals("the place chosen", was, at())
+    }
+    /** The task ended with the keyboard up, so the room of its steps stayed. As the keyboard goes, that room doesn't keep the reply from fitting; until then nothing moves. */
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun theRoomThatWasKeptDoesNotKeepItFromFitting() {
+        reply = "$START\n\n$WORDS\n\n$WORDS\n\n$END"; val run = shortChat(QUESTION); keyboard(up = true); run.streams(reply, END); val m = model(); val was = y(QUESTION)
+        run.finish(output = reply); until { m.merged.isNotEmpty() }; settle(3_000); assertEquals("nothing moved as it ended", was, y(QUESTION), 4f)
+        val kept = gap(); while (gap() > kept - 40f && tall < 862) { tall += 4; settle(100) }; settle()
+        val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
+        assertTrue("$kept was kept, then ${gap()}", gap() < kept - 40f); assertTrue("as soon as it fits: ${y(QUESTION)} in $list", y(QUESTION) > list.top && y(QUESTION) - list.top < 100f)
+    }
 
     private fun add(text: String) {
         compose.onNodeWithTag("composer").performTextInput(text); compose.onNodeWithTag("send").performClick(); until { local.steers.isNotEmpty() && has(text) }; settle()

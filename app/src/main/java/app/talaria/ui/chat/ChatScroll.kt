@@ -46,8 +46,13 @@ internal fun rememberAtBottom(state: LazyListState): MutableState<Boolean> {
 /** The live replies held at their start (#55): gone to its end, the rest of one is followed. Shared by [KeepPlace], [growsInPlace] and [holdsItsTop]. */
 internal class Held {
     val keys = HashSet<Any>()
-    /** The one held there now, for a reader who was at the bottom and hasn't scrolled or opened anything since: once it fits the list again they are at the bottom again. */
+    /** The one held there now, for a reader who was at the bottom and hasn't gone anywhere or opened anything since: once it fits the list again they are at the bottom again. */
     var crossed: Any? = null
+        get() = field.takeIf { since == moves() }
+        set(key) { field = key; since = moves() }
+    private var since = 0
+    /** How often the reader went somewhere by a tap (the end, a place in the outline, a match): without animations no scroll is seen then. */
+    var moves: () -> Int = { 0 }
     /** The finished turn whose work log was just opened or closed: its top stays where it is ([holdsItsTop]). */
     var opening: Any? = null
     /** Its height changed since this was last asked (it opens and closes over several frames). */
@@ -80,12 +85,16 @@ internal class Held {
     /** The keyboard went, or the row got shorter: all of [crossed] fits, and its end stays in sight as for anyone at the bottom. */
     fun fits(state: LazyListState, atBottom: MutableState<Boolean>) {
         val row = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == crossed } ?: return
-        if (state.isScrollInProgress || landing() || state.firstVisibleItemIndex != 0 || row.index != 0 || row.size > room(state)) return
-        keys.remove(row.key); crossed = null; letGo(); atBottom.value = true
+        if (state.isScrollInProgress || landing() || state.firstVisibleItemIndex != 0 || row.index != 0) return
+        // The room kept over the reply goes then: it doesn't count, once the list has more room than when the task ended. Before that nothing moves.
+        val room = room(state); val kept = stands.values.firstOrNull { it.row == row.key && it.kept && !it.gone }
+        if (kept != null && kept.list < 0) kept.list = room
+        if (row.size - (if (kept != null && room > kept.list) maxOf(kept.room - kept.steps, 0) else 0) > room) return
+        keys.remove(row.key); letGo(); atBottom.value = true
         if (state.firstVisibleItemScrollOffset > 0) state.requestScrollToItem(0)
     }
     /** ... and as the reader goes to the end, which moves everything: in a short chat it would never be out of sight. */
-    fun letGo() = stands.values.forEach { if (it.kept) it.gone = true }
+    fun letGo() { crossed = null; stands.values.forEach { if (it.kept) it.gone = true } }
 }
 
 /**
@@ -103,6 +112,8 @@ internal class Stand {
     var steps = 0
     /** The task is over and its room stays; [gone]: no longer (out of sight, or the owner opened or closed the steps). */
     var kept = false
+    /** How much room the list had then; below 0: not looked at yet. */
+    var list = -1
     var gone by mutableStateOf(false)
     /** The whole reply came as the task ended, and was too long for a reader at the bottom: the question stays at the top, and no room is kept. */
     var top = false
@@ -132,7 +143,7 @@ internal fun StepsAndReply(over: Boolean, steps: @Composable () -> Unit, noteIsR
             if (i == if (noteIsReply) 1 else 2) {
                 needs = y
                 if (stand != null) {
-                    if (!over) { stand.kept = false; stand.top = false; if (stand.gone) stand.gone = false }
+                    if (!over) { stand.kept = false; stand.list = -1; stand.top = false; if (stand.gone) stand.gone = false }
                     else if (!stand.kept && !follows()) stand.kept = true
                     stand.steps = needs
                     if (stand.kept && !stand.gone) y = maxOf(needs, stand.room) else stand.room = needs // steps opened and closed again leave no more than that

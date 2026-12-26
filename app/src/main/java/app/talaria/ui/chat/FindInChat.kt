@@ -142,9 +142,9 @@ fun FindBar(find: FindState, spots: List<FindSpot>, list: LazyListState, model: 
     val at = spots.indexOfFirst { it.key == find.at }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     // Newest match first, until the owner steps on.
-    LaunchedEffect(find.text, spots.isEmpty()) { find.at = spots.firstOrNull()?.key; spots.firstOrNull()?.let { list.jumpTo(it) } }
+    LaunchedEffect(find.text, spots.isEmpty()) { find.at = spots.firstOrNull()?.key; spots.firstOrNull()?.let { model.readerMoved(); list.jumpTo(it) } }
     BackHandler(enabled = !LocalLocked.current) { find.close() }
-    fun go(to: Int) { spots.getOrNull(to)?.let { find.at = it.key; scope.launch { list.jumpTo(it) } } }
+    fun go(to: Int) { spots.getOrNull(to)?.let { find.at = it.key; model.readerMoved(); scope.launch { list.jumpTo(it) } } }
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).heightIn(min = 48.dp).background(T.surface, T.pill).border(1.dp, T.lineSoft, T.pill).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
