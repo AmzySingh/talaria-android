@@ -130,7 +130,7 @@ internal fun MakeReusableView(question: String, agentName: String, attached: Boo
                 // Punctuation at either end stays text beside the word (review r1): it is kept as written, whatever is chosen.
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (t.word.first > t.whole.first) Text(question.substring(t.whole.first, t.word.first), color = T.text2, fontFamily = Inter, fontSize = 15.sp)
-                    Text(question.substring(t.word), color = if (on) T.gold else T.text, fontFamily = Inter, fontSize = 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                    Text(question.substring(t.word), color = T.text, fontFamily = Inter, fontSize = 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         modifier = Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp).clip(T.small).background(if (on) T.goldTint else T.surface).border(1.dp, if (on) T.gold else T.lineSoft, T.small)
                             .toggleable(on, role = Role.Checkbox) { toggle(i, it) }

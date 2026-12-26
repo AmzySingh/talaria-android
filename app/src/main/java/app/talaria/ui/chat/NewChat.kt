@@ -108,7 +108,7 @@ private fun CarryOn(row: ChatRow, agentName: String, runs: List<RunUi>, modifier
             }
             if (run != null && run.phase.active) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (app.talaria.run.waitsForOwner(run)) StrokeIcon(Ico.alert, T.gold, 13.dp) else Spinner(T.gold, 12.dp)
-                Text(app.talaria.run.rowWords(run, agentName), color = T.gold, fontFamily = Inter, fontSize = 13.sp, fontWeight = if (app.talaria.run.asksOwner(run)) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(app.talaria.run.rowWords(run, agentName), color = if (app.talaria.run.asksOwner(run)) T.gold else T.text3, fontFamily = Inter, fontSize = 13.sp, fontWeight = if (app.talaria.run.asksOwner(run)) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         StrokeIcon(Ico.chevronRight, T.text3, 14.dp)
@@ -149,7 +149,7 @@ internal fun AgentChoice(agents: List<app.talaria.data.AgentConfig>, health: Map
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 app.talaria.ui.common.Signature(marks[a.id], app.talaria.ui.agents.dotColor(a, health[a.id]), 10.dp)
-                Text(a.name, color = if (on) T.gold else T.text2, fontFamily = Inter, fontSize = 14.sp, maxLines = 1, softWrap = false,
+                Text(a.name, color = if (on) T.text else T.text2, fontFamily = Inter, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else null, maxLines = 1, softWrap = false,
                     modifier = if (shown == status) Modifier else Modifier.semantics { contentDescription = "${a.name}, $status" })
                 if (shown != null) Text(shown, modifier = if (shown == status) Modifier else Modifier.clearAndSetSemantics {}, color = T.text3, fontFamily = Inter, fontSize = 12.sp, maxLines = 1, softWrap = false)
                 if (on) StrokeIcon(Ico.check, T.gold, 14.dp)

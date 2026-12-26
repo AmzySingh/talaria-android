@@ -24,8 +24,10 @@ class Palette(
         else listOf(mix(gold, Color.Black, 0.46f), mix(gold, Color.Black, 0.22f), gold, mix(gold, Color.White, 0.6f))
     /** What a reply's card is filled with. On true black it has only its outline: a fill would light up the pixels that are off. */
     val reply: Color = if (bg == Color.Black) Color.Transparent else surface
-    /** An approval's edge: it has to stand out from the replies' cards. */
-    val askBorder: Color = mix(raised, gold, 0.55f)
+    /** The edge of what can be tapped (0.0.4): in a dark look as near to [line] as 3:1 on a card allows. [lineStrong] stays for what can't be tapped. */
+    val lineTap: Color = if (light) lineStrong else (0..100).map { mix(line, text3, it / 100f) }.first { contrast(it, raised) >= SEEN }
+    /** An approval's edge: it has to stand out from the replies' cards, and from the edges of its own buttons (more than 55% only in Lilac). */
+    val askBorder: Color = (55..100).map { mix(raised, gold, it / 100f) }.first { contrast(it, raised) >= 1.1f * contrast(lineTap, raised) }
 
     /** How far the words an agent says on the way may fade: only as far as everything in them stays readable. */
     val fade: Float by lazy {
@@ -47,6 +49,8 @@ class Palette(
 }
 
 const val READABLE = 4.5f
+/** Not text: an edge or a sign. */
+const val SEEN = 3f
 
 fun contrast(a: Color, b: Color): Float { val x = a.luminance() + 0.05f; val y = b.luminance() + 0.05f; return maxOf(x, y) / minOf(x, y) }
 

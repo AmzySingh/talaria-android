@@ -188,7 +188,7 @@ fun PdfPages(importer: Importer) {
         }
         Field("From", from, { from = it }, keyboard = KeyboardType.Number, modifier = Modifier.testTag("pdfFrom"))
         Field("To", to, { to = it }, keyboard = KeyboardType.Number, modifier = Modifier.testTag("pdfTo"))
-        (wrong ?: ask.wrong)?.let { Text(it, color = T.gold, fontFamily = Inter, fontSize = 13.sp) }
+        (wrong ?: ask.wrong)?.let { app.talaria.ui.common.Warning(it) }
         ButtonRow {
             PillButton("Attach", { if (wrong == null) importer.answer(a!!..b!!, words) }, filled = true, fill = T.gold, height = 44.dp, enabled = wrong == null, modifier = Modifier.testTag("pdfAttach"))
             PillButton("Cancel", { importer.answer(null) }, height = 44.dp)

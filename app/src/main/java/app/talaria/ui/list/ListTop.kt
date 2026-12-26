@@ -214,13 +214,13 @@ private fun FilterChip(text: String, selected: Boolean, onClick: () -> Unit, mod
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     leading?.invoke()
-    Text(text, color = if (selected) T.gold else T.text2, fontFamily = Inter, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, color = if (selected) T.text else T.text2, fontFamily = Inter, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** The only agent: nothing to choose, so its chip says who and how it is, and opens what is known of it. */
 @Composable
 internal fun OnlyAgent(a: AgentConfig, mark: Mark?, status: AgentStatus?, held: Boolean, onOpen: () -> Unit) = Row(
-    Modifier.padding(horizontal = 20.dp).heightIn(min = 48.dp).clip(T.chip).border(1.dp, T.line, T.chip)
+    Modifier.padding(horizontal = 20.dp).heightIn(min = 48.dp).clip(T.chip).border(1.dp, T.lineTap, T.chip)
         .clickable(role = Role.Button, onClickLabel = "Agent status", onClick = onOpen).testTag("status-${a.name}").semantics(mergeDescendants = true) { stateDescription = reachLine(a, status).short }.padding(horizontal = 14.dp, vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
 ) {

@@ -101,9 +101,9 @@ internal fun SavedTabs(shown: SavedTab, counts: List<Int?>, onPick: (SavedTab) -
     val even = roomAcross() >= 380
     FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SavedTab.entries.forEachIndexed { i, t ->
-            Choice(shown == t, { onPick(t) }, Modifier.then(if (even) Modifier.weight(1f) else Modifier).testTag("savedTab-${t.name}"), Role.Tab) { color ->
-                Text(t.name, color = color, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
-                counts[i]?.let { Text("$it", color = color, fontFamily = Inter, fontSize = 13.sp, maxLines = 1, softWrap = false) }
+            Choice(shown == t, { onPick(t) }, Modifier.then(if (even) Modifier.weight(1f) else Modifier).testTag("savedTab-${t.name}"), Role.Tab) { color, weight ->
+                Text(t.name, color = color, fontFamily = Inter, fontSize = 14.sp, fontWeight = weight, maxLines = 1, softWrap = false)
+                counts[i]?.let { Text("$it", color = color, fontFamily = Inter, fontSize = 13.sp, fontWeight = weight.takeIf { shown == t }, maxLines = 1, softWrap = false) }
             }
         }
     }
@@ -111,11 +111,11 @@ internal fun SavedTabs(shown: SavedTab, counts: List<Int?>, onPick: (SavedTab) -
 
 /** One of a row of choices, as [app.talaria.ui.common.SelectChip], with more than a word in it. */
 @Composable
-private fun Choice(on: Boolean, onClick: () -> Unit, modifier: Modifier, role: Role, content: @Composable RowScope.(Color) -> Unit) = Row(
-    modifier.heightIn(min = 48.dp).clip(T.chip).background(if (on) T.goldTint else Color.Transparent).border(1.dp, if (on) T.gold else T.line, T.chip)
+private fun Choice(on: Boolean, onClick: () -> Unit, modifier: Modifier, role: Role, content: @Composable RowScope.(Color, FontWeight) -> Unit) = Row(
+    modifier.heightIn(min = 48.dp).clip(T.chip).background(if (on) T.goldTint else Color.Transparent).border(1.dp, if (on) T.gold else T.lineTap, T.chip)
         .selectable(on, role = role, onClick = onClick).padding(horizontal = 12.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-) { content(if (on) T.gold else T.text2) }
+) { content(if (on) T.text else T.text2, if (on) FontWeight.SemiBold else FontWeight.Medium) }
 
 // ---- Answers ----
 
@@ -166,11 +166,11 @@ internal fun ColumnScope.AnswersPane(screen: Screen.Collected, agents: List<Agen
     val only = screen.only?.takeIf { id -> agents.any { it.id == id } } // its agent was removed: all again
     if (agents.size > 1 && list.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 8.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         fun pick(id: String?) { screen.only = id; screen.answersAt.requestScrollToItem(0) }
-        Choice(only == null, { pick(null) }, Modifier.testTag("savedFrom-all"), Role.RadioButton) { Text("All", color = it, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+        Choice(only == null, { pick(null) }, Modifier.testTag("savedFrom-all"), Role.RadioButton) { color, weight -> Text("All", color = color, fontFamily = Inter, fontSize = 14.sp, fontWeight = weight) }
         agents.forEach { a ->
-            Choice(only == a.id, { pick(a.id) }, Modifier.testTag("savedFrom-${a.id}"), Role.RadioButton) {
+            Choice(only == a.id, { pick(a.id) }, Modifier.testTag("savedFrom-${a.id}"), Role.RadioButton) { color, weight ->
                 Signature(marks[a.id], T.agent(a.color), 12.dp)
-                Text(a.name, color = it, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+                Text(a.name, color = color, fontFamily = Inter, fontSize = 14.sp, fontWeight = weight, maxLines = 1, softWrap = false)
             }
         }
     }
@@ -214,8 +214,8 @@ private fun Source(mark: Mark?, agent: AgentConfig, group: String, day: String?)
 
 @Composable
 private fun DueLine(modifier: Modifier = Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-    StrokeIcon(Ico.clock, T.gold, 13.dp)
-    Text("Time to check again", color = T.gold, fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    StrokeIcon(Ico.clock, T.amber, 13.dp)
+    Text("Time to check again", color = T.amber, fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 }
 
 private val dayMonth = DateTimeFormatter.ofPattern("d MMM")

@@ -716,7 +716,7 @@ private fun ExplanationRows(e: app.talaria.api.Explanation, agentName: String, f
 @Composable
 private fun AnswerButton(what: String, label: String, answer: Answering, modifier: Modifier, primary: Boolean = false, color: Color = T.text, enabled: Boolean = true, /** SEC-1: the command's end hasn't been on screen, so it doesn't work, and says why. */ unread: String? = null, tag: String = "choice-$what", onClick: () -> Unit) = Box(
     modifier.waits(answer, what).then(if (unread != null) Modifier.alpha(0.45f).semantics { stateDescription = unread } else Modifier).heightIn(min = 48.dp).clip(T.small)
-        .then(if (primary) Modifier.background(T.gold) else Modifier.border(1.dp, T.lineStrong, T.small))
+        .then(if (primary) Modifier.background(T.gold) else Modifier.border(1.dp, T.lineTap, T.small))
         .clickable(enabled = enabled && unread == null && answer.tapped == null, role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 2.dp).testTag(tag),
     contentAlignment = Alignment.Center,
 ) {
@@ -903,7 +903,7 @@ fun QuestionCard(p: Prompt, agentName: String, answeringHere: Boolean, onAnswer:
             val (label, recommended) = QuestionText.choice(p, i)
             Row(
                 Modifier.fillMaxWidth().waits(sending, "choice-$i").heightIn(min = 44.dp).clip(T.small).background(if (on) T.goldTint else T.surface)
-                    .border(1.dp, if (on) T.gold else T.lineStrong, T.small)
+                    .border(1.dp, if (on) T.gold else T.lineTap, T.small)
                     .clickable(enabled = !sent, role = if (p.multiSelect) Role.Checkbox else Role.Button) {
                         if (!may()) return@clickable
                         if (p.multiSelect) picked[c] = !on else send("choice-$i", c, label)
@@ -919,8 +919,8 @@ fun QuestionCard(p: Prompt, agentName: String, answeringHere: Boolean, onAnswer:
                 }
                 ButtonRow(Modifier.weight(1f), 8.dp) {
                     Text(label, color = T.text, fontFamily = Inter, fontSize = 14.5.sp)
-                    if (recommended) Text("Recommended", color = T.gold, fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                        modifier = Modifier.border(1.dp, T.gold.copy(alpha = 0.5f), T.chip).padding(horizontal = 8.dp, vertical = 1.dp).testTag("recommended"))
+                    if (recommended) Text("Recommended", color = T.text2, fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.border(1.dp, T.line, T.chip).padding(horizontal = 8.dp, vertical = 1.dp).testTag("recommended"))
                 }
                 if (sending.tapped == "choice-$i") OnItsWay("choice", T.text2)
             }
@@ -1169,7 +1169,7 @@ fun ErrorCard(e: RunError, agentName: String, limit: ModelLimit? = null, accepte
                 PillButton(
                     fix.label,
                     { onFix(fix) },
-                    border = if (calm) T.lineStrong else T.errorLine,
+                    border = if (calm) T.lineTap else T.errorLine,
                     height = 48.dp,
                     modifier = Modifier
                         .testTag(if (fix == Fix.Cancel) "cancelRetry" else "fix")
@@ -1290,7 +1290,7 @@ private fun DenyFollowUps(onUse: (String) -> Unit, onWrite: () -> Unit, onDismis
         Text("A tap puts it in the message box for you to check. Nothing is sent.", color = T.text2, fontFamily = Inter, fontSize = 12.5.sp)
         DENY_FOLLOW_UPS.forEachIndexed { i, t ->
             Text(t, color = T.text, fontFamily = Inter, fontSize = 13.5.sp,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(T.small).border(1.dp, T.lineStrong, T.small)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(T.small).border(1.dp, T.lineTap, T.small)
                     .clickable(role = Role.Button, onClickLabel = "Put in the message box") { onUse(t) }
                     .padding(horizontal = 12.dp, vertical = 8.dp).wrapContentHeight(Alignment.CenterVertically).testTag("denyFollowUp-$i"))
         }
