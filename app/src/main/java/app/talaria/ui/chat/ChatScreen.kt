@@ -196,7 +196,9 @@ fun ChatScreen(
 
     /** KEEP-3: this chat's questions with their replies, as shown: what can be put to another agent. */
     val asked by remember(model, turns, cards) { androidx.compose.runtime.derivedStateOf { turns.map { Opinions.of(it, model.meta[it.key], cards) } } }
-    fun asks(): List<Asked> = asked + live.map { Opinions.of(it.second, cards) }
+    /** With answer cards on, a finished task's reply is read once, not at each word of the next one's. */
+    val read = remember(model) { HashMap<String, Pair<app.talaria.run.RunUi, Asked>>() }
+    fun asks(): List<Asked> = asked + live.map { (_, s) -> if (!cards) Opinions.of(s) else read[s.localId]?.takeIf { it.first === s }?.second ?: Opinions.of(s, cards).also { read[s.localId] = s to it } }
 
     // "Edit and ask again": a question that was answered goes back in the box. Nothing is sent, nothing is overwritten.
     fun edit(text: String, images: Int) {
@@ -484,7 +486,8 @@ fun ChatScreen(
                     val away by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 400 } }
                     // The steps line under the task says it better than "Back online · caught up".
                     val noticeConn = if (conn is Conn.CaughtUp && model.lookedSteps.keys.any { model.newSince(it, allTrackers) > 0 }) Conn.Live else conn
-                    LatestNavigation(away, active, prompts.isNotEmpty() || model.answering != null, find.open, noticeConn,
+                    LatestNavigation(away && cardWait == null, active, // it would lie on a waiting card's Undo
+                        prompts.isNotEmpty() || model.answering != null, find.open, noticeConn,
                         model.showingSaved, model.refreshing, model::refreshLatest, agentName = agent?.name ?: "The agent", onOutline = if (away && live.map { it.second }.let { l -> remember(turns, l) { Outline.worthIt(turns, l) } }) ({ overlay = ChatOverlay.Outline }) else null, onJump = {
                         model.readerMoved(); atBottom.value = true
                         scope.launch { if (jumpImmediately) listState.scrollToItem(0) else listState.animateScrollToItem(0) }

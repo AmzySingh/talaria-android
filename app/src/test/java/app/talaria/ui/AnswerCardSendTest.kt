@@ -61,8 +61,8 @@ class AnswerCardSendTest : UiTest() {
     private val model get() = h.graph.runs.shownBy(chatKey("agent-0", sid)).filterIsInstance<ChatModel>().first()
     private fun onMain(f: () -> Unit) { compose.runOnUiThread(f); compose.waitForIdle() }
 
-    private fun open(answer: String = reply, on: Boolean = true, undoMs: Long = 1500, timing: app.talaria.run.Timing = app.talaria.run.Timing(undoMs = undoMs)) {
-        sid = with(local) { newSession("Web server").also { it.addMessage(msg("user", "Why is it full?")); it.addMessage(msg("assistant", answer)) } }.id
+    private fun open(answer: String = reply, on: Boolean = true, undoMs: Long = 1500, timing: app.talaria.run.Timing = app.talaria.run.Timing(undoMs = undoMs), earlier: Boolean = false) {
+        sid = with(local) { newSession("Web server").also { if (earlier) { it.addMessage(msg("user", "Is it up?")); it.addMessage(msg("assistant", "Yes, since Monday.")) }; it.addMessage(msg("user", "Why is it full?")); it.addMessage(msg("assistant", answer)) } }.id
         h = UiHarness("Local" to local, timing = timing); nav = Navigator(Screen.List)
         if (on) { h.write { updateSettings { it.copy(answerCards = true) } }; until { h.graph.answerCards.value } }
         compose.setContent { TalariaTheme { TalariaRoot(h.graph, nav = nav) } }
@@ -128,6 +128,17 @@ class AnswerCardSendTest : UiTest() {
         assertFalse("no second wait", hasTag("cardUndo")); assertTrue(live); passes(1000); nothingWent()
     }
 
+    /** The finger slides a little before it lifts, as fingers do. */
+    @Test fun norAfterASmallSlide() {
+        open(undoMs = 5000); tap(); still(); compose.onNodeWithTag("cardUndo").performTouchInput { down(center) }; compose.waitForIdle(); assertFalse(hasTag("cardUndo"))
+        passes(700); compose.onNodeWithTag("conversation").performTouchInput { repeat(4) { advanceEventTime(30); moveBy(androidx.compose.ui.geometry.Offset(-3f, -4f)) }; advanceEventTime(700); up() }; compose.waitForIdle()
+        assertFalse(hasTag("cardUndo")); assertTrue(live); nothingWent()
+    }
+    /** TalkBack's double tap is no finger on Undo: it asks for its action. */
+    @Test fun aScreenReadersTapUndoesIt() {
+        open(undoMs = 5000); tap(); compose.onNodeWithTag("cardUndo").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); compose.waitForIdle(); assertFalse(hasTag("cardUndo")); nothingWent()
+    }
+
     // ---- only while its Undo can be seen ----
 
     private val long get() = (1..60).joinToString("\n\n") { "Line $it of what was found." } + "\n\n$reply"
@@ -144,6 +155,21 @@ class AnswerCardSendTest : UiTest() {
 
     @Test fun scrolledOutOfSightItIsTakenBack() {
         open(long, undoMs = 4000); tap(); repeat(2) { drag(1000f) }; until { has("Not sent: Undo was out of sight.") }; nothingWent()
+    }
+    /** Only the empty room above the word is left: no letter of it can be read. */
+    @Test fun theRoomAboveTheWordIsNotUndo() {
+        open(long, undoMs = 5000); tap(1); val list = node("conversation").boundsInRoot
+        drag(list.bottom - top("cardUndo") - 24f); val left = list.bottom - top("cardUndo"); assertTrue("$left", left in 10f..26f)
+        until { has("Not sent: Undo was out of sight.") }; nothingWent()
+    }
+    /** Scrolled up a little, "Outline | Jump to latest" would lie on Undo and take its tap: it isn't there while a card waits. */
+    @Test @Config(sdk = [34], qualifiers = "w320dp-h640dp-night-xxhdpi", application = TestApp::class) fun nothingLiesOnUndo() {
+        open((1..60).joinToString("\n\n") { "Line $it of what was found." } + "\n\n$words\n\n" + block(first, second, "Leave it for now", "Look at the logs"), undoMs = 8000, earlier = true)
+        tap(); val list = node("conversation").boundsInRoot; val d = compose.density.density
+        drag(list.bottom - 34 * d - node("cardUndo").boundsInRoot.center.y); val at = node("cardUndo").boundsInRoot.center
+        assertTrue("where the pill stands: ${(list.bottom - at.y) / d}", (list.bottom - at.y) / d in 24f..44f); assertFalse(hasTag("jumpLatest") || hasTag("jumpOutline"))
+        compose.onNodeWithTag("conversation").performTouchInput { down(at - list.topLeft); advanceEventTime(40); up() }; compose.waitForIdle()
+        assertEquals("Undo had the tap", null, model.cardWait); assertTrue("it stands there else", hasTag("jumpLatest") && hasTag("jumpOutline")); passes(3500); nothingWent()
     }
     /** Less than half of Undo is left above the box: still there, so it goes. */
     @Test fun partlyInSightItGoes() {
@@ -277,6 +303,17 @@ class AnswerCardSendTest : UiTest() {
         compose.onNodeWithText("Web server").performClick(); until { hasTag("answerCard") }; still()
         onMain { assertTrue("the phone's copy", model.kept.isNotEmpty() && model.shownTurns(emptyList()).last().answer == reply) }
         assertFalse(live); assertTrue(hasTag("cardRest0")); onMain { model.sendCard(reply, first) { true } }; assertFalse(hasTag("cardUndo")); passes(2500); assertEquals(listOf("check it"), inputs())
+    }
+
+    /** A finished task with a card that isn't in the history yet, while the next one's words come in: read once, not at each word. */
+    @Test fun aFinishedTasksCardIsNotReadAtEveryWordOfTheNext() {
+        open("Hello. $words", timing = app.talaria.run.Timing(undoMs = 1500, answerGapsMs = listOf(60_000), endedGapsMs = listOf(100))); local.finalRowDelayMs = -1
+        type("check it"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }; local.runs.values.single().finish(output = reply); until { hasTag("answerCard") }; still()
+        type("next"); compose.onNodeWithTag("send").performClick(); until { local.runs.size == 2 }; val r = local.runs.values.first { it.input == "next" }; r.delta("Word"); until { has("Word") }; still()
+        assertEquals("both are shown as tasks", 2, h.graph.runs.trackers.value.size); assertTrue(hasTag("answerCard"))
+        val n = java.util.concurrent.atomic.AtomicInteger(); app.talaria.history.Transcript.onTurns = { rows -> if (rows.any { it.text == first }) n.incrementAndGet() } // its button is looked at as a message would be
+        try { repeat(20) { r.delta(" w$it"); until { has(" w$it") }; passes(50) } } finally { app.talaria.history.Transcript.onTurns = null }
+        assertEquals(0, n.get())
     }
 
     /** Whether the agent has it means reading the whole history again: only for a card, and once for the same reply, however often the chat is drawn. */
