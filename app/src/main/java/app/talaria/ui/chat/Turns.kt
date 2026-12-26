@@ -305,7 +305,8 @@ fun WorkLog(
         val filtered = failedOnly && failed > 0
         if (open && filtered) OnlyFailed(failed, Modifier.besideCards().padding(start = 6.dp)) { onFailedOnly?.invoke(false) }
         if (open && items.isNotEmpty()) {
-            val log = remember(items, filtered, foldRepeats, running) { LogLayout.of(items, filtered, foldRepeats, running) }
+            val cards = LocalAnswerCards.current
+            val log = remember(items, filtered, foldRepeats, running, cards) { LogLayout.of(items, filtered, foldRepeats, running, cards) }
             Column(Modifier.besideCards()) { if (log.chapters != null) ChapterRows(log.chapters, isStepOpen, onToggleStep) { LogLine(it, isStepOpen, onToggleStep, onShowAll) }
             else Column(Modifier.logRule(), verticalArrangement = Arrangement.spacedBy(2.dp)) { log.lines.forEach { LogLine(it, isStepOpen, onToggleStep, onShowAll) } } }
         }
@@ -325,8 +326,8 @@ internal class LogLayout(val chapters: List<Chapters.Chapter>?, val lines: List<
     companion object {
         // READ-5: a finished task's log with two notes or more reads as chapters. Only the failed steps are asked for: as before.
         // 1.11.0 (#117): in history, repeated steps fold under their folder; everything else, as before, in its own order.
-        fun of(items: List<LogItem>, filtered: Boolean, foldRepeats: Boolean, running: Boolean): LogLayout {
-            val chapters = if (foldRepeats && !running && !filtered) Chapters.of(items) else null
+        fun of(items: List<LogItem>, filtered: Boolean, foldRepeats: Boolean, running: Boolean, cards: Boolean): LogLayout {
+            val chapters = if (foldRepeats && !running && !filtered) Chapters.of(items, cards) else null
             val shown = if (filtered) items.filter { it is LogItem.Tool && it.status == StepStatus.Fail } else items
             return LogLayout(chapters, if (chapters != null) emptyList() else if (foldRepeats) Typeset.lines(shown) else shown.map(Typeset::One))
         }
