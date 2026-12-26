@@ -67,7 +67,7 @@ class FormsTest : UiTest() {
 
     private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
     private fun config(t: String) = compose.onNodeWithTag(t).fetchSemanticsNode().config
-    private fun settle(ms: Long) { val end = System.currentTimeMillis() + ms; until(ms + 5_000) { System.currentTimeMillis() >= end }; compose.waitForIdle() }
+    private fun settle(ms: Long) { compose.quiet(ms) }
     private fun field(tag: String) = compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(tag)))
     private fun fill(name: String, address: String, key: String) {
         field("fieldName").performTextReplacement(name); field("fieldUrl").performTextReplacement(address); field("fieldKey").performTextReplacement(key)

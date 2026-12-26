@@ -18,6 +18,7 @@ import app.talaria.run.ModelChoice
 import app.talaria.run.RunPhase
 import app.talaria.run.RunTracker
 import app.talaria.run.Timing
+import app.talaria.run.queue
 import app.talaria.ui.common.Toaster
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.cancel
@@ -55,7 +56,7 @@ class SendFindingsTest : UiTest() {
     private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(400, 400))
     @After fun tearDown() { local.close(); other.close() }
 
-    private fun settle(ms: Long = 400) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); Thread.sleep(20) } }
+    private fun settle(ms: Long = 400) { Quiet.pass(ms) }
     private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private class Full(val inner: DataStore<Preferences>, val full: AtomicBoolean) : DataStore<Preferences> { override val data = inner.data; override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = if (full.get()) throw IOException("No space left on device") else inner.updateData(transform) }
@@ -280,7 +281,9 @@ class SendFindingsTest : UiTest() {
     @Test fun removingTheQueueNeverTakesWhatIsJustBeingQueued() { harness(); val s = local.newSession("x"); val m = model(s); compose.runOnUiThread { m.draft = "go"; m.send() }; until { trackers().singleOrNull()?.state?.value?.runId != null }; compose.runOnUiThread { m.mode = app.talaria.chat.ComposeMode.Queue; m.draft = "precious" }; held { m.send(); trackers().single().let { t -> h.scope.launch { t.clearQueue() } } }; val all = h.graph.drafts[k(s)].text + trackers().single().state.value.queued.orEmpty(); assertEquals("precious", all) }
     /** RUN-1: the chip goes only once storage has the queue without it. On a full phone it stays and says so; a restart then doesn't bring back words the owner saw go, and none goes out. */
     @Test fun aQueueClearedOnAFullPhoneStaysAndSaysSo() {
-        harness(); val s = chat(); show(s); val t = send(s, "go"); until { t.state.value.runId != null }; assertTrue(h.queue(t, "later")); until { apart { h.rawStore.activeRuns() }.singleOrNull()?.queued == "later" && hasTag("queuedChip") }
+        harness(); val s = chat(); show(s); val t = send(s, "go"); until { t.state.value.runId != null }
+        var queued = false; h.scope.launch { queued = h.graph.runs.queue(t, "later") }; until(15_000) { queued } // the screen goes on meanwhile: a write of its own may be before this one
+        until { apart { h.rawStore.activeRuns() }.singleOrNull()?.queued == "later" && hasTag("queuedChip") }
         full.set(true); compose.onNodeWithContentDescription("Remove queued message").performClick(); until { has("Couldn't save. Try again.") }; settle(300)
         assertEquals("the chip stays", "later", t.state.value.queued); assertTrue(hasTag("queuedChip"))
         full.set(false); compose.onNodeWithContentDescription("Remove queued message").performClick(); until { !hasTag("queuedChip") }

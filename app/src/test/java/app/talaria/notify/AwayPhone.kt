@@ -30,7 +30,7 @@ abstract class AwayPhone {
             ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS); Thread.sleep(10)
         }
     }
-    protected fun settle(ms: Long = 500) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS); Thread.sleep(10) } }
+    protected fun settle(ms: Long = 500) { app.talaria.ui.Quiet.pass(ms) }
 
     /** [first]: at once as the app starts, before it has read anything back. [open]: it comes up on the screen. [service]: it follows its tasks. */
     protected fun away(prefs: NotifyPrefs = NotifyPrefs(), restartOf: UiHarness? = null, open: Boolean = false, service: Boolean = true, wrap: (androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>) -> androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> = { it }, first: () -> Unit = {}) {

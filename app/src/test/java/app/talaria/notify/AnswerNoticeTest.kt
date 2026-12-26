@@ -54,7 +54,7 @@ class AnswerNoticeTest {
             ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); Thread.sleep(10)
         }
     }
-    private fun settle(ms: Long = 400) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); Thread.sleep(10) } }
+    private fun settle(ms: Long = 400) { app.talaria.ui.Quiet.pass(ms) }
 
     /** Away from the screen, its notices wired as [app.talaria.AppGraph] does when it watches the process. [follows]: its service runs. */
     private fun harness(restartOf: UiHarness? = null, follows: Boolean = true, second: FakeHermes? = null) {

@@ -44,7 +44,7 @@ class NotifySettingsTest {
         while (!cond()) { if (System.currentTimeMillis() > end) throw AssertionError("timed out; posted = ${posted().map { it.title() }}"); ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); Thread.sleep(10) }
     }
     /** A little while for anything that would be posted to be posted. */
-    private fun settle() { val end = System.currentTimeMillis() + 600; while (System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); Thread.sleep(10) } }
+    private fun settle() { app.talaria.ui.Quiet.pass(600) }
 
     /** The app as it runs: its notices wired as [app.talaria.AppGraph] wires them when it watches the process. */
     private fun harness(two: Boolean = false, prefs: NotifyPrefs? = null) {

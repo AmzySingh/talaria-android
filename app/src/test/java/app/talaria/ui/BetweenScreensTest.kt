@@ -62,7 +62,7 @@ class BetweenScreensTest : UiTest() {
 
     private val haiku = "anthropic/claude-haiku-5-5" // the agents' last-used model is claude-sonnet-5-5 (UiHarness)
     private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun settle(ms: Long = 400) { compose.mainClock.advanceTimeBy(800); val end = System.currentTimeMillis() + ms; until(ms + 5000) { System.currentTimeMillis() >= end }; compose.waitForIdle() }
+    private fun settle(ms: Long = 400) { compose.mainClock.advanceTimeBy(800); compose.quiet(ms) }
     /** In a sheet Robolectric doesn't deliver a touch; what the touch would do is asked for directly. */
     private fun press(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); settle() }
     private fun <T> apart(f: suspend () -> T): T { var out: Result<T>? = null; val t = Thread { out = runCatching { kotlinx.coroutines.runBlocking { f() } } }.apply { start() }; until(15_000) { !t.isAlive }; return out!!.getOrThrow() }
