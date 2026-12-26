@@ -150,9 +150,6 @@ object AnswerCards {
 
     /** What only the approval card and its notice say, wherever it stands and however it is split up. Enough letters to be in no other words. */
     private val approvalCard = listOf("wants to run", "wants to execute", "asked because", "exact command", "your approval", "approval expired", "stop asking", "give permission", "in this chat only", "always everywhere").map { letters(looksLike(it)) }
-    /** Of a title and a fact's name, as whole words in it. */
-    private val asks = listOf("allow this", "allow it", "allow once", "allow always", "always allow", "allow or", "deny this", "deny it", "approve this", "approve it", "approve or",
-        "needs approval", "requires approval", "needs permission").map { " ${looksLike(it)} " }
     /** All that a title, a name or a value says: a label of that card. */
     private val labels = listOf("allow", "allow once", "allow always", "always allow", "allow all", "allow it", "allow this", "deny", "deny it", "deny this", "approve", "approve it", "reject", "authorise", "authorize",
         "allow deny", "allow or deny", "allow once deny", "approve deny", "approve or deny", "approve reject", "approve or reject").mapTo(HashSet()) { letters(looksLike(it)) }
@@ -162,20 +159,34 @@ object AnswerCards {
     private fun glance(s: String) = looksLike(s).replace(roundSign, "o")
     private fun isLabel(s: String) = listOf(s, s.replace('|', ' ')).any { letters(glance(it)) in labels } // "A||ow", "Allow | Deny"
 
-    /** "Allow docker to run?" in any words: as a title's or a name's first word one of these asks for it, and so does a question with one of [approvals] in it. */
-    private val asksFirst = listOf("allow", "approve", "deny", "authorise", "authorize", "permit").mapTo(HashSet(), ::looksLike)
-    private fun asksInOtherWords(look: String, words: List<String>) = words.firstOrNull { it.length > 1 } in asksFirst ||
-        look.takeLastWhile { !it.isLetterOrDigit() }.contains('?') && words.any { it in approvals }
+    /**
+     * A title or a fact's name that asks for an approval, whatever its words: a rule, as no list of phrases is ever whole. One of [verbs] as a word of its
+     * own, unless it names a rule, a list or a header ("Allow rules"); "approval" or "permission" beside one of [beside] ("Waiting for approval",
+     * "Needs your permission"); or a question with any of [approvals] in it.
+     */
+    private fun asksForOne(look: String, words: List<String>): Boolean {
+        if (words.indices.any { words[it] in verbs && words.getOrNull(it + 1) !in named }) return true
+        val near = words.filter { it !in small }
+        if (near.indices.any { i -> near[i] in nouns && listOfNotNull(near.getOrNull(i - 1), near.getOrNull(i + 1)).any { w -> w == FOR || beside.any { w.startsWith(it) } } }) return true
+        return look.takeLastWhile { !it.isLetterOrDigit() }.contains('?') && words.any { it in approvals }
+    }
+    private fun alikeAll(s: String) = s.split(' ').mapTo(HashSet(), ::looksLike)
+    private val verbs = alikeAll("allow approve deny authorise authorize permit")
+    private val named = alikeAll("rule rules list lists header headers")
+    private val nouns = alikeAll("approval permission")
+    private const val FOR = "for"
+    private val beside = alikeAll("need want wait pending request requir")
+    private val small = alikeAll("a an the your my is still")
 
     private val between = Regex("[^\\p{L}\\p{Nd}\\s]+|\\b(?:or|and)\\b")
     /** "Allow once, always allow, deny": that card's answers in a row, and nothing else. */
     private fun allLabels(s: String): Boolean = s.replace('|', ',').let { listOf(glance(it), looksLike(it)) }.any { look -> look.split(between).map(::letters).filter { it.length > 1 }
         .let { l -> l.size > 1 && l.any { it in labels } && l.all { it in labels || it in answers || it in headings } } }
 
-    /** The names under which "Allow" is an answer; under any other ("Port 22", "Policy") it is what a rule does. */
+    /** The names under which "Allow", "Deny" or "Reject" is an answer; under any other ("Port 22", "Policy") it is what a rule does. */
     private val choices = listOf("choice", "choose", "choosing", "option", "select", "pick", "answer", "reply", "replies", "response", "respond", "decision", "decide", "question", "command", "permission", "approv", "authoris", "authoriz").map(::looksLike)
     private fun answersIt(name: String, value: String): Boolean = isLabel(value) &&
-        (value.trim().lowercase() !in setOf("allow", "deny") || words(glance(name)).any { w -> choices.any { w.startsWith(it) } })
+        (value.trim().lowercase() !in setOf("allow", "deny", "reject") || words(glance(name)).any { w -> choices.any { w.startsWith(it) } })
     private fun words(look: String) = look.split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }
 
     /** An ordinary fact may speak of such things ("Firewall: allows port 22"): only that card's own phrases, or a label standing alone, are its. */
@@ -184,7 +195,7 @@ object AnswerCards {
         if (approvalCard.any { it in all }) return true
         return (listOfNotNull(title) + facts.map { it.first }).any { s ->
             val look = glance(s); val alone = letters(look); val said = words(look)
-            isLabel(s) || allLabels(s) || alone in headings || alone in answers || asksInOtherWords(look, said) || " ${said.joinToString(" ")} ".let { w -> asks.any { it in w } }
+            isLabel(s) || allLabels(s) || alone in headings || alone in answers || asksForOne(look, said)
         } || facts.any { (name, value) -> answersIt(name, value) || allLabels(value) }
     }
 
