@@ -87,6 +87,9 @@ jobs:
           sudo chmod 666 /dev/kvm
           yes | "$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager emulator platform-tools "system-images;android-${{ matrix.android }};google_apis;x86_64" | grep -v '%' | tail -5
           "$ANDROID_HOME"/emulator/emulator -accel-check
+      - name: What reads pictures and recordings
+        if: matrix.script == 'colours17' || matrix.script == 'docs1123'
+        run: sudo apt-get update -qq && sudo apt-get install -yq --no-install-recommends ffmpeg python3-pil
       - name: ${{ matrix.script }}
         env:
           WANT: ${{ needs.builds.outputs.name }}

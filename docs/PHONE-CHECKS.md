@@ -1,6 +1,6 @@
 # Phone checks
 
-Checks on real Android, in an emulator, with a fake agent. Each script runs on Android 14 and Android 16 (`desk1110` and `sideways1125` on 14 only), starts on the release before, and updates to the new version (`settings002`, `backinfront1125`, `sideways1125` and `helpers1125` are first installs). They run on GitHub's machines, side by side, only when asked, and take about an hour.
+Checks on real Android, in an emulator, with a fake agent. Each script runs on Android 14 and Android 16 (`desk1110` and `sideways1125` on 14 only), starts on the release before, and updates to the new version (`settings002`, `backinfront1125`, `sideways1125`, `helpers1125` and `docs1123` are first installs). They run on GitHub's machines, side by side, only when asked, and take about an hour.
 
 | Script | What it looks at |
 |---|---|
@@ -31,6 +31,10 @@ Checks on real Android, in an emulator, with a fake agent. Each script runs on A
 | `jobs1123` | Scheduled jobs, Get more from Talaria, and what the widget and the tile open |
 | `wings002` | The wing in the app and on the home screen, and an approval that comes gently |
 | `widget1111` | The widget from the home screen's own list, and the tile, also with the app lock on |
+| `share15` | Words shared from another app, the app lock, search, Tailscale off |
+| `project1111` | Projects: two agents' chats, and words sent across |
+| `docs1123` | PDFs, Word and Excel, shared and picked |
+| `colours17` | Every look, on a light and a dark phone, and no other colour at the start |
 
 `scripts/phone-checks/list.txt` says which scripts run, and on which Android.
 

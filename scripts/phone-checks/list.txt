@@ -1,15 +1,19 @@
 # The phone checks: a script, then the Androids it runs on (34 is Android 14, 36.1 is Android 16). The workflow takes its jobs from here,
 # and its result wants every one of them. The longest first.
 helpers1125     34 36.1
+docs1123        34 36.1
 write1125       34 36.1
 attach16        34 36.1
 send151         34 36.1
+colours17       34 36.1
+share15         34 36.1
 jobs1123        34 36.1
 chatlist1120    34 36.1
 added1124       34 36.1
 quick1120       34 36.1
 wings002        34 36.1
 notices1123     34 36.1
+project1111     34 36.1
 notify132       34 36.1
 widget1111      34 36.1
 reading1122     34 36.1
