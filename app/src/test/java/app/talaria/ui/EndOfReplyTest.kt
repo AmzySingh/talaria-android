@@ -158,6 +158,21 @@ class EndOfReplyTest : UiTest() {
         assertTrue("${wrong.size}: ${wrong.take(3)} ... ${wrong.takeLast(2)}", wrong.isEmpty())
     }
 
+    /** A fling goes as far as it would have gone. */
+    @Test fun aFlingIsNotStopped() {
+        val run = working().says(); val list = compose.onNodeWithTag("conversation"); val task = h.graph.runs.trackers.value.single(); val m = model()
+        fun fling(end: () -> Unit): Float {
+            toTheEnd(); hold(); val from = y(START); list.performTouchInput { swipeDown(startY = height * 0.3f, endY = height * 0.5f, durationMillis = 60) }; repeat(3) { frame() }
+            val early = y(START); end(); repeat(10) { frame() }; assertTrue("it still goes", y(START) > early + 20f)
+            var last: Float; var n = 0; do { last = y(START); repeat(5) { frame() } } while (abs(y(START) - last) > 0.5f && n++ < 200)
+            go(); return y(START) - from
+        }
+        val far = fling { }
+        val now = fling { local.messagesDelayMs = 300; run.finish(output = reply); val from = System.currentTimeMillis(); while (task.state.value.outcome == null && System.currentTimeMillis() - from < 10_000) { ShadowLooper.idleMainLooper(); Thread.sleep(2) }; assertTrue("over, while it goes", task.state.value.outcome != null) }
+        assertEquals("the same way", far, now, 4f)
+        until { m.merged.isNotEmpty() }; settle(2_000); assertTrue("and it stays there", hasTag("jumpLatest"))
+    }
+
     // ---- afterwards ----
 
     /** The room that was kept over the reply is gone once nobody can see it go. */

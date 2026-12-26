@@ -9,8 +9,9 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
@@ -453,11 +454,11 @@ class AddedMessageTest : UiTest() {
 
     private fun late(row: JsonObject, ms: Long) = JsonObject(row + ("timestamp" to JsonPrimitive((System.currentTimeMillis() + ms) / 1000.0)))
     private fun model() = h.graph.runs.shownBy(chatKey("agent-0", s.id)).filterIsInstance<app.talaria.chat.ChatModel>().single()
-    /** The chat can be read again, once; not further back than its newest page. */
-    private fun readsOnce() { local.messagesFail = false; val from = local.requests.count { it.path.endsWith("/messages") }; compose.runOnUiThread { model().refreshLatest() }; wait { local.requests.count { it.path.endsWith("/messages") } > from && read() }; local.messagesFail = true; quiet(); quiet() }
-    /** It can be found in the chat, by scrolling, with nothing more loaded. */
+    /** The chat can be read again, but not further back than its newest page. */
+    private fun reads() { local.olderFail = true; local.messagesFail = false; val from = local.requests.count { it.path.endsWith("/messages") }; compose.runOnUiThread { model().refreshLatest() }; wait { local.requests.count { it.path.endsWith("/messages") } > from && read() }; quiet(); quiet() }
+    /** It can be found in the chat, by scrolling up as a finger does (a chat that opens at a new reply takes itself back there until then), with nothing more loaded. */
     private fun found(text: String): Boolean {
-        for (row in 0..80) { if (text in bubbles()) return true; if (runCatching { compose.onNodeWithTag("conversation").performScrollToIndex(row) }.isFailure) return false; compose.waitForIdle() }
+        for (n in 0..40) { if (text in bubbles()) return true; compose.onNodeWithTag("conversation").performTouchInput { swipeDown(durationMillis = 200) }; quiet() }
         return false
     }
     private fun unread(): FakeHermes.Run {
@@ -469,8 +470,8 @@ class AddedMessageTest : UiTest() {
 
     /** The task still runs, and its question is only in the summary by the time the chat can be read. */
     @Test fun addedBeforeTheChatWasReadAndShortenedWhileItRuns() {
-        val run = unread(); run.stepDone("c1"); local.compact(s, 1); readsOnce(); assertEquals("unread", 1, bubbles().count { it == "Also check /var" })
-        local.messagesFail = false; run.step("c2", "du -sh /var"); wait { !has("Not read yet") }; quiet(); assertEquals("read", 1, bubbles().count { it == "Also check /var" })
+        val run = unread(); run.stepDone("c1"); local.compact(s, 1); reads(); assertEquals("unread", 1, bubbles().count { it == "Also check /var" })
+        run.step("c2", "du -sh /var"); wait { !has("Not read yet") }; quiet(); assertEquals("read", 1, bubbles().count { it == "Also check /var" })
         run.stepDone("c2"); local.compact(s, 1); run.finish(output = "All fine."); endedAndKept(); Quiet.pass(1_000); quiet(); assertEquals("over", 1, bubbles().count { it == "Also check /var" })
     }
     /**
@@ -479,7 +480,7 @@ class AddedMessageTest : UiTest() {
      */
     private fun shortenedAfterItsTask(run: FakeHermes.Run, rows: List<JsonObject>, last: String) {
         failsUnread(run); local.messagesFail = false; compose.runOnUiThread { model().refreshLatest() }; restart(); wait { h.graph.runs.trackers.value.isEmpty() }; quiet(); assertEquals(1, bubbles().count { it == "Also check /var" })
-        wait { saved() }; local.messagesFail = true; restart(); with(local) { rows.forEach { s.addMessage(it) } }; local.compact(s, rows.size); readsOnce()
+        wait { saved() }; local.messagesFail = true; restart(); with(local) { rows.forEach { s.addMessage(it) } }; local.compact(s, rows.size); reads()
         assertTrue(has(last)); assertTrue("it can still be found", found("Also check /var"))
     }
     /** A long answer is all that is left, and what the phone had saved of the chat has none of its rows. */
