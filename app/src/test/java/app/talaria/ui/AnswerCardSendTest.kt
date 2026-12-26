@@ -103,9 +103,29 @@ class AnswerCardSendTest : UiTest() {
     @Test fun undoWorksStraightAfterTheTap() {
         open(); tap(); compose.onNodeWithTag("cardUndo").performClick(); compose.waitForIdle(); assertFalse(hasTag("cardUndo")); nothingWent(); assertTrue(live)
     }
-    @Test fun undoWorksWhileTheCardMoves() {
+    @Test fun undoWorksAfterTheCardWasMoved() {
         open(long, undoMs = 5000); tap(); still(); val was = top("cardGoing"); drag(40f); assertTrue("it moved", top("cardGoing") != was)
         compose.onNodeWithTag("cardUndo").performClick(); compose.waitForIdle(); assertFalse(hasTag("cardUndo")); nothingWent()
+    }
+    /** The chat still glides after a flick: the list takes that finger for itself, to stop. It is Undo's all the same. */
+    @Test fun undoWorksWhileTheCardMoves() { undoneAsItGlides(holds = 40) }
+    @Test fun alsoWithALongPress() { undoneAsItGlides(holds = 1200) }
+    private fun undoneAsItGlides(holds: Long) {
+        open(long, undoMs = 5000); tap(); still(); compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("conversation").performTouchInput { down(androidx.compose.ui.geometry.Offset(width / 2f, height * 0.2f)); repeat(6) { advanceEventTime(16); moveBy(androidx.compose.ui.geometry.Offset(0f, 14f)) }; up() }
+        compose.mainClock.advanceTimeBy(48); val was = top("cardGoing"); compose.mainClock.advanceTimeBy(16); assertTrue("it moves", top("cardGoing") != was)
+        pressUndo(holds)
+    }
+    /** It is undone as the finger comes down. The card's button is live again under that finger: lifting it, soon or late, presses nothing. */
+    @Test fun theFingerThatUndidItPressesNothingElse() { open(undoMs = 5000); tap(); still(); pressUndo(holds = 40) }
+    @Test fun norAfterALongPress() { open(undoMs = 5000); tap(); still(); pressUndo(holds = 1200) }
+    private fun pressUndo(holds: Long) {
+        val at = node("cardUndo").boundsInRoot.center
+        compose.onNodeWithTag("cardUndo").performTouchInput { down(center) }
+        compose.mainClock.autoAdvance = true; compose.waitForIdle(); assertFalse("at once, the finger still down", hasTag("cardUndo"))
+        assertTrue("the button is there again", live); assertTrue("and under the finger", node("cardButton0").boundsInRoot.contains(at))
+        passes(holds); compose.onNodeWithTag("conversation").performTouchInput { advanceEventTime(holds); up() }; compose.waitForIdle()
+        assertFalse("no second wait", hasTag("cardUndo")); assertTrue(live); passes(1000); nothingWent()
     }
 
     // ---- only while its Undo can be seen ----
@@ -125,11 +145,18 @@ class AnswerCardSendTest : UiTest() {
     @Test fun scrolledOutOfSightItIsTakenBack() {
         open(long, undoMs = 4000); tap(); repeat(2) { drag(1000f) }; until { has("Not sent: Undo was out of sight.") }; nothingWent()
     }
-    /** Less than half of the button is left above the box: still there, so it goes. */
+    /** Less than half of Undo is left above the box: still there, so it goes. */
     @Test fun partlyInSightItGoes() {
         open(long, undoMs = 4000); tap(1); val list = node("conversation").boundsInRoot
-        drag(list.bottom - top("cardGoing") - 40f); val left = list.bottom - top("cardGoing"); assertTrue("$left", left in 5f..60f && left < node("cardGoing").size.height)
+        drag(list.bottom - top("cardUndo") - 40f); val left = list.bottom - top("cardUndo"); assertTrue("$left", left in 5f..60f && left < node("cardUndo").size.height)
         until { local.runs.isNotEmpty() }; passes(500); assertEquals(listOf(second), inputs())
+    }
+    /** In large text Undo stands under the words: they still show, and it doesn't. */
+    @Test fun inLargeTextItIsUndoThatHasToBeSeen() {
+        org.robolectric.RuntimeEnvironment.setFontScale(2f)
+        open(long, undoMs = 5000); tap(1); val list = node("conversation").boundsInRoot
+        drag(list.bottom - top("cardUndo") + 10f); assertTrue("no part of Undo shows", top("cardUndo") >= list.bottom); assertTrue("the words do", top("cardGoing") < list.bottom - 40f)
+        until { has("Not sent: Undo was out of sight.") }; nothingWent()
     }
     /** The box pulled up over the whole screen: the chat isn't drawn, and its list still tells of the rows it had. */
     @Test fun underTheWholeWritingDeskItIsTakenBack() {
@@ -250,6 +277,33 @@ class AnswerCardSendTest : UiTest() {
         compose.onNodeWithText("Web server").performClick(); until { hasTag("answerCard") }; still()
         onMain { assertTrue("the phone's copy", model.kept.isNotEmpty() && model.shownTurns(emptyList()).last().answer == reply) }
         assertFalse(live); assertTrue(hasTag("cardRest0")); onMain { model.sendCard(reply, first) { true } }; assertFalse(hasTag("cardUndo")); passes(2500); assertEquals(listOf("check it"), inputs())
+    }
+
+    /** Whether the agent has it means reading the whole history again: only for a card, and once for the same reply, however often the chat is drawn. */
+    @Test fun withAKeptReplyTheHistoryIsNotReadAtEveryDrawing() {
+        open("Hello. $words", timing = app.talaria.run.Timing(undoMs = 1500, answerGapsMs = listOf(100, 200, 400, 600), endedGapsMs = listOf(100))); local.finalRowDelayMs = -1; type("check it"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
+        val r = local.runs.values.single(); r.delta(reply); until { hasTag("answerCard") }
+        compose.onNodeWithContentDescription("Back to chats").performClick(); until { has("Web server") && hasTag("newChat") }
+        r.finish(output = reply); until { h.graph.runs.trackers.value.isEmpty() }
+        compose.onNodeWithText("Web server").performClick(); until { hasTag("answerCard") }; still()
+        onMain {
+            assertTrue(model.kept.isNotEmpty()); val t = model.shownTurns(emptyList()); val plain = t.first { it.answer == "Hello. $words" }
+            assertEquals("no card", 0, readings { repeat(5) { assertEquals(null, model.cardOpen(emptyList(), listOf(plain))) } })
+            assertEquals("a card", 1, readings { repeat(5) { assertEquals(null, model.cardOpen(emptyList(), t)) } })
+        }
+    }
+    private fun readings(f: () -> Unit): Int {
+        val n = java.util.concurrent.atomic.AtomicInteger(); val here = Thread.currentThread(); app.talaria.history.Transcript.onTurns = { rows -> if (Thread.currentThread() === here && rows.any { it.text == "Why is it full?" }) n.incrementAndGet() }
+        try { f() } finally { app.talaria.history.Transcript.onTurns = null }; return n.get()
+    }
+
+    /** The task joins the history while its button waits: another row, the same reply. The wait goes on, and it is sent once. */
+    @Test fun theWaitGoesOnAsItsTaskJoinsTheHistory() {
+        open("Hello. $words", timing = app.talaria.run.Timing(undoMs = 5000, answerGapsMs = listOf(400, 800, 1500, 2000), endedGapsMs = listOf(100))); local.finalRowDelayMs = 2500
+        type("check it"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
+        local.runs.values.single().finish(output = reply); until { live }; still(); assertTrue("not in the history yet", h.graph.runs.trackers.value.isNotEmpty())
+        tap(1); assertTrue(hasTag("cardUndo")); until(8000) { h.graph.runs.trackers.value.isEmpty() }; assertTrue("it still waits", model.cardWait != null)
+        until(9000) { local.runs.size == 2 }; passes(1000); assertEquals(setOf("check it", second), inputs().toSet()); assertEquals(2, inputs().size)
     }
 
     /** Each alone is enough: the turn in the history that isn't a whole reply, or the live one that didn't end well. */

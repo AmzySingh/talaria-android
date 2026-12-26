@@ -2,6 +2,8 @@ package app.talaria.ui.chat
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,15 +77,15 @@ internal data class CardState(val live: Boolean = false, val waits: String? = nu
 internal val NoCard = CardState()
 
 /**
- * Whether any of the button that waits for its Undo is on screen: asked of the button itself, as a list that isn't drawn still tells of the rows it had.
- * Stable, as only [ChatModel] asks it and nothing is drawn from it: else no [CardState] counts as the one
+ * Whether any of the waiting button's Undo is on screen: asked of Undo itself, as a list that isn't drawn still tells of the rows it had, and in large
+ * text its words can show without it. Stable, as only [ChatModel] asks it and nothing is drawn from it: else no [CardState] counts as the one
  * before, and every turn of the chat is drawn again at each word that comes in.
  */
 @Stable
 internal class UndoSight {
     private val places = HashMap<Any, LayoutCoordinates>()
-    fun at(button: Any, place: LayoutCoordinates) { places[button] = place }
-    fun left(button: Any) { places.remove(button) }
+    fun at(undo: Any, place: LayoutCoordinates) { places[undo] = place }
+    fun left(undo: Any) { places.remove(undo) }
     fun seen() = places.values.any { it.isAttached && !it.boundsInWindow().isEmpty }
 }
 
@@ -175,7 +177,7 @@ private fun SendsWords(words: String, faded: Boolean, modifier: Modifier, onTap:
     }
 }
 
-/** Tapped: "4 s  Undo" where the arrow was. Only Undo can be tapped, so that a second tap on the words takes nothing back. Undo works at once, always: one too many costs a tap, one that is lost a message. */
+/** Tapped: "4 s  Undo" where the arrow was. Only Undo can be tapped, so that a second tap on the words takes nothing back. Undo works at once, always, as the finger comes down on it: one too many costs a tap, one that is lost a message. */
 @Composable
 private fun Going(words: String, large: Boolean, sight: UndoSight?, left: () -> Long, onUndo: () -> Unit) {
     val me = remember { Any() }
@@ -183,7 +185,9 @@ private fun Going(words: String, large: Boolean, sight: UndoSight?, left: () -> 
     val undo: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.dp)) {
             Text("${(left() + 999) / 1000} s", color = T.text3, fontFamily = Inter, fontSize = 13.5.sp, modifier = Modifier.clearAndSetSemantics { }.testTag("cardLeft"))
-            Box(Modifier.testTag("cardUndo").heightIn(min = 48.dp).widthIn(min = 48.dp).clip(T.small).clickable(role = Role.Button, onClickLabel = "Undo send", onClick = onUndo)
+            Box(Modifier.onGloballyPositioned { sight?.at(me, it) }.testTag("cardUndo").heightIn(min = 48.dp).widthIn(min = 48.dp).clip(T.small)
+                .clickable(role = Role.Button, onClickLabel = "Undo send", onClick = onUndo) // for a keyboard; a finger's tap never gets here while the chat glides: the list takes it, to stop
+                .pointerInput(onUndo) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); onUndo() } }
                 // Said once, not each second, as with the box's own wait.
                 .clearAndSetSemantics { contentDescription = "Sending in a few seconds. Undo."; liveRegion = LiveRegionMode.Polite; role = Role.Button; onClick("Undo send") { onUndo(); true } }
                 .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
@@ -191,7 +195,7 @@ private fun Going(words: String, large: Boolean, sight: UndoSight?, left: () -> 
             }
         }
     }
-    val box = Modifier.padding(top = 8.dp).onGloballyPositioned { sight?.at(me, it) }.testTag("cardGoing").fillMaxWidth().heightIn(min = 48.dp).border(1.dp, T.text2, T.row).padding(start = 14.dp, end = 2.dp)
+    val box = Modifier.padding(top = 8.dp).testTag("cardGoing").fillMaxWidth().heightIn(min = 48.dp).border(1.dp, T.text2, T.row).padding(start = 14.dp, end = 2.dp)
     if (large) Column(box) { Words(words, T.text, Modifier.padding(top = 9.dp, end = 12.dp)); Box(Modifier.align(Alignment.End)) { undo() } }
     else Row(box, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Words(words, T.text, Modifier.weight(1f).padding(vertical = 9.dp)); undo() }
 }
