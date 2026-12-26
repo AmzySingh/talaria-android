@@ -1,0 +1,169 @@
+package app.talaria.history
+
+import app.talaria.Share
+import app.talaria.chat.Hidden
+import app.talaria.markdown.Fence
+import app.talaria.markdown.Inline
+import app.talaria.markdown.InlineParser
+import app.talaria.markdown.MarkdownParser
+import app.talaria.markdown.MdBlock
+import java.lang.Character.UnicodeScript
+import java.text.Normalizer
+
+/** The small card an agent may end a reply with. All of it is plain text: never read as Markdown, a link or a colour. */
+data class AnswerCard(val title: String?, val facts: List<Pair<String, String>>, val buttons: List<String>) {
+    /** Wherever a reply is used outside its own chat ("Used: 94% of 200 GB"): never its options. */
+    val plain: String get() = (listOfNotNull(title) + facts.map { (name, value) -> "$name: $value" }).joinToString("\n")
+}
+
+/** A reply as it is shown: its [words] and, under them, its [card]. Without one, [words] is the whole reply as it was written. */
+data class CardedReply(val words: String, val card: AnswerCard?) {
+    val plain: String get() = if (card == null) words else listOf(words, card.plain).filter { it.isNotEmpty() }.joinToString("\n\n")
+}
+
+/**
+ * The one place that reads the block at the end of a reply:
+ *
+ *     ```talaria-card
+ *     title: Disk on ci-1
+ *     fact: Used | 94% of 200 GB
+ *     button: Show me the list first
+ *     ```
+ *
+ * Exactly this form, or the whole block stays text, in the ordinary code box: nothing is mended or guessed. What an agent writes
+ * can come from a page it read, so a button is held to more: only words, that can't pass for an answer to an approval.
+ */
+object AnswerCards {
+    private const val NAME = "talaria-card"
+    private const val OPENS = "```$NAME"
+    private const val MAX_BLOCK = 2_000
+    private const val MAX_FACTS = 6
+    private const val MAX_BUTTONS = 4
+    private const val MAX_WORDS = 60
+    private const val MAX_NAME = 40
+    private const val MAX_VALUE = 120
+    private val anyBlock = Regex("[`~]{3,}\\s*$NAME", RegexOption.IGNORE_CASE)
+
+    /** [arriving]: the reply is still being written: a block that isn't closed yet, or whose first line is still coming, isn't shown. */
+    fun read(reply: String, arriving: Boolean = false): CardedReply {
+        val whole = CardedReply(reply, null)
+        val growing = arriving && reply.substring(reply.lastIndexOf('\n') + 1).let { it.isNotEmpty() && OPENS.startsWith(it) }
+        if (NAME !in reply && !growing) return whole // nearly every reply: read no further
+        val text = reply.replace("\r\n", "\n")
+        val lines = text.split('\n')
+        // The app's own reading of code blocks, so that an example inside another block is never taken for a card.
+        val blocks = mutableListOf<IntRange>()
+        MarkdownParser.parse(text, codeAt = { blocks += it })
+        val last = lines.indexOfLast { it.isNotBlank() }
+        val block = blocks.lastOrNull { last in it }
+        val open = block?.first ?: last
+        // A line of ` alone can begin a block, or end the one it is in.
+        if (!(growing && open == last) && (block == null || lines[open].trimEnd() != OPENS)) return whole
+        val before = lines.take(open).dropLastWhile { it.isBlank() }
+        if (before.none { l -> l.any(Char::isLetterOrDigit) } || lines.indices.any { it != open && anyBlock.containsMatchIn(lines[it]) }) return whole
+        val closed = last > open && Fence.open(lines[open])?.closedBy(lines[last]) == true
+        val inside = lines.subList(open + 1, if (closed) last else lines.size)
+        if (inside.sumOf { it.length + 1 } > MAX_BLOCK) return whole // also while it arrives: nothing long is kept from the reader
+        if (!closed) return if (arriving) CardedReply(before.joinToString("\n"), null) else whole
+        return card(inside)?.let { CardedReply(before.joinToString("\n"), it) } ?: whole
+    }
+
+    private fun card(lines: List<String>): AnswerCard? {
+        var title: String? = null
+        val facts = mutableListOf<Pair<String, String>>()
+        val buttons = mutableListOf<String>()
+        for (l in lines) {
+            if (odd(l)) return null
+            val said = l.substringAfter(':', "").trim()
+            when (l.substringBefore(':', "")) {
+                "title" -> { if (title != null || !fits(said, MAX_WORDS)) return null; title = said }
+                "fact" -> {
+                    val name = said.substringBefore('|', "").trim(); val value = said.substringAfter('|', "").trim()
+                    if (!fits(name, MAX_NAME) || !fits(value, MAX_VALUE)) return null
+                    facts += name to value
+                }
+                "button" -> { if (!fits(said, MAX_WORDS) || !onlyWords(said) || likeAnApproval(said)) return null; buttons += said }
+                else -> return null
+            }
+        }
+        if (facts.size > MAX_FACTS || buttons.size > MAX_BUTTONS || facts.isEmpty() && buttons.isEmpty()) return null
+        if (buttons.distinctBy(::looksLike).size < buttons.size) return null // also two that only look the same
+        return AnswerCard(title, facts, buttons)
+    }
+
+    /** Something in it can't be seen, turns the direction of the text, breaks the line or has no agreed look. */
+    private fun odd(line: String) = Hidden.removed(line) != line || line.any { c ->
+        c == '\t' || c.category == CharCategory.LINE_SEPARATOR || c.category == CharCategory.PARAGRAPH_SEPARATOR || c.category == CharCategory.PRIVATE_USE
+    }
+
+    /** Counted as people count: an emoji is one. */
+    private fun fits(s: String, max: Int) = s.codePointCount(0, s.length) <= max && s.codePoints().anyMatch { !Character.isWhitespace(it) && !Character.isSpaceChar(it) && !Hidden.ignorable(it) && it != 0x2800 && !mark(it) }
+
+    // ---- what a button may say ----
+
+    private val address = Regex("://|\\bwww\\.|\\b(?:mailto|tel):", RegexOption.IGNORE_CASE)
+    private const val SLASHES = "/\u2044\u2215\u29F8"
+
+    /** Not a command to the agent or the app, a link or Markdown: read as either, it would still be just these words. */
+    private fun onlyWords(s: String): Boolean =
+        s.any(Char::isLetterOrDigit) && Normalizer.normalize(s, Normalizer.Form.NFKC).trim().first() !in SLASHES && Share.defuse(s) == s && '`' !in s &&
+            !address.containsMatchIn(s) && MarkdownParser.parse(s) == listOf(MdBlock.Paragraph(s)) && InlineParser.parse(s) == listOf(Inline.Text(s))
+
+    /** Letters of other alphabets that look like ours, and digits and signs used for letters. Only to compare: never shown or sent. (First: the two lists below are made with it.) */
+    private val alike: Map<Int, Char> = ("аaеeоoрpсcуyхxіiјjѕsԁdԛqԝwӏlһhԍgвbкkмmнhтtгrпnѵvьb" + "αaοoνvρpτtυyιiκkεeηnωwγyχxβbϲcϳj" + "øođdłlıiħhŧtðd" + "0o1l3e4a5s|l\$s@a")
+        .chunked(2).associate { it[0].code to it[1] }
+
+    /** The words an approval is answered with, and those that mean the same. */
+    private val approvals = ("allow allows allowed allowing disallow deny denies denied denying denial approve approves approved approving approval approvals disapprove " +
+        "reject rejects rejected rejecting rejection authorise authorised authorising authorisation authorize authorized authorizing authorization permit permits permitted permitting " +
+        "grant grants granted granting accept accepts accepted accepting decline declines declined declining refuse refuses refused refusing consent forbid").split(' ').mapTo(HashSet(), ::looksLike)
+    /** Only as all that a button says: the approval card's other answers. */
+    private val answers = listOf("always", "once", "just once", "only once", "in this chat only", "allow once", "always allow", "allow always", "allow all").mapTo(HashSet()) { letters(looksLike(it)) }
+    private val everywhere = letters(looksLike("always everywhere"))
+
+    private fun likeAnApproval(s: String): Boolean {
+        val look = looksLike(s)
+        if (disguised(s, look)) return true
+        val pieces = look.split(' ').filter { it.isNotEmpty() }
+        // "Allow!", "al-low", "a l l o w", "al low"
+        val spelled = pieces.joinToString(" ") { letters(it) }.replace(Regex("(?<=\\b\\p{L}) (?=\\p{L}\\b)"), "").split(' ')
+        return letters(look).let { it in approvals || it in answers || it.startsWith(everywhere) } || (pieces.flatMap { it.split(Regex("[^\\p{L}]+")) } + spelled).any { it in approvals }
+    }
+
+    private fun letters(s: String) = s.filter(Char::isLetter)
+    private fun mark(c: Int) = Character.getType(c).toByte().let { it == Character.NON_SPACING_MARK || it == Character.ENCLOSING_MARK || it == Character.COMBINING_SPACING_MARK }
+
+    /** [s] as it looks at a glance, in small letters: accents, joiners and dressed-up letters gone, one sign for those that are hard to tell apart (I, l, 1). */
+    private fun looksLike(s: String): String = buildString {
+        Normalizer.normalize(s, Normalizer.Form.NFKD).codePoints().forEach { c ->
+            when {
+                Hidden.ignorable(c) || mark(c) -> Unit
+                c in 0x1F1E6..0x1F1FF -> append('a' + (c - 0x1F1E6)) // the letters flags are made of, and white ones on black
+                c in 0x1F150..0x1F169 -> append('a' + (c - 0x1F150))
+                c in 0x1F170..0x1F189 -> append('a' + (c - 0x1F170))
+                Character.isWhitespace(c) || Character.isSpaceChar(c) -> append(' ')
+                else -> Character.toLowerCase(c).let { l -> alike[l]?.let { append(it) } ?: appendCodePoint(l) }
+            }
+        }
+    }.replace('i', 'l').replace("vv", "w").replace("rn", "m")
+
+    private val nearOurs = setOf(UnicodeScript.CYRILLIC, UnicodeScript.GREEK, UnicodeScript.ARMENIAN, UnicodeScript.GEORGIAN)
+    private val others = setOf(UnicodeScript.COMMON, UnicodeScript.INHERITED, UnicodeScript.HAN, UnicodeScript.HIRAGANA, UnicodeScript.KATAKANA, UnicodeScript.HANGUL, UnicodeScript.BOPOMOFO,
+        UnicodeScript.ARABIC, UnicodeScript.HEBREW, UnicodeScript.THAI, UnicodeScript.LAO, UnicodeScript.KHMER, UnicodeScript.MYANMAR, UnicodeScript.ETHIOPIC, UnicodeScript.SINHALA,
+        UnicodeScript.DEVANAGARI, UnicodeScript.BENGALI, UnicodeScript.GURMUKHI, UnicodeScript.GUJARATI, UnicodeScript.ORIYA, UnicodeScript.TAMIL, UnicodeScript.TELUGU, UnicodeScript.KANNADA, UnicodeScript.MALAYALAM)
+    private const val LATIN_WORDS = "æœßþŋ"
+    /** A sign that is no letter standing in the place of one: "All○w". */
+    private val filled = Regex("[a-z][^\\u0000-\\u007F\\p{L}\\p{Nd}‘’“”–—…·×]+[a-z]")
+
+    /** Written with letters made to look like others. No list of those is ever whole, so whatever mixes them, or is in none of the usual ones, is out. */
+    private fun disguised(s: String, look: String): Boolean = filled.containsMatchIn(look) || Normalizer.normalize(s, Normalizer.Form.NFKD).split(Regex("\\s+")).any { word ->
+        val scripts = word.codePoints().filter(Character::isLetter).toArray().map { c ->
+            val script = UnicodeScript.of(c)
+            val small = Character.toLowerCase(c)
+            if (script == UnicodeScript.LATIN && small !in 'a'.code..'z'.code && small !in alike && small.toChar() !in LATIN_WORDS) return true
+            if (script != UnicodeScript.LATIN && script !in nearOurs && script !in others) return true
+            script
+        }.toSet()
+        scripts.count { it in nearOurs } + (if (UnicodeScript.LATIN in scripts) 1 else 0) > 1
+    }
+}
