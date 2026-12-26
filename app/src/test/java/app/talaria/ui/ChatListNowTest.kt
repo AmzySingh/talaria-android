@@ -113,6 +113,15 @@ class ChatListNowTest : UiTest() {
     }
     private fun lift() { compose.onNodeWithTag("chatList").performTouchInput { up(0) }; settle(1_500) }
 
+    /** 0.0.3: a chat with nothing to say under its name has no empty line there: the name stands in the middle of a row as high as the others. */
+    @Test fun aChatWithoutAPreviewHasNoEmptyLine() {
+        val bare = chat("Just a name", ago = 60.0); val full = chat("With words", ago = 120.0).also { with(local) { it.addMessage(msg("user", "Look at the logs")) }; it.lastActive = System.currentTimeMillis() / 1000.0 - 120 }
+        show(); until { hasTag("row-${bare.id}") && says(full) == "Look at the logs" }
+        val b = row(bare).fetchSemanticsNode().boundsInRoot; val name = compose.onNodeWithText("Just a name", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertFalse("${texts(bare)}", texts(bare).any { it.isBlank() }); assertEquals("in the middle", b.center.y, name.center.y, 2f)
+        assertEquals("as high as the others", row(full).fetchSemanticsNode().boundsInRoot.height, b.height, 2f); assertTrue(spoken(bare), "Local" in spoken(bare))
+    }
+
     // ---- 1. the top ----
 
     @Test fun theTopLineHoldsScheduledSearchAndAMenuInWords() {

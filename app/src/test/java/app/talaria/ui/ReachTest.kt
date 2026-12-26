@@ -18,6 +18,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -60,6 +62,7 @@ class ReachTest : UiTest() {
     @get:Rule override val compose = mainThreadComposeRule()
     private val local = FakeHermes()
     private val cloud = FakeHermes()
+    private val desk = FakeHermes()
     private lateinit var h: UiHarness
     private val toaster = Toaster()
     private val nav = Navigator(Screen.List)
@@ -72,14 +75,14 @@ class ReachTest : UiTest() {
     @Volatile private var hook: (String) -> Unit = {}
     /** Agents at Tailscale addresses, answered by the fakes. */
     private val http = HermesClient.defaultHttp().newBuilder().addInterceptor(Interceptor { chain ->
-        val r = chain.request(); val fake = if (r.url.host.startsWith("local")) local else if (r.url.host.startsWith("cloud")) cloud else null
-        val what = "${if (fake === cloud) "Cloud" else "Local"} ${r.method} ${r.url.encodedPath}"
+        val r = chain.request(); val fake = if (r.url.host.startsWith("local")) local else if (r.url.host.startsWith("cloud")) cloud else if (r.url.host.startsWith("desk")) desk else null
+        val what = "${if (fake === cloud) "Cloud" else if (fake === desk) "Desk" else "Local"} ${r.method} ${r.url.encodedPath}"
         calls += what; hook(what)
         if (fake == null) chain.proceed(r)
         else fake.baseUrl.toHttpUrl().let { to -> chain.proceed(r.newBuilder().url(r.url.newBuilder().scheme("http").host(to.host).port(to.port).build()).build()) }
     }).build()
 
-    @After fun tearDown() { gate.countDown(); local.close(); cloud.close(); app.talaria.home.HomeSurfaces.live = null; app.talaria.notify.Notifier.private = false }
+    @After fun tearDown() { gate.countDown(); gates.values.forEach { it.countDown() }; local.close(); cloud.close(); desk.close(); app.talaria.home.HomeSurfaces.live = null; app.talaria.notify.Notifier.private = false }
 
     private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun step() { ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS); toaster.plain?.takeIf { "available again" in it.text }?.let { back[it.id] = it.text }; note() }
@@ -168,6 +171,29 @@ class ReachTest : UiTest() {
         changed(); until { has("Checking Local…") }; pass(1_500); assertTrue(has("Checking Local…")); assertFalse(has("Local is ready"))
         gate.countDown(); until { has("Local is ready") }
     }
+
+    /** 0.0.3: back in the app, or on another network, all are asked anew and answer one by one. The buttons stay where they are, so a tap on a name gives that agent. */
+    private val gates = java.util.concurrent.ConcurrentHashMap<String, CountDownLatch>()
+    private fun theButtonsStay(names: List<String>, asked: () -> Unit) {
+        start(*names.map { it to mapOf("Local" to local, "Cloud" to cloud, "Desk" to desk).getValue(it) }.toTypedArray()); newChat(); until { has("Local is ready") }; pass(1_000)
+        fun places() = names.indices.map { compose.onNodeWithTag("choose-agent-$it").fetchSemanticsNode().boundsInRoot }
+        fun waiting(i: Int) = h.graph.health.status.value.getValue("agent-$i").rechecking
+        val at = places()
+        fun orders(of: List<Int>): List<List<Int>> = if (of.size < 2) listOf(of) else of.flatMap { x -> orders(of - x).map { listOf(x) + it } }
+        hook = { w -> if (w.endsWith(" GET /health")) gates[w.substringBefore(' ')]?.await(20, TimeUnit.SECONDS) }
+        for (order in orders(names.indices.toList())) {
+            names.forEach { gates[it] = CountDownLatch(1) }
+            asked(); until { names.indices.all(::waiting) }; pass(1_300); assertTrue("$order", names.indices.all(::waiting)); assertEquals("$order: all asked", at, places())
+            for (i in order) { gates.getValue(names[i]).countDown(); until { !waiting(i) }; compose.waitForIdle(); assertEquals("$order: $i answered", at, places()) }
+            pass(500)
+        }
+        compose.onRoot().performTouchInput { click(at.last().center) }; until { has("${names.last()} is ready") }
+    }
+    private fun away() { compose.runOnUiThread { h.graph.foreground.value = false }; pass(1_500); changed(); pass(200); compose.runOnUiThread { h.graph.foreground.value = true } }
+    @Test fun backInTheAppTwoButtonsStay() = theButtonsStay(listOf("Local", "Cloud"), ::away)
+    @Test fun backInTheAppThreeButtonsStay() = theButtonsStay(listOf("Local", "Cloud", "Desk"), ::away)
+    @Test fun onAnotherNetworkTwoButtonsStay() = theButtonsStay(listOf("Local", "Cloud")) { changed() }
+    @Test fun onAnotherNetworkThreeButtonsStay() = theButtonsStay(listOf("Local", "Cloud", "Desk")) { changed() }
 
     // ---- 3: the open chat ----
 

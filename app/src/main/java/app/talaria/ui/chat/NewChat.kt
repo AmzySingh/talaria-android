@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -114,12 +116,20 @@ private fun CarryOn(row: ChatRow, agentName: String, runs: List<RunUi>, modifier
 }
 
 /**
- * Which agent a new chat is with: one tap, always in sight until the first message is sent (§5.3). How an agent is shows unless it is
- * online, and is always read out.
+ * Which agent a new chat is with: one tap, always in sight until the first message is sent (§5.3). What is wrong with an agent shows on its
+ * button; how each is, is always read out. While any of them is asked, all buttons keep the words, and so the places, they had: the row moves
+ * once at most, with the last answer, and for a moment after that a tap chooses nobody.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun AgentChoice(agents: List<app.talaria.data.AgentConfig>, health: Map<String, app.talaria.ui.agents.AgentStatus>, chosen: String, onPick: (String) -> Unit) {
+    val asking = agents.any { a -> health[a.id].let { it == null || it.rechecking || it.reach == app.talaria.ui.agents.Reach.Checking } }
+    val kept = remember { arrayOfNulls<Map<String, String>>(1) }
+    val trouble = kept[0]?.takeIf { asking } ?: agents.mapNotNull { a -> // nothing for one that is online or was never heard of
+        health[a.id]?.takeIf { it.reach != app.talaria.ui.agents.Reach.Online && it.reach != app.talaria.ui.agents.Reach.Checking }?.let { a.id to app.talaria.ui.agents.reachLine(a, it.copy(rechecking = false)).short }
+    }.toMap()
+    kept[0] = trouble
+    val moved by pausedAfter(trouble)
     Row(
         // As wide as the screen at least: in the middle while they fit, else they scroll.
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).selectableGroup().testTag("agentChoice"),
@@ -129,19 +139,19 @@ internal fun AgentChoice(agents: List<app.talaria.data.AgentConfig>, health: Map
         agents.forEach { a ->
             val on = a.id == chosen
             val status = app.talaria.ui.agents.reachLine(a, health[a.id]).short
-            val fine = status == "Online"
+            val shown = trouble[a.id]
             val intoView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
             LaunchedEffect(on) { if (on) intoView.bringIntoView() }
             Row(
                 Modifier.bringIntoViewRequester(intoView).heightIn(min = 48.dp).clip(T.chip)
-                    .selectable(on, role = Role.RadioButton) { onPick(a.id) }.testTag("choose-${a.id}")
+                    .selectable(on, role = Role.RadioButton) { if (!moved) onPick(a.id) }.testTag("choose-${a.id}")
                     .padding(vertical = 4.dp).background(if (on) T.goldTint else Color.Transparent, T.chip).heightIn(min = 40.dp).padding(horizontal = 15.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 app.talaria.ui.common.Signature(marks[a.id], app.talaria.ui.agents.dotColor(a, health[a.id]), 10.dp)
                 Text(a.name, color = if (on) T.gold else T.text2, fontFamily = Inter, fontSize = 14.sp, maxLines = 1, softWrap = false,
-                    modifier = if (fine) Modifier.semantics { contentDescription = "${a.name}, $status" } else Modifier)
-                if (!fine) Text(status, color = T.text3, fontFamily = Inter, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    modifier = if (shown == status) Modifier else Modifier.semantics { contentDescription = "${a.name}, $status" })
+                if (shown != null) Text(shown, modifier = if (shown == status) Modifier else Modifier.clearAndSetSemantics {}, color = T.text3, fontFamily = Inter, fontSize = 12.sp, maxLines = 1, softWrap = false)
                 if (on) StrokeIcon(Ico.check, T.gold, 14.dp)
             }
         }

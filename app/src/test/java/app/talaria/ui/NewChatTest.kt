@@ -251,18 +251,85 @@ class NewChatTest : UiTest() {
         compose.onRoot().captureRoboImage("../docs/screenshots/31-new-chat-large-text.png")
     }
 
-    /** 0.0.3: "Online" is only heard; every other word about an agent is there to read, on its one line. */
-    @Test fun everyStatusButOnlineCanBeSeenAndEachIsHeard() {
-        val a = app.talaria.data.AgentConfig("agent-0", "Local", "http://100.64.0.7:8642", 0xFF5EEAD4); val b = a.copy(id = "agent-1", name = "Cloud")
-        var how by androidx.compose.runtime.mutableStateOf<AgentStatus?>(null)
-        compose.setContent { TalariaTheme { app.talaria.ui.chat.AgentChoice(listOf(a, b), listOfNotNull(how?.let { "agent-1" to it }).toMap() + ("agent-0" to AgentStatus(Reach.Online)), "agent-0") {} } }
-        val all = listOf(null, AgentStatus(Reach.Online), AgentStatus(Reach.Online, rechecking = true), AgentStatus(Reach.Unreachable), AgentStatus(Reach.Unreachable, tailscaleOff = true), AgentStatus(Reach.KeyRejected), AgentStatus(Reach.KeyUnreadable), AgentStatus(Reach.Checking))
-        val words = all.map { s -> how = s; settle()
-            val word = app.talaria.ui.agents.reachLine(b, s).short; val c = compose.onNodeWithTag("choose-agent-1").fetchSemanticsNode().config
-            val seen = c[SemanticsProperties.Text].map { it.text }; val heard = seen + c.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
-            assertEquals("$s: $seen", if (word == "Online") listOf("Cloud") else listOf("Cloud", word), seen); assertTrue("$s: $heard", heard.any { word in it })
+    // ---- the agent choice while agents are checked (0.0.3) ----
+
+    private val three = listOf("Local", "Cloud", "Desk").mapIndexed { i, n -> app.talaria.data.AgentConfig("agent-$i", n, "http://100.64.0.${i + 7}:8642", 0xFF5EEAD4) }
+    private var them by androidx.compose.runtime.mutableStateOf(three)
+    private var how by androidx.compose.runtime.mutableStateOf<Map<String, AgentStatus>>(emptyMap())
+    private var again by androidx.compose.runtime.mutableStateOf(0)
+    private var with by androidx.compose.runtime.mutableStateOf("agent-0")
+    private val picked = mutableListOf<String>()
+    private fun choice() = compose.setContent { TalariaTheme { androidx.compose.runtime.key(again) { app.talaria.ui.chat.AgentChoice(them, how, with) { picked += it } } } }
+    private fun button(i: Int) = compose.onNodeWithTag("choose-agent-$i").fetchSemanticsNode()
+    private fun places() = them.indices.map { button(it).boundsInRoot }
+    private fun names() = them.map { a -> compose.onNodeWithText(a.name, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot }
+    private fun read(i: Int) = button(i).config[SemanticsProperties.Text].map { it.text }
+    private fun heard(i: Int) = button(i).config.let { c -> c.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + c.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
+    /** A finger there, and whom it gave. */
+    private fun tap(at: Offset): String? { picked.clear(); compose.onRoot().performTouchInput { down(at); up() }; compose.waitForIdle(); return picked.singleOrNull() }
+    private fun <X> orders(of: List<X>): List<List<X>> = if (of.size < 2) listOf(of) else of.flatMap { x -> orders(of - x).map { listOf(x) + it } }
+
+    /** 0.0.3: "Online" and "Checking…" are only heard; every other word about an agent is there to read, on its one line. */
+    @Test fun everyTroubleCanBeSeenAndEveryStatusIsHeard() {
+        them = three.take(2); choice()
+        val all = listOf(null, AgentStatus(Reach.Online), AgentStatus(Reach.Online, rechecking = true), AgentStatus(Reach.Unreachable), AgentStatus(Reach.Unreachable, rechecking = true), AgentStatus(Reach.Unreachable, tailscaleOff = true), AgentStatus(Reach.KeyRejected), AgentStatus(Reach.KeyUnreadable), AgentStatus(Reach.Checking))
+        fun drawn() = compose.onAllNodes(hasAnyAncestor(hasTestTag("choose-agent-1")) and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes().flatMap { n -> n.config[SemanticsProperties.Text].map { it.text } }
+        val wide = mutableMapOf<AgentStatus?, Float>()
+        val words = all.map { s -> how = listOfNotNull(s?.let { "agent-1" to it }).toMap() + ("agent-0" to AgentStatus(Reach.Online)); again++; settle(); wide[s] = button(1).boundsInRoot.width
+            val word = app.talaria.ui.agents.reachLine(three[1], s).short
+            assertEquals("$s", listOf("Cloud") + (listOf(word) - setOf("Online", "Checking…")), drawn()); assertTrue("$s: ${heard(1)}", heard(1).any { word in it })
+            if (word == "Checking…") assertFalse("no old word is said as if it were so: ${heard(1)}", heard(1).any { "Unreachable" in it })
             chosen(compose.onNodeWithTag("choose-agent-1"), false); chosen(compose.onNodeWithTag("choose-agent-0"), true); word }
+        assertEquals("what it said stays to be seen while it is checked", wide[all[3]], wide[all[4]]); assertTrue("$wide", wide[all[3]]!! > wide[all[1]]!! && setOf(wide[all[0]], wide[all[1]], wide[all[2]], wide[all[8]]).size == 1)
         assertEquals(setOf("Online", "Checking…", "Unreachable", "Tailscale is off", "Key rejected", "Couldn't read the key on this phone"), words.toSet())
+    }
+
+    /** From the start of a check until all have answered, in every order: no button moves, and a tap on a name gives that agent. */
+    @Test fun nothingMovesWhileAgentsAreChecked() {
+        choice(); val online = AgentStatus(Reach.Online)
+        for (n in 2..3) for (before in listOf(null, online, AgentStatus(Reach.Unreachable))) for (order in orders((0 until n).toList())) {
+            val case = "$n agents, before $before, $order"
+            them = three.take(n); how = if (before == null) emptyMap() else them.associate { it.id to before }; again++; settle(1_000)
+            val at = places(); val names = names(); val seen = (0 until n).filter { names[it].width > 20f } // three words may not fit: the last then waits at the side
+            if (before != null) { how = how.mapValues { it.value.copy(rechecking = true) }; settle(50); assertEquals("$case, all asked", at, places()) }
+            for ((k, i) in order.withIndex()) {
+                for (j in seen) assertEquals("$case, before answer $k", "agent-$j", tap(names[j].center))
+                how = how + ("agent-$i" to online); compose.waitForIdle()
+                if (before?.reach != Reach.Unreachable || k < n - 1) assertEquals("$case, after answer $k", at, places())
+            }
+            if (before?.reach == Reach.Unreachable) { assertTrue("$case: the words are gone", places() != at); for (j in seen) assertEquals("$case: just changed", null, tap(names[j].center)) }
+        }
+    }
+
+    /** The first look at two of three agents, all still asked: what a review measured on the first version of the one line. */
+    @Test fun aTapWhereCloudWasIsNeverDesk() {
+        choice(); settle(); val was = names()[1]
+        how = mapOf("agent-0" to AgentStatus(Reach.Online), "agent-1" to AgentStatus(Reach.Online)); compose.waitForIdle()
+        for (x in listOf(was.left + 1, was.center.x, was.right - 1)) assertEquals("agent-1", tap(Offset(x, was.center.y)))
+    }
+
+    /** Another word on a button moves the row once, and for a moment after that a tap chooses nobody. */
+    @Test fun afterARealChangeATapWaitsAMoment() {
+        val online = AgentStatus(Reach.Online); val off = AgentStatus(Reach.Unreachable)
+        choice(); how = three.associate { it.id to online }; settle(1_000)
+        for (last in listOf(off, online)) {
+            val names = names(); val at = places()
+            how = how.mapValues { it.value.copy(rechecking = true) }; compose.waitForIdle()
+            how = how + ("agent-0" to last); compose.waitForIdle(); assertEquals("others are still asked", at, places())
+            compose.mainClock.autoAdvance = false
+            how = how + ("agent-1" to online) + ("agent-2" to online); compose.waitForIdle(); repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            val now = places(); assertTrue("it says so: ${read(0)}", now != at && ("Unreachable" in read(0)) == (last == off))
+            for (p in names) assertEquals(null, tap(p.center))
+            compose.mainClock.advanceTimeBy(500); for (p in names) assertEquals(null, tap(p.center)); assertEquals("once", now, places())
+            compose.mainClock.advanceTimeBy(400); compose.mainClock.autoAdvance = true; compose.waitForIdle()
+            names().forEachIndexed { j, p -> assertEquals("agent-$j", tap(p.center)) }
+        }
+    }
+
+    /** The owner's own choice makes nothing wait. */
+    @Test fun oneChoiceAfterAnotherIsTakenAtOnce() {
+        choice(); how = three.associate { it.id to AgentStatus(Reach.Online) }; settle(1_000)
+        for (j in listOf(2, 0, 1)) { assertEquals("agent-$j", tap(names()[j].center)); with = "agent-$j"; compose.waitForIdle() }
     }
 
     @Test fun theAgentsStandInTheMiddleOnOneLineWhileTheyFit() {
@@ -287,16 +354,23 @@ class NewChatTest : UiTest() {
         assertFalse("no room for it", wing().layoutInfo.isPlaced)
         compose.onNodeWithText("What shall we work on?").assertIsDisplayed(); compose.onNodeWithTag("recent").performScrollTo().assertIsDisplayed()
     }
-    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun atTwiceTheTextAllOfTheWelcomeCanBeReached() = reachesAll()
+    @Test @Config(qualifiers = "w320dp-h480dp-night-xhdpi") fun atTwiceTheTextAllOfTheWelcomeCanBeReached() = reachesAll()
     @Test @Config(qualifiers = "w740dp-h360dp-land-night-xhdpi") fun sidewaysToo() = reachesAll()
+    /** An agent that went off after its list was read has the longest welcome: every part of it can be brought into sight, and nothing takes room for show. */
     private fun reachesAll() {
-        cloud.reachable = false; chat(cloud, "Move the photo backup to the new network drive", 60)
-        start(fontScale = 2f); until { h.graph.health.status.value["agent-1"]?.reach == Reach.Unreachable }; newChat(); choose(1); until { has("Can't reach Cloud.") }
+        val s = chat(cloud, "Move the photo backup to the new network drive", 60)
+        start(fontScale = 2f); until { hasTag("row-${s.id}") }; cloud.reachable = false; cloud.dropAllConnections()
+        newChat(); choose(1); compose.runOnUiThread { h.graph.health.checkAgain({ listOf("agent-1") }, { true }) }; until { has("Can't reach Cloud.") && hasTag("recent") }; settle()
         val room = compose.onNodeWithTag("emptyState").fetchSemanticsNode().boundsInRoot; val choice = compose.onNodeWithTag("agentChoice").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("$room $choice", room.bottom <= choice.top + 1); compose.onNodeWithTag("composer").assertIsDisplayed()
-        fun fix() = compose.onNodeWithTag("reachFix").fetchSemanticsNode().let { n -> n.boundsInRoot.height to n.size.height }
-        repeat(6) { if (fix().first < fix().second * 0.8f) { compose.onRoot().performTouchInput { swipe(Offset(centerX, room.bottom - 4), Offset(centerX, room.top + 4), 300) }; settle(1_000) } }
-        assertTrue("the button can be reached: ${fix()} in $room", fix().first >= fix().second * 0.8f)
+        assertFalse("the wing takes no room the words need", wing().layoutInfo.isPlaced)
+        fun part(what: androidx.compose.ui.test.SemanticsNodeInteraction) = what.fetchSemanticsNode().let { n -> n.boundsInRoot.height to n.size.height }
+        assertTrue("there is more of it, in its full size, than has room", compose.onNodeWithTag("recent-${s.id}").let { part(it) }.let { it.first < it.second * 0.8f })
+        for (what in listOf(compose.onNodeWithTag("reachFix"), compose.onNodeWithTag("recent-${s.id}"))) {
+            repeat(8) { if (part(what).let { it.first < it.second * 0.8f }) { compose.onRoot().performTouchInput { swipe(Offset(centerX, room.bottom - 4), Offset(centerX, room.bottom - 4 - minOf(room.height - 8, 160f)), 600) }; settle(1_000) } }
+            assertTrue("it can be reached: ${part(what)} in $room", part(what).let { it.first >= it.second * 0.8f })
+        }
+        compose.onNodeWithTag("recent-${s.id}").performClick(); until { !hasTag("emptyState") }
     }
 
     // ---- pick up where you left off ----

@@ -411,11 +411,14 @@ private fun Modifier.heldHeight(held: Boolean): Modifier = composed {
 @Composable
 private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: Doing, held: Boolean, unread: Boolean, draft: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onArchive: () -> Unit, onDelete: () -> Unit, elapsedMs: () -> Long) {
     val line = rowLine(doing, row.agent.name)
+    val preview = row.session.preview?.replace('\n', ' ')?.trim().orEmpty().takeIf { row.session.title?.isNotBlank() == true }.orEmpty()
+    val alone = line == null && preview.isEmpty() && !draft && !unread // its name is all there is: in the middle of a row as high as the others
     Row(
         Modifier.heldHeight(held).fillMaxWidth().clip(T.row).combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Chat options")
             .semantics { customActions = listOf(CustomAccessibilityAction("Archive") { onArchive(); true }, CustomAccessibilityAction("Delete") { onDelete(); true }) }
-            .padding(horizontal = 12.dp, vertical = 10.dp).testTag("row-${row.session.id}"),
-        horizontalArrangement = Arrangement.spacedBy(13.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp).testTag("row-${row.session.id}")
+            .then(if (alone) with(LocalDensity.current) { Modifier.heightIn(min = androidx.compose.material3.LocalTextStyle.current.lineHeight.toDp() * 2 + 2.dp) } else Modifier),
+        horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = if (alone) Alignment.CenterVertically else Alignment.Top,
     ) {
         Box(Modifier.semantics { contentDescription = row.agent.name }.height(with(LocalDensity.current) { 25.sp.toDp() }), contentAlignment = Alignment.Center) { // beside the title, at any text size
             app.talaria.ui.common.Signature(mark, T.agent(row.agent.color), 10.dp)
@@ -427,7 +430,7 @@ private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: 
                 Spacer(Modifier.width(8.dp))
                 RowTime(row, doing, elapsedMs)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!alone) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (line != null) {
                     val ink = when (line.kind) { RowLine.Kind.Failed -> T.fail; RowLine.Kind.Finished -> T.ok; RowLine.Kind.Stopped -> T.text2; RowLine.Kind.Works -> if (line.fetching) T.gold else T.text3; RowLine.Kind.Asks -> T.gold }
                     when (line.kind) {
@@ -442,8 +445,7 @@ private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: 
                         line.detail?.let { append(" · $it") }
                     }, color = T.text3, fontFamily = Inter, fontSize = 13.5.sp, maxLines = if (line.kind == RowLine.Kind.Asks && line.detail == null) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag("doing-${row.session.id}"))
                 } else {
-                    val preview = row.session.preview?.replace('\n', ' ')?.trim().orEmpty().takeIf { row.session.title?.isNotBlank() == true }
-                    Text(preview.orEmpty(), color = T.text3, fontFamily = Inter, fontSize = 13.5.sp,
+                    Text(preview, color = T.text3, fontFamily = Inter, fontSize = 13.5.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 }
                 if (draft && line?.kind != RowLine.Kind.Asks) Text("Draft", color = T.gold, fontFamily = Inter, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("draft-${row.session.id}"))
