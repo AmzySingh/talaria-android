@@ -149,7 +149,7 @@ internal fun AgentChoice(agents: List<app.talaria.data.AgentConfig>, health: Map
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 app.talaria.ui.common.Signature(marks[a.id], app.talaria.ui.agents.dotColor(a, health[a.id]), 10.dp)
-                Text(a.name, color = if (on) T.text else T.text2, fontFamily = Inter, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else null, maxLines = 1, softWrap = false,
+                app.talaria.ui.common.ChoiceText(a.name, on, if (on) T.text else T.text2, 14.sp, weight = FontWeight.Normal, softWrap = false,
                     modifier = if (shown == status) Modifier else Modifier.semantics { contentDescription = "${a.name}, $status" })
                 if (shown != null) Text(shown, modifier = if (shown == status) Modifier else Modifier.clearAndSetSemantics {}, color = T.text3, fontFamily = Inter, fontSize = 12.sp, maxLines = 1, softWrap = false)
                 if (on) StrokeIcon(Ico.check, T.gold, 14.dp)

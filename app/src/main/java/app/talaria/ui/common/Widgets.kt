@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -70,6 +71,9 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
@@ -163,6 +167,21 @@ private fun Marked(text: String, color: Color, side: Dp, modifier: Modifier, fon
 }
 
 /** Selectable chip (filters, effort, steer/queue toggle): says whether it is the one chosen. A choice's row is a selectableGroup. [role]: a tab where it switches pages. */
+/** The words of a choice, bolder when it is the chosen one. There is always room for the bold ones: what is beside them never moves under a finger. */
+@Composable
+fun ChoiceText(
+    text: String, on: Boolean, color: Color, fontSize: TextUnit, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.Medium,
+    maxLines: Int = 1, overflow: TextOverflow = TextOverflow.Clip, softWrap: Boolean = true,
+) {
+    val measurer = rememberTextMeasurer(); val bold = LocalTextStyle.current.merge(TextStyle(fontFamily = Inter, fontSize = fontSize, fontWeight = FontWeight.SemiBold))
+    Text(text, color = color, fontFamily = Inter, fontSize = fontSize, fontWeight = if (on) FontWeight.SemiBold else weight, maxLines = maxLines, overflow = overflow, softWrap = softWrap,
+        modifier = modifier.layout { words, c ->
+            val room = measurer.measure(text, bold, overflow, softWrap, maxLines, constraints = c.copy(minWidth = 0, minHeight = 0)).size
+            val p = words.measure(c.copy(minWidth = c.constrainWidth(room.width), minHeight = c.constrainHeight(room.height)))
+            layout(p.width, p.height) { p.place(0, 0) }
+        })
+}
+
 @Composable
 fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, height: Dp = 44.dp, fontSize: Float = 13f, maxLines: Int = Int.MAX_VALUE, role: Role = Role.RadioButton, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null) {
     Row(
@@ -174,8 +193,8 @@ fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         leading?.invoke()
-        Text(
-            text, color = if (selected) T.text else if (enabled) T.text2 else T.text3, fontFamily = Inter, fontSize = fontSize.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        ChoiceText(
+            text, selected, if (selected) T.text else if (enabled) T.text2 else T.text3, fontSize.sp,
             maxLines = maxLines, overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
         )
     }

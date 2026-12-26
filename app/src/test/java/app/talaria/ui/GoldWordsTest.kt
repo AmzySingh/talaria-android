@@ -100,6 +100,14 @@ class GoldWordsTest : ColoursScreens(mainThreadComposeRule()) {
             assertTrue("${p.name}: its ground tells it, ${chip.count(ground)}", chip.px.count { near(Color(it), ground) } > chip.px.size / 3)
         }
     }
+    /** Bolder words are wider: there is always room for them. */
+    @Test fun nothingMovesWhenAnotherIsChosen() {
+        seeded(); show(); until { hasTag("filter-AtomGPU") }; idle()
+        fun places() = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.RadioButton)).fetchSemanticsNodes().map { it.boundsInRoot }
+        val before = places(); assertTrue("${before.size}", before.size >= 3)
+        compose.onNodeWithTag("filter-AtomGPU").performClick(); idle()
+        assertEquals(FontWeight.SemiBold, layout(words("AtomGPU")).layoutInput.style.fontWeight); assertEquals(before, places())
+    }
     private fun near(a: Color, b: Color) = listOf(a.red - b.red, a.green - b.green, a.blue - b.blue).all { kotlin.math.abs(it) <= 1.5f / 255 }
 
     @Test fun aQuestionsChoicesHaveAnEdgeAndRecommendedIsQuiet() {

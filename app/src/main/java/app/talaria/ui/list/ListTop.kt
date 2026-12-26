@@ -214,7 +214,7 @@ private fun FilterChip(text: String, selected: Boolean, onClick: () -> Unit, mod
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     leading?.invoke()
-    Text(text, color = if (selected) T.text else T.text2, fontFamily = Inter, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    app.talaria.ui.common.ChoiceText(text, selected, if (selected) T.text else T.text2, 14.sp, weight = FontWeight.Normal, overflow = TextOverflow.Ellipsis)
 }
 
 /** The only agent: nothing to choose, so its chip says who and how it is, and opens what is known of it. */
