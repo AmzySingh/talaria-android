@@ -126,8 +126,8 @@ fun ShareSheet(graph: AppGraph, recent: List<app.talaria.ui.list.ChatRow>, onOpe
             shared.collected?.size?.takeIf { it > 0 }?.let { n -> Text(if (n == 1) "1 photo" else "$n photos", color = T.text2, fontFamily = Inter, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp)) }
             if (shared.files.isNotEmpty()) SharedFiles(shared.files.size, first?.name, small)
             if (shared.text.isNotEmpty()) Text(shared.text, color = T.text2, fontFamily = Inter, fontSize = 14.sp, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
-            if (shared.cut) Text("It was too long: only the first 20,000 characters are kept.", color = T.gold, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
-            if (shared.defused) Text("It had commands for the agent in it, like @file:. They are switched off.", color = T.gold, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
+            if (shared.cut) app.talaria.ui.common.Warning("It was too long: only the first 20,000 characters are kept.", Modifier.padding(horizontal = 4.dp))
+            if (shared.defused) app.talaria.ui.common.Warning("It had commands for the agent in it, like @file:. They are switched off.", Modifier.padding(horizontal = 4.dp))
             if (agents.isEmpty() && keepable) Text("Add an agent to send it to a chat. You can keep it for later now.", color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
             if (offered.isNotEmpty()) Text("New chat", color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp))
             agents.forEach { a ->

@@ -239,8 +239,8 @@ private fun JobsList(
             if (all) items(models.filter { (_, m) -> m == null || m.problem != null || m.readAt == null }.sortedBy { (_, m) -> m != null && m.problem == null }, key = { "status:${it.first.id}" }) { (a, m) ->
                 val p = if (m == null) JobsProblem.Offline else m.problem
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 5.dp)) {
-                    Text(if (p == null) "${a.name}: checking…" else problemWords(p, a.name, noTailscale && m != null) + (m?.readAt?.let { " Showing what it said ${ScheduleWords.moment(it)}." } ?: ""),
-                        color = if (p != null) T.gold else T.text3, fontFamily = Inter, fontSize = 13.5.sp, lineHeight = 19.sp,
+                    app.talaria.ui.common.Warning(if (p == null) "${a.name}: checking…" else problemWords(p, a.name, noTailscale && m != null) + (m?.readAt?.let { " Showing what it said ${ScheduleWords.moment(it)}." } ?: ""),
+                        warns = p != null, fontSize = 13.5.sp, lineHeight = 19.sp,
                         modifier = Modifier.testTag("agentStatus-${a.id}").semantics { liveRegion = LiveRegionMode.Polite })
                     if (p == JobsProblem.KeyRejected) PillButton("Edit ${a.name}", { onEditAgent(a.id) }, height = 48.dp, modifier = Modifier.padding(top = 8.dp).testTag("editAgent-${a.id}"))
                 }
@@ -249,7 +249,8 @@ private fun JobsList(
                 item("problem") {
                     val jobs = model.jobs
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = if (jobs == null) 24.dp else 6.dp).testTag("jobsProblem"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(problemWords(p, a.name, noTailscale), color = if (jobs == null) T.text2 else T.gold, fontFamily = Inter, fontSize = if (jobs == null) 15.sp else 13.5.sp, lineHeight = 22.sp)
+                        if (jobs == null) Text(problemWords(p, a.name, noTailscale), color = T.text2, fontFamily = Inter, fontSize = 15.sp, lineHeight = 22.sp)
+                        else app.talaria.ui.common.Warning(problemWords(p, a.name, noTailscale), fontSize = 13.5.sp, lineHeight = 22.sp)
                         if (jobs != null) Text("Showing what it said ${model.readAt?.let { ScheduleWords.moment(it) }}.", color = T.text3, fontFamily = Inter, fontSize = 13.sp)
                         if (noTailscale) PillButton(app.talaria.Tailscale.OPEN, { app.talaria.Tailscale.openOr(ctx, toaster) }, height = 48.dp, filled = true, modifier = Modifier.testTag("openTailscale"))
                         if (p == JobsProblem.KeyRejected) PillButton("Edit agent", { onEditAgent(a.id) }, height = 48.dp, filled = true, modifier = Modifier.testTag("editAgent-${a.id}"))
@@ -258,7 +259,7 @@ private fun JobsList(
                 }
             } }
             if (read.any { it.notesUnreadable }) item("notes") {
-                Text("Your phone couldn't read whether a run was asked for before, so Run now is off, and no new job is made. Refresh to try again.", color = T.gold, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("notesUnreadable"))
+                app.talaria.ui.common.Warning("Your phone couldn't read whether a run was asked for before, so Run now is off, and no new job is made. Refresh to try again.", Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("notesUnreadable"))
             }
             if (entries.isNotEmpty()) item("summary") { Summary(entries.map { it.job }, read) }
             else if (models.all { (_, m) -> m?.jobs != null } && (all || models.all { (_, m) -> m?.problem == null })) item("none") {
@@ -320,7 +321,7 @@ private fun canMake(m: JobsModel) = m.jobs != null && m.problem != JobsProblem.N
 /** In the top bar where there's room, else above the list. */
 @Composable
 private fun NewJob(onNew: () -> Unit, modifier: Modifier = Modifier) = Row(
-    modifier.heightIn(min = 48.dp).clip(T.chip).border(1.dp, T.lineStrong, T.chip).clickable(role = Role.Button, onClick = onNew).padding(horizontal = 14.dp).testTag("newJob"),
+    modifier.heightIn(min = 48.dp).clip(T.chip).border(1.dp, T.lineTap, T.chip).clickable(role = Role.Button, onClick = onNew).padding(horizontal = 14.dp).testTag("newJob"),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
 ) {
     StrokeIcon(Ico.plus, T.text2, 14.dp)
@@ -402,9 +403,9 @@ private fun JobDetails(j: Job, model: JobsModel, onPause: () -> Unit, onResume: 
                     .semantics { stateDescription = if (full) "Expanded" else "Collapsed" }.background(T.errorBg, T.small).padding(10.dp).testTag("error-${j.id}"))
         }
         if (j.paused) j.pausedReason?.let { Text("Paused: $it", color = T.text3, fontFamily = Inter, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-        if (model.holding(j.id) && model.busy(j.id) == null) Text("Run now was asked for just now. It's offered again in a few minutes.", color = T.gold, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.testTag("held-${j.id}"))
+        if (model.holding(j.id) && model.busy(j.id) == null) app.talaria.ui.common.Warning("Run now was asked for just now. It's offered again in a few minutes.", Modifier.testTag("held-${j.id}"))
         else if (!j.paused && !j.finished && !j.running && !j.queued && j.dueSoon(Instant.now()) && !j.overdue(Instant.now())) Text("About to run by itself, so Run now is off.", color = T.text3, fontFamily = Inter, fontSize = 13.sp)
-        if (model.unsure(j.id) && model.busy(j.id) == null) Text("Not sure the last change went through. Refresh to see.", color = T.gold, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.testTag("unsure-${j.id}"))
+        if (model.unsure(j.id) && model.busy(j.id) == null) app.talaria.ui.common.Warning("Not sure the last change went through. Refresh to see.", Modifier.testTag("unsure-${j.id}"))
         if (j.actionable) ButtonRow(Modifier.padding(top = 4.dp), 8.dp) {
             val on = model.canAct(j)
             if (j.finished) Unit // over: it can only be deleted
@@ -486,8 +487,8 @@ private fun RunNowDialog(title: String, text: String, noteState: MutableState<St
         }
         // Near the limit, how much is left; past it, why the last edit wasn't taken.
         if (writing && (over || note.length > NOTE_CHARS - 100))
-            Text(if (over) "That would go over 1,000 characters, so it wasn't added." else "${String.format(java.util.Locale.US, "%,d", note.length)} of 1,000 characters",
-                color = if (over) T.gold else T.text3, fontFamily = Inter, fontSize = 13.sp,
+            app.talaria.ui.common.Warning(if (over) "That would go over 1,000 characters, so it wasn't added." else "${String.format(java.util.Locale.US, "%,d", note.length)} of 1,000 characters",
+                warns = over,
                 modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }.testTag("runNoteLimit"))
         DialogAnswers("Run now", { onConfirm(note.trim().ifBlank { null }) }, onDismiss)
     }

@@ -24,8 +24,12 @@ class Palette(
         else listOf(mix(gold, Color.Black, 0.46f), mix(gold, Color.Black, 0.22f), gold, mix(gold, Color.White, 0.6f))
     /** What a reply's card is filled with. On true black it has only its outline: a fill would light up the pixels that are off. */
     val reply: Color = if (bg == Color.Black) Color.Transparent else surface
-    /** An approval's edge: it has to stand out from the replies' cards. */
-    val askBorder: Color = mix(raised, gold, 0.55f)
+    /** The edge of what can be tapped (0.0.4): in a dark look as near to [line] as 3:1 on a card allows. [lineStrong] stays for what can't be tapped. */
+    val lineTap: Color = if (light) lineStrong else clearEdge(line, text3, raised, SEEN)
+    /** The same for a button on an error's card (0.0.4): still reddish, from [errorLine] towards [fail]. The light looks' own is clear enough. */
+    val errorTap: Color = if (light) errorLine else clearEdge(errorLine, fail, errorBg, SEEN)
+    /** An approval's edge: it has to stand out from the replies' cards, and from the edges of its own buttons (more than 55% only in Lilac). */
+    val askBorder: Color = clearEdge(raised, gold, raised, 1.1f * contrast(lineTap, raised), from = 55)
 
     /** How far the words an agent says on the way may fade: only as far as everything in them stays readable. */
     val fade: Float by lazy {
@@ -47,12 +51,18 @@ class Palette(
 }
 
 const val READABLE = 4.5f
+/** Not text: an edge or a sign. */
+const val SEEN = 3f
 
 fun contrast(a: Color, b: Color): Float { val x = a.luminance() + 0.05f; val y = b.luminance() + 0.05f; return maxOf(x, y) / minOf(x, y) }
 
 /** In plain sRGB, as palettes.json and its mock-ups do it: darker keeps the proportions, so the hue. */
 private fun mix(a: Color, b: Color, t: Float) =
     Color(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t)
+
+/** From [a] towards [b], only as far as it takes to stand out from [on] by [least]. Colours that never do give the strongest there is. */
+internal fun clearEdge(a: Color, b: Color, on: Color, least: Float, from: Int = 0): Color =
+    (from..100).map { mix(a, b, it / 100f) }.let { steps -> steps.firstOrNull { contrast(it, on) >= least } ?: steps.maxBy { contrast(it, on) } }
 
 /** The eight dark looks and the two light ones. Values: docs/design/palettes/palettes.json. */
 object Palettes {

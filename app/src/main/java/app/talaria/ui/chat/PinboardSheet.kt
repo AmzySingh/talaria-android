@@ -121,7 +121,7 @@ internal fun PinboardsSheet(pins: PinStore, agent: String, onDismiss: () -> Unit
                 // Fade only the copy, so its explanation and buttons remain clear and usable.
                 Box(Modifier.alpha(copyAlpha(due)).testTag("boardCopy-${card.id}")) { MarkdownView(card.text) }
                 Text("Source may have changed or become unavailable", color = T.text3, fontFamily = Inter, fontSize = 12.sp)
-                card.days?.let { d -> Text(if (due) "Time to check again" else "Check again in $d ${if (d == 1) "day" else "days"} from saving", color = if (due) T.gold else T.text3, fontFamily = Inter, fontSize = 13.sp) }
+                card.days?.let { d -> Text(if (due) "Time to check again" else "Check again in $d ${if (d == 1) "day" else "days"} from saving", color = if (due) T.amber else T.text3, fontFamily = Inter, fontSize = 13.sp) }
                 ButtonRow {
                     PillButton("Open its chat", { onSource(card.sessionId) })
                     if (due) PillButton("Prepare follow-up request", { onFollowUp(card.followUp()) }, enabled = !busy)

@@ -31,6 +31,21 @@ And only if no earlier attempt of the same message may have arrived.
 
 Per agent, off by default (the agent's screen). Send waits 5 s first, showing "Sending in N s · Undo". It isn't a state of a message: the words stay the box's (on screen, read-only, and in storage) until the wait is over, then the ordinary send runs, as if Send had been tapped then. Undo, leaving the chat, or the app being killed leave them in the box, unsent. If the box changed meanwhile (something shared into it), nothing is sent and it says so. The wait is timed in real time.
 
+## A button of an answer card (0.0.4)
+
+Only with "Answer cards" on in App settings; off, none of this exists. A card (SPEC 7.5b) stands at the end of a reply. A tap on one of its buttons makes a message of the button's words, exactly as they are written there. What an agent writes can come from a page it read, so:
+
+- **It always waits 5 s first**, whatever the agent's own Undo setting says: "4 s · Undo" in the button itself, in real time. Until then the words are only on the card: nothing is saved, and nothing has to be put back.
+- **The box is not touched.** What is typed and attached there is neither sent nor changed, before, during and after.
+- **It is a message of its own or nothing.** It never goes into a task and never waits behind one, also when that task got in at the last moment: then nothing is sent, and it says so.
+- **Only while all of this is true**, looked at for the tap, all through the wait, and once more under the lock every message starts under: the switch is on; it is the newest reply of this chat, with the same words, finished and not stopped, failed or cut off, and in the agent's own history (one that only the phone kept is an offer the agent knows nothing of); the chat isn't a saved copy; no task runs, asks, is being sent or has something queued; no words wait that didn't reach the agent, were kept back or may have been added. If one of these ends during the wait: "Nothing was sent: the chat has moved on."
+- **Taken back without a word**, as with Undo send: Undo, leaving the chat, the lock, Find, a sheet or another screen over the chat, the app put away or killed. The buttons can be tapped again.
+- **Only while its Undo can be seen** (as with Undo send). Undo wholly out of sight, by scrolling or under the writing desk at its full size: taken back, "Not sent: Undo was out of sight." With part of it in sight it goes on. That is asked of the word "Undo" itself, not of the button around it: in large text it stands under the words, and these can still show without it. "Jump to latest" stays away while a card waits, so it can't lie on Undo. During the wait about a quarter of a second out of sight is let pass (the card can change rows), and about a second before it was first drawn; never at the end: the last look has to see it.
+- **Undo works at once, always**: as the finger comes down on it, also straight after the tap and while the chat still glides after a flick. Lifting that finger presses nothing, though the button is there again under it. So a scroll that begins on Undo takes it back as well, without a word: the buttons can be tapped again. The half second a card has to stand still is only for a tap that sends.
+- **One waits at a time.** Send in the box, or another button, does nothing meanwhile and says "A message is about to go. Undo it first." So does a button while the box waits for its own Undo. "Send again", "Send now" and the like take it back first, as they do with the box's.
+
+Once the 5 s are over it is a message like any other, with one key and every rule here. "Not sent" or "May have arrived" is then said of it as of any, and its card counts as answered: the options are words, the one that was said has a tick. Nothing is stored for that: it is the owner's next message in the chat.
+
 ## A message: states
 
 | State | Words | On screen | May go out | Kill |

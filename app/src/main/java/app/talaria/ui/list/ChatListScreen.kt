@@ -441,14 +441,14 @@ private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: 
                         RowLine.Kind.Stopped -> StrokeIcon(Ico.stop, ink, 13.dp)
                     }
                     Text(buildAnnotatedString {
-                        withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold.takeIf { ink != T.text3 })) { append(line.state) }
+                        withStyle(SpanStyle(color = if (line.fetching) T.text3 else ink, fontWeight = FontWeight.SemiBold.takeIf { ink != T.text3 })) { append(line.state) }
                         line.detail?.let { append(" · $it") }
                     }, color = T.text3, fontFamily = Inter, fontSize = 13.5.sp, maxLines = if (line.kind == RowLine.Kind.Asks && line.detail == null) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag("doing-${row.session.id}"))
                 } else {
                     Text(preview, color = T.text3, fontFamily = Inter, fontSize = 13.5.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 }
-                if (draft && line?.kind != RowLine.Kind.Asks) Text("Draft", color = T.gold, fontFamily = Inter, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("draft-${row.session.id}"))
+                if (draft && line?.kind != RowLine.Kind.Asks) Text("Draft", color = T.amber, fontFamily = Inter, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("draft-${row.session.id}"))
                 if (unread) Dot(T.gold, 8.dp, Modifier.semantics { contentDescription = "Unread" })
             }
         }

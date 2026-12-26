@@ -137,7 +137,7 @@ internal fun Composer(
         else if (open && target == null && plan != model.plan()) Unit
         else if (sendOff) toaster.show("Answer $agentName first. Your words are kept.")
         else {
-            stopHold = true; sendTaps++; sentOpen = open
+            stopHold = true; sendTaps++; sentOpen = open && model.cardWait == null // a card's words are on their way: this Send does nothing
             if (target != null) model.sendAnswer(target)
             else if (cmd != null && draft.trim().length == cmd.length) { model.draft = ""; onCommand(cmd) }
             else if (cmd == "/title") onCommand(cmd + " " + draft.trim().drop(cmd.length).trim().replace(Regex("\\s+"), " ")) // the name after it: the screen empties the box if it can be used

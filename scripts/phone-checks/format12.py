@@ -86,7 +86,13 @@ check("keyboard_opens_for_a_new_chat", "true" in kb.lower(), kb.strip()[:80])
 type_text("prices"); tap(rid="send")
 wait(rid="liveLine", timeout=20)
 check("note_sent", any("NOTE yes" in l for l in log()))
-fake("sample"); wait(rid="sources", timeout=30)
+fake("sample"); wait(contains="Worked for", timeout=30)
+# Over the keyboard the reply is longer than the screen: it starts under its question (#55), and its end, with the sources, is further down.
+if not has(rid="sources"):
+    check("a_long_reply_starts_under_its_question", has(text="prices") and has(contains="Short version"))
+    if has(rid="jumpLatest"): tap(rid="jumpLatest")  # offered only from some way up
+    else: shell("input swipe 540 1000 540 450 600")
+wait(rid="sources", timeout=30)
 shell("input keyevent KEYCODE_BACK") if not has(rid="sources") else None
 check("sources_button", has(contains="5 sources") and not has(contains="Sources: HardwareDesk"))
 screenshot(f"{OUT}/f12-reply.png")

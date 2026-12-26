@@ -375,6 +375,8 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
     @Volatile var finalRowDelayMs = 0L
     /** Answer `/messages` with 500. */
     @Volatile var messagesFail = false
+    /** Only what lies further back than the newest page can't be read. */
+    @Volatile var olderFail = false
     /** Answer later chat-list pages (offset > 0) with 500. */
     @Volatile var morePagesFail = false
     /** Later chat-list pages (offset > 0) are read when asked, then held this long. */
@@ -932,7 +934,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
                         else { sessions.remove(s.id); if (deleteDelayMs > 0) Thread.sleep(deleteDelayMs); respond(out, 200, buildJsonObject { put("object", "hermes.session.deleted"); put("id", s.id); put("deleted", true) }) }
                     }
                     seg.getOrNull(3) == "messages" -> {
-                        if (messagesFail) { respond(out, 500, err("boom", null)); return true }
+                        if (messagesFail || olderFail && (r.query["offset"]?.toIntOrNull() ?: 0) > 0) { respond(out, 500, err("boom", null)); return true }
                         if (messagesDelayMs > 0) Thread.sleep(messagesDelayMs)
                         messagesHeld.getAndSet(null)?.await(20, java.util.concurrent.TimeUnit.SECONDS)
                         val limit = (r.query["limit"]?.toIntOrNull() ?: 500).coerceAtMost(500)

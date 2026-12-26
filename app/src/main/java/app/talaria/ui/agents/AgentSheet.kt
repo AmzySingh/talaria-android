@@ -72,7 +72,7 @@ fun AgentSheet(graph: AppGraph, agent: AgentConfig, onJobs: () -> Unit, onEdit: 
                 ready?.running?.let { if (it == 0) "Idle" else if (it == 1) "1 task running" else if (it > 1) "$it tasks running" else null }?.takeIf { status?.reach == Reach.Online },
             ) + limits
             Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp).testTag("agentStatus").semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                ready?.warnings.orEmpty().forEach { Text(it, color = T.gold, fontFamily = Inter, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.testTag("agentWarning")) }
+                ready?.warnings.orEmpty().forEach { app.talaria.ui.common.Warning(it, Modifier.testTag("agentWarning"), fontSize = 14.5.sp, fontWeight = FontWeight.Medium) }
                 words.forEach { Text(it, color = T.text2, fontFamily = Inter, fontSize = 14.5.sp) }
             }
             if (status?.reach == Reach.KeyRejected) SheetItem("Edit agent", onClick = onEdit)
