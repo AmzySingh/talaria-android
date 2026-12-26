@@ -1,6 +1,6 @@
 # Phone checks
 
-Checks on real Android, in an emulator, with a fake agent. Each script runs on Android 14 and Android 16, starts on the release before, and updates to the new version. They run on GitHub's machines, side by side, only when asked, and take about 40 minutes.
+Checks on real Android, in an emulator, with a fake agent. Each script runs on Android 14 and Android 16 (`desk1110` on 14 only), starts on the release before, and updates to the new version. They run on GitHub's machines, side by side, only when asked, and take about 40 minutes.
 
 | Script | What it looks at |
 |---|---|
@@ -12,6 +12,16 @@ Checks on real Android, in an emulator, with a fake agent. Each script runs on A
 | `approve1122` | Long approvals, missed ones, a restart |
 | `ask1124` | Failed tasks, questions, and the message box |
 | `signature1110` | The agents' marks, and sliding up from New chat |
+| `chatlist1120` | The chat list: its menu, search, filters, and what waits or works on top |
+| `write1125` | Writing: now or later, the large box, the model and thinking level |
+| `reading1122` | Reading a long reply: where it opens, its steps, the outline, a table |
+| `added1124` | A message added to a running task |
+| `settings002` | The first agent's form, names of icons, a shared picture, Run now |
+| `writingdesk1110` | The message box pulled up to half and the whole screen |
+| `desk1110` | An approval pulled up over the chat (Android 14 only) |
+| `format12` | A draft and a message on its way through an update, sources, archiving |
+| `look003` | The look Lilac, reply cards, and the light on the message box's edge |
+| `calm003` | The calmer new chat and chat list |
 
 `scripts/phone-checks/list.txt` says which scripts run, and on which Android.
 
@@ -51,7 +61,7 @@ It isn't a required check: nothing stops a merge without it.
 
 Both apps are test builds with a throwaway key, because the release key never comes to GitHub. So updating the really signed app still has to be tried on a phone.
 
-Android 16 is never really turned sideways: that can crash it in this emulator. `approve1122` gives it a wide screen instead, and `title002` leaves it out.
+Android 16 is never really turned sideways: that can crash it in this emulator. `approve1122` gives it a wide screen instead; `title002`, `look003` and `calm003` leave it out there, and `desk1110` runs on Android 14 only.
 
 ## Changing a script
 

@@ -343,6 +343,24 @@ def open_app_settings():
     _from_menu("App settings")
 
 
+def open_saved():
+    _from_menu("Saved")
+
+
+def open_projects():
+    _from_menu("Projects")
+
+
+def open_search():
+    if not has(rid="search"): tap(rid="openSearch")
+    tap(rid="search")
+
+
+def open_status(agent):
+    """What is known of one of several agents: Details, under the chips once it is chosen."""
+    tap(rid=f"filter-{agent}"); tap(rid="agentDetails")
+
+
 def screenshot(path):
     # The Android 16.1 emulator image crashes its graphics (and restarts its system) on a screenshot: NOSHOT=1 skips them.
     if os.environ.get("NOSHOT") == "1":
