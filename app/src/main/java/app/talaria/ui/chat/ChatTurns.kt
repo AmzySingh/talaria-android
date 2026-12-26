@@ -38,6 +38,9 @@ import app.talaria.chat.ModelCatalog
 import app.talaria.history.Turn
 import app.talaria.run.Conn
 import app.talaria.run.RunError
+import app.talaria.history.AnswerCard
+import app.talaria.history.AnswerCards
+import app.talaria.history.CardedReply
 import app.talaria.run.RunPhase
 import app.talaria.run.RunTracker
 import app.talaria.run.RunUi
@@ -68,6 +71,8 @@ internal fun HistoryTurn(
     question: Turn = turn,
     /** READ-2: its steps are asked for (true: only the failed ones). */
     onSteps: (StepsAsk, Boolean) -> Unit = { _, _ -> },
+    /** What the card its reply may end with can do. */
+    card: CardState = CardState(),
 ) {
     val meta = model.meta[turn.key]
     val details = model.details[turn.key]
@@ -104,17 +109,20 @@ internal fun HistoryTurn(
                 )
             }
             // A finished reply: its trailing sources become a button. Copy and Share keep the full original text.
-            val cited = remember(turn.answer, turn.pages) { app.talaria.links.Sources.read(turn.answer, turn.pages) }
+            // An answer card is taken off first: it isn't part of the words, and Copy and Share have it as words.
+            val cards = LocalAnswerCards.current
+            val carded = remember(turn.answer, cards) { if (cards) AnswerCards.read(turn.answer) else CardedReply(turn.answer, null) }
+            val cited = remember(carded, turn.pages) { app.talaria.links.Sources.read(carded.words, turn.pages) }
             // #117 (7): words chosen in the reply can be looked for in this reply's own step results (the steps only the stream gave are previews).
             val steps = remember(log) { log.filterIsInstance<app.talaria.run.LogItem.Tool>() }
             val results = remember(steps, turn.log.isEmpty(), onShowInResults) { onShowInResults?.takeIf { steps.isNotEmpty() }?.let { f -> { w: String -> f(ResultsAsk(w, steps, previews = turn.log.isEmpty())) } } }
-            if (turn.answer.isBlank() && turn.answerImages == 0) { if (turn.readable.isNotBlank() && !turn.goesOn) Box(Modifier.testTag("lastNote")) { Reply(turn.readable, 0, onCopied, turn.pages) } }
+            if (turn.answer.isBlank() && turn.answerImages == 0) { if (turn.readable.isNotBlank() && !turn.goesOn) Box(Modifier.testTag("lastNote")) { Reply(AnswerCards.plain(turn.readable, cards), 0, onCopied, turn.pages) } }
             else androidx.compose.runtime.CompositionLocalProvider(app.talaria.markdown.LocalCodeWraps provides remember(model, turn.key) { app.talaria.markdown.CodeWraps(model.wrapped, turn.key) }, app.talaria.ui.common.LocalShowInResults provides results) {
-                Reply(cited.text, turn.answerImages, onCopied, turn.pages)
+                Reply(cited.text, turn.answerImages, onCopied, turn.pages, card = cardOf(model, carded.card, card, turn.answer))
             }
             val receivedAt = turn.repliedAtMs ?: meta?.repliedAtMs
             val shows = details?.takeIf { it.says }?.let { d -> { onDetails(d) } }
-            if (turn.answer.isNotBlank()) AnswerFooter(turn.answer, onCopied, onEdit?.takeIf { meta?.error == null }, chatLine, cited, shows,
+            if (turn.answer.isNotBlank()) AnswerFooter(carded.plain, onCopied, onEdit?.takeIf { meta?.error == null }, chatLine, cited, shows,
                 changes = turn.changes, onChanges = { onChanges(turn.changes) },
                 onSecondOpinion = onSecondOpinion, // #109: only for a whole reply to the owner's own question (Opinions)
                 // #118: a whole reply to the owner's own words.
@@ -264,6 +272,10 @@ internal fun Silence(model: ChatModel, s: RunUi, limit: app.talaria.run.ModelLim
     }
 }
 
+/** The card under a reply that was written as [reply]. */
+private fun cardOf(model: ChatModel, card: AnswerCard?, state: CardState, reply: String): (@Composable () -> Unit)? =
+    card?.let { c -> { CardView(c, state, left = { model.cardLeft }, onSend = { model.sendCard(reply.trim(), it) }, onUndo = model::undoSend) } }
+
 /** The run that is live (or just ended and not yet merged into history). */
 @Composable
 internal fun LiveTurn(
@@ -272,7 +284,9 @@ internal fun LiveTurn(
     onDetails: (app.talaria.chat.ReplyDetails) -> Unit = {}, onSecondOpinion: (() -> Unit)? = null,
     onReusable: ((String, Boolean) -> Unit)? = null, askOther: String = askWords(emptyList()),
     onSteps: (StepsAsk, Boolean) -> Unit = { _, _ -> },
+    card: CardState = CardState(),
 ) {
+    val cards = LocalAnswerCards.current
     val running = s.outcome == null && !s.sendFailed && !s.lost
     val now = rememberNow(running)
     val elapsed = ((s.endedAtMs ?: now) - s.startedAtMs).coerceAtLeast(0)
@@ -297,7 +311,10 @@ internal fun LiveTurn(
                     isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { model.stepOpen[it] = model.stepOpen[it] != true },
                     failedOnly = model.failedOnly[k] == true, onFailedOnly = { model.failedOnly[k] = it })
             }
-            if (p.said.isNotBlank()) Reply(p.said, 0, onCopied, complete = true)
+            if (p.said.isNotBlank()) {
+                val carded = remember(p.said, cards) { if (cards) AnswerCards.read(p.said) else CardedReply(p.said, null) }
+                Reply(carded.words, 0, onCopied, complete = true, card = cardOf(model, carded.card, CardState(chosen = p.then.firstOrNull()?.words?.trim()), p.said))
+            }
             AddedBubbles(p.then, onCopied)
         }
         val logKey = model.logKey(s.localId, parts.key); val logOpen = model.logOpen[logKey] ?: model.logOpen[s.localId]
@@ -343,16 +360,18 @@ internal fun LiveTurn(
             if (running) Silence(model, s, limit, onStop)
             // What was said before the current step stays readable, dimmed, until the task is over or there is nothing newer.
             // Another note in its place is another text: its blocks start unwrapped (keyed on it).
-            if (parts.commentary.isNotBlank() && (running || s.finalText.isBlank())) Box(Modifier.alpha(if (s.finalText.isBlank()) 1f else T.palette.fade).testTag("commentary")) { androidx.compose.runtime.key(parts.commentary) { Reply(parts.commentary, 0, onCopied, complete = false) } }
+            if (parts.commentary.isNotBlank() && (running || s.finalText.isBlank())) Box(Modifier.alpha(if (s.finalText.isBlank()) 1f else T.palette.fade).testTag("commentary")) { androidx.compose.runtime.key(parts.commentary) { Reply(AnswerCards.plain(parts.commentary, cards, arriving = running), 0, onCopied, complete = false) } }
             val text = s.finalText
+            // While it comes in, a block that isn't whole yet isn't shown; the card is there once it is.
+            val carded = remember(text, cards, running) { if (cards) AnswerCards.read(text, arriving = running) else CardedReply(text, null) }
             // Wrap is kept by the chat under the task's key: it follows the reply into the history (finishMerge).
             if (text.isNotBlank()) androidx.compose.runtime.CompositionLocalProvider(app.talaria.markdown.LocalCodeWraps provides remember(model, s.localId) { app.talaria.markdown.CodeWraps(model.wrapped, s.localId) }) {
-                Reply(text, 0, onCopied, complete = !running)
+                Reply(carded.words, 0, onCopied, complete = !running, card = cardOf(model, carded.card, card, text))
             }
             if (!running && !s.lost && text.isNotBlank()) {
                 val footer = model.footerOf(s)
                 val details = remember(s, footer) { app.talaria.chat.ReplyDetails.of(s, footer) }?.let { d -> { onDetails(d) } }
-                AnswerFooter(text, onCopied, onEdit = onEdit?.takeIf { s.error == null }?.let { f -> { f(s.userText, s.files.size) } }, onDetails = details,
+                AnswerFooter(carded.plain, onCopied, onEdit = onEdit?.takeIf { s.error == null }?.let { f -> { f(s.userText, s.files.size) } }, onDetails = details,
                     onSecondOpinion = onSecondOpinion,
                     onReusable = onReusable?.takeIf { s.error == null && s.outcome == RunPhase.Done }
                         ?.let { f -> s.userText.takeIf { it != app.talaria.attach.Parts.NO_WORDS }?.let { app.talaria.chat.Playbooks.ownWords(it) }?.takeIf { it.isNotBlank() }?.let { q -> { f(q, s.files.isNotEmpty()) } } },

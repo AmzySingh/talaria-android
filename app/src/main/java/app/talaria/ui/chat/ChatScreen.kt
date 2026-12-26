@@ -174,6 +174,7 @@ fun ChatScreen(
     val helpers = sent.seen; val sentOff = sent.steps; val whole = !model.hasOlder && model.history.isNotEmpty()
     val turns = remember(saved, sent, whole) { app.talaria.helpers.LateReports.into(saved, sent.open, helpers, whole) { id -> model.sessionId?.let { graph.helpers.lastRow(model.agentId, it, id) } } }
     ReadReports(graph, model, sent.ended, turns)
+    val cards = LocalAnswerCards.current
     val conn = active?.conn ?: Conn.Live
     val modelOptions by graph.models.options.collectAsState()
     /** What an error's one button does. The text is always kept: in its bubble, and in the box where it has to be sent again by hand. */
@@ -194,8 +195,8 @@ fun ChatScreen(
     }
 
     /** KEEP-3: this chat's questions with their replies, as shown: what can be put to another agent. */
-    val asked by remember(model, turns) { androidx.compose.runtime.derivedStateOf { turns.map { Opinions.of(it, model.meta[it.key]) } } }
-    fun asks(): List<Asked> = asked + live.map { Opinions.of(it.second) }
+    val asked by remember(model, turns, cards) { androidx.compose.runtime.derivedStateOf { turns.map { Opinions.of(it, model.meta[it.key], cards) } } }
+    fun asks(): List<Asked> = asked + live.map { Opinions.of(it.second, cards) }
 
     // "Edit and ask again": a question that was answered goes back in the box. Nothing is sent, nothing is overwritten.
     fun edit(text: String, images: Int) {
@@ -235,6 +236,12 @@ fun ChatScreen(
     val lockedNow = app.talaria.ui.common.LocalLocked.current
     // A sheet or dialog over the box (model.covered) hides it too.
     LaunchedEffect(lockedNow, find.open, model.answering, model.covered, coveredBeside) { if (lockedNow || find.open || model.answering != null || model.covered || coveredBeside) model.undoSend() }
+    // Answer cards: whose buttons can be tapped, and what was said after each. One that waits goes on only while its button is there.
+    val openCard = if (!cards || find.open || coveredBeside || model.answering != null) null else model.cardOpen(live, turns)
+    val cardWait = model.cardWait
+    LaunchedEffect(openCard, cardWait) { if (cardWait != null && cardWait.reply != openCard) model.cardGone() }
+    val next = if (cards) remember(turns, live.map { it.second.localId to it.second.userText }) { saidNext(turns, live.map { it.second }) { model.saidIn(it).firstOrNull()?.first } } else emptyMap()
+    fun cardAt(key: String, newest: Boolean) = if (newest && openCard != null) cardWait.let { w -> CardState(live = w == null, waits = w?.words) } else CardState(chosen = next[key])
     LaunchedEffect(nearTop, model.history.size, model.hasOlder, model.loadingOlder, find.open) {
         if (find.open) return@LaunchedEffect // then older messages are loaded only when asked for
         val oldestHasQuestion = turns.firstOrNull()?.let { it.userText != null && !it.added || it.machine } == true // KEEP-3: words added to a task aren't its question
@@ -384,7 +391,7 @@ fun ChatScreen(
                 if (!besideList && (!bare || app.talaria.ui.common.needsYou(otherStates, thisChat) != null)) app.talaria.ui.common.TasksBar(otherStates, thisChat, "needsYou", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), onTasks)
                 // #64's "new steps" lines of tasks no longer shown as working: the first rows of the list, before the live turns.
                 val doneNewSince = newStepsLines(model, live)
-                val matches = remember { FindMatches() }
+                val matches = remember(cards) { FindMatches(cards) }
                 if (find.open) FindBar(find, matches.spots(live.map { it.second }, turns, find.text, above = doneNewSince.size), listState, model, countMessages(live.map { it.second }, turns),
                     onSummarised = { wholeFind = find.text; overlay = ChatOverlay.Whole })
 
@@ -428,7 +435,7 @@ fun ChatScreen(
                                     LiveTurn(model, t, s, agent?.name ?: "The agent",
                                         onCopied = { toaster.show("Copied") }, onRetry = { model.retrySend(t) },
                                         limit = model.limitOf(s, modelOptions[model.agentId]), onFix = fix(s.userText, s.files.isNotEmpty()) { model.resend(s.userText, s.localId) }, onStop = { model.activeRun(graph.runs.trackers.value)?.let { a -> scope.launch { a.stop() } } }, onEdit = editAgain,
-                                        onDetails = { overlay = ChatOverlay.Details(it) }, onSecondOpinion = if (s.outcome == null) null else asks().let { all -> Opinions.on(all, turns.size + live.indexOfFirst { it.second === s }) }?.let { a -> { overlay = ChatOverlay.Opinion(a) } }, onReusable = { q, a -> overlay = ChatOverlay.Reusable(q, a) }, askOther = askOther, onSteps = { a, f -> overlay = ChatOverlay.Steps(a, f) })
+                                        onDetails = { overlay = ChatOverlay.Details(it) }, onSecondOpinion = if (s.outcome == null) null else asks().let { all -> Opinions.on(all, turns.size + live.indexOfFirst { it.second === s }) }?.let { a -> { overlay = ChatOverlay.Opinion(a) } }, onReusable = { q, a -> overlay = ChatOverlay.Reusable(q, a) }, askOther = askOther, onSteps = { a, f -> overlay = ChatOverlay.Steps(a, f) }, card = cardAt("live-${s.localId}", s.localId == newest))
                                     }
                                 } }
                             }
@@ -451,7 +458,7 @@ fun ChatScreen(
                                         onShowAll = { overlay = ChatOverlay.FullStep(it) }, last = live.isEmpty() && turn.key == turns.last().key,
                                         onDetails = { overlay = ChatOverlay.Details(it) }, onSecondOpinion = opinion?.let { a -> { overlay = ChatOverlay.Opinion(a) } }, onChanges = { overlay = ChatOverlay.Changes(it) },
                                         onShowInResults = { overlay = ChatOverlay.Results(it) }, onReusable = { q, a -> overlay = ChatOverlay.Reusable(q, a) },
-                                        onLog = { model.readerMoved(); scope.holdTop(held, "turn-${turn.key}") }, askOther = askOther, question = q, onSteps = { a, f -> overlay = ChatOverlay.Steps(a, f) })
+                                        onLog = { model.readerMoved(); scope.holdTop(held, "turn-${turn.key}") }, askOther = askOther, question = q, onSteps = { a, f -> overlay = ChatOverlay.Steps(a, f) }, card = cardAt("turn-${turn.key}", live.isEmpty() && turn.key == newest))
                                     }
                                 } }
                             }
@@ -676,7 +683,7 @@ fun ChatScreen(
             } }
             SheetItem("Copy whole chat") {
                 overlay = null
-                val c = app.talaria.chat.WholeChat.forClipboard(turns, live.map { it.second }, agent?.name ?: "Agent")
+                val c = app.talaria.chat.WholeChat.forClipboard(turns, live.map { it.second }, agent?.name ?: "Agent", cards)
                 fun messages(n: Int) = "$n ${if (n == 1) "message" else "messages"}"
                 val older = if (model.hasOlder) " Older ones aren't loaded yet: scroll up to the start first to copy them too." else ""
                 when {

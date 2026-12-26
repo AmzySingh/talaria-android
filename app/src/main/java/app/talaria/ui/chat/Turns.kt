@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -345,7 +346,7 @@ internal fun Modifier.logRule(): Modifier = T.logRule.let { c -> padding(start =
 @Composable
 private fun LogRow(item: LogItem, open: Boolean, onShowAll: (LogItem.Tool) -> Unit, onToggle: () -> Unit) {
     when (item) {
-        is LogItem.Note -> Text(item.text, color = T.note, fontFamily = Inter, fontSize = 13.5.sp, fontStyle = FontStyle.Italic, modifier = Modifier.padding(vertical = 4.dp))
+        is LogItem.Note -> Text(app.talaria.history.AnswerCards.plain(item.text, LocalAnswerCards.current), color = T.note, fontFamily = Inter, fontSize = 13.5.sp, fontStyle = FontStyle.Italic, modifier = Modifier.padding(vertical = 4.dp))
         is LogItem.You -> Text(item.text, color = T.gold, fontFamily = Inter, fontSize = 13.5.sp, modifier = Modifier.padding(vertical = 4.dp))
         is LogItem.Thought -> StepRow("Thought", item.seconds?.let { "for ${it}s" } ?: "", T.text3, StepStatus.Ok, null, item.text.isNotBlank(), open, onToggle, said = "Thought" + (item.seconds?.let { " for ${it}s" } ?: "")) { ThoughtBody(item.text) }
         is LogItem.Tool -> StepRow(item.verb, item.label, T.text, item.status, item.exit ?: item.durationS?.let { fmtDuration(it) }, opens(item), open, onToggle, said = said(item), labelEnd = nameLength(item),
@@ -565,10 +566,19 @@ internal fun Modifier.besideCards(): Modifier = padding(horizontal = 20.dp - cha
 
 /** 0.0.3: an agent's words in the chat, in a soft card: the same one while they come in, when they are complete and in the history. Nothing to show: no card. */
 @Composable
-fun Reply(text: String, images: Int, onCopied: () -> Unit, pages: Pages = Pages.None, complete: Boolean = true) {
-    if (text.isBlank() && images == 0) return
+fun Reply(text: String, images: Int, onCopied: () -> Unit, pages: Pages = Pages.None, complete: Boolean = true, /** The answer card it ends with, under a line as wide as the reply. */ card: (@Composable () -> Unit)? = null) {
+    if (text.isBlank() && images == 0 && card == null) return
     val side = if (tight()) 14.dp else 16.dp
-    Box(Modifier.testTag("replyCard").fillMaxWidth().background(T.reply, T.card).border(1.dp, T.lineSoft, T.card).padding(horizontal = side, vertical = 14.dp)) { Answer(text, images, onCopied, pages, complete) }
+    Box(Modifier.testTag("replyCard").fillMaxWidth().background(T.reply, T.card).border(1.dp, T.lineSoft, T.card).then(if (card == null) Modifier.padding(horizontal = side, vertical = 14.dp) else Modifier)) {
+        if (card == null) Answer(text, images, onCopied, pages, complete)
+        else Column {
+            if (text.isNotBlank() || images > 0) {
+                Box(Modifier.padding(start = side, end = side, top = 14.dp)) { Answer(text, images, onCopied, pages, complete) }
+                Box(Modifier.padding(top = 14.dp).fillMaxWidth().height(1.dp).background(T.line))
+            }
+            Box(Modifier.padding(start = side, end = side, top = 12.dp, bottom = 14.dp)) { card() }
+        }
+    }
 }
 
 /** The words and tables of a reply or a helper's report, without a card: a report has its own. */
