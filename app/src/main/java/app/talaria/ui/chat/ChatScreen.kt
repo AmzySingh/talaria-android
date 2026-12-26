@@ -393,7 +393,7 @@ fun ChatScreen(
                 Box(Modifier.weight(1f).fillMaxWidth().pinch(onIn = { if (overlay == null) overlay = ChatOverlay.Outline })) {
                     if (model.isNew && live.isEmpty()) {
                         app.talaria.ui.agents.ShowsReach(graph, agents.map { it.id }) // the line, and the agent buttons
-                        EmptyState(agent?.name ?: "Your agent", reach, fixReach, mark, agent?.let { T.agent(it.color) } ?: T.grey, agent?.takeIf { !besideList }?.let { a -> list?.recent(a, RECENT) }.orEmpty(), otherStates, onOpenRecent,
+                        EmptyState(agent?.name ?: "Your agent", reach, fixReach, mark, agent?.let { T.agent(it.color) } ?: T.grey, agent?.takeIf { !besideList }?.let { a -> list?.recent(a, 1)?.firstOrNull() }, otherStates, onOpenRecent,
                             playbooks = playbooks.filter { it.agentId == model.agentId }, onPlaybook = { overlay = ChatOverlay.PlaybookOpen(it.id) })
                     } else {
                         // #55: selected words of a reply can be asked about (not while the box answers a question)
@@ -768,7 +768,6 @@ internal fun branch(graph: AppGraph, model: ChatModel, toaster: app.talaria.ui.c
     }
 }
 
-internal const val RECENT = 3
 private const val NOT_INCLUDED = "What you attached isn't included. Add it again if it's needed."
 
 /** [waitsFor]: the agent whose prompt is open: it waits, it isn't working (DEC-12). */

@@ -64,6 +64,9 @@ import kotlinx.coroutines.delay
 
 /** Stroke icons traced from the mock-up's SVGs (24×24 viewBox). */
 object Ico {
+    /** How thick most lines are, of 24. */
+    private const val THIN = 1.75f
+
     private fun stroke(name: String, width: Float, vararg paths: String, filled: Boolean = false) =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
             paths.forEach { d ->
@@ -80,54 +83,54 @@ object Ico {
 
     private fun circle(cx: Float, cy: Float, r: Float) = "M${cx - r},$cy a$r,$r 0 1,0 ${2 * r},0 a$r,$r 0 1,0 ${-2 * r},0"
 
-    val search = stroke("search", 2f, circle(11f, 11f, 7f), "m20 20-3.5-3.5")
+    val search = stroke("search", THIN, circle(11f, 11f, 7f), "m20 20-3.5-3.5")
     val spinner = stroke("spinner", 3f, "M21 12a9 9 0 1 1-9-9")
     val plus = stroke("plus", 2.4f, "M12 5v14M5 12h14")
-    val back = stroke("back", 2f, "M15 6l-6 6 6 6")
-    val chevronUp = stroke("chevronUp", 2f, "m6 15 6-6 6 6")
-    val chevronDown = stroke("chevronDown", 2f, "m6 9 6 6 6-6")
-    val chevronRight = stroke("chevronRight", 2f, "m9 6 6 6-6 6")
+    val back = stroke("back", THIN, "M15 6l-6 6 6 6")
+    val chevronUp = stroke("chevronUp", THIN, "m6 15 6-6 6 6")
+    val chevronDown = stroke("chevronDown", THIN, "m6 9 6 6 6-6")
+    val chevronRight = stroke("chevronRight", THIN, "m9 6 6 6-6 6")
     val dots = stroke("dots", 1f, circle(12f, 5f, 1.8f), circle(12f, 12f, 1.8f), circle(12f, 19f, 1.8f), filled = true)
     val check = stroke("check", 2.6f, "M5 12.5l4.5 4.5L19 7.5")
     /** #110: the list beside a chat, on a tablet. */
-    val panel = stroke("panel", 2f, "M5,4 h14 a2,2 0 0 1 2,2 v12 a2,2 0 0 1 -2,2 h-14 a2,2 0 0 1 -2,-2 v-12 a2,2 0 0 1 2,-2 z", "M9 4v16")
-    val expand = stroke("expand", 2f, "M14 5h5v5", "M19 5l-6 6", "M10 19H5v-5", "M5 19l6-6")
-    val shrink = stroke("shrink", 2f, "M19 10h-5V5", "M14 10l6-6", "M5 14h5v5", "M10 14l-6 6")
+    val panel = stroke("panel", THIN, "M5,4 h14 a2,2 0 0 1 2,2 v12 a2,2 0 0 1 -2,2 h-14 a2,2 0 0 1 -2,-2 v-12 a2,2 0 0 1 2,-2 z", "M9 4v16")
+    val expand = stroke("expand", THIN, "M14 5h5v5", "M19 5l-6 6", "M10 19H5v-5", "M5 19l6-6")
+    val shrink = stroke("shrink", THIN, "M19 10h-5V5", "M14 10l6-6", "M5 14h5v5", "M10 14l-6 6")
     val cross = stroke("cross", 2.6f, "M6 6l12 12M18 6L6 18")
-    val copy = stroke("copy", 2f, "M11,9 h7 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-7 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z", "M5 15V5a2 2 0 0 1 2-2h8")
-    val share = stroke("share", 2f, circle(18f, 5f, 2.6f), circle(6f, 12f, 2.6f), circle(18f, 19f, 2.6f), "M8.4 10.7l7.2-4.3M8.4 13.3l7.2 4.3")
-    val lines = stroke("lines", 2f, "M4 6h16M4 12h16M4 18h10")
-    val down = stroke("down", 2f, "M12 5v14M6 13l6 6 6-6")
+    val copy = stroke("copy", THIN, "M11,9 h7 a2,2 0 0 1 2,2 v7 a2,2 0 0 1 -2,2 h-7 a2,2 0 0 1 -2,-2 v-7 a2,2 0 0 1 2,-2 z", "M5 15V5a2 2 0 0 1 2-2h8")
+    val share = stroke("share", THIN, circle(18f, 5f, 2.6f), circle(6f, 12f, 2.6f), circle(18f, 19f, 2.6f), "M8.4 10.7l7.2-4.3M8.4 13.3l7.2 4.3")
+    val lines = stroke("lines", THIN, "M4 6h16M4 12h16M4 18h10")
+    val down = stroke("down", THIN, "M12 5v14M6 13l6 6 6-6")
     /** #118: a bookmark, kept to use again (saved answers and questions). */
-    val playbook = stroke("playbook", 2f, "M7 3h10a1 1 0 0 1 1 1v17l-6-4-6 4V4a1 1 0 0 1 1-1z")
+    val playbook = stroke("playbook", THIN, "M7 3h10a1 1 0 0 1 1 1v17l-6-4-6 4V4a1 1 0 0 1 1-1z")
     /** 1.12.1 (#195): the lines of the "+" sheet. */
-    val image = stroke("image", 2f, "M5,5 h14 a2,2 0 0 1 2,2 v10 a2,2 0 0 1 -2,2 h-14 a2,2 0 0 1 -2,-2 v-10 a2,2 0 0 1 2,-2 z", "m4 17 5-5 4 4 3-3 4 4")
-    val camera = stroke("camera", 2f, "M4 8h3l2-3h6l2 3h3v11H4z", circle(12f, 13f, 3.4f))
-    val file = stroke("file", 2f, "M7 3h7l4 4v14H7z", "M14 3v4h4")
-    val edit = stroke("edit", 2f, "M4 20l1-4.5L16.5 4l3.5 3.5L8.5 19z", "M14 6.5l3.5 3.5")
-    val retry = stroke("retry", 2f, "M20 11a8 8 0 1 0-2.3 5.7", "M20 5v6h-6")
-    val alert = stroke("alert", 2f, circle(12f, 12f, 9f), "M12 7.5v5.5M12 16.5h.01")
+    val image = stroke("image", THIN, "M5,5 h14 a2,2 0 0 1 2,2 v10 a2,2 0 0 1 -2,2 h-14 a2,2 0 0 1 -2,-2 v-10 a2,2 0 0 1 2,-2 z", "m4 17 5-5 4 4 3-3 4 4")
+    val camera = stroke("camera", THIN, "M4 8h3l2-3h6l2 3h3v11H4z", circle(12f, 13f, 3.4f))
+    val file = stroke("file", THIN, "M7 3h7l4 4v14H7z", "M14 3v4h4")
+    val edit = stroke("edit", THIN, "M4 20l1-4.5L16.5 4l3.5 3.5L8.5 19z", "M14 6.5l3.5 3.5")
+    val retry = stroke("retry", THIN, "M20 11a8 8 0 1 0-2.3 5.7", "M20 5v6h-6")
+    val alert = stroke("alert", THIN, circle(12f, 12f, 9f), "M12 7.5v5.5M12 16.5h.01")
     /** #109: two speech bubbles, a second voice. */
-    val opinion = stroke("opinion", 2f, "M3 4h12v8H8l-5 4z", "M18 8h3v9l-3-2.5h-7V13")
-    val info = stroke("info", 2f, circle(12f, 12f, 9f), "M12 11v5.5M12 7.5h.01")
-    val clock = stroke("clock", 2f, circle(12f, 12f, 9f), "M12 7v5l3 2")
-    val mic = stroke("mic", 2f, "M12,3 a3,3 0 0 1 3,3 v5 a3,3 0 0 1 -6,0 v-5 a3,3 0 0 1 3,-3 z", "M5 11a7 7 0 0 0 14 0M12 18v3")
+    val opinion = stroke("opinion", THIN, "M3 4h12v8H8l-5 4z", "M18 8h3v9l-3-2.5h-7V13")
+    val info = stroke("info", THIN, circle(12f, 12f, 9f), "M12 11v5.5M12 7.5h.01")
+    val clock = stroke("clock", THIN, circle(12f, 12f, 9f), "M12 7v5l3 2")
+    val mic = stroke("mic", THIN, "M12,3 a3,3 0 0 1 3,3 v5 a3,3 0 0 1 -6,0 v-5 a3,3 0 0 1 3,-3 z", "M5 11a7 7 0 0 0 14 0M12 18v3")
     /** 1.11.1 (#118): Saved: a tray. */
-    val tray = stroke("tray", 2f, "M3 13h5l1.5 3h5l1.5-3h5", "M5.5 5h13l2.5 8v5a1 1 0 0 1-1 1h-16a1 1 0 0 1-1-1v-5z")
+    val tray = stroke("tray", THIN, "M3 13h5l1.5 3h5l1.5-3h5", "M5.5 5h13l2.5 8v5a1 1 0 0 1-1 1h-16a1 1 0 0 1-1-1v-5z")
     /** 1.11.4 (#184): Projects, two linked workspaces side by side. */
     val projects = stroke(
         "projects",
-        2f,
+        THIN,
         "M4.5,5 h3.5 a1.5,1.5 0 0 1 1.5,1.5 v11 a1.5,1.5 0 0 1 -1.5,1.5 h-3.5 a1.5,1.5 0 0 1 -1.5,-1.5 v-11 a1.5,1.5 0 0 1 1.5,-1.5 z",
         "M16,5 h3.5 a1.5,1.5 0 0 1 1.5,1.5 v11 a1.5,1.5 0 0 1 -1.5,1.5 h-3.5 a1.5,1.5 0 0 1 -1.5,-1.5 v-11 a1.5,1.5 0 0 1 1.5,-1.5 z",
         "M9.5 12h5",
     )
     /** #193: Agents in the list's menu. */
-    val person = stroke("person", 2f, circle(12f, 8f, 4f), "M4.5 20.5a7.5 7.5 0 0 1 15 0")
+    val person = stroke("person", THIN, circle(12f, 8f, 4f), "M4.5 20.5a7.5 7.5 0 0 1 15 0")
     /** #193: a task that was stopped. */
     val stop = stroke("stop", 2.4f, "M7 7h10v10H7z")
     val send = stroke("send", 2.6f, "M12 19V5M6 11l6-6 6 6")
-    val gear = stroke("gear", 2f, circle(12f, 12f, 3f),
+    val gear = stroke("gear", THIN, circle(12f, 12f, 3f),
         "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z")
 }
 

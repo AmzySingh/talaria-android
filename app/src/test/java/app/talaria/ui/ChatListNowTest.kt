@@ -120,7 +120,8 @@ class ChatListNowTest : UiTest() {
         val line = listOf(compose.onNodeWithText("Chats"), compose.onNodeWithTag("openScheduled"), compose.onNodeWithTag("openSearch"), compose.onNodeWithTag("listMenu")).map { it.assertIsDisplayed().getBoundsInRoot() }
         line.zipWithNext().forEach { (a, b) -> assertTrue("side by side: $line", a.right <= b.left && a.top < b.bottom && b.top < a.bottom) }
         line.drop(1).forEach { assertTrue("a touch target: $it", (it.right - it.left).value >= 48f && (it.bottom - it.top).value >= 48f) }
-        compose.onNodeWithTag("openScheduled").assertIsDisplayed(); assertTrue(has("Scheduled")); assertFalse("heard once", SemanticsProperties.ContentDescription in compose.onNodeWithTag("openScheduled").fetchSemanticsNode().config)
+        val jobs = compose.onNodeWithTag("openScheduled").fetchSemanticsNode().config
+        assertEquals("a clock that says what it is", listOf("Scheduled"), jobs[SemanticsProperties.ContentDescription]); assertFalse("and no word on screen", SemanticsProperties.Text in jobs)
         assertFalse("no search box until it is asked for", hasTag("search"))
         for (old in listOf("projects", "openCollected", "agentDots", "status-Local")) assertFalse(old, hasTag(old))
         compose.onNodeWithTag("listMenu").performClick(); compose.waitForIdle()
@@ -199,13 +200,23 @@ class ChatListNowTest : UiTest() {
         compose.onNodeWithTag("status-Local").performClick(); until { has("Scheduled jobs") }
     }
 
+    /** 0.0.3: the mark alone says whose chat it is; a screen reader hears the name on every row, whatever is shown. */
+    @Test fun everyRowSaysItsAgentToAScreenReaderAndShowsItsMark() {
+        val a = chat("Notes"); val b = chat("Weather", cloud); val busy = chat("Disk space", cloud); show(); task(busy, cloud); until { says(busy).startsWith("Working") }
+        fun row(s: FakeHermes.Session, name: String) { assertEquals(name, spoken(s).substringBefore(" | ")); assertFalse("${texts(s)}", texts(s).any { name in it })
+            assertEquals("its mark", 1, compose.onAllNodes(androidx.compose.ui.test.hasAnyAncestor(hasTestTag("row-${s.id}")), useUnmergedTree = true).fetchSemanticsNodes().count { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("mark-") == true }) }
+        row(a, "Local"); row(b, "Cloud"); row(busy, "Cloud")
+        compose.onNodeWithTag("filter-Cloud").performClick(); until { !hasTag("row-${a.id}") }; row(b, "Cloud"); row(busy, "Cloud")
+        compose.onNodeWithText("All").performClick(); compose.openListSearch(); compose.onNodeWithTag("search").performTextInput("weather"); until { !hasTag("row-${a.id}") && hasTag("row-${b.id}") }; row(b, "Cloud")
+    }
+
     // ---- 3 and 4. NOW, and its rows ----
 
     @Test fun nowGathersWhatIsGoingOnAndEachRowSaysHowItWent() {
         val pinned = chat("Fleet review", pinned = true); val quiet = chat("Draft reply", cloud)
         val waits = chat("Web server"); val fails = chat("API keys", cloud); val done = chat("Disk space"); val works = chat("ACL tidy-up"); val asks = chat("Which drive", cloud)
         show()
-        assertFalse("nothing is going on", has("NOW")); assertEquals("a quiet row names its agent", "Cloud", says(quiet).substringBefore(" · "))
+        assertFalse("nothing is going on", has("Now")); assertFalse("a quiet row has its agent's mark", texts(quiet).any { "Cloud" in it }); assertTrue(spoken(quiet).startsWith("Cloud | "))
         val w = task(works); w.toolStart("c1", "terminal", "tailscale status")
         task(waits).approval("a1", "systemctl restart nginx", "Restart nginx", timeoutS = 300)
         task(asks, cloud).clarify("q1", "Which drive?", listOf("NVMe", "HDD"))
@@ -217,7 +228,7 @@ class ChatListNowTest : UiTest() {
         assertEquals("Couldn't finish · The model isn't answering", says(fails))
         assertEquals("Finished · /var is 91% full", says(done))
         assertEquals("Working · Running tailscale status", says(works)); assertTrue(texts(works)[1], Regex("\\d+:\\d\\d").matches(texts(works)[1]))
-        assertTrue(has("NOW"))
+        assertTrue(has("Now"))
         val order = listOf(waits, asks, fails, done, works, pinned, quiet)
         assertEquals("waiting, couldn't finish, finished, working, then the rest", order.map { it.title }, order.sortedBy { top(it) }.map { it.title })
         order.forEach { assertEquals("once: ${it.title}", 1, compose.onAllNodes(hasTestTag("row-${it.id}")).fetchSemanticsNodes().size) }
@@ -231,7 +242,7 @@ class ChatListNowTest : UiTest() {
     @Test fun aStoppedTaskSaysSoAndOneMarkedByHandStaysInItsPlace() {
         val a = chat("First"); val b = chat("Second", ago = 5.0); val c = chat("Third", ago = 10.0); show()
         row(c).performTouchInput { longClick() }; until { has("Mark as unread") }; compose.onNodeWithText("Mark as unread").performClick(); settle()
-        assertFalse(has("NOW")); assertTrue(top(a) < top(b) && top(b) < top(c))
+        assertFalse(has("Now")); assertTrue(top(a) < top(b) && top(b) < top(c))
         task(b).finish(status = "cancelled"); until { says(b) == "Stopped" }; settle()
         assertTrue(top(b) < top(a) && top(a) < top(c))
     }
@@ -265,7 +276,7 @@ class ChatListNowTest : UiTest() {
         compose.onNodeWithTag("chatList").performTouchInput { up(0) }; compose.mainClock.advanceTimeBy(300)
         assertEquals("nor just after", before, listOf(a, b, c).map { top(it) })
         compose.mainClock.autoAdvance = true; settle(1_500)
-        assertTrue("then it goes to NOW", top(c) < top(a) && has("NOW"))
+        assertTrue("then it goes to NOW", top(c) < top(a) && has("Now"))
     }
 
     /** The bar over the list brings room of its own along: that too waits for the finger. */
@@ -283,7 +294,7 @@ class ChatListNowTest : UiTest() {
 
     @Test @Config(qualifiers = NARROW) fun aFailedJobFoundDoesntPushTheRowsUnderAFinger() {
         val a = chat("First"); local.addJob("aaaaaaaaaaa1", "Backup"); show(scale = 1.3f); until { jobReads(local) == 1 && jobReads(cloud) == 1 }; quiet()
-        val before = top(a); finger("TODAY")
+        val before = top(a); finger("Today")
         failedJob("aaaaaaaaaaa2", "Report"); clock += 31 * 60_000; compose.runOnUiThread { h.graph.scope.launch { h.graph.failedJobs.look() } }
         until { jobReads(local) == 2 }; settle(3_000); assertEquals("found while the finger is down", before, top(a))
         lift(); until { has("1 failed") }; settle(); assertTrue("then it takes a line of its own: the test is about something", top(a) > before)
@@ -292,20 +303,20 @@ class ChatListNowTest : UiTest() {
     @Test @Config(qualifiers = NARROW) fun theAgentsLineDoesntPushTheRowsUnderAFinger() {
         val a = chat("First", cloud); val b = chat("Second", cloud, ago = 5.0); show(scale = 2f); compose.onNodeWithTag("filter-Cloud").performClick(); settle(1_500)
         fun line() = compose.onNodeWithTag("agentLine").getBoundsInRoot().let { it.bottom - it.top }
-        val before = top(a); val low = line(); finger("TODAY"); task(b, cloud); settle(3_000); assertEquals(before, top(a))
+        val before = top(a); val low = line(); finger("Today"); task(b, cloud); settle(3_000); assertEquals(before, top(a))
         lift(); assertTrue(has("1 working")); assertTrue("it takes more lines", line() > low)
     }
 
     @Test @Config(qualifiers = NARROW) fun aBarOfTwoLinesDoesntPushTheRowsUnderAFinger() {
         val a = chat("First"); val one = chat("One", cloud); val two = chat("Two", cloud); show(scale = 2f); compose.onNodeWithTag("filter-Local").performClick(); settle(1_500)
         task(one, cloud); val asks = task(two, cloud); until { has("2 working") }; settle(1_500)
-        val before = top(a); finger("TODAY"); asks.approval("a1", "systemctl restart nginx", "Restart nginx"); until { has("1 needs you") }; settle(3_000); assertEquals(before, top(a))
+        val before = top(a); finger("Today"); asks.approval("a1", "systemctl restart nginx", "Restart nginx"); until { has("1 needs you") }; settle(3_000); assertEquals(before, top(a))
         lift(); assertTrue("then it has room for both lines", top(a) > before)
     }
 
     @Test @Config(qualifiers = NARROW) fun aRowThatHasMoreToSayDoesntPushTheNextUnderAFinger() {
         val a = chat("First"); val b = chat("Second", ago = 5.0); show(scale = 2f); task(a).approval("a1", "systemctl restart nginx", "Restart nginx"); until { says(a).startsWith("Needs") }; settle(1_500)
-        val before = top(b); finger("NOW"); local.reachable = false; local.dropAllConnections(); until { says(a) == "Needed your approval when last seen" }; settle(3_000); assertEquals(before, top(b))
+        val before = top(b); finger("Now"); local.reachable = false; local.dropAllConnections(); until { says(a) == "Needed your approval when last seen" }; settle(3_000); assertEquals(before, top(b))
         lift(); assertTrue("then it is as high as it needs", top(b) > before)
     }
 
@@ -339,7 +350,7 @@ class ChatListNowTest : UiTest() {
     @Test fun aHeldListAsksForOnePageOnly() {
         val all = (0 until 150).map { chat("Chat $it", ago = it * 60.0) }; repeat(3) { chat("Old $it", cloud, ago = 100 * 86_400.0 + it) }; show(); quiet()
         fun pages() = local.requests.count { it.path == "/api/sessions" && it.query["offset"] != "0" }
-        assertEquals(0, pages()); finger("TODAY"); compose.onNodeWithTag("chatList").performScrollToIndex(28)
+        assertEquals(0, pages()); finger("Today"); compose.onNodeWithTag("chatList").performScrollToIndex(28)
         until { pages() == 1 }; repeat(6) { Thread.sleep(50); settle(500) }; assertEquals("while the finger is down", 1, pages())
         lift(); compose.onNodeWithTag("chatList").performScrollToIndex(36); until { hasTag("row-${all[36].id}") }
     }
@@ -372,7 +383,7 @@ class ChatListNowTest : UiTest() {
         task(s).approval("a1", "systemctl restart nginx", "Restart nginx"); until { says(s).startsWith("Needs your approval") }; settle()
         assertFalse("its row says it", hasTag("needsYouList"))
         compose.onNodeWithTag("filter-Cloud").performClick(); settle(); until { hasTag("needsYouList") }; assertTrue(has("1 needs you"))
-        val bar = compose.onNodeWithTag("needsYouList").getBoundsInRoot(); val header = compose.onNodeWithText("TODAY").getBoundsInRoot(); assertTrue("it covers nothing at the top: $bar $header", bar.bottom <= header.top)
+        val bar = compose.onNodeWithTag("needsYouList").getBoundsInRoot(); val header = compose.onNodeWithText("Today").getBoundsInRoot(); assertTrue("it covers nothing at the top: $bar $header", bar.bottom <= header.top)
         compose.onNodeWithText("All").performClick(); settle(); until { !hasTag("needsYouList") }
         val somewhere = { compose.onNodeWithTag("chatList").fetchSemanticsNode().boundsInRoot }; val list = somewhere()
         compose.onNodeWithTag("chatList").performTouchInput { swipeUp() }; settle(); until { hasTag("needsYouList") }; assertEquals("over the list, which doesn't move", list, somewhere())
@@ -394,7 +405,7 @@ class ChatListNowTest : UiTest() {
         failedJob("bbbbbbbbbbb2", "Report", cloud); clock += 60_000; pull(); until { jobReads(cloud) == 2 }; until { has("2 failed") }
         assertEquals(listOf(2, 2), listOf(jobReads(local), jobReads(cloud)))
         compose.onNodeWithTag("openScheduled").performClick(); until { hasTag("jobList") && has("Backup") }; settle(); back()
-        until { hasTag("openScheduled") && has("Scheduled") && !has("failed") } // seen
+        until { hasTag("openScheduled") && !has("failed") } // seen
         // It fails again later: that is news.
         local.setJob("aaaaaaaaaaa1", buildJsonObject { put("last_run_at", "2026-12-22T06:00:00+00:00") }); clock += 31 * 60_000; pull(); until { has("1 failed") }
     }
@@ -405,7 +416,7 @@ class ChatListNowTest : UiTest() {
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>(); store!!.gate = gate
         compose.onNodeWithTag("openScheduled").performClick(); until { !hasTag("openScheduled") && store!!.held > 0 }; settle(200); back()
         store!!.gate = null; gate.complete(Unit)
-        until { hasTag("openScheduled") && has("Scheduled") && !has("failed") }
+        until { hasTag("openScheduled") && !has("failed") }
     }
 
     @Test fun aLookThatFailsSaysNothingAndNoneIsMadeWhileLocked() {

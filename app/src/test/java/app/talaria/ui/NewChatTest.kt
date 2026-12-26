@@ -2,6 +2,8 @@ package app.talaria.ui
 
 import app.talaria.run.send
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
@@ -20,17 +22,24 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import app.talaria.data.Drafts
 import app.talaria.fake.FakeHermes
 import app.talaria.fake.str
+import app.talaria.ui.agents.AgentStatus
+import app.talaria.ui.agents.Reach
 import app.talaria.ui.theme.TalariaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.flow.first
@@ -238,8 +247,56 @@ class NewChatTest : UiTest() {
         setDraft(5, "last one"); newChat() // the chosen chip is the last: it scrolls into view
         compose.onNodeWithTag("choose-agent-5").assertIsSelected().assertIsDisplayed()
         // Its status may change between the drawing and the look at it: the chip then says the new one a frame later.
-        until { compose.onNodeWithTag("choose-agent-5").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString().let { "A rather long agent name 6" in it && app.talaria.ui.agents.statusWord(h.graph.health.status.value["agent-5"]) in it } }
+        until { compose.onNodeWithTag("choose-agent-5").fetchSemanticsNode().config.let { c -> (c[SemanticsProperties.Text].map { it.text } + c.getOrNull(SemanticsProperties.ContentDescription).orEmpty()).joinToString() }.let { "A rather long agent name 6" in it && app.talaria.ui.agents.statusWord(h.graph.health.status.value["agent-5"]) in it } }
         compose.onRoot().captureRoboImage("../docs/screenshots/31-new-chat-large-text.png")
+    }
+
+    /** 0.0.3: "Online" is only heard; every other word about an agent is there to read, on its one line. */
+    @Test fun everyStatusButOnlineCanBeSeenAndEachIsHeard() {
+        val a = app.talaria.data.AgentConfig("agent-0", "Local", "http://100.64.0.7:8642", 0xFF5EEAD4); val b = a.copy(id = "agent-1", name = "Cloud")
+        var how by androidx.compose.runtime.mutableStateOf<AgentStatus?>(null)
+        compose.setContent { TalariaTheme { app.talaria.ui.chat.AgentChoice(listOf(a, b), listOfNotNull(how?.let { "agent-1" to it }).toMap() + ("agent-0" to AgentStatus(Reach.Online)), "agent-0") {} } }
+        val all = listOf(null, AgentStatus(Reach.Online), AgentStatus(Reach.Online, rechecking = true), AgentStatus(Reach.Unreachable), AgentStatus(Reach.Unreachable, tailscaleOff = true), AgentStatus(Reach.KeyRejected), AgentStatus(Reach.KeyUnreadable), AgentStatus(Reach.Checking))
+        val words = all.map { s -> how = s; settle()
+            val word = app.talaria.ui.agents.reachLine(b, s).short; val c = compose.onNodeWithTag("choose-agent-1").fetchSemanticsNode().config
+            val seen = c[SemanticsProperties.Text].map { it.text }; val heard = seen + c.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+            assertEquals("$s: $seen", if (word == "Online") listOf("Cloud") else listOf("Cloud", word), seen); assertTrue("$s: $heard", heard.any { word in it })
+            chosen(compose.onNodeWithTag("choose-agent-1"), false); chosen(compose.onNodeWithTag("choose-agent-0"), true); word }
+        assertEquals(setOf("Online", "Checking…", "Unreachable", "Tailscale is off", "Key rejected", "Couldn't read the key on this phone"), words.toSet())
+    }
+
+    @Test fun theAgentsStandInTheMiddleOnOneLineWhileTheyFit() {
+        start(); newChat(); until { has("Local is ready") }
+        val (l, r) = (0..1).map { compose.onNodeWithTag("choose-agent-$it").getBoundsInRoot() }
+        assertEquals("as much room on both sides", l.left.value, 390f - r.right.value, 1f); assertTrue("$l $r", l.left.value > 40f && l.right <= r.left)
+        for (b in listOf(l, r)) assertEquals("one line, and a finger high", 48f, (b.bottom - b.top).value, 0.5f)
+    }
+
+    /** The wing over the question, both in the middle; it says nothing to a screen reader. */
+    private fun wing() = compose.onNode(hasTestTag("wings") and hasAnyAncestor(hasTestTag("emptyState")), useUnmergedTree = true).fetchSemanticsNode()
+    @Test fun theWelcomeStandsInTheMiddle() {
+        chat(local, "Fleet review", 60); start(); newChat(); until { recents().size == 1 }
+        val at = listOf(wing().boundsInRoot) + listOf("What shall we work on?", "Local is ready").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot } + compose.onNodeWithTag("recent").fetchSemanticsNode().boundsInRoot
+        at.zipWithNext().forEach { (a, b) -> assertTrue("$at", a.bottom <= b.top) }
+        for (i in listOf(0, 1, 3)) assertEquals("$at", 390f, at[i].center.x, 2f)
+        assertTrue(SemanticsProperties.HideFromAccessibility in wing().config)
+        assertTrue("a finger high", at[3].height >= 96f && at[3].width < 700f)
+    }
+    @Test @Config(qualifiers = "w360dp-h340dp-night-xhdpi") fun withTheKeyboardUpTheWingGoesFirst() {
+        chat(local, "Fleet review", 60); start(); newChat(); until { recents().size == 1 }
+        assertFalse("no room for it", wing().layoutInfo.isPlaced)
+        compose.onNodeWithText("What shall we work on?").assertIsDisplayed(); compose.onNodeWithTag("recent").performScrollTo().assertIsDisplayed()
+    }
+    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun atTwiceTheTextAllOfTheWelcomeCanBeReached() = reachesAll()
+    @Test @Config(qualifiers = "w740dp-h360dp-land-night-xhdpi") fun sidewaysToo() = reachesAll()
+    private fun reachesAll() {
+        cloud.reachable = false; chat(cloud, "Move the photo backup to the new network drive", 60)
+        start(fontScale = 2f); until { h.graph.health.status.value["agent-1"]?.reach == Reach.Unreachable }; newChat(); choose(1); until { has("Can't reach Cloud.") }
+        val room = compose.onNodeWithTag("emptyState").fetchSemanticsNode().boundsInRoot; val choice = compose.onNodeWithTag("agentChoice").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("$room $choice", room.bottom <= choice.top + 1); compose.onNodeWithTag("composer").assertIsDisplayed()
+        fun fix() = compose.onNodeWithTag("reachFix").fetchSemanticsNode().let { n -> n.boundsInRoot.height to n.size.height }
+        repeat(6) { if (fix().first < fix().second * 0.8f) { compose.onRoot().performTouchInput { swipe(Offset(centerX, room.bottom - 4), Offset(centerX, room.top + 4), 300) }; settle(1_000) } }
+        assertTrue("the button can be reached: ${fix()} in $room", fix().first >= fix().second * 0.8f)
     }
 
     // ---- pick up where you left off ----
@@ -247,15 +304,15 @@ class NewChatTest : UiTest() {
     private val now = System.currentTimeMillis() / 1000.0
     private fun chat(f: FakeHermes, title: String, ago: Int) = f.newSession(title).also { it.lastActive = now - ago }
     private fun recents() = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("recent row") { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.startsWith("recent-") == true })
-        .fetchSemanticsNodes().map { n -> n.config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text }
+        .fetchSemanticsNodes().map { n -> n.config[SemanticsProperties.Text].map { it.text }.let { assertEquals("Carry on", it[0]); it[1] } }
 
-    @Test fun theChosenAgentsLastThreeChatsNewestFirst() {
+    @Test fun carryOnIsTheChosenAgentsLatestChat() {
         chat(local, "L old", 400); chat(local, "L newest", 60); chat(local, "L pinned but older", 300).pinned = true; chat(local, "L second", 120); chat(cloud, "C only", 90)
-        start(); newChat(); until { recents().size == 3 } // its list may still be on its way
-        assertEquals(listOf("L newest", "L second", "L pinned but older"), recents())
+        start(); newChat(); until { recents().isNotEmpty() } // its list may still be on its way
+        assertEquals(listOf("L newest"), recents())
         compose.onRoot().captureRoboImage("../docs/screenshots/32-pick-up.png")
         choose(1); until { recents() == listOf("C only") }
-        choose(0); assertEquals(3, recents().size)
+        choose(0); assertEquals(listOf("L newest"), recents())
     }
     /** An agent chosen before its list is in shows none yet, and then its own, by itself. */
     @Test fun theyComeWhenItsListDoes() {
@@ -314,6 +371,13 @@ class NewChatTest : UiTest() {
         until { has("Working · 0 steps") }
         val t = recents().single(); assertFalse('\u202E' in t || '\n' in t); assertTrue(t.length <= 200)
         local.runs.values.single().finish(output = "ok"); until { !has("Working ·") }
+    }
+
+    @Test fun oneThatWaitsForTheOwnerSaysSo() {
+        val s = chat(local, "Web server", 60)
+        start(); h.graph.runs.send(h.graph.agents.value[0], s.id, "go", app.talaria.run.ModelChoice(null, null, null)); until { local.runs.isNotEmpty() }
+        local.runs.values.single().approval("a1", "systemctl restart nginx", "Restart nginx"); newChat()
+        until { hasTag("recent-${s.id}") && compose.onNodeWithTag("recent-${s.id}").fetchSemanticsNode().config[SemanticsProperties.Text].any { it.text.startsWith("Needs your approval") } }
     }
 
     @Test fun theLockHidesThem() {
