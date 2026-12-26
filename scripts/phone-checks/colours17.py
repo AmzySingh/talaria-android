@@ -50,10 +50,10 @@ def stop():
     time.sleep(1)
 
 
-def pixels(raw, w):
+def pixels(raw, w, x=4):
     """A corner of the app's own background, above the keyboard and away from any words: the left edge, half way down."""
     h = len(raw) // (w * 3)
-    i = ((h // 2) * w + 4) * 3
+    i = ((h // 2) * w + x) * 3
     return raw[i:i + 3]
 
 
@@ -149,10 +149,10 @@ def start_without_flash(name, look, forbidden):
         data = open(f"{d}/v.raw", "rb").read()
     n = w * h * 3
     whole = [data[i:i + n] for i in range(0, len(data) - n + 1, n)]
-    black = [not SEES_ALL and look in LIGHT and hidden(f, w, look) for f in whole]; shown_last = max((i for i, b in enumerate(black) if not b), default=-1); frames, begun = [], False
+    black = [not SEES_ALL and look in LIGHT and hidden(f, w, look) for f in whole]; shown_last = max((i for i, b in enumerate(black) if not b), default=-1); frames, inner, begun = [], [], False
     for i, f in enumerate(whole):
         if black[i] and begun and i < shown_last: continue  # only between the look's own first colour and the app
-        frames.append(pixels(f, w)); begun = begun or not black[i] and near(frames[-1], look, 24)
+        frames.append(pixels(f, w)); inner.append(pixels(f, w, w // 8)); begun = begun or not black[i] and near(frames[-1], look, 24)
     if len(frames) < len(whole): print(f"NOTE: {name}: {len(whole) - len(frames)} of {len(whole)} frames are dark because the app hid itself from the recording; not judged here, but on Android 16", flush=True)
     if len(frames) < MIN_FRAMES:
         check(name, False, f"the recording kept only {len(frames)} frames")  # nothing can be judged from so few
@@ -171,7 +171,8 @@ def start_without_flash(name, look, forbidden):
         # Between the home screen (the first frame's colour) and the look's own there is only the window opening: a mixture of the two.
         home = next(i for i in range(first, -1, -1) if i == 0 or all(abs(a - b) <= 6 for a, b in zip(frames[i], frames[0])))
         check(name + ": the home screen isn't like a look that mustn't show", not any(near(frames[0], x, 6) for x in forbidden), frames[0].hex())
-        early = [f.hex() for f in frames[home + 1:first] if any(near(f, x, 14) for x in forbidden)]
+        # A window that still grows doesn't reach the edge yet, where the home screen, a little darker, is like a dark look: so further in too.
+        early = [f.hex() for f, g in zip(frames[home + 1:first], inner[home + 1:first]) if any(near(f, x, 14) and near(g, x, 14) for x in forbidden)]
         check(name + " shows no other look first", not early, (home, first, early[:5]))
         light = sum(bytes.fromhex(BG[look])) > 380
         flips = [i for i, f in enumerate(frames[first:]) if (sum(f) > 380) != light]
