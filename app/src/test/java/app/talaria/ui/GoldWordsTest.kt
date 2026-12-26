@@ -145,6 +145,24 @@ class GoldWordsTest : ColoursScreens(mainThreadComposeRule()) {
             assertTrue("${p.name}: the card", Seen(tagged("approvalCard"), around = 28f).edgeIs(p.askBorder)) } // its tag is on what is within its 14 dp
     }
 
+    /** An answer card's buttons: the edge of what can be tapped, and half of it while they rest. */
+    @Test fun anAnswerCardsButtonsToo() {
+        h = UiHarness("Local" to homelab); apart { h.graph.store.updateSettings { it.copy(look = app.talaria.ui.theme.Look(app.talaria.ui.theme.Look.Mode.Dark)) } }
+        compose.setContent {
+            val look by h.graph.look.collectAsState()
+            TalariaTheme(look) { Column(Modifier.fillMaxSize().background(T.bg).padding(16.dp)) {
+                for (state in listOf(app.talaria.ui.chat.CardState(live = true), app.talaria.ui.chat.CardState(rests = true)))
+                    app.talaria.ui.chat.CardView(app.talaria.history.AnswerCard("Disk", listOf("Used" to "94%"), listOf("Show me the list")), state, { 0 }, {}, {})
+            } }
+        }
+        idle()
+        for (p in Palettes.all) { look(p)
+            assertTrue("${p.name}: live", Seen(tagged("cardButton0")).edgeIs(p.lineTap))
+            val rest = Seen(tagged("cardRest0")); val edge = if (p.light) p.lineTap else p.lineTap.copy(alpha = 0.5f).compositeOver(p.bg)
+            assertTrue("${p.name}: at rest ${rest.edge()}", (0..3).any { near(Color(rest.px[rest.h / 2 * rest.w + it]), edge) })
+        }
+    }
+
     /** The parts by themselves: in every look, and what grows with the text. */
     @Test fun theSharedParts() {
         var scale by mutableFloatStateOf(1f)

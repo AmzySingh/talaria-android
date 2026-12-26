@@ -134,7 +134,7 @@ fun PillButton(
 }
 
 /** The edge of what can't be tapped now: as faded as its words. In a light look it is faint already, and the words only turn grey. */
-private fun Color.off(enabled: Boolean) = if (enabled || T.palette.light) this else copy(alpha = 0.5f)
+internal fun Color.off(enabled: Boolean) = if (enabled || T.palette.light) this else copy(alpha = 0.5f)
 
 /**
  * A warning or a note: an amber sign and quiet words. Gold words can be tapped, or an agent is waiting for the owner; nothing else is gold (0.0.4).

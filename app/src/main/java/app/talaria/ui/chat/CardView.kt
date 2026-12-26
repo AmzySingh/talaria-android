@@ -60,6 +60,7 @@ import app.talaria.markdown.markMatches
 import app.talaria.run.RunUi
 import app.talaria.ui.common.Ico
 import app.talaria.ui.common.StrokeIcon
+import app.talaria.ui.common.off
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
 
@@ -168,7 +169,7 @@ private const val HINT = "A tap sends these words as your message."
 /** [faded]: another one is on its way; a tap says so. Without [onTap] it rests, and can't be tapped. */
 @Composable
 private fun SendsWords(words: String, faded: Boolean, modifier: Modifier, onTap: (() -> Unit)?) {
-    Row(Modifier.padding(top = 8.dp).then(modifier).fillMaxWidth().heightIn(min = 48.dp).clip(T.row).border(1.dp, if (faded) T.line else T.lineStrong, T.row)
+    Row(Modifier.padding(top = 8.dp).then(modifier).fillMaxWidth().heightIn(min = 48.dp).clip(T.row).border(1.dp, T.lineTap.off(enabled = !faded), T.row)
         .then(if (onTap != null) Modifier.clickable(role = Role.Button, onClick = onTap) else Modifier.semantics { role = Role.Button; disabled() })
         .semantics(mergeDescendants = true) { contentDescription = "Send: $words"; if (faded && onTap != null) stateDescription = "Off. Another message is about to go" }.padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
