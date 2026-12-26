@@ -10,7 +10,7 @@ import re
 import sys
 import time
 
-from drive import _takes_touch, app_crashes, adb, center, find, has, screenshot, shell, tap, type_text, wait, add_first_agent
+from drive import app_crashes, adb, center, find, has, screenshot, shell, tap, type_text, wait, add_first_agent
 
 FIFO, LOG, OLD, NEW = sys.argv[1:5]
 PKG = "app.talaria.staging"
@@ -76,13 +76,14 @@ def swipe(rid, dy):
 
 
 def pull_down_from_full():
-    """At full the upper part of the grip, or all of it, lies under Android's status bar, which takes the touches there (a pull then opens
-    the shade). So the desk is pulled from the first place, from the grip's middle down, where Android gives the app the touch."""
-    x, middle = center(wait(rid="deskGrip"))
-    y = next((y for y in range(middle, middle + 240, 6) if PKG in (_takes_touch(x, y) or "")), None)
-    if y is None: raise TimeoutError(f"no touch reaches the app under the grip (y {middle})")
-    if y > middle: print(f"NOTE: the status bar takes the grip's touches down to y {y}; its middle is {middle}, its place {box('deskGrip')}", flush=True)
-    shell(f"input swipe {x} {y + 6} {x} {y + 6 + int(H * 0.08)} 400"); time.sleep(1.5)
+    """At full the grip lies partly under Android's status bar, and a pull that starts there is Android's own (it opens the shade). So the
+    desk is pulled from the grip's middle, then a little lower each time, but never from below its first line, the title's."""
+    x, middle = center(wait(rid="deskGrip")); end = box("deskTitle")[3]
+    for y in range(middle, end + 1, 15):
+        shell(f"input swipe {x} {y} {x} {y + int(H * 0.08)} 400"); time.sleep(1.5)
+        shell("cmd statusbar collapse"); time.sleep(1)
+        if not full(): print(f"pulled from y {y}; the grip is at {(x, middle)}, the title ends at y {end}", flush=True); return
+        print(f"NOTE: at full a pull down from y {y} did nothing", flush=True)
 
 
 def text_in_box():
