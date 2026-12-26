@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -172,7 +173,7 @@ fun findWords(found: Int, at: Int?, messages: Int, hasOlder: Boolean, saved: Boo
 /** The bar over the chat: the words, the arrows and which match is shown. [onPlaced]: the list has gone to a match. */
 @Composable
 fun FindBar(find: FindState, spots: List<FindSpot>, list: LazyListState, model: ChatModel, messages: Int, onSummarised: (() -> Unit)? = null, onPlaced: () -> Unit = {}) {
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope(); val now by rememberUpdatedState(spots)
     val at = spots.indexOfFirst { it.key == find.at }
     val keyboard = WindowInsets.ime; val density = LocalDensity.current
     // READ-7: to the match chosen from the list. Else the newest one for new words, until the owner steps on; one that is shown already stays.
@@ -189,7 +190,7 @@ fun FindBar(find: FindState, spots: List<FindSpot>, list: LazyListState, model: 
         val moves = model.moves
         withTimeoutOrNull(KEYBOARD_GONE_MS) { snapshotFlow { keyboard.getBottom(density) }.first { it == 0 } }
         withFrameNanos { }
-        if (moves == model.moves && !list.isScrollInProgress) { list.jumpTo(to); onPlaced() }
+        if (moves == model.moves && !list.isScrollInProgress) now.firstOrNull { it.key == to.key }?.let { list.jumpTo(it); onPlaced() } // rows may have come meanwhile
     }
     BackHandler(enabled = !LocalLocked.current) { find.close() }
     fun go(to: Int) { spots.getOrNull(to)?.let { find.at = it.key; model.readerMoved(); scope.launch { list.jumpTo(it); onPlaced() } } }
@@ -209,7 +210,7 @@ private const val KEYBOARD_GONE_MS = 700L
 /** The box for the words, with its × once there are some. */
 @Composable
 internal fun FindField(text: String, onText: (String) -> Unit, label: String, placeholder: String, tag: String, clearTag: String, modifier: Modifier = Modifier) {
-    Row(modifier.heightIn(min = 48.dp).background(T.surface, T.pill).border(1.dp, T.lineSoft, T.pill).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.testTag("${tag}Box").heightIn(min = 48.dp).background(T.surface, T.pill).border(1.dp, T.lineSoft, T.pill).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f).padding(end = if (text.isEmpty()) 14.dp else 0.dp, top = 8.dp, bottom = 8.dp), contentAlignment = Alignment.CenterStart) {
             if (text.isEmpty()) Text(placeholder, color = T.placeholder, fontFamily = Inter, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clearAndSetSemantics { }) // the box says it
             BasicTextField(

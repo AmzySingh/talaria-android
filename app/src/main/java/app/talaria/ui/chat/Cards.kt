@@ -120,7 +120,7 @@ private val cardBody get() = TextStyle(fontFamily = Inter, fontSize = 13.5.sp, l
 
 /** Everything pinned between the conversation and the composer (§5.3). */
 @Composable
-fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: String, focus: FocusRequester, plan: ChatModel.Plan, modifier: Modifier = Modifier, closeFind: () -> Unit = {}, signature: (@Composable () -> Unit)? = null, writing: Writing = Writing.Closed, coveredBeside: Boolean = false, /** Nothing live is shown over the history. */ settled: Boolean = false, /** Find has the message box's place. */ boxHidden: Boolean = false, versionNow: (suspend () -> String?)? = null) {
+fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: String, focus: FocusRequester, plan: ChatModel.Plan, modifier: Modifier = Modifier, closeFind: () -> Unit = {}, signature: (@Composable () -> Unit)? = null, writing: Writing = Writing.Closed, coveredBeside: Boolean = false, /** Nothing live is shown over the history. */ settled: Boolean = false, /** Find has the message box's place. */ boxHidden: Boolean = false, /** A prompt closed what was being typed in. */ typed: AfterTyping = remember { AfterTyping() }, versionNow: (suspend () -> String?)? = null) {
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -184,9 +184,9 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
     val cutOff by remember(place, onDesk, coming) { derivedStateOf { stripWanted && stripHeight <= viewHeight - under } }
     // Down to where the card can be seen: the strip lies over the rest (not measured yet: nothing counts as seen).
     val clearTo: () -> Float = { if (!cutOff) Float.MAX_VALUE else if (stripHeight == 0) 0f else viewBottom - under - stripHeight }
-    Box(modifier.onGloballyPositioned { c -> viewTop = c.positionInWindow().y; viewBottom = viewTop + c.size.height; viewHeight = c.size.height }) {
+    Box(modifier.afterTyping(typed).onGloballyPositioned { c -> viewTop = c.positionInWindow().y; viewBottom = viewTop + c.size.height; viewHeight = c.size.height }) {
     // Gets what the message box leaves over. A long command or question scrolls in it, so its buttons can always be reached.
-    CardStack(Modifier.padding(horizontal = 12.dp).then(if (onDesk) Modifier.fillMaxSize().padding(vertical = DESK_MARGIN) else Modifier.byHand(byHand).verticalScroll(scroll)).testTag("aboveComposer"), gap = 8.dp) {
+    CardStack(Modifier.padding(horizontal = 12.dp).then(if (onDesk) Modifier.fillMaxSize().padding(vertical = DESK_MARGIN) else Modifier.byHand(byHand).verticalScroll(scroll)).standsIn(typed, "cards").testTag("aboveComposer"), gap = 8.dp) {
         if (!onDesk) Comes(tracker?.takeIf { s?.lost == true }?.let { it to s!!.finishedSteps }) { (t, steps) ->
             RestartNotice(agentName, steps, waiting = model.goingOn == t.localId) {
                 closeFind() // it hides the box

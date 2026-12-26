@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
@@ -49,14 +50,17 @@ class FindScreenTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
     private val local = FakeHermes()
     private lateinit var backs: androidx.activity.OnBackPressedDispatcher
-    @After fun tearDown() { local.close() }
+    @After fun tearDown() { animations(true); local.close() }
+    private fun animations(on: Boolean) = android.provider.Settings.Global.putFloat(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, if (on) 1f else 0f)
 
     private fun nodes(tag: String): List<SemanticsNode> = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes()
     private fun hasTag(t: String) = nodes(t).isNotEmpty()
     private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun tap(tag: String) { compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); idle() }
     private fun back() { compose.runOnUiThread { backs.onBackPressed() }; idle() }
-    private fun said(tag: String) = nodes(tag).single().config[SemanticsProperties.Text].joinToString { it.text }
+    private fun words(tag: String) = nodes(tag).single().config[SemanticsProperties.Text].joinToString { it.text }
+    /** Once the chat has been read again: until then the count says "loaded so far". */
+    private fun said(tag: String): String { until { "loaded so far" !in words(tag) }; return words(tag) }
     private fun rows() = compose.onAllNodes(hasTestTag("foundMatch")).fetchSemanticsNodes().sortedBy { it.positionInRoot.y }.map { it.config[SemanticsProperties.Text].map { t -> t.text } }
     private fun marked(n: SemanticsNode) = n.config[SemanticsProperties.Text].flatMap { t -> t.spanStyles.filter { it.item.background != androidx.compose.ui.graphics.Color.Unspecified }.map { t.text.substring(it.start, it.end) } }
     private fun inChat(text: String) = compose.onAllNodes(hasText(text, substring = true) and hasAnyAncestor(hasTestTag("conversation")), useUnmergedTree = true).fetchSemanticsNodes()
@@ -89,7 +93,7 @@ class FindScreenTest : UiTest() {
         compose.onNodeWithTag("openFind").assertIsEnabled().assertHeightIsAtLeast(48.dp)
         compose.openFindScreen(); idle()
         assertTrue(hasTag("outline") && nodes("outlineQuestion").isNotEmpty()); assertTrue(has("What I changed")); assertFalse(hasTag("foundWords"))
-        compose.onNodeWithTag("chatFind").assertIsNotFocused().assertHeightIsAtLeast(18.dp); assertEquals("nothing takes the keyboard", 0, compose.onAllNodes(isFocused()).fetchSemanticsNodes().size)
+        compose.onNodeWithTag("chatFind").assertIsNotFocused(); compose.onNodeWithTag("chatFindBox").assertHeightIsAtLeast(48.dp); assertEquals("nothing takes the keyboard", 0, compose.onAllNodes(isFocused()).fetchSemanticsNodes().size)
         back(); assertFalse(hasTag("outline"))
         // The menu has neither of the two any more; Saved answers is still there.
         compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Rename") }
@@ -105,8 +109,8 @@ class FindScreenTest : UiTest() {
     }
 
     @Test fun wordsShowEachMatchOldestFirstWithItsQuestionAndAPieceOfTheReply() {
-        show(); val asked = local.requests.size; compose.typeInFind("postgres"); idle()
-        assertEquals("3 found in all 10 messages.", said("foundWords"))
+        show(); compose.typeInFind("postgres"); idle()
+        assertEquals("3 found in all 10 messages.", said("foundWords")); val asked = local.requests.size
         val r = rows(); assertEquals(r.toString(), 3, r.size)
         assertEquals("Assess my fleet: check each VM you can reach.", r[0][0]); assertTrue(r[0][1], r[0][1].startsWith("db-1: Postgres is open. Port 5432 listens on all addresses."))
         assertEquals("Close Postgres on db-1 to the outside.", r[1][0]); assertTrue(r[1][1], r[1][1].startsWith("Done. Postgres on db-1 now"))
@@ -192,7 +196,84 @@ class FindScreenTest : UiTest() {
         compose.onNodeWithTag("foundMatch").performClick(); idle(); assertTrue(said("findWords").startsWith("1 of 1 in ")); assertTrue(inSight("question 3."))
     }
 
-    /** From the summarised messages back to the list, not out of it; but not over an approval that came meanwhile. */
+    /** A chat with only a task at work: what was asked, and what has come of the reply. */
+    @Test fun aLiveReplyIsFoundToo() {
+        local.newSession("Empty one"); val h = UiHarness("Local" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
+        until { hasTag("newChat") }; compose.onNodeWithTag("newChat").performClick(); until { hasTag("composer") }; idle()
+        compose.onNodeWithTag("composer").performTextInput("hello"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() && h.graph.runs.trackers.value.any { it.state.value.runId != null } }; idle()
+        compose.typeInFind("hello"); idle(); assertEquals("1 found in all 1 message.", said("foundWords")); tap("outlineBack")
+        local.latestRun().delta("Some first words.\n\nThe walrus is awake now."); until { has("The walrus is awake") }; idle()
+        compose.typeInFind("walrus"); idle(); val row = rows().single(); assertEquals("hello", row[0]); assertTrue(row[1], "The walrus is awake" in row[1])
+        compose.onNodeWithTag("foundMatch").performClick(); idle(); assertTrue(said("findWords").startsWith("1 of 1 in ")); assertTrue(inSight("The walrus is awake"))
+    }
+
+    // ---- an approval or a question comes while the owner types (the clock is held) ----
+
+    private fun keyboard(bottom: Int) {
+        val view = (compose.onAllNodes(hasTestTag("conversation"), useUnmergedTree = true).fetchSemanticsNodes().first().root as androidx.compose.ui.node.RootForTest as androidx.compose.ui.platform.ViewRootForTest).view
+        compose.runOnUiThread { androidx.core.view.ViewCompat.dispatchApplyWindowInsets(view, androidx.core.view.WindowInsetsCompat.Builder().setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, bottom))
+            .setVisible(androidx.core.view.WindowInsetsCompat.Type.ime(), bottom > 0).build()) }
+        compose.waitForIdle()
+    }
+    /** A button of an approval by its tag, a question's choice by its words. */
+    private fun at(button: String) = if (button.startsWith("choice-")) hasTestTag(button) else hasText(button) and androidx.compose.ui.test.hasClickAction() and hasAnyAncestor(hasTestTag("aboveComposer"))
+    private fun frame() { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); org.robolectric.shadows.ShadowLooper.idleMainLooper(); compose.mainClock.advanceTimeByFrame() }
+    private fun pass(ms: Int) = repeat(ms / 16) { frame() }
+    private fun touch(tag: String) { compose.onNode(at(tag)).performTouchInput { click() }; frame() }
+    private fun sentNothing(why: String) { repeat(3) { frame(); Thread.sleep(60) }; assertTrue(why, local.answers.isEmpty()) }
+    private fun asked(button: String, still: Boolean = false, keys: Int = 700, ask: (FakeHermes.Run) -> Unit) {
+        animations(!still); val h = show(); compose.onNodeWithTag("composer").performTextInput("Deploy it"); compose.onNodeWithTag("send").performClick()
+        until { local.runs.isNotEmpty() && h.graph.runs.trackers.value.any { it.state.value.runId != null } }; idle()
+        compose.typeInFind("postgres"); keyboard(keys); compose.mainClock.autoAdvance = false; ask(local.latestRun())
+        until { frame(); !hasTag("outline") && compose.onAllNodes(at(button)).fetchSemanticsNodes().isNotEmpty() }
+    }
+    private fun noTypingFingerAnswers(button: String, still: Boolean, ask: (FakeHermes.Run) -> Unit) {
+        asked(button, still, ask = ask); pass(300); touch(button); sentNothing("the keyboard is still there")
+        pass(900); touch(button); sentNothing("also after the usual pause")
+        val was = compose.onNode(at(button)).fetchSemanticsNode().boundsInRoot; keyboard(0); pass(250); assertTrue("it came down", compose.onNode(at(button)).fetchSemanticsNode().boundsInRoot.top > was.top + 100)
+        touch(button); sentNothing("it has only just come to rest")
+        compose.onNode(at(button)).performTouchInput { down(center) }; pass(1_500); compose.onNode(at(button)).performTouchInput { up() }; sentNothing("the finger was down before that")
+        touch(button); until { frame(); local.answers.isNotEmpty() }
+    }
+    private val approval: (FakeHermes.Run) -> Unit = { it.approval("a1", "rm -rf /srv/old", "Clean up.", timeoutS = 300) }
+    private val question: (FakeHermes.Run) -> Unit = { it.clarify("q1", "Which one?", listOf("web-1", "web-2")) }
+    @Test fun aTypingFingerNeverDenies() = noTypingFingerAnswers("choice-deny", false, approval)
+    @Test fun norWithAnimationsOff() = noTypingFingerAnswers("choice-deny", true, approval)
+    @Test fun norAllows() = noTypingFingerAnswers("choice-once", false, approval)
+    @Test fun norAllowsWithAnimationsOff() = noTypingFingerAnswers("choice-once", true, approval)
+    @Test fun norAnswersAQuestion() = noTypingFingerAnswers("web-1", false, question)
+    @Test fun norAnswersAQuestionWithAnimationsOff() = noTypingFingerAnswers("web-1", true, question)
+
+    @Test fun aKeyboardThatNeverSaysItHasGoneHoldsNothingForEver() { asked("choice-deny", ask = approval); pass(4_200); touch("choice-deny"); until { frame(); local.answers.isNotEmpty() } }
+    @Test fun aScreenReaderDeniesAtOnce() { asked("choice-deny", ask = approval); compose.onNodeWithTag("choice-deny").performSemanticsAction(SemanticsActions.OnClick); until { frame(); local.answers.isNotEmpty() } }
+    /** Deny has no pause of its own, but for the moment in which the card comes. */
+    @Test fun withoutAKeyboardDenyIsOneTapAsBefore() { asked("choice-deny", keys = 0, ask = approval); pass(300); touch("choice-deny"); until { frame(); local.answers.isNotEmpty() } }
+
+    /** Of the words kept as an approval closed it and new ones in the bar, the new ones count; words typed only in the list are kept. */
+    @Test fun newWordsInTheOpenBarComeBeforeKeptOnes() {
+        val h = show(); compose.onNodeWithTag("composer").performTextInput("Deploy it"); compose.onNodeWithTag("send").performClick()
+        until { local.runs.isNotEmpty() && h.graph.runs.trackers.value.any { it.state.value.runId != null } }; idle(); val run = local.latestRun()
+        fun denied(id: String) { val n = local.answers.size; run.approval(id, "rm -rf /srv/$id", "Clean up.", timeoutS = 300); until { !hasTag("outline") && hasTag("approvalCard") }; idle()
+            compose.onNodeWithTag("choice-deny").performSemanticsAction(SemanticsActions.OnClick); until { local.answers.size > n && !hasTag("approvalCard") }; idle() }
+        compose.openFindBar("postgres"); idle(); compose.openFindScreen(); idle(); denied("a1")
+        compose.onNodeWithTag("findText").performTextReplacement("disks"); idle(); compose.openFindScreen(); idle(); compose.onNodeWithTag("chatFind").assertTextEquals("disks")
+        compose.onNodeWithTag("chatFind").performTextReplacement("backup"); idle(); denied("a2")
+        compose.onNodeWithTag("findText").assertTextEquals("disks"); compose.openFindScreen(); idle(); compose.onNodeWithTag("chatFind").assertTextEquals("backup")
+    }
+
+    /** ... but not over an approval that came meanwhile. */
+    @Test fun fromTheSummarisedPartAnApprovalComesFirst() {
+        val s = chat("Fleet", listOf("The very first question" to "The very first answer", "And now?" to "Now this.")); repeat(2) { s.compacted.add(s.messages.removeAt(0)) }
+        val h = UiHarness("Local" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
+        until { has("Fleet") }; compose.onNodeWithText("Fleet").performClick(); until { has("Now this.") && hasTag("showCompacted") }; idle()
+        compose.onNodeWithTag("composer").performTextInput("Deploy it"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() && h.graph.runs.trackers.value.any { it.state.value.runId != null } }; idle()
+        compose.typeInFind("first"); until { hasTag("foundSummarised") }; tap("foundSummarised"); until { hasTag("wholeChat") && has("The very first answer") }; idle()
+        approval(local.latestRun()); until { h.graph.runs.trackers.value.any { it.state.value.prompts.isNotEmpty() } }; idle(); assertTrue("the sheet stays", hasTag("wholeChat"))
+        dismissSheet(); until { !hasTag("wholeChat") }; idle(); assertFalse("not the list", hasTag("outline")); assertTrue(hasTag("approvalCard"))
+        compose.openFindScreen(); idle(); compose.onNodeWithTag("chatFind").assertTextEquals("first")
+    }
+
+    /** From the summarised messages back to the list, not out of it. */
     @Test fun theSummarisedPartIsOneTapAwayAndLeadsBack() {
         val s = chat("Fleet", listOf("The very first question" to "The very first answer", "And now?" to "Now this.")); repeat(2) { s.compacted.add(s.messages.removeAt(0)) }
         val h = UiHarness("Local" to local); compose.setContent { backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher; TalariaTheme { TalariaRoot(h.graph) } }

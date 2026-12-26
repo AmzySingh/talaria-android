@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -234,6 +235,7 @@ fun ChatScreen(
     val find = remember { FindState() }
     // READ-7: the words on the screen of Find and the outline. Kept when something that needs the owner closes it; leaving it lets them go.
     val seek = remember { mutableStateOf("") }
+    LaunchedEffect(find.text, find.open) { seek.value = "" } // new words in the bar, or none: those kept are the older ones then
     fun openOutline() { if (seek.value.isBlank() && find.open) seek.value = find.text; overlay = ChatOverlay.Outline }
     // #57: a waiting send goes only while its Undo can be seen. Away (above), locked, Find or an answer in the box: taken back, in the box.
     val lockedNow = app.talaria.ui.common.LocalLocked.current
@@ -364,7 +366,14 @@ fun ChatScreen(
     // An approval or a question that comes (or takes another's place) while it is open comes first: the outline goes, the card shows.
     // One already waiting when it was opened doesn't keep it shut.
     val promptsBefore = remember { arrayOf(prompts.toSet()) }
-    LaunchedEffect(prompts) { val came = prompts.any { it !in promptsBefore[0] }; promptsBefore[0] = prompts.toSet(); if (came && (overlay == ChatOverlay.Outline || overlay is ChatOverlay.Helpers || overlay is ChatOverlay.HelperSteps)) overlay = null }
+    // READ-7: with the keyboard up its fingers are still typing as the card takes the keys' place.
+    val typed = remember { AfterTyping() }
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    val keyboardUp by androidx.compose.runtime.rememberUpdatedState(androidx.compose.foundation.layout.WindowInsets.isImeVisible)
+    val ime = androidx.compose.foundation.layout.WindowInsets.ime; val density = androidx.compose.ui.platform.LocalDensity.current
+    val typing = { keyboardUp || ime.getBottom(density) > 0 }
+    LaunchedEffect(typed) { typed.watch(typing) }
+    LaunchedEffect(prompts) { val came = prompts.any { it !in promptsBefore[0] }; promptsBefore[0] = prompts.toSet(); if (came && (overlay == ChatOverlay.Outline || overlay is ChatOverlay.Helpers || overlay is ChatOverlay.HelperSteps)) { if (overlay == ChatOverlay.Outline && typing()) typed.begin(); overlay = null } }
 
     // What comes while a sheet covers the chat is said at the top of that sheet; what was waiting when it opened isn't.
     val waitingOver = remember { app.talaria.ui.common.Waiting().apply { onSee = { overlay = null } } }
@@ -542,7 +551,7 @@ fun ChatScreen(
                 }
                 Column(Modifier.zIndex(-1f).toastFloor().then(if (onDesk) Modifier.weight(1f) else Modifier)) {
                 androidx.compose.runtime.CompositionLocalProvider(app.talaria.ui.common.LocalCovering provides covering, app.talaria.ui.common.LocalWaiting provides waitingOver) {
-                AboveComposer(model, activeTracker, active, agent?.name ?: "The agent", focus, plan, Modifier.weight(1f, fill = onDesk), closeFind = find::close, writing = desk, coveredBeside = coveredBeside, settled = live.isEmpty(), boxHidden = find.open,
+                AboveComposer(model, activeTracker, active, agent?.name ?: "The agent", focus, plan, Modifier.weight(1f, fill = onDesk), closeFind = find::close, writing = desk, coveredBeside = coveredBeside, settled = live.isEmpty(), boxHidden = find.open, typed = typed,
                     signature = { app.talaria.ui.common.Signature(mark, agent?.let { T.agent(it.color) } ?: T.grey, 12.dp) }) { runCatching { graph.client(model.agentId)?.health()?.version }.getOrNull() }
                 }
 
