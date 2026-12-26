@@ -293,6 +293,12 @@ object Transcript {
     private fun byHermes(m: MessageDto, shown: String) = hermesOwn(m.text) && m.display_kind == "internal_notification" || m.text.trimStart().startsWith("[System:") ||
         m.display_kind.orEmpty() !in setOf("", "internal_notification", "steer") || JobWords.instructions(shown)
 
+    /** [text], sent as a message, would be read back here as something else than the owner's own words: a notice of Hermes's, a job's instructions, something attached. */
+    internal fun notTheirWords(text: String): Boolean = JobWords.begins(text) || listOf(null, "internal_notification").any { kind ->
+        turns(listOf(MessageDto(id = kotlinx.serialization.json.JsonPrimitive(1), role = "user", content = kotlinx.serialization.json.JsonPrimitive(text), display_kind = kind))).singleOrNull()
+            .let { it == null || it.userText != text || it.fromHermes || it.machine || it.added || it.userImages > 0 || it.userFiles.isNotEmpty() }
+    }
+
     private class Builder(val key: String, val userKey: String?, val userText: String?, val userImages: Int, val start: Double?, val userFiles: List<String> = emptyList()) {
         val log = mutableListOf<LogItem>()
         val answer = StringBuilder()

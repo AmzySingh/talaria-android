@@ -34,7 +34,7 @@ data class CardedReply(val words: String, val card: AnswerCard?) {
  *     ```
  *
  * Exactly this form (empty lines aside), or the whole block stays text, in the ordinary code box: nothing is mended or guessed. What an agent writes
- * can come from a page it read, so a button is held to more: only words, that can't pass for an answer to an approval.
+ * can come from a page it read, so none of it may pass for an approval, and a button is held to more: only words, and the owner's.
  */
 object AnswerCards {
     private const val NAME = "talaria-card"
@@ -89,17 +89,21 @@ object AnswerCards {
                     if (!fits(name, MAX_NAME) || !fits(value, MAX_VALUE)) return null
                     facts += name to value
                 }
-                "button" -> { if (!fits(said, MAX_WORDS) || !onlyWords(said) || likeAnApproval(said)) return null; buttons += said }
+                "button" -> { if (!fits(said, MAX_WORDS) || !onlyWords(said) || likeAnApproval(said) || notTheirs(said)) return null; buttons += said }
                 else -> return null
             }
         }
         if (facts.size > MAX_FACTS || buttons.size > MAX_BUTTONS || facts.isEmpty() && buttons.isEmpty()) return null
         if (buttons.distinctBy(::looksLike).size < buttons.size) return null // also two that only look the same
+        if (asksForApproval(title, facts, buttons)) return null
         return AnswerCard(title, facts, buttons)
     }
 
+    /** Persian and Indian words are written with them, emoji are made with one; in ours they only hide. */
+    private val joiner = Regex("\\p{IsLatin}[\u200C\u200D]|[\u200C\u200D]\\p{IsLatin}")
+
     /** Something in it can't be seen, turns the direction of the text, breaks the line or has no agreed look. */
-    private fun odd(line: String) = Hidden.removed(line) != line || line.any { c ->
+    private fun odd(line: String) = Hidden.removed(line) != line || joiner.containsMatchIn(line) || line.any { c ->
         c == '\t' || c.category == CharCategory.LINE_SEPARATOR || c.category == CharCategory.PARAGRAPH_SEPARATOR || c.category == CharCategory.PRIVATE_USE
     }
 
@@ -113,7 +117,7 @@ object AnswerCards {
 
     /** Not a command to the agent or the app, a link or Markdown: read as either, it would still be just these words. */
     private fun onlyWords(s: String): Boolean =
-        s.any(Char::isLetterOrDigit) && Normalizer.normalize(s, Normalizer.Form.NFKC).trim().first() !in SLASHES && Share.defuse(s) == s && '`' !in s &&
+        s.any(Char::isLetterOrDigit) && Normalizer.normalize(s, Normalizer.Form.NFKC).trim().first() !in SLASHES && Normalizer.normalize(s, Normalizer.Form.NFKC).let { Share.defuse(it) == it } && Share.defuse(s) == s && '`' !in s &&
             !address.containsMatchIn(s) && MarkdownParser.parse(s) == listOf(MdBlock.Paragraph(s)) && InlineParser.parse(s) == listOf(Inline.Text(s))
 
     /** Letters of other alphabets that look like ours, and digits and signs used for letters. Only to compare: never shown or sent. (First: the two lists below are made with it.) */
@@ -127,14 +131,44 @@ object AnswerCards {
     /** Only as all that a button says: the approval card's other answers. */
     private val answers = listOf("always", "once", "just once", "only once", "in this chat only", "allow once", "always allow", "allow always", "allow all").mapTo(HashSet()) { letters(looksLike(it)) }
     private val everywhere = letters(looksLike("always everywhere"))
+    /** "Yes, always", "Always, for this chat"; not "Always use dark mode". */
+    private val always = Regex("^\\W*always\\s*[^\\p{L}\\p{Nd}\\s]|^\\W*always (?:${listOf("for", "in", "on", "here").joinToString("|", transform = ::looksLike)})\\b|\\balways\\W*$")
 
     private fun likeAnApproval(s: String): Boolean {
         val look = looksLike(s)
-        if (disguised(s, look)) return true
+        if (disguised(s, look) || always.containsMatchIn(look)) return true
         val pieces = look.split(' ').filter { it.isNotEmpty() }
         // "Allow!", "al-low", "a l l o w", "al low"
         val spelled = pieces.joinToString(" ") { letters(it) }.replace(Regex("(?<=\\b\\p{L}) (?=\\p{L}\\b)"), "").split(' ')
-        return letters(look).let { it in approvals || it in answers || it.startsWith(everywhere) } || (pieces.flatMap { it.split(Regex("[^\\p{L}]+")) } + spelled).any { it in approvals }
+        return letters(look).let { it in approvals || it in answers || it.startsWith(everywhere) } || (pieces.flatMap { it.split(Regex("[^\\p{L}]+")) } + spelled + pieces.zipWithNext { a, b -> letters(a + b) }).any { it in approvals }
+    }
+
+    /** Hermes's own marks and the app's, also in wide letters: they make a message something else than the owner's words. */
+    private fun notTheirs(s: String) = Transcript.notTheirWords(s) || Transcript.notTheirWords(Normalizer.normalize(s, Normalizer.Form.NFKC))
+
+    // ---- none of it may pass for the approval card ----
+
+    /** What only the approval card and its notice say, wherever it stands and however it is split up. Enough letters to be in no other words. */
+    private val approvalCard = listOf("wants to run", "asked because", "exact command", "your approval", "approval expired", "stop asking", "give permission", "in this chat only", "always everywhere").map { letters(looksLike(it)) }
+    /** Of a title and a fact's name, as whole words in it. */
+    private val asks = listOf("allow this", "allow it", "allow once", "allow always", "always allow", "allow or", "deny this", "deny it", "approve this", "approve it", "approve or").map { " ${looksLike(it)} " }
+    /** All that a title, a name or a value says: a label of that card. */
+    private val labels = listOf("allow", "allow once", "allow always", "always allow", "allow all", "allow it", "allow this", "deny", "deny it", "deny this", "approve", "approve it", "reject", "authorise", "authorize",
+        "allow deny", "allow or deny", "allow once deny", "approve deny", "approve or deny", "approve reject", "approve or reject").mapTo(HashSet()) { letters(looksLike(it)) }
+    private val headings = listOf("approval", "approvals", "approval needed", "approval required", "needs approval", "approval request", "permission needed", "permission required", "permit", "refuse", "accept", "decline").mapTo(HashSet()) { letters(looksLike(it)) }
+    /** A sign that is no letter in the place of one: read as the one it is most like. */
+    private val roundSign = Regex("(?<=[a-z])[^\\u0000-\\u007F\\p{L}\\p{Nd}\\s](?=[a-z])")
+    private fun glance(s: String) = looksLike(s).replace(roundSign, "o")
+    private fun isLabel(s: String) = listOf(s, s.replace('|', ' ')).any { letters(glance(it)) in labels } // "A||ow", "Allow | Deny"
+
+    /** An ordinary fact may speak of such things ("Firewall: allows port 22"): only that card's own phrases, or a label standing alone, are its. */
+    private fun asksForApproval(title: String?, facts: List<Pair<String, String>>, buttons: List<String>): Boolean {
+        val all = letters(glance((listOfNotNull(title) + facts.flatMap { it.toList() } + buttons).joinToString(" ")))
+        if (approvalCard.any { it in all }) return true
+        return (listOfNotNull(title) + facts.map { it.first }).any { s ->
+            val look = glance(s); val alone = letters(look)
+            isLabel(s) || alone in headings || alone in answers || " ${look.split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }.joinToString(" ")} ".let { w -> asks.any { it in w } }
+        } || facts.any { isLabel(it.second) }
     }
 
     private fun letters(s: String) = s.filter(Char::isLetter)
