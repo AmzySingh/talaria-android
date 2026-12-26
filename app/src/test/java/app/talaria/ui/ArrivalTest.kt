@@ -177,6 +177,82 @@ class ArrivalTest {
     }
     @Test fun aFingerOnItsWayToDenyNeverAllows() = denyWhereAnAllowComes(desk = false)
     @Test fun norOnTheFullScreen() = denyWhereAnAllowComes(desk = true)
+    // ---- what the layout moves by itself ----
+
+    private fun placeOf(tag: String) = nodes(hasTestTag(tag)).single().boundsInRoot
+    private fun choice(t: String) = nodes(hasText(t)).single().boundsInRoot
+    private val long = (1..60).joinToString("\n") { "line $it" }
+    /** An approval that is longer than its room, read to its end: its buttons, or with [always] the last step of them, can be tapped. */
+    private fun longApproval(always: Boolean, desk: Boolean = false, room: Int = 788) {
+        tall = room; val run = working(); run.approval("a1", long, "recursive delete"); until { hasTag("approvalCard") }; idle(); if (desk) { press("deskOpen"); until { hasTag("approvalDesk") }; idle() }
+        node("choice-deny").performScrollTo(); idle(); idle()
+        if (always) { press("stopAsking"); idle(); press("choice-always"); idle(); node("choice-deny").performScrollTo(); idle(); idle() }
+        toItsEnd(if (desk) "approvalDesk" else "aboveComposer")
+    }
+    /** A finger scrolls it down to its very end: any more room moves it then. */
+    private fun toItsEnd(tag: String) { val from = placeOf(tag).center; compose.onRoot().performTouchInput { swipe(from, from - Offset(0f, 200f), 200) }; idle(); idle() }
+    private fun longQuestion() { tall = 790; val run = working(); run.clarify("q1", long, listOf("web-1", "web-2", "web-3")); until { hasTag("skipQuestion") }; idle(); node("skipQuestion").performScrollTo(); idle(); idle(); toItsEnd("aboveComposer") }
+    /** The card gets [by] dp more room, as when the keyboard closes or the helpers' bar goes: Android scrolls it back by that much, and all on it moves down. */
+    private fun moreRoom(by: Int) { hold(); tall += by; repeat(4) { frame() } }
+
+    private fun roomWhereDenyWas(desk: Boolean) {
+        longApproval(always = true, desk = desk, room = if (desk) 340 else 788); val at = Offset(placeOf("confirmAlways").center.x, placeOf("choice-deny").center.y)
+        moreRoom(56); assertTrue("an Allow lies there now", placeOf("confirmAlways").contains(at)); touch(at); sentNothing("an Allow that had just moved there")
+        touch(placeOf("choice-deny").center); frame(); go(); until { posted() == listOf("a1" to "deny") } // and Deny doesn't wait
+    }
+    @Test fun moreRoomPutsNoAllowWhereDenyWas() = roomWhereDenyWas(desk = false)
+    @Test fun norDoesItOnTheFullScreen() = roomWhereDenyWas(desk = true)
+    @Test fun moreRoomTakesNoChoiceForAnother() {
+        longQuestion(); val at = choice("web-2").center; moreRoom(54); val now = choice("web-1"); assertTrue("web-1 lies there", at.y in now.top - 20f..now.bottom + 20f)
+        touch(Offset(now.center.x, at.y)); sentNothing("a choice that had just moved there")
+    }
+
+    /** The card moves a little, so a finger is still on the same button: neither one that was down already nor one that comes within 0.6 s counts. After that one does. */
+    private fun rests(place: () -> androidx.compose.ui.geometry.Rect) {
+        val was = place(); hold(); compose.onRoot().performTouchInput { down(was.center) }; moreRoom(7); assertTrue("it moved, under the finger", place().let { it.top > was.top + 10f && it.contains(was.center) })
+        compose.mainClock.advanceTimeBy(900); compose.onRoot().performTouchInput { up() }; sentNothing("rested")
+    }
+    private fun comesAtOnce(sent: Pair<String, String>, place: () -> androidx.compose.ui.geometry.Rect) {
+        moreRoom(12); touch(place().center); sentNothing("at once"); compose.mainClock.advanceTimeBy(400); touch(place().center); sentNothing("within 0.6 s")
+        compose.mainClock.advanceTimeBy(250); touch(place().center); frame(); go(); until { posted() == listOf(sent) }
+    }
+    @Test fun aFingerThatRestsOnYesAlwaysAllow() { longApproval(always = true); rests { placeOf("confirmAlways") } }
+    @Test fun aTapOnYesAlwaysAllowJustAfterItMoved() { longApproval(always = true); comesAtOnce("a1" to "always") { placeOf("confirmAlways") } }
+    @Test fun aFingerThatRestsOnAllowOnce() { longApproval(always = false); rests { placeOf("choice-once") } }
+    @Test fun aTapOnAllowOnceJustAfterItMoved() { longApproval(always = false); comesAtOnce("a1" to "once") { placeOf("choice-once") } }
+    @Test fun aFingerThatRestsOnAChoice() { longQuestion(); rests { choice("web-2") } }
+    @Test fun aTapOnAChoiceJustAfterItMoved() { longQuestion(); comesAtOnce("q1" to "web-2") { choice("web-2") } }
+    @Test fun aFingerThatRestsOnSkip() { longQuestion(); rests { placeOf("skipQuestion") } }
+    @Test fun aTapOnSkipJustAfterItMoved() { longQuestion(); comesAtOnce("q1" to "") { placeOf("skipQuestion") } }
+
+    /** What the owner scrolls is where the owner put it: a tap counts as soon as the finger, or the fling it left, has stopped. */
+    private fun scrolledByHand(fling: Boolean, desk: Boolean = false) {
+        longApproval(always = false, desk = desk, room = if (desk) 340 else 788); hold(); val was = placeOf("choice-once").center.y
+        val from = placeOf(if (desk) "approvalDesk" else "aboveComposer").center; fun finger(what: TouchInjectionScope.() -> Unit) { compose.onRoot().performTouchInput(what); frame() }
+        finger { down(from) }; repeat(4) { finger { moveBy(Offset(0f, 30f)) } }; finger { advanceEventTime(300); moveBy(Offset.Zero) }; finger { up() }; frame()
+        assertTrue("it was scrolled: $was, ${placeOf("choice-once")}", placeOf("choice-once").center.y > was + 20f)
+        if (fling) {
+            finger { down(from) }; finger { moveBy(Offset(0f, -40f)) }; finger { moveBy(Offset(0f, -30f)) }; finger { up() }; var last: Float
+            do { last = placeOf("choice-once").center.y; repeat(3) { frame() } } while (placeOf("choice-once").center.y != last); assertEquals("back at its end", was, last, 1f)
+        }
+        touch(placeOf("choice-once").center); frame(); go(); until { posted() == listOf("a1" to "once") }
+    }
+    @Test fun theOwnersOwnScrollingIsNoMove() = scrolledByHand(fling = false)
+    @Test fun norIsAFling() = scrolledByHand(fling = true)
+    @Test fun norIsItOnTheFullScreen() = scrolledByHand(fling = false, desk = true)
+    /** What isn't a finger's scrolling (a screen reader's, a button brought into view) moves the card for a finger as anything else does. */
+    @Test fun whatScrollsItselfIsAMove() {
+        longApproval(always = false); val from = placeOf("aboveComposer").center; compose.onRoot().performTouchInput { down(from); repeat(4) { moveBy(Offset(0f, 30f)) }; advanceEventTime(300); moveBy(Offset.Zero); up() }; idle(); idle()
+        val was = placeOf("choice-once").top; node("stopAsking").performScrollTo(); compose.waitForIdle(); assertTrue("it moved", placeOf("choice-once").top < was - 20f); hold(); touch(placeOf("choice-once").center); sentNothing("it has just scrolled there")
+        compose.mainClock.advanceTimeBy(700); touch(placeOf("choice-once").center); frame(); go(); until { posted() == listOf("a1" to "once") }
+    }
+    /** Pulled open by its header, with the finger still down as the full screen comes: a screen reader's answer counts. */
+    @Test fun pulledOpenAScreenReaderCanAnswer() {
+        val run = working(); run.approval("a1", "rm -rf build", "recursive delete"); until { hasTag("approvalCard") }; idle(); idle()
+        node("approvalAgent").performTouchInput { down(center); repeat(8) { moveBy(Offset(0f, -20f)) } }; until { hasTag("approvalDesk") }; idle()
+        runCatching { compose.onRoot().performTouchInput { up() } }; idle(); idle(); press("choice-once"); idle(); until { posted() == listOf("a1" to "once") }
+    }
+
     /** The end of the command shows for a moment where the strip then lies over it: that is not having read it (SEC-1). */
     @Test fun whatIsOnlySeenWhileItComesIsNotRead() {
         val run = working(); var covered = 0; var n = 0

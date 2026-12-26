@@ -4,6 +4,7 @@ package app.talaria.ui.chat
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,11 +25,16 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -41,9 +47,11 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.toSize
 import app.talaria.ui.common.reduceMotion
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val IN_MS = 220
@@ -116,7 +124,7 @@ internal fun Modifier.arrives(a: Arrival, c: Coming): Modifier = this
  * nor one that was down already. As for a card that comes ([Coming]) this is about fingers only: a screen reader doesn't aim, and Deny never asks.
  */
 internal class Standing {
-    private val at = HashMap<Any, Offset>()
+    private val at = HashMap<Any, Rect>()
     private var up = false // what the card comes with is no change: a new card has its own pause
     private var moves by mutableIntStateOf(0)
     private var still by mutableIntStateOf(0)
@@ -128,9 +136,10 @@ internal class Standing {
     fun mayTap(): Boolean = finger.let { f -> f == null || f == moves && !moving() }
     private fun moving() = moves != still && !enough
 
-    fun put(part: Any, place: Offset) {
+    /** [place]: where it is in the window, less what a finger has scrolled it. Whatever else changes that, or its size, is a move: nothing asks why. */
+    fun put(part: Any, place: Rect) {
         val was = at[part]
-        if (was != null && (was - place).getDistanceSquared() <= 1f) return
+        if (was != null && abs(was.left - place.left) <= 1f && abs(was.top - place.top) <= 1f && abs(was.right - place.right) <= 1f && abs(was.bottom - place.bottom) <= 1f) return
         at[part] = place
         if (up) moves++
     }
@@ -166,11 +175,44 @@ internal fun rememberStanding(): Standing = remember { Standing() }.also { s -> 
 /** The card whose taps [on] looks after. */
 internal fun Modifier.standing(on: Standing): Modifier = pointerInput(on) { with(on) { fingers() } }
 
-/** One of the things on it. [scrolled]: how far the owner has scrolled what it is in: that moves it too, and is no change. */
+/** One of the things on it. [scrolled]: how far a finger has scrolled what it is in ([ByHand]): that moves it too, and is no change. */
 internal fun Modifier.standsOn(on: Standing, part: Any, scrolled: () -> Int): Modifier = composed {
     DisposableEffect(on, part) { onDispose { on.gone(part) } }
-    onGloballyPositioned { on.put(part, it.positionInWindow() + Offset(0f, scrolled().toFloat())) }
+    onGloballyPositioned { on.put(part, Rect(it.positionInWindow() + Offset(0f, scrolled().toFloat()), it.size.toSize())) }
 }
+
+/**
+ * How [far] a finger, or the fling it leaves, has scrolled [what]. Only that: the scroll also changes by itself (cut back as there is more room or
+ * less to show, a button brought into view, a screen reader), and that moves things for a finger as anything else does.
+ */
+internal class ByHand(private val what: ScrollState) : NestedScrollConnection {
+    var far = 0; private set
+    private var from = 0
+    private val down = HashMap<PointerId, Offset>()
+    private var drags = false // the finger was moved, so what is scrolled is its doing, also the little that comes just after it is lifted
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset { from = what.value; return Offset.Zero }
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (drags || source == NestedScrollSource.SideEffect) far += what.value - from // (only a fling is a side effect)
+        return Offset.Zero
+    }
+    suspend fun PointerInputScope.fingers() = awaitPointerEventScope {
+        down.clear()
+        while (true) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            if (down.isEmpty()) drags = false
+            if (e.changes.any { (it.position - down.getOrPut(it.id) { it.position }).getDistance() >= viewConfiguration.touchSlop }) drags = true
+            if (e.changes.none { it.pressed }) { down.clear(); if (!what.isScrollInProgress) drags = false }
+        }
+    }
+    /** Lifted, and at rest: what scrolls it next isn't that finger. */
+    suspend fun watch() = snapshotFlow { what.isScrollInProgress }.collect { if (!it && down.isEmpty()) drags = false }
+}
+
+@Composable
+internal fun rememberByHand(what: ScrollState): ByHand = remember(what) { ByHand(what) }.also { b -> LaunchedEffect(b) { b.watch() } }
+
+/** Around the scroll that [by] watches. */
+internal fun Modifier.byHand(by: ByHand): Modifier = nestedScroll(by).pointerInput(by) { with(by) { fingers() } }
 
 /** Where a card was: its picture shrinks away, then nothing is left. For as long as there is no card. */
 @Composable

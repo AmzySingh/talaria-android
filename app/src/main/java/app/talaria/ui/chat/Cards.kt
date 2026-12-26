@@ -59,6 +59,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -167,6 +168,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val readToEnd = remember(lookWaiting) { mutableStateOf(false) }
     val scroll = androidx.compose.runtime.key(lookWaiting) { androidx.compose.foundation.rememberScrollState() } // and is read from its top
+    val byHand = rememberByHand(scroll)
     val place = remember(lookWaiting, onDesk) { InView() }
     var viewTop by remember { mutableFloatStateOf(0f) }
     var viewBottom by remember { mutableFloatStateOf(0f) }
@@ -184,7 +186,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
     val clearTo: () -> Float = { if (!cutOff) Float.MAX_VALUE else if (stripHeight == 0) 0f else viewBottom - under - stripHeight }
     Box(modifier.onGloballyPositioned { c -> viewTop = c.positionInWindow().y; viewBottom = viewTop + c.size.height; viewHeight = c.size.height }) {
     // Gets what the message box leaves over. A long command or question scrolls in it, so its buttons can always be reached.
-    CardStack(Modifier.padding(horizontal = 12.dp).then(if (onDesk) Modifier.fillMaxSize().padding(vertical = DESK_MARGIN) else Modifier.verticalScroll(scroll)).testTag("aboveComposer"), gap = 8.dp) {
+    CardStack(Modifier.padding(horizontal = 12.dp).then(if (onDesk) Modifier.fillMaxSize().padding(vertical = DESK_MARGIN) else Modifier.byHand(byHand).verticalScroll(scroll)).testTag("aboveComposer"), gap = 8.dp) {
         if (!onDesk) Comes(tracker?.takeIf { s?.lost == true }?.let { it to s!!.finishedSteps }) { (t, steps) ->
             RestartNotice(agentName, steps, waiting = model.goingOn == t.localId) {
                 closeFind() // it hides the box
@@ -224,7 +226,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
             LaunchedEffect(s.prompts.isNotEmpty()) { if (s.prompts.isNotEmpty()) model.deniedFollowUp = null }
             approvals.firstOrNull()?.let { p -> androidx.compose.runtime.key(s.localId) {
                 val minutes = model.agent?.approvalTimeoutMinutes ?: DEFAULT_APPROVAL_TIMEOUT_MINUTES
-                ApprovalCard(p, agentName, index = 1, total = s.prompts.size, mayTap = { mayTap(p) }, scrolled = scroll::value, signature = signature,
+                ApprovalCard(p, agentName, index = 1, total = s.prompts.size, mayTap = { mayTap(p) }, scrolled = byHand::far, signature = signature,
                     estimatedMinutes = minutes, next = approvals.drop(1).mapNotNull { it.approvalDeadline(minutes) }.minByOrNull { it.atElapsedMs },
                     readToEnd = readToEnd, place = place, clearTo = clearTo, unseen = hidden || !settledIn, viewTop = { viewTop },
                     elapsedMs = tracker::elapsedMs, answer = answerTo(p),
@@ -248,7 +250,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
                 var version by remember(p.id, p.generation) { mutableStateOf<String?>(null) }
                 LaunchedEffect(p.id, p.generation, versionNow != null) { version = versionNow?.invoke() }
                 QuestionCard(
-                    p, agentName, picked = model.ticksFor(p), answeringHere = !boxHidden && model.answering?.let { it.id == p.id && it.generation == p.generation } == true, version = version, begun = model.answerText(p).isNotBlank(), mayTap = { mayTap(p) }, scrolled = scroll::value, sending = answerTo(p), modifier = coming?.let { Modifier.arrives(arrival, it) } ?: Modifier,
+                    p, agentName, picked = model.ticksFor(p), answeringHere = !boxHidden && model.answering?.let { it.id == p.id && it.generation == p.generation } == true, version = version, begun = model.answerText(p).isNotBlank(), mayTap = { mayTap(p) }, scrolled = byHand::far, sending = answerTo(p), modifier = coming?.let { Modifier.arrives(arrival, it) } ?: Modifier,
                     onAnswer = { answer, shown, done ->
                         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                             val r = told(model.appScope, done) { tracker.answer(p, answer, shown) }
@@ -406,7 +408,7 @@ fun ApprovalCard(
     place: InView = remember(look(p), desk) { InView() }, clearTo: () -> Float = { Float.MAX_VALUE }, unseen: Boolean = false,
     /** The upper edge of what can be seen: a command that ends above it is read by scrolling up. */
     viewTop: () -> Float = { 0f },
-    /** How far what the card stands in is scrolled. */
+    /** How far a finger has scrolled what the card stands in. */
     scrolled: () -> Int = { 0 },
     onChoice: (choice: String, done: (ok: Boolean?) -> Unit) -> Unit,
 ) {
@@ -441,6 +443,7 @@ fun ApprovalCard(
     // Whatever else moves the buttons (a line in the header about what waits behind, a card below that goes): Deny may be about to be tapped just where an Allow is now.
     val standing = rememberStanding()
     val outer = androidx.compose.runtime.key(shown, desk) { androidx.compose.foundation.rememberScrollState() } // of the full screen, where it scrolls as one
+    val outerByHand = rememberByHand(outer)
     val may: () -> Boolean = { mayTap() && settled == moved && !answer.moved && standing.mayTap() }
     val view: (Boolean) -> Unit = { open -> if (onDesk != null) { moved++; onDesk(open) } }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -460,7 +463,7 @@ fun ApprovalCard(
     val decision: @Composable () -> Unit = decision@{
         if (expired) return@decision
         // Buttons of their own for each prompt as it looks: a finger already down when it changes lifts from nothing, however long it rested.
-        androidx.compose.runtime.key(shown) { Column(Modifier.fillMaxWidth().standsOn(standing, step) { if (desk) outer.value else scrolled() }.bringIntoViewRequester(stepInView), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.runtime.key(shown) { Column(Modifier.fillMaxWidth().standsOn(standing, step) { if (desk) outerByHand.far else scrolled() }.bringIntoViewRequester(stepInView), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.runtime.DisposableEffect(place) { onDispose { place.buttons = null } }
             answer.failed?.let { NotReached("Your “${approvalLabel(it, step, agentName)}”", agentName) }
             // Only what Hermes offers has a button (it refuses the rest). A choice Talaria doesn't know has none: it couldn't say what it allows.
@@ -557,7 +560,7 @@ fun ApprovalCard(
                         Column(Modifier.fillMaxWidth().padding(14.dp).testTag("deskButtons"), verticalArrangement = Arrangement.spacedBy(10.dp)) { decision() }
                     },
                 ),
-                modifier = Modifier.fillMaxWidth().verticalScroll(outer),
+                modifier = Modifier.fillMaxWidth().byHand(outerByHand).verticalScroll(outer),
             ) { (top, middle, bottom), c ->
                 val loose = c.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
                 val t = top.first().measure(loose); val b = bottom.first().measure(loose)
@@ -591,7 +594,7 @@ private fun ApprovalHeader(p: Prompt, agentName: String, after: Int, next: Appro
             // DEC-14: what waits behind this one, and its time when that is nearly over.
             if (after > 0) {
                 val left = next?.let { (it.atElapsedMs - now - 1) / 1000 + 1 }?.takeIf { it in 1..59 }
-                Text("$after more after this" + if (left == null) "" else " · Next one: ${if (next?.estimated == true) "about " else ""}${left}s left", color = T.text2, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.testTag("moreAfter"))
+                Text("$after more after this" + if (left == null) "" else " · Next one: ${if (next?.estimated == true) "about " else ""}${left}s left", color = T.text2, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.keepsHeight().testTag("moreAfter"))
             }
             if (withDescription) AskedBecause(p)
         }
@@ -855,6 +858,17 @@ private fun approvalLabel(choice: String, step: Step, agentName: String) = when 
 private const val STOP_ASKING = "Stop asking about this kind"
 private fun alwaysLabel(agentName: String) = "Always, everywhere on $agentName"
 
+/** As high as it has been in this width: with large letters a line that counts down wraps now in two lines, now in one, and would move the buttons each time. */
+private fun Modifier.keepsHeight(): Modifier = composed {
+    val most = remember(LocalDensity.current) { intArrayOf(0, 0) } // its width, its height
+    layout { line, room ->
+        val p = line.measure(room)
+        if (most[0] != room.maxWidth) { most[0] = room.maxWidth; most[1] = 0 }
+        most[1] = maxOf(most[1], p.height)
+        layout(p.width, most[1]) { p.placeRelative(0, 0) }
+    }
+}
+
 /** DEC-9: how long is left, and that no answer is a no. The last minute counts seconds and stands out: gold and bold. No known limit: no number. */
 @Composable
 private fun Countdown(deadline: ApprovalDeadline?, now: Long) {
@@ -870,7 +884,7 @@ private fun Countdown(deadline: ApprovalDeadline?, now: Long) {
     val then = " left, then it's denied"
     val color = if (last) T.gold else T.text3
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = about + (if (last) many(left, "second") else many(left / 60, "minute")) + then }.testTag("timeLeft")) {
+        modifier = Modifier.keepsHeight().semantics(mergeDescendants = true) { contentDescription = about + (if (last) many(left, "second") else many(left / 60, "minute")) + then }.testTag("timeLeft")) {
         StrokeIcon(Ico.clock, color, 13.dp)
         Text(about + (if (last) many(left, "second") else "${left / 60} min") + then, color = color, fontFamily = Inter, fontSize = 13.sp, fontWeight = if (last) FontWeight.SemiBold else FontWeight.Normal)
     }
@@ -881,7 +895,7 @@ private fun Countdown(deadline: ApprovalDeadline?, now: Long) {
  * [answeringHere]: the box is this question's now. Else a tap on the card gives it to it ([onOwnWords]).
  */
 @Composable
-fun QuestionCard(p: Prompt, agentName: String, answeringHere: Boolean, onAnswer: (answer: String, shown: String, done: (ok: Boolean?) -> Unit) -> Unit, onOwnWords: () -> Unit, version: String? = null, /** Its answer was begun earlier. */ begun: Boolean = false, mayTap: () -> Boolean = { true }, /** How far what the card stands in is scrolled. */ scrolled: () -> Int = { 0 },
+fun QuestionCard(p: Prompt, agentName: String, answeringHere: Boolean, onAnswer: (answer: String, shown: String, done: (ok: Boolean?) -> Unit) -> Unit, onOwnWords: () -> Unit, version: String? = null, /** Its answer was begun earlier. */ begun: Boolean = false, mayTap: () -> Boolean = { true }, /** How far a finger has scrolled what the card stands in. */ scrolled: () -> Int = { 0 },
     /** What is ticked: the screen keeps it, so a card that steps aside for an approval comes back as it was left. */
     picked: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Boolean> = remember(p.id, p.generation) { mutableStateMapOf() },
     sending: Answering = remember(asked(p)) { Answering() }, modifier: Modifier = Modifier) {
