@@ -64,6 +64,13 @@ class PaletteTest {
         assertEquals("636162 6F6A77", hex(Palettes.NightGold.lineTap) + " " + hex(Palettes.Lilac.lineTap))
         assertEquals("the light looks are as they were", "D0C4B0 D0C4B0 BFCCDE BFCCDE", Palettes.light.joinToString(" ") { hex(it.lineStrong) + " " + hex(it.lineTap) })
     }
+    /** 0.0.4: the same on an error's card, where the edge stays reddish and quieter than Deny's red words. In the light it was clear enough. */
+    @Test fun anErrorsButtonsHaveAnEdgeThatCanBeSeen() = Palettes.all.forEach { p ->
+        val c = contrast(p.errorTap, p.errorBg); val said = "${p.name} $c"
+        if (p.light) { assertEquals(said, p.errorLine, p.errorTap); assertTrue(said, c >= 1.6f) } else assertTrue(said, c >= 3f && c < 3.1f && contrast(p.errorLine, p.errorBg) < 1.8f)
+        assertTrue("$said: reddish", p.errorTap.red > p.errorTap.green && p.errorTap.red > p.errorTap.blue)
+        assertTrue("$said: quieter than Deny ${contrast(p.fail, p.raised)}", contrast(p.errorTap, p.raised) < 0.6f * contrast(p.fail, p.raised))
+    }
     /** 0.0.4: an approval's own edge still stands out most, also from its buttons'. Only Lilac's had to be a little stronger for that. */
     @Test fun anApprovalStandsOutFromItsButtons() = Palettes.all.forEach { p ->
         assertTrue("${p.name} ${contrast(p.askBorder, p.raised)} ${contrast(p.lineTap, p.raised)}", contrast(p.askBorder, p.raised) >= 1.1f * contrast(p.lineTap, p.raised))

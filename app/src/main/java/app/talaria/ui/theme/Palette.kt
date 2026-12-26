@@ -26,6 +26,8 @@ class Palette(
     val reply: Color = if (bg == Color.Black) Color.Transparent else surface
     /** The edge of what can be tapped (0.0.4): in a dark look as near to [line] as 3:1 on a card allows. [lineStrong] stays for what can't be tapped. */
     val lineTap: Color = if (light) lineStrong else (0..100).map { mix(line, text3, it / 100f) }.first { contrast(it, raised) >= SEEN }
+    /** The same for a button on an error's card (0.0.4): still reddish, from [errorLine] towards [fail]. The light looks' own is clear enough. */
+    val errorTap: Color = if (light) errorLine else (0..100).map { mix(errorLine, fail, it / 100f) }.first { contrast(it, errorBg) >= SEEN }
     /** An approval's edge: it has to stand out from the replies' cards, and from the edges of its own buttons (more than 55% only in Lilac). */
     val askBorder: Color = (55..100).map { mix(raised, gold, it / 100f) }.first { contrast(it, raised) >= 1.1f * contrast(lineTap, raised) }
 

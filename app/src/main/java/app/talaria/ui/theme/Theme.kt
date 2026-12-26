@@ -62,7 +62,7 @@ object T {
     val grey get() = palette.grey
     val errorBg get() = palette.errorBg
     val errorBorder get() = palette.errorBorder
-    val errorLine get() = palette.errorLine
+    val errorTap get() = palette.errorTap
     val scrim get() = palette.scrim
     val handle get() = palette.handle
     val chosen get() = palette.chosen

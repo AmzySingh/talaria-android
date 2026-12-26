@@ -1143,7 +1143,7 @@ fun ErrorCard(e: RunError, agentName: String, limit: ModelLimit? = null, accepte
     val resends = !accepted && (fix == Fix.Retry || fix == Fix.SendAgain || fix == Fix.None)
     // What the service itself said, cleaned (Failure.plain), so the owner can see it (not where it already is the body, or when redundant).
     val said = (e as? RunError.Failed)?.takeUnless { it.why == Why.Compressing }?.reason?.let { Failure.plain(it) }?.takeIf { it != body && it != title }
-    val calm = e is RunError.Compressing
+    val calm = e is RunError.Compressing; val edge = if (calm) T.lineTap else T.errorTap // its buttons'
     Column(
         Modifier.fillMaxWidth()
             .background(if (calm) T.surface else T.errorBg, T.card)
@@ -1169,14 +1169,14 @@ fun ErrorCard(e: RunError, agentName: String, limit: ModelLimit? = null, accepte
                 PillButton(
                     fix.label,
                     { onFix(fix) },
-                    border = if (calm) T.lineTap else T.errorLine,
+                    border = edge,
                     height = 48.dp,
                     modifier = Modifier
                         .testTag(if (fix == Fix.Cancel) "cancelRetry" else "fix")
                         .then(if (fix == Fix.Cancel) Modifier.semantics { contentDescription = "Cancel automatic retry" } else Modifier),
                 )
-            if (again != null) PillButton("Try again", again, border = T.errorLine, height = 48.dp, modifier = Modifier.testTag(if (resends) "fix" else "sendAgain"))
-            if (putBack != null) PillButton("Put it back in the box", putBack, border = T.errorLine, height = 48.dp, modifier = Modifier.testTag("takeBack"))
+            if (again != null) PillButton("Try again", again, border = edge, height = 48.dp, modifier = Modifier.testTag(if (resends) "fix" else "sendAgain"))
+            if (putBack != null) PillButton("Put it back in the box", putBack, border = edge, height = 48.dp, modifier = Modifier.testTag("takeBack"))
         }
     }
 }
