@@ -17,7 +17,16 @@ class Palette(
     /** A sheet's handle, the chosen agent and the chosen model in the picker. */
     val handle: Color, val chosen: Color, val chosenRow: Color,
     val sevCritical: Pair<Color, Color>, val sevHigh: Pair<Color, Color>, val sevMedium: Pair<Color, Color>, val sevLow: Pair<Color, Color>,
+    ownGlow: List<Color>? = null,
 ) {
+    /** The light on the message box's edge, darkest first (0.0.3): shades of the look's own accent, or the look's own four. */
+    val glow: List<Color> = ownGlow ?: if (light) listOf(mix(gold, Color.Black, 0.2f), gold, mix(gold, Color.White, 0.25f), mix(gold, Color.White, 0.5f))
+        else listOf(mix(gold, Color.Black, 0.46f), mix(gold, Color.Black, 0.22f), gold, mix(gold, Color.White, 0.6f))
+    /** What a reply's card is filled with. On true black it has only its outline: a fill would light up the pixels that are off. */
+    val reply: Color = if (bg == Color.Black) Color.Transparent else surface
+    /** An approval's edge: it has to stand out from the replies' cards. */
+    val askBorder: Color = mix(raised, gold, 0.55f)
+
     /** How far the words an agent says on the way may fade: only as far as everything in them stays readable. */
     val fade: Float by lazy {
         fun faded(fg: Color, on: Color, a: Float) = contrast(mix(bg, fg, a), mix(bg, on, a))
@@ -45,7 +54,7 @@ fun contrast(a: Color, b: Color): Float { val x = a.luminance() + 0.05f; val y =
 private fun mix(a: Color, b: Color, t: Float) =
     Color(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t)
 
-/** The seven dark looks and the two light ones. Values: docs/design/palettes/palettes.json. */
+/** The eight dark looks and the two light ones. Values: docs/design/palettes/palettes.json. */
 object Palettes {
     /** 1.6's colours, value for value. */
     val NightGold = Palette(
@@ -67,16 +76,18 @@ object Palettes {
     val Aegean = derive("Aegean", "deep navy, sky blue", false, "07101d 0d1929 142236 050c16 1a2b43 20324c e6eef8 c2d0e2 8fa3bd 6cc4ff 041423 5eead4 c4b5fd 5fe0b5 ff8296 1d1220 432236 fdc07f ffb0bc")
     val Laurel = derive("Laurel", "forest black, green", false, "07100c 0e1913 15231b 050b08 1b2c22 21352a e6efe8 c3d2c8 90a498 8ce0a4 07160d 67d5e8 b7b5ff 8ce0a4 ff8296 1d1114 432229 f5c47d ffb0bc")
     val Amethyst = derive("Amethyst", "plum black, lilac", false, "0d0914 161020 1f172c 09060f 281d39 2f2442 efe8f7 d0c5de a194b3 cda6ff 170a28 5eead4 f5a8d6 6fe0b6 ff7f93 210f1b 4a2038 fdbf80 ffb0bc")
+    val Lilac = derive("Lilac", "soft charcoal, lilac", false, "121212 1e1e1e 29262e 0d0d0d 2e2a35 37333f ece9f1 cdc8d5 a29cab bb86fc 1a0a2e 5eead4 f5a8d6 6fe0b6 ff7f93 241419 4a2434 fdbf80 ffb0bc", glow = "6200ee 7c4dff bb86fc e040fb")
     val Marble = derive("Marble", "light, warm, bronze", true, "faf7f1 ffffff f1ece2 f4efe6 ece4d6 ddd4c4 1f1b14 453f34 6a6253 855600 ffffff 0b6b5f 4a4bb8 0b6b5f b3203e fdeef0 f0c4cc 8f4a00 a11a37")
     val Daylight = derive("Daylight", "light, cool, blue", true, "f5f8fc ffffff e9eff7 eef3f9 dfe8f4 d0dae8 141b26 374355 5a677b 1a5fc4 ffffff 0a6a66 6a3fb5 0a6a66 b3203e fdeef1 f0c4ce 8f4a00 a11a37")
 
-    val dark = listOf(NightGold, Obsidian, Graphite, Ember, Aegean, Laurel, Amethyst)
+    val dark = listOf(NightGold, Obsidian, Graphite, Ember, Aegean, Laurel, Amethyst, Lilac)
     val light = listOf(Marble, Daylight)
     val all = dark + light
 
     /** The approved mock-ups have 19 values each, in palettes.json's order; the others stand to them as Night Gold's do. */
-    private fun derive(name: String, about: String, light: Boolean, values: String): Palette {
-        val v = values.split(' ').map { Color(0xFF000000 or it.toLong(16)) }
+    private fun derive(name: String, about: String, light: Boolean, values: String, glow: String? = null): Palette {
+        fun colours(s: String) = s.split(' ').map { Color(0xFF000000 or it.toLong(16)) }
+        val v = colours(values)
         val (bg, surface, high, code, bubble) = v
         val line = v[5]; val text = v[6]; val text2 = v[7]; val text3 = v[8]; val gold = v[9]
         val fail = v[14]; val amber = v[17]
@@ -95,6 +106,7 @@ object Palettes {
             handle = if (light) mix(strong, text3, 0.25f) else mix(strong, text3, 0.06f), chosen = mix(surface, high, 0.71f), chosenRow = high,
             sevCritical = v[18] to fail.copy(alpha = 0.14f), sevHigh = amber to amber.copy(alpha = 0.13f),
             sevMedium = yellow to yellow.copy(alpha = 0.11f), sevLow = text2 to text2.copy(alpha = 0.1f),
+            ownGlow = glow?.let(::colours),
         )
     }
 }

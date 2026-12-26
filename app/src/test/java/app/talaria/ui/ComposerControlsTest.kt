@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,6 +26,7 @@ import app.talaria.history.ReplyQuote
 import app.talaria.ui.chat.Composer
 import app.talaria.ui.chat.Writing
 import app.talaria.ui.common.Toaster
+import app.talaria.ui.theme.T
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -140,9 +142,15 @@ class ComposerControlsTest {
     private fun anchoredGrip(open: Boolean = false) {
         val surface = compose.onNodeWithTag(if (open) "writingDesk" else "composerSurface").fetchSemanticsNode().boundsInRoot
         val bar = compose.onNodeWithTag("deskGripHandle", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertEquals("Bar is anchored to the top border", surface.top, bar.top, 1f)
+        assertEquals("Bar is just inside the top border", surface.top + 5f, bar.top, 0.5f)
         assertEquals("Bar stays centered", surface.center.x, bar.center.x, 1f)
         assertEquals(4f, bar.height, 1f)
+        // Nothing runs through it or touches it: neither the edge's light above it nor the words below.
+        val drawn = compose.onRoot().captureToImage().toPixelMap(); val top = bar.top.toInt(); val end = bar.bottom.toInt()
+        for (x in bar.left.toInt() + 3 until bar.right.toInt() - 3) {
+            for (y in top + 1 until end - 1) assertEquals("the bar at $x, $y", T.lineStrong, drawn[x, y])
+            for (y in listOf(top - 1, end)) assertEquals("the box's own ground at $x, $y", T.surface2, drawn[x, y])
+        }
     }
 
     @Test fun gripIsAnchoredWithoutAddingHeightAndItsTouchTargetOpensTheDesk() {
@@ -158,6 +166,10 @@ class ComposerControlsTest {
         assertNull("The grip must not steal a tap in the draft", writing)
     }
 
+    @Test fun theGripIsClearOfTwoRowsAtTwiceTheText() { setup(); model.draft = "ÅÉ words " + "ÅÉ words ".repeat(12); show(scale = 2f); anchoredGrip() }
+    @Test fun theGripIsClearOfTwoRows() { setup(); model.draft = "ÅÉ words " + "ÅÉ words ".repeat(12); show(scale = 1f); anchoredGrip() }
+    /** The title over the large box needs two lines there. */
+    @Test fun theGripIsClearOfTheTitleAtTwiceTheText() { setup(); model.draft = "Some words"; show(scale = 2f, desk = Writing.Half); anchoredGrip(open = true) }
     @Test fun fullDeskGripStaysOnTheTopBorder() {
         setup(); show(scale = 1f, desk = Writing.Full)
         anchoredGrip(open = true)

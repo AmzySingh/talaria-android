@@ -356,7 +356,7 @@ class InView {
 /** DEC-2: the card's own buttons are below the edge: how much more there is, the way to all of it (or, on the full screen, to its end), and Deny. Never an Allow. */
 @Composable
 private fun CutStrip(place: InView, onDesk: Boolean, below: () -> Int, answer: Answering, deny: Boolean, modifier: Modifier) = Column(
-    modifier.testTag("cutStrip").fillMaxWidth().background(T.bg).background(T.surface3, STRIP).border(1.dp, T.goldBorder, STRIP).coversTaps().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp),
+    modifier.testTag("cutStrip").fillMaxWidth().background(T.bg).background(T.surface3, STRIP).border(1.5.dp, T.askBorder, STRIP).coversTaps().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     val lines by remember(place) { derivedStateOf(below) }
@@ -488,7 +488,7 @@ fun ApprovalCard(
         } }
     }
     if (!desk) Column(
-        modifier.fillMaxWidth().background(T.raised, T.card).border(1.dp, T.goldBorder, T.card).padding(14.dp).testTag("approvalCard"),
+        modifier.fillMaxWidth().background(T.raised, T.card).border(1.5.dp, T.askBorder, T.card).padding(14.dp).testTag("approvalCard"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // #117: pulled up by its header, or the button beside the countdown (for a screen reader, or a tap).
@@ -508,7 +508,7 @@ fun ApprovalCard(
         // Pinned or one column, as last laid out. A switch (the wider choices opened or closed) moves every button: the same
         // pause as opening the desk, from the layout itself, so no frame goes by with the buttons moved and working.
         val laid = remember { arrayOfNulls<Int>(1) }
-        androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize().background(T.raised, T.card).border(1.dp, T.goldBorder, T.card)
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize().background(T.raised, T.card).border(1.5.dp, T.askBorder, T.card)
             .semantics { paneTitle = "Review approval" }.testTag("approvalDesk")) {
             val room = maxHeight; val roomPx = constraints.maxHeight
             androidx.compose.ui.layout.Layout(

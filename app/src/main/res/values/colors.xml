@@ -11,6 +11,7 @@
     <color name="bg_aegean">#FF07101D</color>
     <color name="bg_laurel">#FF07100C</color>
     <color name="bg_amethyst">#FF0D0914</color>
+    <color name="bg_lilac">#FF121212</color>
     <color name="bg_marble">#FFFAF7F1</color>
     <color name="bg_daylight">#FFF5F8FC</color>
     <!-- The widget's words (Night Gold): gold only for what needs the owner (OUT-7). -->

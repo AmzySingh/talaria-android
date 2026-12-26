@@ -113,7 +113,7 @@ abstract class ColoursScreens(rule: androidx.compose.ui.test.junit4.ComposeConte
             assertTrue("$name: still ${old.name}'s $by after ${T.palette.name}", by.isEmpty())
         }
     }
-    protected fun inAllNine(name: String, palettes: List<Palette> = Palettes.all) {
+    protected fun inAllTen(name: String, palettes: List<Palette> = Palettes.all) {
         var last: Palette? = null
         // Dark and light in turn, so that every change is a big one.
         for (p in palettes.sortedBy { palettes.filter { o -> o.light == it.light }.indexOf(it) }) {
@@ -121,7 +121,7 @@ abstract class ColoursScreens(rule: androidx.compose.ui.test.junit4.ComposeConte
             if (SHOTS) shots().forEachIndexed { i, b -> save(b, "$name${if (i > 0) "-$i" else ""}", p) }
         }
     }
-    /** One picture each, and all nine beside each other. */
+    /** One picture each, and all ten beside each other. */
     protected fun save(b: android.graphics.Bitmap, name: String, p: Palette) {
         File("build/colours").mkdirs(); write(b, "$name-${p.name.replace(" ", "")}")
         val sheet = sheets.getOrPut(name) { android.graphics.Bitmap.createBitmap(1600, 2 * (320 * b.height / b.width), android.graphics.Bitmap.Config.ARGB_8888) }
@@ -174,20 +174,20 @@ class ColoursTest : ColoursScreens(mainThreadComposeRule()) {
         assertEquals(setOf(Palettes.Marble), seen.toSet())
     }
 
-    /** Every screen in all nine: many big pictures. Only with TALARIA_SHOTS, one test at a time: a whole class of them runs out of memory. */
+    /** Every screen in all ten: many big pictures. Only with TALARIA_SHOTS, one test at a time: a whole class of them runs out of memory. */
     private fun onlyForPictures() = org.junit.Assume.assumeTrue(SHOTS)
-    @Test fun home() { homeWaits(); inAllNine("home") }
-    @Test fun chat() { onlyForPictures(); seeded(); show(); openChat("Fleet security review"); until { hasTag("logHeader") }; inAllNine("chat"); compose.onNodeWithTag("logHeader").performScrollTo().performClick(); idle(); inAllNine("steps") }
+    @Test fun home() { homeWaits(); inAllTen("home") }
+    @Test fun chat() { onlyForPictures(); seeded(); show(); openChat("Fleet security review"); until { hasTag("logHeader") }; inAllTen("chat"); compose.onNodeWithTag("logHeader").performScrollTo().performClick(); idle(); inAllTen("steps") }
     @Test fun reply() { onlyForPictures();
         with(homelab) { newSession("Reply").also { s -> s.addMessage(msg("user", "How full is it?")); s.addMessage(msg("assistant", REPLY)) } }
-        show(); openChat("Reply"); until { has("Disk space") }; inAllNine("reply")
+        show(); openChat("Reply"); until { has("Disk space") }; inAllTen("reply")
         // Links kept with their colours would show here: none of the pictures' other parts is as small.
         look(Palettes.NightGold); look(Palettes.Marble)
         val spans = compose.onAllNodes(hasText("the guide", substring = true)).fetchSemanticsNodes().flatMap { it.config[SemanticsProperties.Text] }.flatMap { it.spanStyles }.map { it.item.color }.filter { it.alpha > 0f && it != androidx.compose.ui.graphics.Color.Unspecified }
         assertTrue(spans.isNotEmpty()); assertTrue("$spans", spans.all { it == Palettes.Marble.text || it == Palettes.Marble.text2 })
     }
     @Test fun approval() { onlyForPictures();
-        seeded(); show(); openChat("Disk space on ci-1"); ask().approval("a1", "rm -rf /var/cache/builds", "Homelab wants to delete old builds."); until { hasTag("approvalCard") }; idle(); inAllNine("approval")
+        seeded(); show(); openChat("Disk space on ci-1"); ask().approval("a1", "rm -rf /var/cache/builds", "Homelab wants to delete old builds."); until { hasTag("approvalCard") }; idle(); inAllTen("approval")
         // Allow is filled, Deny only outlined with red words, whatever the look.
         for (p in Palettes.all) { look(p); val once = pixels("choice-once"); val deny = pixels("choice-deny")
             assertTrue(p.name, once.getValue(p.gold.toArgb()) > once.values.sum() / 2); assertTrue("${p.name} ${deny[p.gold.toArgb()]}", (deny[p.gold.toArgb()] ?: 0) == 0); assertTrue(p.name, (deny[p.fail.toArgb()] ?: 0) > 8) }
@@ -196,21 +196,21 @@ class ColoursTest : ColoursScreens(mainThreadComposeRule()) {
         val r = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot; val b = shots()[0]
         return IntArray(r.width.toInt() * r.height.toInt()).also { b.getPixels(it, 0, r.width.toInt(), r.left.toInt(), r.top.toInt(), r.width.toInt(), r.height.toInt()) }.toList().groupingBy { it }.eachCount()
     }
-    @Test fun error() { onlyForPictures(); seeded(); show(); openChat("Disk space on ci-1"); ask().finish("failed", output = "", usage = null, error = "The usage limit has been reached", transcript = listOf(homelab.msg("user", "go"))); until { hasTag("errorCard") }; idle(); inAllNine("error") }
-    @Test fun question() { onlyForPictures(); seeded(); show(); openChat("Disk space on ci-1"); ask().clarify("q1", "Which hosts should I check?", listOf("web-1 (Recommended)", "db-1"), multi = true); until { hasTag("questionCard") }; idle(); compose.onNodeWithText("db-1").performClick(); idle(); inAllNine("question") }
-    @Test fun picker() { onlyForPictures(); seeded(); show(); compose.onNodeWithTag("newChat").performClick(); until { hasTag("picker") }; idle(); compose.onNodeWithTag("picker").performClick(); until { has("claude-haiku-5-5") }; idle(); inAllNine("picker") }
-    @Test fun newChat() { onlyForPictures(); seeded(); show(); until { has("Disk space on ci-1") }; compose.onNodeWithTag("newChat").performClick(); until { has("What shall we work on?") }; idle(); inAllNine("new") }
+    @Test fun error() { onlyForPictures(); seeded(); show(); openChat("Disk space on ci-1"); ask().finish("failed", output = "", usage = null, error = "The usage limit has been reached", transcript = listOf(homelab.msg("user", "go"))); until { hasTag("errorCard") }; idle(); inAllTen("error") }
+    @Test fun question() { onlyForPictures(); seeded(); show(); openChat("Disk space on ci-1"); ask().clarify("q1", "Which hosts should I check?", listOf("web-1 (Recommended)", "db-1"), multi = true); until { hasTag("questionCard") }; idle(); compose.onNodeWithText("db-1").performClick(); idle(); inAllTen("question") }
+    @Test fun picker() { onlyForPictures(); seeded(); show(); compose.onNodeWithTag("newChat").performClick(); until { hasTag("picker") }; idle(); compose.onNodeWithTag("picker").performClick(); until { has("claude-haiku-5-5") }; idle(); inAllTen("picker") }
+    @Test fun newChat() { onlyForPictures(); seeded(); show(); until { has("Disk space on ci-1") }; compose.onNodeWithTag("newChat").performClick(); until { has("What shall we work on?") }; idle(); inAllTen("new") }
     @Test fun jobs() { onlyForPictures();
         homelab.addJob("aaaaaaaaaaa1", "Morning fleet check", "0 8 * * 1-5", extra = buildJsonObject { put("last_status", "ok") })
         homelab.addJob("aaaaaaaaaaa2", "Backup report", "30 2 * * *", extra = buildJsonObject { put("last_status", "error"); put("last_error", "Backup disk is 97% full") })
-        show(screen = Navigator(Screen.Jobs("agent-0"))); until { hasTag("job-aaaaaaaaaaa2") }; idle(); inAllNine("jobs")
+        show(screen = Navigator(Screen.Jobs("agent-0"))); until { hasTag("job-aaaaaaaaaaa2") }; idle(); inAllTen("jobs")
     }
-    @Test fun settings() { onlyForPictures(); show(screen = Navigator(Screen.Settings)); inAllNine("settings") }
+    @Test fun settings() { onlyForPictures(); show(screen = Navigator(Screen.Settings)); inAllTen("settings") }
     @Test fun colours() { onlyForPictures(); show(screen = Navigator(Screen.Colours)); for (p in Palettes.all) { look(p); if (SHOTS) save(shots()[0], "colours", p) } }
-    @Test fun agents() { onlyForPictures(); show(screen = Navigator(Screen.AgentEdit("agent-0"))); inAllNine("agent") }
-    @Test fun lock() { onlyForPictures(); seeded(); show(); h.graph.lock.known.value = true; h.graph.locked.value = true; until { hasTag("unlock") }; idle(); inAllNine("lock") }
-    @Test fun dialog() { onlyForPictures(); seeded(); show(); openChat("Disk space on ci-1"); compose.onNodeWithContentDescription("Chat options").performClick(); idle(); inAllNine("menu"); compose.onNodeWithText("Delete…").performClick(); until { has("Delete this chat?") }; idle(); inAllNine("dialog") }
-    @Test fun share() { onlyForPictures(); show(); h.graph.shared.value = app.talaria.SharedText("Read this", false, true, emptyList()); until { hasTag("shareSheet") }; idle(); inAllNine("share") }
+    @Test fun agents() { onlyForPictures(); show(screen = Navigator(Screen.AgentEdit("agent-0"))); inAllTen("agent") }
+    @Test fun lock() { onlyForPictures(); seeded(); show(); h.graph.lock.known.value = true; h.graph.locked.value = true; until { hasTag("unlock") }; idle(); inAllTen("lock") }
+    @Test fun dialog() { onlyForPictures(); seeded(); show(); openChat("Disk space on ci-1"); compose.onNodeWithContentDescription("Chat options").performClick(); idle(); inAllTen("menu"); compose.onNodeWithText("Delete…").performClick(); until { has("Delete this chat?") }; idle(); inAllTen("dialog") }
+    @Test fun share() { onlyForPictures(); show(); h.graph.shared.value = app.talaria.SharedText("Read this", false, true, emptyList()); until { hasTag("shareSheet") }; idle(); inAllTen("share") }
 
     // ---- what waits is told by more than a colour ----
 
@@ -221,7 +221,7 @@ class ColoursTest : ColoursScreens(mainThreadComposeRule()) {
         compose.onNodeWithTag("newChat").performClick(); until { has("What shall we work on?") && has("Needs your approval") }; idle()
         assertEquals("on a new chat too", androidx.compose.ui.text.font.FontWeight.SemiBold, weight())
     }
-    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun homeFitsASmallScreenWithHugeText() { homeWaits(2f); compose.onNodeWithTag("newChat").assertIsDisplayed(); inAllNine("small-home", listOf(Palettes.NightGold, Palettes.Marble)) }
+    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun homeFitsASmallScreenWithHugeText() { homeWaits(2f); compose.onNodeWithTag("newChat").assertIsDisplayed(); inAllTen("small-home", listOf(Palettes.NightGold, Palettes.Marble)) }
 }
 
 /** With the ordinary rule: the other one never comes to rest while it scrolls. */
@@ -266,7 +266,7 @@ class ColoursSmallTest : ColoursScreens(androidx.compose.ui.test.junit4.createCo
             val text = compose.onAllNodes(hasText(t.substringAfter('-')), useUnmergedTree = true).fetchSemanticsNodes().map { n -> mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { n.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(it) }.single() }
             assertTrue(t, text.isNotEmpty() && text.none { it.didOverflowHeight || (it.didOverflowWidth && it.size.width >= it.layoutInput.constraints.maxWidth) }); assertTrue("$t: no word is cut in two", text.all { l -> (1 until l.lineCount).all { l.layoutInput.text[l.getLineStart(it) - 1] == ' ' } })
         }
-        inAllNine("small-colours", listOf(if (light) Palettes.Marble else Palettes.NightGold))
+        inAllTen("small-colours", listOf(if (light) Palettes.Marble else Palettes.NightGold))
     }
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun coloursFitASmallScreenWithHugeTextInTheDark() = small(false)
     @Test @Config(qualifiers = "w320dp-h640dp-notnight-xhdpi") fun coloursFitASmallScreenWithHugeTextInTheLight() = small(true)

@@ -108,9 +108,9 @@ internal fun HistoryTurn(
             // #117 (7): words chosen in the reply can be looked for in this reply's own step results (the steps only the stream gave are previews).
             val steps = remember(log) { log.filterIsInstance<app.talaria.run.LogItem.Tool>() }
             val results = remember(steps, turn.log.isEmpty(), onShowInResults) { onShowInResults?.takeIf { steps.isNotEmpty() }?.let { f -> { w: String -> f(ResultsAsk(w, steps, previews = turn.log.isEmpty())) } } }
-            if (turn.answer.isBlank() && turn.answerImages == 0) { if (turn.readable.isNotBlank() && !turn.goesOn) Box(Modifier.testTag("lastNote")) { Answer(turn.readable, 0, onCopied, turn.pages) } }
+            if (turn.answer.isBlank() && turn.answerImages == 0) { if (turn.readable.isNotBlank() && !turn.goesOn) Box(Modifier.testTag("lastNote")) { Reply(turn.readable, 0, onCopied, turn.pages) } }
             else androidx.compose.runtime.CompositionLocalProvider(app.talaria.markdown.LocalCodeWraps provides remember(model, turn.key) { app.talaria.markdown.CodeWraps(model.wrapped, turn.key) }, app.talaria.ui.common.LocalShowInResults provides results) {
-                Answer(cited.text, turn.answerImages, onCopied, turn.pages)
+                Reply(cited.text, turn.answerImages, onCopied, turn.pages)
             }
             val receivedAt = turn.repliedAtMs ?: meta?.repliedAtMs
             val shows = details?.takeIf { it.says }?.let { d -> { onDetails(d) } }
@@ -123,9 +123,9 @@ internal fun HistoryTurn(
                     ?.let { f -> question.userText?.let { app.talaria.chat.Playbooks.ownWords(it) }?.takeIf { it.isNotBlank() }?.let { q -> { f(q, question.userImages > 0 || question.userFiles.isNotEmpty()) } } },
                 steps = if (underReply) ({ StepsPill(log, endedBadly) { onSteps(asked, false) } }) else null,
                 askOther = askOther, receivedAtMs = receivedAt)
-            else if (turn.answerImages > 0) MessageTime(RECEIVED, receivedAt) // a picture alone: there is nothing to copy
+            else if (turn.answerImages > 0) MessageTime(RECEIVED, receivedAt, Modifier.besideCards()) // a picture alone: there is nothing to copy
             // Hermes's own words about it, unless the card says what happened.
-            if (turn.notice.isNotBlank() && meta?.error == null) Text(turn.notice, color = T.text3, fontFamily = Inter, fontSize = 14.sp, modifier = Modifier.testTag("notice"))
+            if (turn.notice.isNotBlank() && meta?.error == null) Text(turn.notice, color = T.text3, fontFamily = Inter, fontSize = 14.sp, modifier = Modifier.besideCards().testTag("notice"))
             AnsweredBy(replyFooter, shows)
             meta?.error?.let {
                 // DEC-4: of the saved steps and the ones this phone saw, whichever are more: words added to a task end its turn here.
@@ -240,7 +240,7 @@ internal fun NewSince(model: ChatModel, localId: String, n: Int, settled: Boolea
     }
     val which = name?.trim()?.lineSequence()?.firstOrNull()?.let { w -> " in “${if (w.length > 30) w.take(29).trimEnd() + "…" else w}”" }.orEmpty()
     if (n > 0) Text("$n new ${if (n == 1) "step" else "steps"}$which since you looked", color = T.gold, fontFamily = Inter, fontSize = 13.5.sp,
-        modifier = Modifier.testTag("newSince").semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
+        modifier = Modifier.besideCards().testTag("newSince").semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
             .onGloballyPositioned { c -> onScreen = c.boundsInWindow().height >= c.size.height / 2f && c.size.height > 0 })
 }
 
@@ -258,7 +258,7 @@ internal fun Silence(model: ChatModel, s: RunUi, limit: app.talaria.run.ModelLim
         if (waiting) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { model.watchSilence(s.localId) }
     }
     val words = if (waiting) model.silenceWords(s.localId, limit) else null
-    if (words != null) Row(Modifier.testTag("silence"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    if (words != null) Row(Modifier.besideCards().testTag("silence"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(words.first, color = T.gold, fontFamily = Inter, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f, fill = false))
         if (words.second) app.talaria.ui.common.PillButton("Stop", onStop, height = 44.dp, fontSize = 13f, modifier = Modifier.testTag("silenceStop"))
     }
@@ -297,7 +297,7 @@ internal fun LiveTurn(
                     isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { model.stepOpen[it] = model.stepOpen[it] != true },
                     failedOnly = model.failedOnly[k] == true, onFailedOnly = { model.failedOnly[k] = it })
             }
-            if (p.said.isNotBlank()) Answer(p.said, 0, onCopied, complete = true)
+            if (p.said.isNotBlank()) Reply(p.said, 0, onCopied, complete = true)
             AddedBubbles(p.then, onCopied)
         }
         val logKey = model.logKey(s.localId, parts.key); val logOpen = model.logOpen[logKey] ?: model.logOpen[s.localId]
@@ -343,11 +343,11 @@ internal fun LiveTurn(
             if (running) Silence(model, s, limit, onStop)
             // What was said before the current step stays readable, dimmed, until the task is over or there is nothing newer.
             // Another note in its place is another text: its blocks start unwrapped (keyed on it).
-            if (parts.commentary.isNotBlank() && (running || s.finalText.isBlank())) Box(Modifier.alpha(if (s.finalText.isBlank()) 1f else T.palette.fade).testTag("commentary")) { androidx.compose.runtime.key(parts.commentary) { Answer(parts.commentary, 0, onCopied, complete = false) } }
+            if (parts.commentary.isNotBlank() && (running || s.finalText.isBlank())) Box(Modifier.alpha(if (s.finalText.isBlank()) 1f else T.palette.fade).testTag("commentary")) { androidx.compose.runtime.key(parts.commentary) { Reply(parts.commentary, 0, onCopied, complete = false) } }
             val text = s.finalText
             // Wrap is kept by the chat under the task's key: it follows the reply into the history (finishMerge).
             if (text.isNotBlank()) androidx.compose.runtime.CompositionLocalProvider(app.talaria.markdown.LocalCodeWraps provides remember(model, s.localId) { app.talaria.markdown.CodeWraps(model.wrapped, s.localId) }) {
-                Answer(text, 0, onCopied, complete = !running)
+                Reply(text, 0, onCopied, complete = !running)
             }
             if (!running && !s.lost && text.isNotBlank()) {
                 val footer = model.footerOf(s)
@@ -395,7 +395,7 @@ fun doneSoFar(s: RunUi, logOpen: Boolean): List<app.talaria.run.LogItem.Tool> {
 internal fun DoneSoFar(steps: List<app.talaria.run.LogItem.Tool>) {
     if (steps.isEmpty()) return
     val said = "Done so far: " + steps.joinToString("; ") { "${it.verb} ${it.label}" + if (it.status == app.talaria.run.StepStatus.Fail) ", failed" else it.exit?.let { e -> ", $e" }.orEmpty() }
-    Column(Modifier.padding(start = 12.dp).testTag("doneSoFar").clearAndSetSemantics { contentDescription = said }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.besideCards().padding(start = 12.dp).testTag("doneSoFar").clearAndSetSemantics { contentDescription = said }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         steps.forEach { t ->
             val failed = t.status == app.talaria.run.StepStatus.Fail
             // The label is the agent's text: one plain line, never markup.
@@ -409,7 +409,7 @@ internal fun DoneSoFar(steps: List<app.talaria.run.LogItem.Tool>) {
 internal fun AnsweredBy(footer: app.talaria.chat.Footer?, onDetails: (() -> Unit)? = null) {
     if (footer?.answeredInstead == null) return
     // Its words stand at the top of its 48 dp, which begin where those of the row above end. They reach into the gap below, as that row's do (REACH).
-    Row(Modifier.layout { m, c -> val p = m.measure(c); val reach = if (onDetails != null) REACH.roundToPx() else 0; layout(p.width, p.height - reach) { p.place(0, 0) } }
+    Row(Modifier.besideCards().layout { m, c -> val p = m.measure(c); val reach = if (onDetails != null) REACH.roundToPx() else 0; layout(p.width, p.height - reach) { p.place(0, 0) } }
         .then(if (onDetails != null) Modifier.heightIn(min = 48.dp).clip(T.small).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Open reply details", onClick = onDetails).padding(bottom = REACH) else Modifier)
         .testTag("answeredBy"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // Beside the first line, however large the words are.

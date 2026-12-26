@@ -69,5 +69,5 @@ The widget and the tiles show what needs you, what is ready to read and what is 
 
 ## App settings
 
-- **Colours and notifications** are yours to choose.
+- **Colours and notifications** are yours to choose. There are ten looks: eight dark ones and two light ones.
 - **Lock the app** asks for your fingerprint or screen lock when Talaria opens or comes back. You choose how long it may be away first: at once, 30 seconds, 1 minute or 5 minutes.

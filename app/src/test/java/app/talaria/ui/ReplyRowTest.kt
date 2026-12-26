@@ -95,14 +95,14 @@ class ReplyRowTest : UiTest() {
         // The newest reply that has a question under it.
         val copies = compose.onAllNodes(hasTestTag("copyAnswer"), useUnmergedTree = true).fetchSemanticsNodes().sortedBy { it.positionInRoot.y }
         assertEquals(2, copies.size)
-        val answers = compose.onAllNodes(hasTestTag("answer"), useUnmergedTree = true).fetchSemanticsNodes().sortedBy { it.positionInRoot.y }
+        val answers = compose.onAllNodes(hasTestTag("replyCard"), useUnmergedTree = true).fetchSemanticsNodes().sortedBy { it.positionInRoot.y }
         val bubbles = compose.onAllNodes(hasTestTag("userBubble"), useUnmergedTree = true).fetchSemanticsNodes().sortedBy { it.positionInRoot.y }
         val copy = copies[1]; val reply = answers[1]
         val replyBottom = reply.positionInRoot.y + reply.size.height
         assertTrue("it can be tapped in 48 dp: ${copy.size}", copy.size.height >= 48 * dp - 1 && copy.size.width >= 48 * dp - 1)
         assertTrue("and never lies over the reply", copy.positionInRoot.y >= replyBottom - 1)
         val textTop = replyBottom + 10 * dp // the words stand at the top of what can be tapped
-        assertEquals("under the reply's first letter", reply.positionInRoot.x, copy.positionInRoot.x + 12 * dp, 1.5f)
+        assertEquals("where the other lines beside the cards begin", reply.positionInRoot.x + 6 * dp, copy.positionInRoot.x + 12 * dp, 1.5f)
         val gap = bubbles[2].positionInRoot.y - 11 * dp /* its words stand that far into it */ - (textTop + 16 * dp)
         assertTrue("about 28 dp before the next question: ${gap / dp}", gap / dp in 26f..34f)
         val row = actions.map { t -> compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().maxBy { it.positionInRoot.y } }
@@ -120,11 +120,11 @@ class ReplyRowTest : UiTest() {
     /** A finger in the margin or in the gap under the words still taps them; one on the reply never does. */
     @Test fun whatCanBeTappedReachesIntoTheEmptySpaceOnly() {
         chat(q("Is it up?"), a("Yes, it is up.")); until { hasTag("copyAnswer") }; quiet()
-        val copy = area("copyAnswer"); val reply = area("answer")
+        val copy = area("copyAnswer"); val reply = area("replyCard")
         fun tap(x: Float, y: Float) { compose.onAllNodes(isRoot())[0].performTouchInput { click(Offset(x, y)) }; compose.waitForIdle() }
         fun copied() = has("Copied")
         tap(reply.left + 20 * dp, reply.bottom - 3 * dp); assertFalse("the reply's last line isn't Copy", copied())
-        tap(reply.left - 8 * dp, copy.top + 20 * dp); until { copied() }
+        tap(reply.left - 3 * dp, copy.top + 20 * dp); until { copied() }
         until { compose.mainClock.advanceTimeBy(500); !copied() }
         tap(reply.left + 5 * dp, copy.bottom - 3 * dp); until { copied() }
         until { compose.mainClock.advanceTimeBy(500); !copied() }

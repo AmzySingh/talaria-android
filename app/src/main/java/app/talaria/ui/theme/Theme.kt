@@ -70,6 +70,9 @@ object T {
     val sevHigh get() = palette.sevHigh
     val sevMedium get() = palette.sevMedium
     val sevLow get() = palette.sevLow
+    val glow get() = palette.glow
+    val reply get() = palette.reply
+    val askBorder get() = palette.askBorder
 
     /** An agent's own colour, as it is shown in this look. */
     fun agent(stored: Long) = palette.agent(stored)

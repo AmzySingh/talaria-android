@@ -262,7 +262,7 @@ fun WorkLog(
             StrokeIcon(Ico.chevronDown, T.text3, 16.dp, Modifier.rotate(angle))
         }
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-        if (items.isNotEmpty() || running) androidx.compose.foundation.layout.FlowRow(Modifier.marksLog(), itemVerticalAlignment = Alignment.CenterVertically) {
+        if (items.isNotEmpty() || running) androidx.compose.foundation.layout.FlowRow(Modifier.marksLog().besideCards(), itemVerticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClickLabel = "Show the steps".takeIf { onSteps != null && !open }, onClick = toggle).padding(vertical = 6.dp)
                     .semantics { if (onSteps == null || open) stateDescription = if (open) "Expanded" else "Collapsed" }.testTag("logHeader"),
@@ -302,11 +302,11 @@ fun WorkLog(
             }
         }
         val filtered = failedOnly && failed > 0
-        if (open && filtered) OnlyFailed(failed, Modifier.padding(start = 6.dp)) { onFailedOnly?.invoke(false) }
+        if (open && filtered) OnlyFailed(failed, Modifier.besideCards().padding(start = 6.dp)) { onFailedOnly?.invoke(false) }
         if (open && items.isNotEmpty()) {
             val log = remember(items, filtered, foldRepeats, running) { LogLayout.of(items, filtered, foldRepeats, running) }
-            if (log.chapters != null) ChapterRows(log.chapters, isStepOpen, onToggleStep) { LogLine(it, isStepOpen, onToggleStep, onShowAll) }
-            else Column(Modifier.logRule(), verticalArrangement = Arrangement.spacedBy(2.dp)) { log.lines.forEach { LogLine(it, isStepOpen, onToggleStep, onShowAll) } }
+            Column(Modifier.besideCards()) { if (log.chapters != null) ChapterRows(log.chapters, isStepOpen, onToggleStep) { LogLine(it, isStepOpen, onToggleStep, onShowAll) }
+            else Column(Modifier.logRule(), verticalArrangement = Arrangement.spacedBy(2.dp)) { log.lines.forEach { LogLine(it, isStepOpen, onToggleStep, onShowAll) } } }
         }
     }
 }
@@ -464,7 +464,7 @@ fun AnswerFooter(text: String, onCopied: () -> Unit, onEdit: (() -> Unit)?, chat
             else if (chatLine != null) Text(chatLine, color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp).testTag("chatTotals"))
         }
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(REACH)) {
+    Column(Modifier.fillMaxWidth().besideCards(), verticalArrangement = Arrangement.spacedBy(REACH)) {
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         if (steps != null || cited?.sources?.isNotEmpty() == true || (changes.isNotEmpty() && onChanges != null)) {
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("answerEvidence")) {
@@ -484,7 +484,7 @@ fun AnswerFooter(text: String, onCopied: () -> Unit, onEdit: (() -> Unit)?, chat
 
 // READ-6: the words under a reply are small and close to it, what can be tapped is 48 dp all the same. It reaches [REACH] into the
 // empty space above and below, which is as wide as that (the gap between the parts of a turn), so it never lies over a link in the
-// reply, the evidence or the next line; and [SIDE] into the margin, so that the first word stands under the reply's first letter.
+// reply, the evidence or the next line; and [SIDE] into the margin, so that the first word stands where the other lines beside the cards begin.
 internal val REACH = 10.dp
 private val SIDE = 12.dp
 
@@ -551,6 +551,27 @@ fun tokensText(n: Long): String = when {
     else -> "$n tokens"
 }
 
+/** A narrow phone or large text: the words need the room more than the margins do. */
+@Composable
+private fun tight() = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 340 || androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+
+/** 0.0.3: how far the cards and bubbles of a chat stand from its edges. */
+@Composable
+internal fun chatEdge() = if (tight()) 10.dp else 14.dp
+
+/** A line without a card of its own: 20 dp from the edge, a little further in than the cards. */
+@Composable
+internal fun Modifier.besideCards(): Modifier = padding(horizontal = 20.dp - chatEdge())
+
+/** 0.0.3: an agent's words in the chat, in a soft card: the same one while they come in, when they are complete and in the history. Nothing to show: no card. */
+@Composable
+fun Reply(text: String, images: Int, onCopied: () -> Unit, pages: Pages = Pages.None, complete: Boolean = true) {
+    if (text.isBlank() && images == 0) return
+    val side = if (tight()) 14.dp else 16.dp
+    Box(Modifier.testTag("replyCard").fillMaxWidth().background(T.reply, T.card).border(1.dp, T.lineSoft, T.card).padding(horizontal = side, vertical = 14.dp)) { Answer(text, images, onCopied, pages, complete) }
+}
+
+/** The words and tables of a reply or a helper's report, without a card: a report has its own. */
 @Composable
 fun Answer(text: String, images: Int, onCopied: () -> Unit, pages: Pages = Pages.None, complete: Boolean = true) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
