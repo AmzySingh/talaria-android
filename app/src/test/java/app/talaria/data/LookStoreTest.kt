@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -57,6 +58,11 @@ class LookStoreTest {
             store.updateSettings { it.copy(askedNotifications = true) }
             store.settings.first().let { assertTrue(raw, it.appLock); assertEquals(raw, 0, it.lockAfterS); assertTrue(raw, it.askedNotifications) }
         }
+    }
+    /** 0.0.4: a value of the answer cards' switch that can't be read never opens the lock. */
+    @Test fun aBadCardsSwitchLeavesTheLock() = runBlocking {
+        saved("""{"appLock":true,"answerCards":"x"}""").let { assertTrue(it.appLock); assertFalse(it.answerCards) }
+        saved("""{"appLock":null,"answerCards":true}""").let { assertTrue(it.appLock); assertTrue("the rest is kept", it.answerCards) }
     }
     /** Review: only the lock is taken as locked; the colours are kept through another setting's save. A string isn't true or false either. */
     @Test fun aBadLockKeepsTheRest() = runBlocking {

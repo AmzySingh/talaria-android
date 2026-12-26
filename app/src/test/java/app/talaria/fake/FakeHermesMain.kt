@@ -143,7 +143,7 @@ private fun serve(port: Int, key: String, log: File): Boolean {
             "approvalfor" -> run?.approval("appr_$step", arg.substringAfter(' '), timeoutS = arg.substringBefore(' ').toInt())
             "missed" -> run?.finish(output = "The rest is done.", transcript = local.heldRows(arg.ifBlank { "rm -rf build" }, local.heldTerminal(FakeHermes.Held.Missed), "The rest is done."))
             "settle" -> run?.let { r -> r.pending.toList().forEach { p -> p["prompt_id"].str()?.let(r::settle) } }
-            "finish" -> run?.finish(output = arg.ifBlank { "Done." })
+            "finish" -> run?.finish(output = arg.replace("\\n", "\n").ifBlank { "Done." }) // \n as in `delta` (answer cards)
             // #185: a reply with OpenAI/Codex citation markers, streamed in pieces that split them ("cite 1", "cite 2"), then the rest and the end ("cite").
             "cite" -> run?.let { r ->
                 val m = "\uE200cite\uE202turn606867view4\uE201"

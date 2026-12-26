@@ -56,7 +56,7 @@ fun ChangesPill(changes: List<FileChange>, onClick: () -> Unit) {
     val counts = totals(changes)
     val said = "Recorded changes, ${files(changes.size)}" + (counts?.let { (a, r) -> ", " + countWords(a, r) } ?: "")
     Column(
-        Modifier.testTag("changes").heightIn(min = 48.dp).clip(T.row).border(1.dp, T.lineStrong, T.row).clickable(role = Role.Button, onClick = onClick)
+        Modifier.testTag("changes").heightIn(min = 48.dp).clip(T.row).border(1.dp, T.lineTap, T.row).clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = said }.padding(horizontal = 12.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {

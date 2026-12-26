@@ -44,6 +44,13 @@ class FindMatchesTest {
     private fun found(reply: String, words: String) = FindMatches().spots(emptyList(), Transcript.turns(listOf(
         MessageDto(id = JsonPrimitive(1), role = "user", content = JsonPrimitive("Question")), MessageDto(id = JsonPrimitive(2), role = "assistant", content = JsonPrimitive(reply)))), words).size
 
+    /** Answer cards are looked through as words: what they say, never their options. */
+    @Test fun aCardIsLookedThroughAsWords() {
+        val reply = "It is full.\n\n```talaria-card\nfact: Used | 94%\nbutton: Go on\n```"
+        fun at(words: String, cards: Boolean) = FindMatches(cards).spots(listOf(live.copy(answer = reply)), Transcript.turns(listOf(MessageDto(id = JsonPrimitive(1), role = "user", content = JsonPrimitive("Question")), MessageDto(id = JsonPrimitive(2), role = "assistant", content = JsonPrimitive(reply)))), words).size
+        assertEquals(2, at("Used: 94%", true)); assertEquals(0, at("Go on", true)); assertEquals(0, at("talaria-card", true)); assertEquals("off: as it is written", 2, at("button: Go on", false))
+    }
+
     /** CHAT-4: the words as the screen shows them, not as they were written. */
     @Test fun wordsAreFoundAsTheyAreShown() {
         assertEquals(1, found("Restart **nginx** with `systemctl` now", "restart nginx with systemctl"))

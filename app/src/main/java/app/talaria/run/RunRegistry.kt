@@ -42,6 +42,8 @@ class RunRegistry(
     private val locked: () -> StateFlow<Boolean> = { MutableStateFlow(false) },
     private val attached: app.talaria.attach.AttachStore? = null,
     private val bootNow: () -> Boot = { Boot("", System.nanoTime() / 1_000_000) },
+    /** Whether agents are told of answer cards, for what is sent from now on. */
+    private val cards: () -> Boolean = { false },
 ) : RunHost {
     override val looking: kotlinx.coroutines.flow.Flow<Boolean> get() = combine(visible, locked()) { seen, lock -> seen && !lock }
     private val _trackers = MutableStateFlow<List<RunTracker>>(emptyList())
@@ -183,7 +185,7 @@ class RunRegistry(
         asked += initial
         born += initial.localId
         while (asked.size > 200) asked.poll()
-        return RunTracker(initial, { clients(agent.id) }, this, scope, timing, choice, instructions = FormattingNote.TEXT, address = agent.baseUrl, after = after, asksModel = asksModel)
+        return RunTracker(initial, { clients(agent.id) }, this, scope, timing, choice, instructions = FormattingNote.text(cards()), address = agent.baseUrl, after = after, asksModel = asksModel)
     }
 
     /** Retry a failed send with the same idempotency key. [now] (WRITE-3): what its chat shows now, for one that surely hasn't left. */

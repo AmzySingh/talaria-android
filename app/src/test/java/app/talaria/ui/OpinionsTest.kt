@@ -16,6 +16,12 @@ class OpinionsTest {
     private var id = 0
     private fun row(role: String, text: String, more: String = "") = HermesJson.decodeFromString(MessageDto.serializer(), """{"id": ${++id}, "role": "$role", "content": ${kotlinx.serialization.json.JsonPrimitive(text)}$more}""")
     private fun kind(k: String) = """, "display_kind": "$k""""
+    /** What another agent is given of a card is its words. */
+    @Test fun aCardGoesAsWords() {
+        val t = Transcript.turns(listOf(MessageDto(id = kotlinx.serialization.json.JsonPrimitive(1), role = "user", content = kotlinx.serialization.json.JsonPrimitive("Is it full?")), MessageDto(id = kotlinx.serialization.json.JsonPrimitive(2), role = "assistant", content = kotlinx.serialization.json.JsonPrimitive("Yes.\n\n```talaria-card\nfact: Used | 94%\nbutton: Go on\n```")))).single()
+        org.junit.Assert.assertEquals("Yes.\n\nUsed: 94%", Opinions.of(t, null, cards = true).reply); org.junit.Assert.assertEquals(t.answer, Opinions.of(t, null).reply)
+    }
+
     private fun asks(vararg rows: MessageDto, meta: TurnMeta? = null) = Transcript.turns(rows.toList()).map { Opinions.of(it, meta) }
 
     @Test fun rowsHermesWroteAreNobodysQuestion() {

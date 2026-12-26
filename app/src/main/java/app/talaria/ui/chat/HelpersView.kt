@@ -170,7 +170,7 @@ private fun StateIcon(s: Said, size: androidx.compose.ui.unit.Dp) = if (s.icon =
 
 @Composable
 private fun StateLine(s: Said, color: Color, modifier: Modifier = Modifier) = Text(buildAnnotatedString {
-    withStyle(SpanStyle(color = s.color, fontWeight = FontWeight.SemiBold)) { append(s.state) }; append(s.more)
+    withStyle(SpanStyle(color = if (s.icon == null) T.text2 else s.color, fontWeight = FontWeight.SemiBold)) { append(s.state) }; append(s.more)
 }, color = color, fontFamily = Inter, fontSize = 13.sp, lineHeight = 20.sp, modifier = modifier)
 
 /** Over the message box, while a helper works or nobody knows whether one does: how many, and for how long. */
@@ -308,7 +308,7 @@ internal fun HelperStepsView(h: Helper, seen: Helpers, agent: String, client: He
             items(all.asReversed(), key = { it.id }) { i ->
                 when (i) {
                     is LogItem.You -> UserBubble(i.text, onCopied = onCopied)
-                    is LogItem.Note -> Box(Modifier.padding(vertical = 8.dp).testTag("helperSays")) { Answer(i.text, 0, onCopied) }
+                    is LogItem.Note -> Box(Modifier.padding(vertical = 8.dp).testTag("helperSays")) { Answer(app.talaria.history.AnswerCards.plain(i.text, LocalAnswerCards.current), 0, onCopied) }
                     else -> LogLine(Typeset.One(i), { open[it] == true }, { open[it] = open[it] != true }) { whole = it }
                 }
             }

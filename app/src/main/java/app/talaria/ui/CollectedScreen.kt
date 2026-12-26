@@ -210,7 +210,7 @@ fun CollectedScreen(graph: AppGraph, screen: Screen.Collected, onPhoto: () -> Un
 
 /** The square that is ticked, at the start of a row. */
 @Composable
-internal fun TickBox(on: Boolean) = Box(Modifier.size(22.dp).clip(T.small).border(1.5.dp, if (on) T.gold else T.lineStrong, T.small).background(if (on) T.gold else androidx.compose.ui.graphics.Color.Transparent), contentAlignment = Alignment.Center) {
+internal fun TickBox(on: Boolean) = Box(Modifier.size(22.dp).clip(T.small).border(1.5.dp, if (on) T.gold else T.lineTap, T.small).background(if (on) T.gold else androidx.compose.ui.graphics.Color.Transparent), contentAlignment = Alignment.Center) {
     if (on) StrokeIcon(Ico.check, T.onGold, 14.dp)
 }
 

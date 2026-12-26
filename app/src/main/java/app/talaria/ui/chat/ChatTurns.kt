@@ -38,6 +38,9 @@ import app.talaria.chat.ModelCatalog
 import app.talaria.history.Turn
 import app.talaria.run.Conn
 import app.talaria.run.RunError
+import app.talaria.history.AnswerCard
+import app.talaria.history.AnswerCards
+import app.talaria.history.CardedReply
 import app.talaria.run.RunPhase
 import app.talaria.run.RunTracker
 import app.talaria.run.RunUi
@@ -68,6 +71,8 @@ internal fun HistoryTurn(
     question: Turn = turn,
     /** READ-2: its steps are asked for (true: only the failed ones). */
     onSteps: (StepsAsk, Boolean) -> Unit = { _, _ -> },
+    /** What the card its reply may end with can do. */
+    card: CardState = NoCard,
 ) {
     val meta = model.meta[turn.key]
     val details = model.details[turn.key]
@@ -83,19 +88,19 @@ internal fun HistoryTurn(
             }
         }
         if (turn.machine) HelperReport(turn, agentName, { model.stepOpen[it] == true }, { k, o -> model.stepOpen[k] = o }, onCopied)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val log = remember(turn.log, meta?.liveLog, details) { logOf(turn, meta, details) }
-            // READ-2: the plan is in the line above the answer and first among the steps. Without steps to look up it is a card of its own.
-            val asked = stepsOf(turn, meta, log, last)
+        val log = remember(turn.log, meta?.liveLog, details) { logOf(turn, meta, details) }
+        // READ-2: the plan is in the line above the answer and first among the steps. Without steps to look up it is a card of its own.
+        val asked = stepsOf(turn, meta, log, last)
+        val underReply = turn.answer.isNotBlank() && stepsIn(log) > 0 // what failed is said there
+        StepsAndReply(over = true, steps = {
             if (asked.plan == null) turn.plan?.let { PlanCard(it, stopped = endedBadly) }
-            val underReply = turn.answer.isNotBlank() && stepsIn(log) > 0 // what failed is said there
             if (log.isNotEmpty()) {
                 WorkLog(
                     items = log, running = false,
                     title = doneLine(turn, meta, log, if (underReply) 0 else failedIn(log)) + planWords(asked.plan),
                     liveLine = null, elapsed = null,
                     open = model.logOpen[turn.key] == true, onToggle = { onLog(); model.logOpen[turn.key] = model.logOpen[turn.key] != true },
-                    isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { model.stepOpen[it] = model.stepOpen[it] != true },
+                    isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { if (model.stepOpen[it] == true) onLog() /* closed: its room goes with it */; model.stepOpen[it] = model.stepOpen[it] != true },
                     onShowAll = onShowAll,
                     failedOnly = model.failedOnly[turn.key] == true, onFailedOnly = { onLog(); model.failedOnly[turn.key] = it },
                     endedBadly = endedBadly,
@@ -103,18 +108,22 @@ internal fun HistoryTurn(
                     foldRepeats = turn.log.isNotEmpty(), // 1.11.0 (#117): the saved history's own steps, never the live log kept in its place
                 )
             }
+        }) {
             // A finished reply: its trailing sources become a button. Copy and Share keep the full original text.
-            val cited = remember(turn.answer, turn.pages) { app.talaria.links.Sources.read(turn.answer, turn.pages) }
+            // An answer card is taken off first: it isn't part of the words, and Copy and Share have it as words.
+            val cards = LocalAnswerCards.current
+            val carded = remember(turn.answer, cards) { if (cards) AnswerCards.read(turn.answer) else CardedReply(turn.answer, null) }
+            val cited = remember(carded, turn.pages) { app.talaria.links.Sources.read(carded.words, turn.pages) }
             // #117 (7): words chosen in the reply can be looked for in this reply's own step results (the steps only the stream gave are previews).
             val steps = remember(log) { log.filterIsInstance<app.talaria.run.LogItem.Tool>() }
             val results = remember(steps, turn.log.isEmpty(), onShowInResults) { onShowInResults?.takeIf { steps.isNotEmpty() }?.let { f -> { w: String -> f(ResultsAsk(w, steps, previews = turn.log.isEmpty())) } } }
-            if (turn.answer.isBlank() && turn.answerImages == 0) { if (turn.readable.isNotBlank() && !turn.goesOn) Box(Modifier.testTag("lastNote")) { Reply(turn.readable, 0, onCopied, turn.pages) } }
+            if (turn.answer.isBlank() && turn.answerImages == 0) { if (turn.readable.isNotBlank() && !turn.goesOn) Box(Modifier.testTag("lastNote")) { Reply(AnswerCards.plain(turn.readable, cards), 0, onCopied, turn.pages) } }
             else androidx.compose.runtime.CompositionLocalProvider(app.talaria.markdown.LocalCodeWraps provides remember(model, turn.key) { app.talaria.markdown.CodeWraps(model.wrapped, turn.key) }, app.talaria.ui.common.LocalShowInResults provides results) {
-                Reply(cited.text, turn.answerImages, onCopied, turn.pages)
+                Reply(cited.text, turn.answerImages, onCopied, turn.pages, card = cardOf(model, carded.card, card, turn.answer))
             }
             val receivedAt = turn.repliedAtMs ?: meta?.repliedAtMs
             val shows = details?.takeIf { it.says }?.let { d -> { onDetails(d) } }
-            if (turn.answer.isNotBlank()) AnswerFooter(turn.answer, onCopied, onEdit?.takeIf { meta?.error == null }, chatLine, cited, shows,
+            if (turn.answer.isNotBlank()) AnswerFooter(carded.plain, onCopied, onEdit?.takeIf { meta?.error == null }, chatLine, cited, shows,
                 changes = turn.changes, onChanges = { onChanges(turn.changes) },
                 onSecondOpinion = onSecondOpinion, // #109: only for a whole reply to the owner's own question (Opinions)
                 // #118: a whole reply to the owner's own words.
@@ -239,7 +248,7 @@ internal fun NewSince(model: ChatModel, localId: String, n: Int, settled: Boolea
         if (settled && !locked && !covered && (onScreen || n == 0)) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { kotlinx.coroutines.delay(NEW_SINCE_HOLD_MS); model.seenSince(localId) }
     }
     val which = name?.trim()?.lineSequence()?.firstOrNull()?.let { w -> " in “${if (w.length > 30) w.take(29).trimEnd() + "…" else w}”" }.orEmpty()
-    if (n > 0) Text("$n new ${if (n == 1) "step" else "steps"}$which since you looked", color = T.gold, fontFamily = Inter, fontSize = 13.5.sp,
+    if (n > 0) app.talaria.ui.common.NewWords("$n new ${if (n == 1) "step" else "steps"}$which since you looked", fontSize = 13.5.sp,
         modifier = Modifier.besideCards().testTag("newSince").semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
             .onGloballyPositioned { c -> onScreen = c.boundsInWindow().height >= c.size.height / 2f && c.size.height > 0 })
 }
@@ -259,10 +268,14 @@ internal fun Silence(model: ChatModel, s: RunUi, limit: app.talaria.run.ModelLim
     }
     val words = if (waiting) model.silenceWords(s.localId, limit) else null
     if (words != null) Row(Modifier.besideCards().testTag("silence"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(words.first, color = T.gold, fontFamily = Inter, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f, fill = false))
+        app.talaria.ui.common.Warning(words.first, Modifier.weight(1f, fill = false), fontSize = 14.sp, lineHeight = 19.sp)
         if (words.second) app.talaria.ui.common.PillButton("Stop", onStop, height = 44.dp, fontSize = 13f, modifier = Modifier.testTag("silenceStop"))
     }
 }
+
+/** The card under a reply that was written as [reply]. */
+private fun cardOf(model: ChatModel, card: AnswerCard?, state: CardState, reply: String): (@Composable () -> Unit)? =
+    card?.let { c -> { CardView(c, state, left = { model.cardLeft }, onSend = { words -> state.sight?.let { model.sendCard(reply.trim(), words, it::seen) } }, onUndo = model::undoSend) } }
 
 /** The run that is live (or just ended and not yet merged into history). */
 @Composable
@@ -272,7 +285,11 @@ internal fun LiveTurn(
     onDetails: (app.talaria.chat.ReplyDetails) -> Unit = {}, onSecondOpinion: (() -> Unit)? = null,
     onReusable: ((String, Boolean) -> Unit)? = null, askOther: String = askWords(emptyList()),
     onSteps: (StepsAsk, Boolean) -> Unit = { _, _ -> },
+    /** The owner opens or closes steps of it, once it is over. */
+    onLog: () -> Unit = {},
+    card: CardState = NoCard,
 ) {
+    val cards = LocalAnswerCards.current
     val running = s.outcome == null && !s.sendFailed && !s.lost
     val now = rememberNow(running)
     val elapsed = ((s.endedAtMs ?: now) - s.startedAtMs).coerceAtLeast(0)
@@ -293,11 +310,14 @@ internal fun LiveTurn(
             if (p.log.isNotEmpty()) model.logKey(s.localId, p.key).let { k ->
                 WorkLog(items = p.log, running = false, title = doneTitle(null, stepsIn(p.log), failedIn(p.log), false), liveLine = null, elapsed = null,
                     onSteps = if (running) null else ({ f -> onSteps(StepsAsk(doneTitle(null, stepsIn(p.log), 0, false), p.log), f) }),
-                    open = model.logOpen[k] ?: model.logOpen[s.localId] == true, onToggle = { model.logOpen[k] = (model.logOpen[k] ?: model.logOpen[s.localId]) != true },
-                    isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { model.stepOpen[it] = model.stepOpen[it] != true },
-                    failedOnly = model.failedOnly[k] == true, onFailedOnly = { model.failedOnly[k] = it })
+                    open = model.logOpen[k] ?: model.logOpen[s.localId] == true, onToggle = { if (!running) onLog(); model.logOpen[k] = (model.logOpen[k] ?: model.logOpen[s.localId]) != true },
+                    isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { if (!running) onLog(); model.stepOpen[it] = model.stepOpen[it] != true },
+                    failedOnly = model.failedOnly[k] == true, onFailedOnly = { if (!running) onLog(); model.failedOnly[k] = it })
             }
-            if (p.said.isNotBlank()) Reply(p.said, 0, onCopied, complete = true)
+            if (p.said.isNotBlank()) {
+                val carded = remember(p.said, cards) { if (cards) AnswerCards.read(p.said) else CardedReply(p.said, null) }
+                Reply(carded.words, 0, onCopied, complete = true, card = cardOf(model, carded.card, CardState(chosen = p.then.firstOrNull()?.words?.trim()), p.said))
+            }
             AddedBubbles(p.then, onCopied)
         }
         val logKey = model.logKey(s.localId, parts.key); val logOpen = model.logOpen[logKey] ?: model.logOpen[s.localId]
@@ -314,16 +334,17 @@ internal fun LiveTurn(
             loading = null
             if (thinking && switchable && !unseen) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { model.watchLoad(s.requestedProvider) { loading = it } }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val stand = LocalStand.current
+        val waiting = running && app.talaria.run.waitsForOwner(s) // no clock: the card has the one that matters
+        val log = if (s.lost) parts.log.map { if (it is app.talaria.run.LogItem.Tool && (it.status == app.talaria.run.StepStatus.Running || it.status == app.talaria.run.StepStatus.Waiting)) it.copy(status = app.talaria.run.StepStatus.Fail) else it } else parts.log
+        // READ-2: from the moment it ends, as it stays in the history: nothing moves when it goes there.
+        val endedBadly = s.outcome != RunPhase.Done || s.error != null || s.cutShort
+        val underReply = !running && !s.lost && s.finalText.isNotBlank() && steps.isNotEmpty()
+        fun ended(failed: Int) = if (s.cutShort) restartTitle(s.finishedSteps) else doneTitle(elapsed, steps.size, failed, s.outcome == RunPhase.Cancelled)
+        val stepsAsk: (Boolean) -> Unit = { f -> onSteps(StepsAsk(ended(0), log, endedBadly = endedBadly), f) }
+        StepsAndReply(over = !running, steps = {
             // #56: while it's only thinking, a word of ours in place of "Working"; a real step, a question or a lost connection shows as before.
             val lead = leadWord(s, elapsed, app.talaria.ui.common.reduceMotion())
-            val waiting = running && app.talaria.run.waitsForOwner(s) // no clock: the card has the one that matters
-            val log = if (s.lost) parts.log.map { if (it is app.talaria.run.LogItem.Tool && (it.status == app.talaria.run.StepStatus.Running || it.status == app.talaria.run.StepStatus.Waiting)) it.copy(status = app.talaria.run.StepStatus.Fail) else it } else parts.log
-            // READ-2: from the moment it ends, as it stays in the history: nothing moves when it goes there.
-            val endedBadly = s.outcome != RunPhase.Done || s.error != null || s.cutShort
-            val underReply = !running && !s.lost && s.finalText.isNotBlank() && steps.isNotEmpty()
-            fun ended(failed: Int) = if (s.cutShort) restartTitle(s.finishedSteps) else doneTitle(elapsed, steps.size, failed, s.outcome == RunPhase.Cancelled)
-            val stepsAsk: (Boolean) -> Unit = { f -> onSteps(StepsAsk(ended(0), log, endedBadly = endedBadly), f) }
             val title = if (s.cutShort) restartTitle(s.finishedSteps) else if (waiting) "Waiting for you · ${steps.size} ${if (steps.size == 1) "step" else "steps"}"
             else if (running) "${if (s.stopping) "Stopping" else lead ?: "Working"} · ${steps.size} ${if (steps.size == 1) "step" else "steps"} · ${clock(elapsed)}"
             else ended(if (underReply) 0 else failedIn(log))
@@ -332,27 +353,31 @@ internal fun LiveTurn(
                 running = running, title = title,
                 liveLine = liveLineText(s, loading.takeIf { thinking }), elapsed = stepClock(s, now),
                 liveLineEnd = s.currentStep?.takeIf { liveLineText(s) == "${it.verb} ${it.label}" }?.let(::nameLength) ?: 0,
-                open = logOpen == true, onToggle = { model.logOpen[logKey] = logOpen != true },
-                isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { model.stepOpen[it] = model.stepOpen[it] != true },
+                open = logOpen == true, onToggle = { if (!running) { stand?.gone = true; onLog() }; model.logOpen[logKey] = logOpen != true },
+                isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { if (!running) { if (model.stepOpen[it] == true) stand?.gone = true; onLog() }; model.stepOpen[it] = model.stepOpen[it] != true },
                 lead = lead,
-                failedOnly = model.failedOnly[logKey] == true, onFailedOnly = { model.failedOnly[logKey] = it },
+                failedOnly = model.failedOnly[logKey] == true, onFailedOnly = { if (!running) { stand?.gone = true; onLog() }; model.failedOnly[logKey] = it },
                 quiet = if (running) lastUpdateText(s, now) else null, waiting = waiting,
                 endedBadly = endedBadly, onSteps = stepsAsk.takeIf { !running },
             )
             if (running) DoneSoFar(doneSoFar(s.copy(log = parts.log, commentary = parts.commentary), logOpen == true))
             if (running) Silence(model, s, limit, onStop)
+        }, noteIsReply = s.finalText.isBlank(), note = {
             // What was said before the current step stays readable, dimmed, until the task is over or there is nothing newer.
             // Another note in its place is another text: its blocks start unwrapped (keyed on it).
-            if (parts.commentary.isNotBlank() && (running || s.finalText.isBlank())) Box(Modifier.alpha(if (s.finalText.isBlank()) 1f else T.palette.fade).testTag("commentary")) { androidx.compose.runtime.key(parts.commentary) { Reply(parts.commentary, 0, onCopied, complete = false) } }
+            if (parts.commentary.isNotBlank() && (running || s.finalText.isBlank())) Box(Modifier.alpha(if (s.finalText.isBlank()) 1f else T.palette.fade).testTag("commentary")) { androidx.compose.runtime.key(parts.commentary) { Reply(AnswerCards.plain(parts.commentary, cards, arriving = running), 0, onCopied, complete = false) } }
+        }) {
             val text = s.finalText
+            // While it comes in, a block that isn't whole yet isn't shown; the card is there once it is.
+            val carded = remember(text, cards, running) { if (cards) AnswerCards.read(text, arriving = running) else CardedReply(text, null) }
             // Wrap is kept by the chat under the task's key: it follows the reply into the history (finishMerge).
             if (text.isNotBlank()) androidx.compose.runtime.CompositionLocalProvider(app.talaria.markdown.LocalCodeWraps provides remember(model, s.localId) { app.talaria.markdown.CodeWraps(model.wrapped, s.localId) }) {
-                Reply(text, 0, onCopied, complete = !running)
+                Reply(carded.words, 0, onCopied, complete = !running, card = cardOf(model, carded.card, card, text))
             }
             if (!running && !s.lost && text.isNotBlank()) {
                 val footer = model.footerOf(s)
                 val details = remember(s, footer) { app.talaria.chat.ReplyDetails.of(s, footer) }?.let { d -> { onDetails(d) } }
-                AnswerFooter(text, onCopied, onEdit = onEdit?.takeIf { s.error == null }?.let { f -> { f(s.userText, s.files.size) } }, onDetails = details,
+                AnswerFooter(carded.plain, onCopied, onEdit = onEdit?.takeIf { s.error == null }?.let { f -> { f(s.userText, s.files.size) } }, onDetails = details,
                     onSecondOpinion = onSecondOpinion,
                     onReusable = onReusable?.takeIf { s.error == null && s.outcome == RunPhase.Done }
                         ?.let { f -> s.userText.takeIf { it != app.talaria.attach.Parts.NO_WORDS }?.let { app.talaria.chat.Playbooks.ownWords(it) }?.takeIf { it.isNotBlank() }?.let { q -> { f(q, s.files.isNotEmpty()) } } },
@@ -372,8 +397,8 @@ internal fun LiveTurn(
             }
             // At the end of the task, where the newest of it is.
             if (s.localId in model.lookedSteps) NewSince(model, s.localId, model.newSince(s.localId, listOf(t)), settled = s.conn != Conn.Reconnecting)
+            if (parts.unread.isNotEmpty()) Box(Modifier.padding(top = 8.dp)) { AddedBubbles(parts.unread, onCopied) } // where it was sent: at the end of what there is. Where the agent reads it is only known then
         }
-        AddedBubbles(parts.unread, onCopied) // where it was sent: at the end of what there is. Where the agent reads it is only known then
     }
 }
 
@@ -413,7 +438,7 @@ internal fun AnsweredBy(footer: app.talaria.chat.Footer?, onDetails: (() -> Unit
         .then(if (onDetails != null) Modifier.heightIn(min = 48.dp).clip(T.small).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Open reply details", onClick = onDetails).padding(bottom = REACH) else Modifier)
         .testTag("answeredBy"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // Beside the first line, however large the words are.
-        Box(Modifier.height(with(androidx.compose.ui.platform.LocalDensity.current) { 18.sp.toDp() }), contentAlignment = Alignment.Center) { app.talaria.ui.common.StrokeIcon(app.talaria.ui.common.Ico.alert, T.amber, 14.dp) }
+        Box(Modifier.height(with(androidx.compose.ui.platform.LocalDensity.current) { 18.sp.toDp() }), contentAlignment = Alignment.Center) { app.talaria.ui.common.StrokeIcon(app.talaria.ui.common.Ico.alert, T.amber, with(androidx.compose.ui.platform.LocalDensity.current) { 14.sp.toDp() }) }
         Text("Answered by ${app.talaria.chat.ModelCatalog.shortName(footer.model)}, not ${app.talaria.chat.ModelCatalog.shortName(footer.answeredInstead)}.", color = T.text2, fontFamily = Inter, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }

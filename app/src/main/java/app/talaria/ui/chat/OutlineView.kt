@@ -157,12 +157,16 @@ internal fun addedPlace(a: Addition, live: Collection<String>, turns: List<Turn>
 /** #223: under which turn a message added to a task stands while it isn't in the chat's history: the newest one there was when it was sent. Null: that one isn't loaded. */
 internal fun addedPlace(a: app.talaria.history.AddedWords, turns: List<Turn>): String? = turns.lastOrNull { (it.startedAt ?: 0.0) * 1000 <= a.sentAtMs + 2_000 }?.key
 
-/** #223: where each of [loose] stands; null: at the bottom, with its own task still shown there or no turn as old as it. One whose turn may just not be loaded is left out. */
-internal fun loosePlaces(loose: List<app.talaria.history.AddedWords>, live: List<RunUi>, turns: List<Turn>, hasOlder: Boolean): List<Pair<app.talaria.history.AddedWords, String?>> = loose.mapNotNull { a ->
+/**
+ * #223: where each of [loose] stands; null: at the bottom, with its own task still shown there or no turn as old as it. One whose turn may just not be
+ * loaded is [ABOVE_ALL]: the agent may have shortened the chat since, and then nothing that can be loaded would ever bring it back.
+ */
+internal fun loosePlaces(loose: List<app.talaria.history.AddedWords>, live: List<RunUi>, turns: List<Turn>, hasOlder: Boolean): List<Pair<app.talaria.history.AddedWords, String?>> = loose.map { a ->
     val own = live.any { it.localId == a.task && it.startedAtMs <= a.sentAtMs }
-    val at = if (own) null else addedPlace(a, turns)
-    (a to at).takeIf { at != null || own || !hasOlder }
+    a to if (own) null else addedPlace(a, turns) ?: ABOVE_ALL.takeIf { hasOlder }
 }
+/** Over the oldest turn that is loaded. No turn's key. */
+internal const val ABOVE_ALL = ""
 
 /** #64's "new steps" lines of tasks no longer shown as working: the chat's first rows, before the live turns. */
 internal fun newStepsLines(model: app.talaria.chat.ChatModel, live: List<Pair<app.talaria.run.RunTracker, RunUi>>): List<String> =

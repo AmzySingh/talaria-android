@@ -42,6 +42,7 @@ object T {
     val lineSoft get() = palette.lineSoft
     val lineCard get() = palette.lineCard
     val lineStrong get() = palette.lineStrong
+    val lineTap get() = palette.lineTap
     val logRule get() = palette.logRule
     val text get() = palette.text
     val text2 get() = palette.text2
@@ -61,7 +62,7 @@ object T {
     val grey get() = palette.grey
     val errorBg get() = palette.errorBg
     val errorBorder get() = palette.errorBorder
-    val errorLine get() = palette.errorLine
+    val errorTap get() = palette.errorTap
     val scrim get() = palette.scrim
     val handle get() = palette.handle
     val chosen get() = palette.chosen

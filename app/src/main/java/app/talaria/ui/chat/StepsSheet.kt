@@ -56,7 +56,8 @@ private fun names(ids: List<String>): List<String> { val seen = HashMap<String, 
 @Composable
 fun StepsSheet(ask: StepsAsk, failedOnly: Boolean, onFailedOnly: (Boolean) -> Unit, isStepOpen: (String) -> Boolean, onToggleStep: (String) -> Unit, onShowAll: (LogItem.Tool) -> Unit, onDismiss: () -> Unit, state: LazyListState = rememberLazyListState()) {
     val failed = failedIn(ask.items); val filtered = failedOnly && failed > 0
-    val log = remember(ask.items, filtered, ask.folds) { LogLayout.of(ask.items, filtered, ask.folds, running = false) }
+    val cards = LocalAnswerCards.current
+    val log = remember(ask.items, filtered, ask.folds, cards) { LogLayout.of(ask.items, filtered, ask.folds, running = false, cards) }
     val names = remember(log) { names(log.chapters?.map { it.id } ?: log.lines.map { if (it is Typeset.Fold) it.id else (it as Typeset.One).item.id }) }
     Sheet(onDismiss) {
         LazyColumn(Modifier.fillMaxWidth().fillMaxHeight().testTag("stepsSheet"), state) {
@@ -81,7 +82,7 @@ fun StepsSheet(ask: StepsAsk, failedOnly: Boolean, onFailedOnly: (Boolean) -> Un
 internal fun StepsPill(log: List<LogItem>, endedBadly: Boolean, onClick: () -> Unit) {
     val steps = stepsIn(log); val failed = failedIn(log); val red = T.fail
     Box(
-        Modifier.testTag("steps").heightIn(min = 48.dp).widthIn(min = 48.dp).clip(T.row).border(1.dp, T.lineStrong, T.row).clickable(role = Role.Button, onClickLabel = "Show the steps", onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.testTag("steps").heightIn(min = 48.dp).widthIn(min = 48.dp).clip(T.row).border(1.dp, T.lineTap, T.row).clickable(role = Role.Button, onClickLabel = "Show the steps", onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(buildAnnotatedString {
