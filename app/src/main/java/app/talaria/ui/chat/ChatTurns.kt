@@ -83,12 +83,12 @@ internal fun HistoryTurn(
             }
         }
         if (turn.machine) HelperReport(turn, agentName, { model.stepOpen[it] == true }, { k, o -> model.stepOpen[k] = o }, onCopied)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val log = remember(turn.log, meta?.liveLog, details) { logOf(turn, meta, details) }
-            // READ-2: the plan is in the line above the answer and first among the steps. Without steps to look up it is a card of its own.
-            val asked = stepsOf(turn, meta, log, last)
+        val log = remember(turn.log, meta?.liveLog, details) { logOf(turn, meta, details) }
+        // READ-2: the plan is in the line above the answer and first among the steps. Without steps to look up it is a card of its own.
+        val asked = stepsOf(turn, meta, log, last)
+        val underReply = turn.answer.isNotBlank() && stepsIn(log) > 0 // what failed is said there
+        StepsAndReply(over = true, steps = {
             if (asked.plan == null) turn.plan?.let { PlanCard(it, stopped = endedBadly) }
-            val underReply = turn.answer.isNotBlank() && stepsIn(log) > 0 // what failed is said there
             if (log.isNotEmpty()) {
                 WorkLog(
                     items = log, running = false,
@@ -103,6 +103,7 @@ internal fun HistoryTurn(
                     foldRepeats = turn.log.isNotEmpty(), // 1.11.0 (#117): the saved history's own steps, never the live log kept in its place
                 )
             }
+        }) {
             // A finished reply: its trailing sources become a button. Copy and Share keep the full original text.
             val cited = remember(turn.answer, turn.pages) { app.talaria.links.Sources.read(turn.answer, turn.pages) }
             // #117 (7): words chosen in the reply can be looked for in this reply's own step results (the steps only the stream gave are previews).
@@ -314,16 +315,17 @@ internal fun LiveTurn(
             loading = null
             if (thinking && switchable && !unseen) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { model.watchLoad(s.requestedProvider) { loading = it } }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val stand = LocalStand.current
+        val waiting = running && app.talaria.run.waitsForOwner(s) // no clock: the card has the one that matters
+        val log = if (s.lost) parts.log.map { if (it is app.talaria.run.LogItem.Tool && (it.status == app.talaria.run.StepStatus.Running || it.status == app.talaria.run.StepStatus.Waiting)) it.copy(status = app.talaria.run.StepStatus.Fail) else it } else parts.log
+        // READ-2: from the moment it ends, as it stays in the history: nothing moves when it goes there.
+        val endedBadly = s.outcome != RunPhase.Done || s.error != null || s.cutShort
+        val underReply = !running && !s.lost && s.finalText.isNotBlank() && steps.isNotEmpty()
+        fun ended(failed: Int) = if (s.cutShort) restartTitle(s.finishedSteps) else doneTitle(elapsed, steps.size, failed, s.outcome == RunPhase.Cancelled)
+        val stepsAsk: (Boolean) -> Unit = { f -> onSteps(StepsAsk(ended(0), log, endedBadly = endedBadly), f) }
+        StepsAndReply(over = !running, steps = {
             // #56: while it's only thinking, a word of ours in place of "Working"; a real step, a question or a lost connection shows as before.
             val lead = leadWord(s, elapsed, app.talaria.ui.common.reduceMotion())
-            val waiting = running && app.talaria.run.waitsForOwner(s) // no clock: the card has the one that matters
-            val log = if (s.lost) parts.log.map { if (it is app.talaria.run.LogItem.Tool && (it.status == app.talaria.run.StepStatus.Running || it.status == app.talaria.run.StepStatus.Waiting)) it.copy(status = app.talaria.run.StepStatus.Fail) else it } else parts.log
-            // READ-2: from the moment it ends, as it stays in the history: nothing moves when it goes there.
-            val endedBadly = s.outcome != RunPhase.Done || s.error != null || s.cutShort
-            val underReply = !running && !s.lost && s.finalText.isNotBlank() && steps.isNotEmpty()
-            fun ended(failed: Int) = if (s.cutShort) restartTitle(s.finishedSteps) else doneTitle(elapsed, steps.size, failed, s.outcome == RunPhase.Cancelled)
-            val stepsAsk: (Boolean) -> Unit = { f -> onSteps(StepsAsk(ended(0), log, endedBadly = endedBadly), f) }
             val title = if (s.cutShort) restartTitle(s.finishedSteps) else if (waiting) "Waiting for you · ${steps.size} ${if (steps.size == 1) "step" else "steps"}"
             else if (running) "${if (s.stopping) "Stopping" else lead ?: "Working"} · ${steps.size} ${if (steps.size == 1) "step" else "steps"} · ${clock(elapsed)}"
             else ended(if (underReply) 0 else failedIn(log))
@@ -332,18 +334,20 @@ internal fun LiveTurn(
                 running = running, title = title,
                 liveLine = liveLineText(s, loading.takeIf { thinking }), elapsed = stepClock(s, now),
                 liveLineEnd = s.currentStep?.takeIf { liveLineText(s) == "${it.verb} ${it.label}" }?.let(::nameLength) ?: 0,
-                open = logOpen == true, onToggle = { model.logOpen[logKey] = logOpen != true },
+                open = logOpen == true, onToggle = { if (!running) stand?.gone = true; model.logOpen[logKey] = logOpen != true },
                 isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { model.stepOpen[it] = model.stepOpen[it] != true },
                 lead = lead,
-                failedOnly = model.failedOnly[logKey] == true, onFailedOnly = { model.failedOnly[logKey] = it },
+                failedOnly = model.failedOnly[logKey] == true, onFailedOnly = { if (!running) stand?.gone = true; model.failedOnly[logKey] = it },
                 quiet = if (running) lastUpdateText(s, now) else null, waiting = waiting,
                 endedBadly = endedBadly, onSteps = stepsAsk.takeIf { !running },
             )
             if (running) DoneSoFar(doneSoFar(s.copy(log = parts.log, commentary = parts.commentary), logOpen == true))
             if (running) Silence(model, s, limit, onStop)
+        }, noteIsReply = s.finalText.isBlank(), note = {
             // What was said before the current step stays readable, dimmed, until the task is over or there is nothing newer.
             // Another note in its place is another text: its blocks start unwrapped (keyed on it).
             if (parts.commentary.isNotBlank() && (running || s.finalText.isBlank())) Box(Modifier.alpha(if (s.finalText.isBlank()) 1f else T.palette.fade).testTag("commentary")) { androidx.compose.runtime.key(parts.commentary) { Reply(parts.commentary, 0, onCopied, complete = false) } }
+        }) {
             val text = s.finalText
             // Wrap is kept by the chat under the task's key: it follows the reply into the history (finishMerge).
             if (text.isNotBlank()) androidx.compose.runtime.CompositionLocalProvider(app.talaria.markdown.LocalCodeWraps provides remember(model, s.localId) { app.talaria.markdown.CodeWraps(model.wrapped, s.localId) }) {
@@ -372,8 +376,8 @@ internal fun LiveTurn(
             }
             // At the end of the task, where the newest of it is.
             if (s.localId in model.lookedSteps) NewSince(model, s.localId, model.newSince(s.localId, listOf(t)), settled = s.conn != Conn.Reconnecting)
+            if (parts.unread.isNotEmpty()) Box(Modifier.padding(top = 8.dp)) { AddedBubbles(parts.unread, onCopied) } // where it was sent: at the end of what there is. Where the agent reads it is only known then
         }
-        AddedBubbles(parts.unread, onCopied) // where it was sent: at the end of what there is. Where the agent reads it is only known then
     }
 }
 

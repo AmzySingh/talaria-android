@@ -1,0 +1,175 @@
+package app.talaria.ui
+
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import app.talaria.chat.ChatModel
+import app.talaria.data.chatKey
+import app.talaria.fake.FakeHermes
+import app.talaria.run.Timing
+import app.talaria.ui.theme.TalariaTheme
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
+import kotlin.math.abs
+
+/**
+ * A long reply ends, and the agent takes its time with the saved history. From the last word until the saved reply is in its place, and a while
+ * after it, what is read stays where it is: looked at in every frame, on the screen's own clock.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
+class EndOfReplyTest : UiTest() {
+    @get:Rule override val compose = mainThreadComposeRule()
+    private val local = FakeHermes()
+    private lateinit var h: UiHarness
+    private lateinit var s: FakeHermes.Session
+    private val timing = Timing(answerGapsMs = listOf(100, 200, 400), endedGapsMs = listOf(100), reconnectBackoffMs = listOf(100, 200))
+    @After fun tearDown() { local.messagesDelayMs = 0; local.close() }
+
+    private val QUESTION = "Explain the whole setup"
+    private val START = "The first line of the reply."
+    private val MIDDLE = "Part 5 of the reply."
+    private val END = "The very end."
+    private val reply = START + "\n\n" + (1..8).joinToString("\n\n") { i -> "Part $i of the reply. " + "More words about the setup. ".repeat(12).trim() } + "\n\n" + END
+
+    private fun nodes(m: SemanticsMatcher): List<SemanticsNode> = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes()
+    private fun hasTag(t: String) = nodes(hasTestTag(t)).isNotEmpty()
+    private fun settle(ms: Long = 1000) { compose.waitForIdle(); compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
+    /** Where the one piece of text that holds [t] is. Two of it, or none, is a fault of its own. */
+    private fun node(t: String) = nodes(hasText(t, substring = true) and !hasTestTag("announcer")).also { assertEquals("'$t' is there once", 1, it.size) }.single()
+    private fun y(t: String) = node(t).positionInRoot.y
+    private fun gap() = y(START) - node(QUESTION).let { it.positionInRoot.y + it.size.height }
+    private fun model() = h.graph.runs.shownBy(chatKey("agent-0", s.id)).filterIsInstance<ChatModel>().single()
+
+    private fun hold() { compose.waitForIdle(); compose.mainClock.autoAdvance = false }
+    private fun go() { compose.mainClock.autoAdvance = true; settle() }
+    private fun frame() { Snapshot.sendApplyNotifications(); ShadowLooper.idleMainLooper(); compose.mainClock.advanceTimeByFrame() }
+
+    /** A long task in a long chat, at work, with its question sent from this phone. */
+    private fun working(): FakeHermes.Run {
+        s = local.newSession("Web server")
+        repeat(12) { i -> with(local) { s.addMessage(msg("user", "Question $i")); s.addMessage(msg("assistant", "Answer $i. " + "More words to fill the screen. ".repeat(20))) } }
+        h = UiHarness("Local" to local, timing = timing); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
+        until { has("Web server") }; settle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") && has("Answer 11.") }; settle()
+        compose.onNodeWithTag("composer").performTextInput(QUESTION); compose.onNodeWithTag("send").performClick()
+        until { local.runs.isNotEmpty() && hasTag("liveLine") && h.graph.runs.trackers.value.any { it.state.value.runId != null } }
+        val run = local.latestRun(); run.step("c1", "df -h"); until { has("df -h") }; settle(); return run
+    }
+    /** Its reply, in pieces as replies come: it outgrows the screen by a few pixels at a time, and is held at its start. */
+    private fun FakeHermes.Run.says(): FakeHermes.Run {
+        stepDone("c1"); reply.chunked(70).forEach { delta(it); settle(40) }; until { has(END) }; settle()
+        assertTrue("the reply is longer than the screen", hasTag("jumpLatest")); return this
+    }
+    private fun toTheEnd() { compose.onNodeWithTag("jumpLatest").performClick(); until { !hasTag("jumpLatest") }; settle() }
+
+    private fun done(run: FakeHermes.Run): () -> Unit = { run.finish(output = reply) }
+
+    /**
+     * [end]s the task with a history that answers [late] ms late, and calls [look] in every frame until the saved reply is there ([comes]; else
+     * for two seconds) and for a second more.
+     */
+    private fun watch(late: Long, comes: Boolean = true, end: () -> Unit, look: (String) -> Unit) {
+        val m = model(); hold(); look("before"); local.messagesDelayMs = late; end()
+        val task = h.graph.runs.trackers.value.single(); val from = System.currentTimeMillis(); var n = 0
+        fun there() = if (comes) m.merged.isNotEmpty() else System.currentTimeMillis() - from > 2_000
+        while (!there()) { assertTrue("the saved reply never came", System.currentTimeMillis() - from < 20_000); frame(); look("frame ${++n}, ended: ${task.state.value.outcome != null}"); Thread.sleep(2) }
+        assertTrue("it has ended", task.state.value.outcome != null)
+        repeat(60) { frame(); look("the saved reply is in its place: $comes, frame $it after") }
+        go(); look("at last")
+    }
+    /** None of [marks] moves by more than 4 pixels, ever. */
+    private fun stays(late: Long, vararg marks: String = arrayOf(QUESTION, START), comes: Boolean = true, end: () -> Unit) {
+        val at = marks.associateWith { y(it) }; val moved = mutableListOf<String>()
+        watch(late, comes, end) { w -> at.forEach { (t, was) -> (y(t) - was).let { if (abs(it) > 4f) moved += "$w: '$t' by $it" } } }
+        assertTrue("moved in ${moved.size} frames: ${moved.take(3)} ... ${moved.takeLast(2)}", moved.isEmpty())
+    }
+
+    // ---- at its start ----
+
+    @Test fun nothingMovesWhenTheHistoryIsThereAtOnce() { val run = working().says(); stays(0, end = done(run)) }
+    @Test fun norWhenItIsATenthOfASecondLate() { val run = working().says(); stays(100, end = done(run)) }
+    @Test fun norAThird() { val run = working().says(); stays(300, end = done(run)) }
+    @Test fun norAWholeSecond() { val run = working().says(); stays(1_000, end = done(run)) }
+
+    @Test fun norWithTheStepsOpen() {
+        val run = working(); compose.onNodeWithTag("logHeader").let { hdr -> hdr.performClick() }; settle(); run.says(); stays(1_000, end = done(run))
+    }
+    @Test fun norWhenItFails() { val run = working().says(); stays(1_000) { run.finish(status = "failed", output = "", error = "The model went away", transcript = with(local) { listOf(msg("assistant", reply)) } + run.failedTurn()) } }
+    @Test fun norWhenItIsStopped() { val run = working().says(); stays(1_000) { run.finish(status = "cancelled", output = "", transcript = with(local) { listOf(msg("assistant", reply)) } + run.failedTurn()) } }
+    @Test fun norWhenTheHistoryNeverComes() { val run = working().says(); stays(0, comes = false) { local.messagesFail = true; run.finish(output = reply) } }
+    @Test fun norWithWordsAddedToTheTask() {
+        val run = working(); add("Also check the logs"); run.stepDone("c1"); run.step("c2", "du -sh /var"); until { !has("Not read yet") }; settle()
+        run.stepDone("c2"); reply.chunked(70).forEach { run.delta(it); settle(40) }; until { has(END) }; settle()
+        stays(1_000, QUESTION, "Also check the logs", START, end = done(run))
+    }
+    @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun norInTwoPanes() { val run = working().says(); stays(1_000, end = done(run)) }
+    @Test @Config(qualifiers = "w844dp-h390dp-land-night-xhdpi") fun norSideways() { val run = working().says(); stays(1_000, end = done(run)) }
+
+    // ---- elsewhere in it ----
+
+    @Test fun inTheMiddleOfItNothingMoves() {
+        val run = working().says(); toTheEnd(); compose.onNodeWithTag("conversation").performTouchInput { swipeDown(durationMillis = 400) }; settle(2_000)
+        assertTrue(hasTag("jumpLatest")); stays(1_000, MIDDLE, START, end = done(run))
+    }
+    /** Down there the end is what is followed: the buttons that come under it, and the saved reply, leave it in sight. */
+    @Test fun atItsEndTheEndStaysInSight() {
+        val run = working().says(); toTheEnd(); val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
+        watch(1_000, end = done(run)) { w -> val e = node(END); val top = e.positionInRoot.y; assertTrue("$w: $top..${top + e.size.height} in $list", top >= list.top && top + e.size.height <= list.bottom) }
+        assertFalse(hasTag("jumpLatest"))
+    }
+    @Test fun inAnOlderAnswerNothingMoves() {
+        val run = working().says(); compose.onNodeWithTag("conversation").performScrollToIndex(4); settle()
+        val older = (0..11).map { "Answer $it." }.first { t -> nodes(hasText(t, substring = true)).size == 1 }
+        stays(1_000, older, end = done(run))
+    }
+
+    // ---- a finger ----
+
+    /** While a finger moves the chat, the chat goes where the finger goes, and nowhere else. */
+    @Test fun aFingerKeepsTheChat() {
+        val run = working().says(); toTheEnd(); val list = compose.onNodeWithTag("conversation")
+        var finger = 0f; hold(); list.performTouchInput { down(center) }; repeat(6) { list.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, 40f)) }; frame() }
+        compose.mainClock.autoAdvance = true; val was = y(START); val wrong = mutableListOf<String>(); var n = 0
+        watch(300, end = done(run)) { w ->
+            (y(START) - was - finger).let { if (abs(it) > 4f) wrong += "$w: by $it" }
+            if (!compose.mainClock.autoAdvance && ++n <= 60) { list.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, 5f)) }; finger += 5f }
+        }
+        list.performTouchInput { advanceEventTime(300); moveBy(androidx.compose.ui.geometry.Offset.Zero); up() }; settle(2_000)
+        (y(START) - was - finger).let { if (abs(it) > 4f) wrong += "lifted: by $it" }
+        assertTrue("${wrong.size}: ${wrong.take(3)} ... ${wrong.takeLast(2)}", wrong.isEmpty())
+    }
+
+    // ---- afterwards ----
+
+    /** The room that was kept over the reply is gone once nobody can see it go. */
+    @Test fun theRoomIsNotKeptForGood() {
+        val run = working().says(); stays(300, end = done(run)); val kept = gap()
+        toTheEnd(); compose.onNodeWithTag("conversation").performTouchInput { swipeDown(durationMillis = 400) }; settle(2_000)
+        val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
+        var n = 0; while (y(QUESTION) < list.top && n++ < 20) { compose.onNodeWithTag("conversation").performTouchInput { swipeDown(durationMillis = 600) }; settle(1_500) }
+        assertTrue("$kept, then ${gap()}", gap() < kept - 40f)
+    }
+
+    private fun add(text: String) {
+        compose.onNodeWithTag("composer").performTextInput(text); compose.onNodeWithTag("send").performClick(); until { local.steers.isNotEmpty() && has(text) }; settle()
+    }
+}

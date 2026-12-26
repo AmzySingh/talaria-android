@@ -247,6 +247,7 @@ fun ChatScreen(
     LaunchedEffect(model.sends) { if (model.sends > model.sendsShown) { model.sendsShown = model.sends; model.readerMoved(); atBottom.value = true; listState.animateScrollToItem(0) } }
     val held = KeepPlace(listState, atBottom)
     held.landing = { model.landing }
+    val follows = remember(atBottom, model) { { atBottom.value || model.landing } }
     // And what the phone said of it meanwhile has been seen: its notices go, and it is read. Not while a tapped notice is about to show another chat.
     val inFront by graph.foreground.collectAsState(); val elsewhere by graph.elsewhere.collectAsState(initial = false)
     // Asked twice, a frame apart: a tapped notice that was just taken up has replaced this screen by then, and its chat wasn't looked at.
@@ -423,8 +424,8 @@ fun ChatScreen(
                                 NewSince(model, id, model.newSince(id, allTrackers), settled = true, name = model.doneText(id) ?: myStates.firstOrNull { it.localId == id }?.userText)
                             }
                             for ((t, s) in live.asReversed()) {
-                                item(key = "live-${s.localId}") { Box(Modifier.growsInPlace(listState, "live-${s.localId}", atBottom, held).marksRow(rowMarks.takeIf { s.localId == newest })) {
-                                    androidx.compose.runtime.CompositionLocalProvider(LocalPin provides pinFor(s.localId).takeIf { s.outcome != null }, LocalRowMarks provides rowMarks.takeIf { s.localId == newest }, LocalUnfolded provides unfolded(null)) {
+                                item(key = "live-${s.localId}") { Box(Modifier.growsInPlace(listState, "live-${s.localId}", atBottom, held, held.stand(s.localId), over = s.outcome != null || s.lost).marksRow(rowMarks.takeIf { s.localId == newest })) {
+                                    androidx.compose.runtime.CompositionLocalProvider(LocalPin provides pinFor(s.localId).takeIf { s.outcome != null }, LocalRowMarks provides rowMarks.takeIf { s.localId == newest }, LocalUnfolded provides unfolded(null), LocalStand provides held.stand(s.localId), LocalFollows provides follows) {
                                     LiveTurn(model, t, s, agent?.name ?: "The agent",
                                         onCopied = { toaster.show("Copied") }, onRetry = { model.retrySend(t) },
                                         limit = model.limitOf(s, modelOptions[model.agentId]), onFix = fix(s.userText, s.files.isNotEmpty()) { model.resend(s.userText, s.localId) }, onStop = { model.activeRun(graph.runs.trackers.value)?.let { a -> scope.launch { a.stop() } } }, onEdit = editAgain,
@@ -435,14 +436,15 @@ fun ChatScreen(
                             for (turn in turns.asReversed()) {
                                 for (a in unsure.filter { placeOf(it) == turn.key }.asReversed()) item(key = "added-${a.id}") { MaybeAdded(a, { toaster.show("Copied") }) { model.dismissAddition(a) } }
                                 loose(turn.key)
-                                item(key = "turn-${turn.key}") { Box(Modifier.holdsItsTop(listState, "turn-${turn.key}", atBottom, held).marksRow(rowMarks.takeIf { turn.key == newest })) {
+                                val from = model.tookOver[turn.key]
+                                item(key = "turn-${turn.key}") { Box((if (from == null) Modifier else Modifier.growsInPlace(listState, "turn-${turn.key}", atBottom, held, held.stand(from), over = true, from = "live-$from")).holdsItsTop(listState, "turn-${turn.key}", atBottom, held).marksRow(rowMarks.takeIf { turn.key == newest })) {
                                     val pin = remember(turn.key, model.sessionId) { pinFor(turn.key) }
                                     val canEdit = editAgain != null
                                     // #223: a task is asked again with its question, not with what was added to it.
                                     val q = if (!turn.added) turn else remember(turn, turns) { turns.take(turns.indexOf(turn)).lastOrNull { !it.added } ?: turn }
                                     val onEdit = remember(turn, q, canEdit) { q.userText?.takeIf { canEdit && !turn.machine && turn.notice.isBlank() && !turn.cut }?.let { text -> { editNow?.invoke(text, q.userImages + q.userFiles.size); Unit } } }
                                     val onFix = remember(turn, q, model) { q.userText?.takeIf { !turn.machine }?.let { text -> { f: Fix -> fixNow(text, q.userImages > 0 || q.userFiles.isNotEmpty()) { model.resend(text, turn.key) }(f) } } }
-                                    androidx.compose.runtime.CompositionLocalProvider(LocalPin provides pin, LocalRowMarks provides rowMarks.takeIf { turn.key == newest }, LocalUnfolded provides unfolded("turn-${turn.key}")) {
+                                    androidx.compose.runtime.CompositionLocalProvider(LocalPin provides pin, LocalRowMarks provides rowMarks.takeIf { turn.key == newest }, LocalUnfolded provides unfolded("turn-${turn.key}"), LocalStand provides from?.let(held::stand), LocalFollows provides follows) {
                                     val meta = model.meta[turn.key]
                                     val opinion = remember(turn, asked) { Opinions.on(asked, turns.indexOf(turn)) }
                                     HistoryTurn(model, turn, agent?.name ?: "The agent", onCopied = { toaster.show("Copied") }, onEdit = onEdit,
@@ -451,7 +453,7 @@ fun ChatScreen(
                                         onShowAll = { overlay = ChatOverlay.FullStep(it) }, last = live.isEmpty() && turn.key == turns.last().key,
                                         onDetails = { overlay = ChatOverlay.Details(it) }, onSecondOpinion = opinion?.let { a -> { overlay = ChatOverlay.Opinion(a) } }, onChanges = { overlay = ChatOverlay.Changes(it) },
                                         onShowInResults = { overlay = ChatOverlay.Results(it) }, onReusable = { q, a -> overlay = ChatOverlay.Reusable(q, a) },
-                                        onLog = { model.readerMoved(); scope.holdTop(held, "turn-${turn.key}") }, askOther = askOther, question = q, onSteps = { a, f -> overlay = ChatOverlay.Steps(a, f) })
+                                        onLog = { model.readerMoved(); from?.let { held.stand(it).gone = true }; scope.holdTop(held, "turn-${turn.key}") }, askOther = askOther, question = q, onSteps = { a, f -> overlay = ChatOverlay.Steps(a, f) })
                                     }
                                 } }
                             }
