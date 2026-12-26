@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.DropdownMenu
@@ -35,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -63,29 +65,28 @@ import app.talaria.ui.common.Ico
 import app.talaria.ui.common.IconTap
 import app.talaria.ui.common.LocalLocked
 import app.talaria.ui.common.Mark
-import app.talaria.ui.common.SelectChip
 import app.talaria.ui.common.Signature
 import app.talaria.ui.common.StrokeIcon
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
 import kotlinx.coroutines.delay
 
-private val titleStyle get() = TextStyle(fontFamily = Inter, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp)
+private val titleStyle get() = TextStyle(fontFamily = Inter, fontSize = 25.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp)
 private val pillStyle get() = TextStyle(fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium)
 
 /** What the list's menu offers, in words. */
 internal class MenuEntry(val words: String, val icon: ImageVector, val go: () -> Unit)
 
 /**
- * "Chats", Scheduled, search and the menu on one line. Where they don't fit, Scheduled is its clock only, but "1 failed"
- * always keeps its words; where even that doesn't fit (large text), Scheduled and the icons go on a line of their own.
+ * "Chats", Scheduled (its clock, as the other icons), search and the menu on one line. "1 failed" always keeps its words; where that
+ * doesn't fit (large text), Scheduled and the icons go on a line of their own.
  */
 @Composable
 internal fun TopLine(scheduled: Boolean, failedJobs: Int, menu: List<MenuEntry>, /** Something waits for the owner, or an agent works: the wing is open. */ going: Boolean, onScheduled: () -> Unit, onSearch: () -> Unit) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     fun wide(text: String, style: TextStyle): Dp = with(density) { measurer.measure(text, style, maxLines = 1, softWrap = false).size.width.toDp() } + 1.dp
-    val words = if (failedJobs > 0) "$failedJobs failed" else "Scheduled"
+    val words = "$failedJobs failed"
     val title = MARK + MARK_GAP + wide("Chats", titleStyle)
     val roomy = maxOf(48.dp, wide(words, pillStyle) + PILL_PAD * 2 + PILL_ICON + 6.dp)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp)) {
@@ -93,23 +94,26 @@ internal fun TopLine(scheduled: Boolean, failedJobs: Int, menu: List<MenuEntry>,
         val left = all - title - 96.dp - 8.dp
         val tight = roomy - 10.dp
         val oneLine = if (!scheduled) left >= 0.dp else left >= (if (failedJobs > 0) tight else 48.dp)
-        val pill: @Composable (Dp) -> Unit = { room -> if (scheduled) ScheduledPill(words.takeIf { failedJobs > 0 || room >= roomy }, failedJobs, pad = if (room >= roomy) PILL_PAD else PILL_PAD - 5.dp, onScheduled) }
+        val jobs: @Composable (Dp) -> Unit = { room ->
+            if (scheduled && failedJobs > 0) FailedPill(words, pad = if (room >= roomy) PILL_PAD else PILL_PAD - 5.dp, onScheduled)
+            else if (scheduled) IconTap(onClick = onScheduled, label = "Scheduled", modifier = Modifier.testTag("openScheduled")) { StrokeIcon(Ico.clock, T.text2, 20.dp) }
+        }
         val icons: @Composable () -> Unit = {
             IconTap(onClick = onSearch, label = "Search chats", modifier = Modifier.testTag("openSearch")) { StrokeIcon(Ico.search, T.text2, 20.dp) }
             ListMenu(menu)
         }
-        if (oneLine) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Title(going); Spacer(Modifier.weight(1f)); pill(left); icons() }
+        if (oneLine) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Title(going); Spacer(Modifier.weight(1f)); jobs(left); icons() }
         else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Title(going)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { pill(all - 96.dp); Spacer(Modifier.weight(1f)); icons() }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { jobs(all - 96.dp); Spacer(Modifier.weight(1f)); icons() }
         }
     }
 }
 
 private val PILL_PAD = 14.dp
 private val PILL_ICON = 17.dp
-private val MARK = 26.dp
-private val MARK_GAP = 8.dp
+private val MARK = 25.dp
+private val MARK_GAP = 9.dp
 
 @Composable
 private fun Title(going: Boolean) = Row(verticalAlignment = Alignment.CenterVertically) {
@@ -118,20 +122,16 @@ private fun Title(going: Boolean) = Row(verticalAlignment = Alignment.CenterVert
     Text("Chats", modifier = Modifier.semantics { heading() }, maxLines = 1, softWrap = false, style = titleStyle, color = T.text)
 }
 
-/** [words] null: only the clock fits. A failed job is said in words, by the red clock and to screen readers. */
+/** Scheduled while a job has failed: said in words, by the red clock and to screen readers. */
 @Composable
-private fun ScheduledPill(words: String?, failed: Int, pad: Dp, onClick: () -> Unit) {
-    val ink = if (failed > 0) T.fail else T.text2
-    Row(
-        Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(T.pill).background(T.surface, T.pill).border(1.dp, if (failed > 0) T.fail else T.lineSoft, T.pill)
-            .clickable(role = Role.Button, onClickLabel = "Open scheduled jobs", onClick = onClick)
-            .semantics { if (words == null || failed > 0) contentDescription = "Scheduled" } // else its word says it: heard once
-            .padding(horizontal = if (words == null) 0.dp else pad, vertical = 10.dp).testTag("openScheduled"),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-    ) {
-        StrokeIcon(Ico.clock, ink, PILL_ICON)
-        if (words != null) Text(words, color = ink, style = pillStyle, maxLines = 1, softWrap = false)
-    }
+private fun FailedPill(words: String, pad: Dp, onClick: () -> Unit) = Row(
+    Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(T.pill).background(T.surface, T.pill).border(1.dp, T.fail, T.pill)
+        .clickable(role = Role.Button, onClickLabel = "Open scheduled jobs", onClick = onClick).semantics { contentDescription = "Scheduled" }
+        .padding(horizontal = pad, vertical = 10.dp).testTag("openScheduled"),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+) {
+    StrokeIcon(Ico.clock, T.fail, PILL_ICON)
+    Text(words, color = T.fail, style = pillStyle, maxLines = 1, softWrap = false)
 }
 
 @Composable
@@ -198,13 +198,23 @@ private const val CHECKING_MS = 2_000L
 /** All, then each agent with its mark: what the list shows. */
 @Composable
 internal fun AgentChips(agents: List<AgentConfig>, marks: Map<String, Mark>, health: Map<String, AgentStatus>, chosen: String?, onChoose: (String?) -> Unit) = LazyRow(
-    Modifier.fillMaxWidth().selectableGroup(), contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Modifier.fillMaxWidth().selectableGroup(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(2.dp),
 ) {
-    item { SelectChip("All", chosen == null, { onChoose(null) }, height = 48.dp) }
+    item { FilterChip("All", chosen == null, { onChoose(null) }) }
     items(agents, key = { it.id }) { a ->
-        SelectChip(listOfNotNull(a.name, trouble(health[a.id])).joinToString(" · "), chosen == a.id, { onChoose(a.id) }, height = 48.dp, maxLines = 1, modifier = Modifier.testTag("filter-${a.name}"),
-            leading = { Signature(marks[a.id], T.agent(a.color), 12.dp) })
+        FilterChip(listOfNotNull(a.name, trouble(health[a.id])).joinToString(" · "), chosen == a.id, { onChoose(a.id) }, Modifier.testTag("filter-${a.name}")) { Signature(marks[a.id], T.agent(a.color), 9.dp) }
     }
+}
+
+/** One filter: tinted when it is the one chosen, no outline. Drawn lower than the 48 dp it takes a tap on. */
+@Composable
+private fun FilterChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, leading: (@Composable () -> Unit)? = null) = Row(
+    modifier.heightIn(min = 48.dp).clip(T.chip).selectable(selected, role = Role.RadioButton, onClick = onClick)
+        .padding(vertical = 5.dp).background(if (selected) T.goldTint else Color.Transparent, T.chip).heightIn(min = 38.dp).padding(horizontal = 15.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    leading?.invoke()
+    Text(text, color = if (selected) T.gold else T.text2, fontFamily = Inter, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** The only agent: nothing to choose, so its chip says who and how it is, and opens what is known of it. */

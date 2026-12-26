@@ -133,7 +133,7 @@ abstract class ColoursScreens(rule: androidx.compose.ui.test.junit4.ComposeConte
     protected fun write(b: android.graphics.Bitmap, name: String) = File("build/colours/$name.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     protected fun seeded() { MockupSeed.seed(homelab, gpu) }
     protected fun openChat(title: String) {
-        until { has(title) || has("PINNED") }
+        until { has(title) || has("Pinned") }
         scrollTo(title); compose.onAllNodes(hasText(title))[0].performClick(); until { hasTag("composer") }; idle()
     }
     /** Row by row, with the main thread let through in between: performScrollToNode asks again and again without that, and on a slow machine never ends. */
@@ -143,7 +143,7 @@ abstract class ColoursScreens(rule: androidx.compose.ui.test.junit4.ComposeConte
     protected fun homeWaits(scale: Float = 1f) {
         seeded(); show(scale); openChat("Disk space on ci-1"); ask().approval("a1", "ls", "List"); until { hasTag("approvalCard") }
         compose.onNodeWithContentDescription("Back to chats").performClick()
-        until { has("Needs your approval") || (hasTag("chatList") && has("PINNED")) }
+        until { has("Needs your approval") || (hasTag("chatList") && has("Pinned")) }
         scrollTo("Needs your approval")
         if (scale == 1f) homelab.sessions.values.first { "Tailscale" in it.title.orEmpty() }.let { s -> h.graph.drafts.setText(chatKey("agent-0", s.id), "x"); until { compose.onAllNodes(hasTestTag("draft-${s.id}"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }; idle()
     }

@@ -2,6 +2,8 @@ package app.talaria.ui
 
 import app.talaria.run.send
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
@@ -20,17 +22,24 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import app.talaria.data.Drafts
 import app.talaria.fake.FakeHermes
 import app.talaria.fake.str
+import app.talaria.ui.agents.AgentStatus
+import app.talaria.ui.agents.Reach
 import app.talaria.ui.theme.TalariaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.flow.first
@@ -238,8 +247,130 @@ class NewChatTest : UiTest() {
         setDraft(5, "last one"); newChat() // the chosen chip is the last: it scrolls into view
         compose.onNodeWithTag("choose-agent-5").assertIsSelected().assertIsDisplayed()
         // Its status may change between the drawing and the look at it: the chip then says the new one a frame later.
-        until { compose.onNodeWithTag("choose-agent-5").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString().let { "A rather long agent name 6" in it && app.talaria.ui.agents.statusWord(h.graph.health.status.value["agent-5"]) in it } }
+        until { compose.onNodeWithTag("choose-agent-5").fetchSemanticsNode().config.let { c -> (c[SemanticsProperties.Text].map { it.text } + c.getOrNull(SemanticsProperties.ContentDescription).orEmpty()).joinToString() }.let { "A rather long agent name 6" in it && app.talaria.ui.agents.statusWord(h.graph.health.status.value["agent-5"]) in it } }
         compose.onRoot().captureRoboImage("../docs/screenshots/31-new-chat-large-text.png")
+    }
+
+    // ---- the agent choice while agents are checked (0.0.3) ----
+
+    private val three = listOf("Local", "Cloud", "Desk").mapIndexed { i, n -> app.talaria.data.AgentConfig("agent-$i", n, "http://100.64.0.${i + 7}:8642", 0xFF5EEAD4) }
+    private var them by androidx.compose.runtime.mutableStateOf(three)
+    private var how by androidx.compose.runtime.mutableStateOf<Map<String, AgentStatus>>(emptyMap())
+    private var again by androidx.compose.runtime.mutableStateOf(0)
+    private var with by androidx.compose.runtime.mutableStateOf("agent-0")
+    private val picked = mutableListOf<String>()
+    private fun choice() = compose.setContent { TalariaTheme { androidx.compose.runtime.key(again) { app.talaria.ui.chat.AgentChoice(them, how, with) { picked += it } } } }
+    private fun button(i: Int) = compose.onNodeWithTag("choose-agent-$i").fetchSemanticsNode()
+    private fun places() = them.indices.map { button(it).boundsInRoot }
+    private fun names() = them.map { a -> compose.onNodeWithText(a.name, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot }
+    private fun read(i: Int) = button(i).config[SemanticsProperties.Text].map { it.text }
+    private fun heard(i: Int) = button(i).config.let { c -> c.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + c.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
+    /** A finger there, and whom it gave. */
+    private fun tap(at: Offset): String? { picked.clear(); compose.onRoot().performTouchInput { down(at); up() }; compose.waitForIdle(); return picked.singleOrNull() }
+    private fun <X> orders(of: List<X>): List<List<X>> = if (of.size < 2) listOf(of) else of.flatMap { x -> orders(of - x).map { listOf(x) + it } }
+
+    /** 0.0.3: "Online" and "Checking…" are only heard; every other word about an agent is there to read, on its one line. */
+    @Test fun everyTroubleCanBeSeenAndEveryStatusIsHeard() {
+        them = three.take(2); choice()
+        val all = listOf(null, AgentStatus(Reach.Online), AgentStatus(Reach.Online, rechecking = true), AgentStatus(Reach.Unreachable), AgentStatus(Reach.Unreachable, rechecking = true), AgentStatus(Reach.Unreachable, tailscaleOff = true), AgentStatus(Reach.KeyRejected), AgentStatus(Reach.KeyUnreadable), AgentStatus(Reach.Checking))
+        fun drawn() = compose.onAllNodes(hasAnyAncestor(hasTestTag("choose-agent-1")) and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes().flatMap { n -> n.config[SemanticsProperties.Text].map { it.text } }
+        val wide = mutableMapOf<AgentStatus?, Float>()
+        val words = all.map { s -> how = listOfNotNull(s?.let { "agent-1" to it }).toMap() + ("agent-0" to AgentStatus(Reach.Online)); again++; settle(); wide[s] = button(1).boundsInRoot.width
+            val word = app.talaria.ui.agents.reachLine(three[1], s).short
+            assertEquals("$s", listOf("Cloud") + (listOf(word) - setOf("Online", "Checking…")), drawn()); assertTrue("$s: ${heard(1)}", heard(1).any { word in it })
+            if (word == "Checking…") assertFalse("no old word is said as if it were so: ${heard(1)}", heard(1).any { "Unreachable" in it })
+            chosen(compose.onNodeWithTag("choose-agent-1"), false); chosen(compose.onNodeWithTag("choose-agent-0"), true); word }
+        assertEquals("what it said stays to be seen while it is checked", wide[all[3]], wide[all[4]]); assertTrue("$wide", wide[all[3]]!! > wide[all[1]]!! && setOf(wide[all[0]], wide[all[1]], wide[all[2]], wide[all[8]]).size == 1)
+        assertEquals(setOf("Online", "Checking…", "Unreachable", "Tailscale is off", "Key rejected", "Couldn't read the key on this phone"), words.toSet())
+    }
+
+    /** From the start of a check until all have answered, in every order: no button moves, and a tap on a name gives that agent. */
+    @Test fun nothingMovesWhileAgentsAreChecked() {
+        choice(); val online = AgentStatus(Reach.Online)
+        for (n in 2..3) for (before in listOf(null, online, AgentStatus(Reach.Unreachable))) for (order in orders((0 until n).toList())) {
+            val case = "$n agents, before $before, $order"
+            them = three.take(n); how = if (before == null) emptyMap() else them.associate { it.id to before }; again++; settle(1_000)
+            val at = places(); val names = names(); val seen = (0 until n).filter { names[it].width > 20f } // three words may not fit: the last then waits at the side
+            if (before != null) { how = how.mapValues { it.value.copy(rechecking = true) }; settle(50); assertEquals("$case, all asked", at, places()) }
+            for ((k, i) in order.withIndex()) {
+                for (j in seen) assertEquals("$case, before answer $k", "agent-$j", tap(names[j].center))
+                how = how + ("agent-$i" to online); compose.waitForIdle()
+                if (before?.reach != Reach.Unreachable || k < n - 1) assertEquals("$case, after answer $k", at, places())
+            }
+            if (before?.reach == Reach.Unreachable) { assertTrue("$case: the words are gone", places() != at); for (j in seen) assertEquals("$case: just changed", null, tap(names[j].center)) }
+        }
+    }
+
+    /** The first look at two of three agents, all still asked: what a review measured on the first version of the one line. */
+    @Test fun aTapWhereCloudWasIsNeverDesk() {
+        choice(); settle(); val was = names()[1]
+        how = mapOf("agent-0" to AgentStatus(Reach.Online), "agent-1" to AgentStatus(Reach.Online)); compose.waitForIdle()
+        for (x in listOf(was.left + 1, was.center.x, was.right - 1)) assertEquals("agent-1", tap(Offset(x, was.center.y)))
+    }
+
+    /** Another word on a button moves the row once, and for a moment after that a tap chooses nobody. */
+    @Test fun afterARealChangeATapWaitsAMoment() {
+        val online = AgentStatus(Reach.Online); val off = AgentStatus(Reach.Unreachable)
+        choice(); how = three.associate { it.id to online }; settle(1_000)
+        for (last in listOf(off, online)) {
+            val names = names(); val at = places()
+            how = how.mapValues { it.value.copy(rechecking = true) }; compose.waitForIdle()
+            how = how + ("agent-0" to last); compose.waitForIdle(); assertEquals("others are still asked", at, places())
+            compose.mainClock.autoAdvance = false
+            how = how + ("agent-1" to online) + ("agent-2" to online); compose.waitForIdle(); repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            val now = places(); assertTrue("it says so: ${read(0)}", now != at && ("Unreachable" in read(0)) == (last == off))
+            for (p in names) assertEquals(null, tap(p.center))
+            compose.mainClock.advanceTimeBy(500); for (p in names) assertEquals(null, tap(p.center)); assertEquals("once", now, places())
+            compose.mainClock.advanceTimeBy(400); compose.mainClock.autoAdvance = true; compose.waitForIdle()
+            names().forEachIndexed { j, p -> assertEquals("agent-$j", tap(p.center)) }
+        }
+    }
+
+    /** The owner's own choice makes nothing wait. */
+    @Test fun oneChoiceAfterAnotherIsTakenAtOnce() {
+        choice(); how = three.associate { it.id to AgentStatus(Reach.Online) }; settle(1_000)
+        for (j in listOf(2, 0, 1)) { assertEquals("agent-$j", tap(names()[j].center)); with = "agent-$j"; compose.waitForIdle() }
+    }
+
+    @Test fun theAgentsStandInTheMiddleOnOneLineWhileTheyFit() {
+        start(); newChat(); until { has("Local is ready") }
+        val (l, r) = (0..1).map { compose.onNodeWithTag("choose-agent-$it").getBoundsInRoot() }
+        assertEquals("as much room on both sides", l.left.value, 390f - r.right.value, 1f); assertTrue("$l $r", l.left.value > 40f && l.right <= r.left)
+        for (b in listOf(l, r)) assertEquals("one line, and a finger high", 48f, (b.bottom - b.top).value, 0.5f)
+    }
+
+    /** The wing over the question, both in the middle; it says nothing to a screen reader. */
+    private fun wing() = compose.onNode(hasTestTag("wings") and hasAnyAncestor(hasTestTag("emptyState")), useUnmergedTree = true).fetchSemanticsNode()
+    @Test fun theWelcomeStandsInTheMiddle() {
+        chat(local, "Fleet review", 60); start(); newChat(); until { recents().size == 1 }
+        val at = listOf(wing().boundsInRoot) + listOf("What shall we work on?", "Local is ready").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot } + compose.onNodeWithTag("recent").fetchSemanticsNode().boundsInRoot
+        at.zipWithNext().forEach { (a, b) -> assertTrue("$at", a.bottom <= b.top) }
+        for (i in listOf(0, 1, 3)) assertEquals("$at", 390f, at[i].center.x, 2f)
+        assertTrue(SemanticsProperties.HideFromAccessibility in wing().config)
+        assertTrue("a finger high", at[3].height >= 96f && at[3].width < 700f)
+    }
+    @Test @Config(qualifiers = "w360dp-h340dp-night-xhdpi") fun withTheKeyboardUpTheWingGoesFirst() {
+        chat(local, "Fleet review", 60); start(); newChat(); until { recents().size == 1 }
+        assertFalse("no room for it", wing().layoutInfo.isPlaced)
+        compose.onNodeWithText("What shall we work on?").assertIsDisplayed(); compose.onNodeWithTag("recent").performScrollTo().assertIsDisplayed()
+    }
+    @Test @Config(qualifiers = "w320dp-h480dp-night-xhdpi") fun atTwiceTheTextAllOfTheWelcomeCanBeReached() = reachesAll()
+    @Test @Config(qualifiers = "w740dp-h360dp-land-night-xhdpi") fun sidewaysToo() = reachesAll()
+    /** An agent that went off after its list was read has the longest welcome: every part of it can be brought into sight, and nothing takes room for show. */
+    private fun reachesAll() {
+        val s = chat(cloud, "Move the photo backup to the new network drive", 60)
+        start(fontScale = 2f); until { hasTag("row-${s.id}") }; cloud.reachable = false; cloud.dropAllConnections()
+        newChat(); choose(1); compose.runOnUiThread { h.graph.health.checkAgain({ listOf("agent-1") }, { true }) }; until { has("Can't reach Cloud.") && hasTag("recent") }; settle()
+        val room = compose.onNodeWithTag("emptyState").fetchSemanticsNode().boundsInRoot; val choice = compose.onNodeWithTag("agentChoice").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("$room $choice", room.bottom <= choice.top + 1); compose.onNodeWithTag("composer").assertIsDisplayed()
+        assertFalse("the wing takes no room the words need", wing().layoutInfo.isPlaced)
+        fun part(what: androidx.compose.ui.test.SemanticsNodeInteraction) = what.fetchSemanticsNode().let { n -> n.boundsInRoot.height to n.size.height }
+        assertTrue("there is more of it, in its full size, than has room", compose.onNodeWithTag("recent-${s.id}").let { part(it) }.let { it.first < it.second * 0.8f })
+        for (what in listOf(compose.onNodeWithTag("reachFix"), compose.onNodeWithTag("recent-${s.id}"))) {
+            repeat(8) { if (part(what).let { it.first < it.second * 0.8f }) { compose.onRoot().performTouchInput { swipe(Offset(centerX, room.bottom - 4), Offset(centerX, room.bottom - 4 - minOf(room.height - 8, 160f)), 600) }; settle(1_000) } }
+            assertTrue("it can be reached: ${part(what)} in $room", part(what).let { it.first >= it.second * 0.8f })
+        }
+        compose.onNodeWithTag("recent-${s.id}").performClick(); until { !hasTag("emptyState") }
     }
 
     // ---- pick up where you left off ----
@@ -247,15 +378,15 @@ class NewChatTest : UiTest() {
     private val now = System.currentTimeMillis() / 1000.0
     private fun chat(f: FakeHermes, title: String, ago: Int) = f.newSession(title).also { it.lastActive = now - ago }
     private fun recents() = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("recent row") { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.startsWith("recent-") == true })
-        .fetchSemanticsNodes().map { n -> n.config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text }
+        .fetchSemanticsNodes().map { n -> n.config[SemanticsProperties.Text].map { it.text }.let { assertEquals("Carry on", it[0]); it[1] } }
 
-    @Test fun theChosenAgentsLastThreeChatsNewestFirst() {
+    @Test fun carryOnIsTheChosenAgentsLatestChat() {
         chat(local, "L old", 400); chat(local, "L newest", 60); chat(local, "L pinned but older", 300).pinned = true; chat(local, "L second", 120); chat(cloud, "C only", 90)
-        start(); newChat(); until { recents().size == 3 } // its list may still be on its way
-        assertEquals(listOf("L newest", "L second", "L pinned but older"), recents())
+        start(); newChat(); until { recents().isNotEmpty() } // its list may still be on its way
+        assertEquals(listOf("L newest"), recents())
         compose.onRoot().captureRoboImage("../docs/screenshots/32-pick-up.png")
         choose(1); until { recents() == listOf("C only") }
-        choose(0); assertEquals(3, recents().size)
+        choose(0); assertEquals(listOf("L newest"), recents())
     }
     /** An agent chosen before its list is in shows none yet, and then its own, by itself. */
     @Test fun theyComeWhenItsListDoes() {
@@ -314,6 +445,13 @@ class NewChatTest : UiTest() {
         until { has("Working · 0 steps") }
         val t = recents().single(); assertFalse('\u202E' in t || '\n' in t); assertTrue(t.length <= 200)
         local.runs.values.single().finish(output = "ok"); until { !has("Working ·") }
+    }
+
+    @Test fun oneThatWaitsForTheOwnerSaysSo() {
+        val s = chat(local, "Web server", 60)
+        start(); h.graph.runs.send(h.graph.agents.value[0], s.id, "go", app.talaria.run.ModelChoice(null, null, null)); until { local.runs.isNotEmpty() }
+        local.runs.values.single().approval("a1", "systemctl restart nginx", "Restart nginx"); newChat()
+        until { hasTag("recent-${s.id}") && compose.onNodeWithTag("recent-${s.id}").fetchSemanticsNode().config[SemanticsProperties.Text].any { it.text.startsWith("Needs your approval") } }
     }
 
     @Test fun theLockHidesThem() {
