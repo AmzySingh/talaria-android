@@ -95,7 +95,7 @@ internal fun HistoryTurn(
                     title = doneLine(turn, meta, log, if (underReply) 0 else failedIn(log)) + planWords(asked.plan),
                     liveLine = null, elapsed = null,
                     open = model.logOpen[turn.key] == true, onToggle = { onLog(); model.logOpen[turn.key] = model.logOpen[turn.key] != true },
-                    isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { model.stepOpen[it] = model.stepOpen[it] != true },
+                    isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { if (model.stepOpen[it] == true) onLog() /* closed: its room goes with it */; model.stepOpen[it] = model.stepOpen[it] != true },
                     onShowAll = onShowAll,
                     failedOnly = model.failedOnly[turn.key] == true, onFailedOnly = { onLog(); model.failedOnly[turn.key] = it },
                     endedBadly = endedBadly,
@@ -296,9 +296,9 @@ internal fun LiveTurn(
             if (p.log.isNotEmpty()) model.logKey(s.localId, p.key).let { k ->
                 WorkLog(items = p.log, running = false, title = doneTitle(null, stepsIn(p.log), failedIn(p.log), false), liveLine = null, elapsed = null,
                     onSteps = if (running) null else ({ f -> onSteps(StepsAsk(doneTitle(null, stepsIn(p.log), 0, false), p.log), f) }),
-                    open = model.logOpen[k] ?: model.logOpen[s.localId] == true, onToggle = { model.logOpen[k] = (model.logOpen[k] ?: model.logOpen[s.localId]) != true },
-                    isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { model.stepOpen[it] = model.stepOpen[it] != true },
-                    failedOnly = model.failedOnly[k] == true, onFailedOnly = { model.failedOnly[k] = it })
+                    open = model.logOpen[k] ?: model.logOpen[s.localId] == true, onToggle = { if (!running) onLog(); model.logOpen[k] = (model.logOpen[k] ?: model.logOpen[s.localId]) != true },
+                    isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { if (!running) onLog(); model.stepOpen[it] = model.stepOpen[it] != true },
+                    failedOnly = model.failedOnly[k] == true, onFailedOnly = { if (!running) onLog(); model.failedOnly[k] = it })
             }
             if (p.said.isNotBlank()) Reply(p.said, 0, onCopied, complete = true)
             AddedBubbles(p.then, onCopied)
@@ -337,7 +337,7 @@ internal fun LiveTurn(
                 liveLine = liveLineText(s, loading.takeIf { thinking }), elapsed = stepClock(s, now),
                 liveLineEnd = s.currentStep?.takeIf { liveLineText(s) == "${it.verb} ${it.label}" }?.let(::nameLength) ?: 0,
                 open = logOpen == true, onToggle = { if (!running) { stand?.gone = true; onLog() }; model.logOpen[logKey] = logOpen != true },
-                isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { if (!running) onLog(); model.stepOpen[it] = model.stepOpen[it] != true },
+                isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { if (!running) { if (model.stepOpen[it] == true) stand?.gone = true; onLog() }; model.stepOpen[it] = model.stepOpen[it] != true },
                 lead = lead,
                 failedOnly = model.failedOnly[logKey] == true, onFailedOnly = { if (!running) { stand?.gone = true; onLog() }; model.failedOnly[logKey] = it },
                 quiet = if (running) lastUpdateText(s, now) else null, waiting = waiting,

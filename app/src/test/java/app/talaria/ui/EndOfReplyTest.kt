@@ -206,12 +206,39 @@ class EndOfReplyTest : UiTest() {
     @Test fun aStepOpensFromItsTopOnceItIsOver() {
         val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); run.says(); local.messagesFail = true; run.finish(output = reply); until { h.graph.runs.trackers.value.all { it.state.value.outcome != null } }; settle(3_000)
         fun tap() { val was = y(QUESTION); compose.onAllNodes(hasTestTag("stepChevron"), useUnmergedTree = true)[0].performClick(); settle(2_000); assertEquals("its top stays", was, y(QUESTION), 4f) }
-        val a = gap(); tap(); assertTrue("it opened", gap() > a + 20f); tap(); assertEquals("closed again", a, gap(), 4f)
+        val a = gap(); tap(); assertTrue("it opened", gap() > a + 20f); tap(); assertTrue("closed again: $a, then ${gap()}", gap() <= a + 4f)
     }
     @Test fun aStepOpenedAndClosedLeavesNoRoom() {
         val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); run.says(); run.finish(output = reply); until { model().merged.isNotEmpty() }; settle(3_000)
         fun tap() { compose.onAllNodes(hasTestTag("stepChevron"), useUnmergedTree = true)[0].performClick(); settle(2_000) }
-        val a = gap(); tap(); assertTrue("it opened", gap() > a + 20f); tap(); assertEquals("closed again", a, gap(), 4f)
+        val a = gap(); tap(); assertTrue("it opened", gap() > a + 20f); tap(); assertTrue("closed again: $a, then ${gap()}", gap() <= a + 4f)
+    }
+    /** What was open while the task ran is part of the room that is kept: closed after it, all of its height goes. [marks]: what stands over it and under it. */
+    private fun goesWithItsRoom(marks: String, first: Int) {
+        fun rows() = nodes(hasTestTag(marks)).map { it.positionInRoot.y }.let { it[first + 1] - it[first] }
+        val gap = gap(); val high = rows(); compose.onAllNodes(hasTestTag(marks), useUnmergedTree = true)[first].performClick(); settle(2_000); val went = high - rows()
+        assertTrue("it closed: $went", went > 90f); assertTrue("$went went, and from question to reply it was $gap and is ${gap()}", gap - gap() >= went - 4f)
+    }
+    @Test fun aFoldedChapterLeavesNoRoom() {
+        val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); run.stepDone("c1")
+        for (i in 2..12) { run.step("c$i", "cat /srv/s$i/x.kt", say = if (i % 4 == 2) "Now the part $i of it, which is looked at with care." else ""); settle(60); run.stepDone("c$i"); settle(60) }
+        reply.chunked(70).forEach { run.delta(it); settle(40) }; until { has(END) }; settle(); run.finish(output = reply); until { model().merged.isNotEmpty() }; settle(3_000)
+        goesWithItsRoom("chapter", first = 1)
+    }
+    private fun closedAfterItRan(comes: Boolean) {
+        val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); run.stepDone("c1"); run.step("c2", "uptime"); settle(); compose.onAllNodes(hasTestTag("stepChevron"), useUnmergedTree = true)[0].performClick(); settle(); run.stepDone("c2")
+        reply.chunked(70).forEach { run.delta(it); settle(40) }; until { has(END) }; settle(); local.messagesFail = !comes; run.finish(output = reply)
+        until { if (comes) model().merged.isNotEmpty() else h.graph.runs.trackers.value.all { it.state.value.outcome != null } }; settle(3_000); goesWithItsRoom("stepChevron", first = 0)
+    }
+    @Test fun aStepOpenedWhileItRanAndClosedAfter() = closedAfterItRan(comes = true)
+    @Test fun norBeforeTheHistoryIsThere() = closedAfterItRan(comes = false)
+    /** The steps from before the added words do as the others: one opens from its top. */
+    @Test fun anEarlierStepOpensFromItsTopOnceItIsOver() {
+        val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); add("Also check the logs"); run.stepDone("c1"); run.step("c2", "du -sh /var"); until { !has("Not read yet") }; settle()
+        run.stepDone("c2"); reply.chunked(70).forEach { run.delta(it); settle(40) }; until { has(END) }; settle()
+        local.messagesFail = true; run.finish(output = reply); until { h.graph.runs.trackers.value.all { it.state.value.outcome != null } }; settle(3_000)
+        val was = y(QUESTION); val words = y("Also check the logs"); compose.onAllNodes(hasTestTag("stepChevron"), useUnmergedTree = true)[0].performClick(); settle(2_000)
+        assertTrue("it opened over the words", y("Also check the logs") > words + 20f); assertEquals("its top stays", was, y(QUESTION), 4f)
     }
     /** The saved steps have their headings and stand higher than the live ones did: the reply, out of sight below, is what gives way. */
     @Test fun readingTheOpenStepsNothingMoves() {
