@@ -151,8 +151,8 @@ check("found_in_the_chat", not has(contains="This may have been added") and len(
 # ---- a full phone ----
 new_chat(); n = runs(); free = shell("df -k /data | tail -1").split(); shell("dd if=/dev/zero of=/data/local/tmp/fill bs=1048576 count=20000 2>/dev/null; dd if=/dev/zero of=/data/local/tmp/fill2 bs=1024 count=20000 2>/dev/null; true")
 # Not as root: Android keeps a little room for itself that no app gets, as on a real full phone. Without it Android itself can crash.
-print("blocks free and free for apps:", shell("stat -f -c '%f %a, of %S bytes' /data").strip(), flush=True)
 try:  # whatever happens the phone is emptied again: a full one lets nothing be installed, not even by the next script
+    room = shell("stat -f -c '%f %a, of %S bytes' /data").strip(); check("the_phone_is_really_full", int(room.split()[1].rstrip(",")) < 50, f"blocks free and free for apps: {room}")
     say("hello full"); time.sleep(8); alive = shell(f"pidof {PKG} || true").strip() != ""; seen = has(contains="Not sent") or has(contains="hello full"); screenshot(f"{OUT}/send-full.png")
 finally:
     shell("rm -f /data/local/tmp/fill /data/local/tmp/fill2")

@@ -134,7 +134,7 @@ check("one_button_and_no_send_again", seen(text="Continue from here") and not ha
 n = runs(); tap(text="Continue from here")
 check("button_fills_the_box", until(lambda: CONTINUE in box()), box())
 hide_keyboard(); time.sleep(3); check("and_sends_nothing", runs() == n and not sent("ADDED"), runs() - n)
-tap(rid="composer"); clear_field(); check("the_box_can_be_emptied", until(lambda: "continue" not in box()), box())  # not a word of it left
+tap(rid="composer"); clear_field(); check("the_box_can_be_emptied", until(lambda: has(rid="composer") and box() == ""), box())  # not a word of it left
 ask("count them again"); wait(rid="stop", timeout=20)
 
 # ---- an empty box is the answer ----
