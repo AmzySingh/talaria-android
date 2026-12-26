@@ -8,6 +8,7 @@ A phone script (<fifo> <fake.log> ... <apk>) that imports this file gets, withou
 the phone made ready first (ready()), an exit code that is 0 only when every check passed (_run_and_count()), and, when it stops, whether
 that was outside the app (_outside()). A stop is a failure either way: nothing is tried a second time by itself.
 """
+import difflib
 import glob
 import hashlib
 import os
@@ -266,8 +267,8 @@ def type_text(s):
                 _input_text(s[k:]); time.sleep(min(3.0, 0.05 * (len(s) - k)))
                 end = time.time() + 10
                 continue
-        # Now and then the keyboard makes another letter of one ("Koo late" for "too late").
-        if time.time() - start > 4 and again < 2 and any(len(b) == len(s) and 0 < sum(x != y for x, y in zip(b.lower(), s.lower())) <= 2 for b in box):
+        # Now and then the keyboard makes another letter of one ("Koo late" for "too late"), or drops one ("ebra sizes").
+        if time.time() - start > 4 and again < 2 and any(difflib.SequenceMatcher(None, b.lower(), s.lower()).ratio() > 0.75 for b in box):
             again += 1
             print(f"typing: the box holds {box!r}, not {s!r}; typing it again", flush=True)
             clear_field(); time.sleep(1); _input_text(s); time.sleep(min(3.0, 0.05 * len(s)))
