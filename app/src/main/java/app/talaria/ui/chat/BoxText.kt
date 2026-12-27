@@ -47,7 +47,7 @@ internal class BoxText(words: String) {
         // The keyboard may report the same words once more after Send has emptied the box (only the cursor or its underline changed): nothing was written.
         if (words == was) return
         // The app has just written there (Send emptied it), and the field doesn't show it yet: those words stand, whatever the keyboard makes of the old ones.
-        val now = draft(); if (now != both) return put(edit, now)
+        val now = draft(); if (now != both || afresh && was != now) return put(edit, now)
         if (closed) return edit.revertAllChanges()
         if (was.isEmpty()) instead(words)?.let { return put(edit, it) }
         both = words; write(words)
@@ -56,14 +56,14 @@ internal class BoxText(words: String) {
 
     /**
      * Makes the two the same again. [restart]: the keyboard is told to start afresh. What the app wrote is no step of the owner's typing: Ctrl+Z goes back to
-     * it and no further, or it would bring back a message that was sent, or the words of another agent's box.
+     * it and no further, or it would bring back a message that was sent, or the words of another agent's box. [closed]: a send waits, and stays as it was.
      */
     @OptIn(ExperimentalFoundationApi::class)
-    fun settle(draft: () -> String, write: (String) -> Unit, restart: () -> Unit) {
+    fun settle(draft: () -> String, write: (String) -> Unit, closed: Boolean = false, restart: () -> Unit) {
         val here = field.text.toString()
         // Changed in the field alone: Ctrl+Z, which asks nobody. Not over words of the app's that have only just come in.
-        if (here != both && draft() == both && !afresh) { both = here; write(here) }
-        val now = draft(); both = now; var wrote = afresh
+        if (here != both && draft() == both && !afresh && !closed) { both = here; write(here) }
+        val now = draft(); var wrote = afresh || now != both; both = now
         if (field.text.toString() != now) {
             if (field.composition == null) afresh = true // with a word underlined Compose tells the keyboard itself
             field.setTextAndPlaceCursorAtEnd(now); scroll = ScrollState(Int.MAX_VALUE); wrote = true

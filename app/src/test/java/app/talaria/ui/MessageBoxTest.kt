@@ -54,6 +54,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import kotlinx.coroutines.launch
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -429,5 +430,37 @@ class MessageBoxTest : UiTest() {
         // About 10 ms on a desk machine. Half of them have to be 20 times as slow before this fails.
         val took = List(21) { val t = System.nanoTime(); keyboard { commitText("d", 1) }; (System.nanoTime() - t) / 1_000_000 }.sorted(); assertTrue("ms for a letter: $took", took[10] < 200); keyboard { deleteSurroundingText(21, 0) }
         tap("send"); until { inputs().isNotEmpty() }; holds(""); assertEquals(20_003, inputs().single().length)
+    }
+
+    // ---- Ctrl+Z in the very frame the app writes
+    private fun ctrlZNow(before: () -> Unit) { val v = view(); compose.runOnUiThread { before(); v.dispatchKeyEvent(held(android.view.KeyEvent.KEYCODE_Z)) } }
+    @Test fun sentAndTakenBackAtOnceItDoesNotComeBackByCtrlY() {
+        open(); keyboard { commitText("restart nginx", 1) }; val send = send(); ctrlZNow { send() }; until { inputs().isNotEmpty() }; still(); again(); ctrl(android.view.KeyEvent.KEYCODE_Y); holds(""); assertEquals(listOf("restart nginx"), inputs())
+    }
+    @Test fun norDoOtherWordsTheAppTookAway() {
+        open(); keyboard { commitText("abc", 1) }; ctrlZNow { h.graph.drafts.setText(key, "") }; still(); ctrl(android.view.KeyEvent.KEYCODE_Y); still(); holds("")
+    }
+    @Test fun aLetterAfterThatIsNotPutBehindWhatWasSent() {
+        open(); keyboard { commitText("restart nginx", 1) }; val send = send(); val v = view()
+        compose.runOnUiThread { send(); line!!.commitText("x", 1); v.dispatchKeyEvent(held(android.view.KeyEvent.KEYCODE_Z)); line!!.commitText("y", 1) }; until { inputs().isNotEmpty() }; still()
+        assertFalse(draft(), "restart" in draft()); assertEquals(draft(), box())
+    }
+    @Test fun aSendThatWaitsForUndoIsNotChangedByCtrlZ() {
+        open(undo = true); keyboard { commitText("restart nginx", 1) }; keyboard { deleteSurroundingText(6, 0) }; val send = send(); ctrlZNow { send() }; compose.waitForIdle(); holds("restart")
+        passes(2500); until { inputs().isNotEmpty() }; assertEquals(listOf("restart"), inputs())
+    }
+    /** Both boxes are empty, so nothing is written as the agent changes. */
+    @Test fun whatWasTypedAndDeletedForAnotherAgentDoesNotComeBack() {
+        val cloud = FakeHermes(); try {
+            h = UiHarness("Local" to local, "Cloud" to cloud); show(); until { hasTag("newChat") && h.graph.agents.value.size == 2 }
+            compose.onNodeWithTag("newChat").performClick(); until { hasTag("composer") }; still(); touch(); val m = nav.modelFor(nav.current as Screen.Chat) { error("not open") }; if (m.agentId != "agent-0") { onMain { m.pickAgent("agent-0") }; still() }
+            keyboard { commitText("for Local", 1) }; keyboard { deleteSurroundingText(9, 0) }; assertEquals("", box()); onMain { m.pickAgent("agent-1") }; still(); z()
+            assertEquals("", box()); assertEquals("", h.graph.drafts[app.talaria.data.Drafts.newChat("agent-1")].text)
+        } finally { cloud.close() }
+    }
+    @Test fun wordsPutBackBehindOnesStillUnderlinedAreNoStepOfTheirs() {
+        open(); keyboard { commitText("one ", 1); setComposingText("two", 1) }; keyboard { setSelection(1, 1) }; val scope = h.graph.scope
+        compose.runOnUiThread { scope.launch { h.graph.drafts.putBack({ key }, "gone words") } }; until { "gone" in draft() }; compose.waitForIdle()
+        holds("one two\n\ngone words"); repeat(3) { z() }; again(); holds("one two\n\ngone words"); writes("!"); holds("one two\n\ngone words!"); z(); holds("one two\n\ngone words")
     }
 }
