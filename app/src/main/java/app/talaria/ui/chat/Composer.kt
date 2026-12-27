@@ -26,6 +26,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -95,6 +97,17 @@ internal fun Composer(
     val target = model.answering
     val draft = if (target != null) model.answerText(target) else model.draft
     val setText: (String) -> Unit = { if (target != null) model.setAnswer(target, it) else model.draft = it }
+    // The field's own words, one with the draft ([BoxText]). Another question, or the message again, is another field.
+    val words = remember(target?.id, target?.generation) { BoxText(draft) }
+    val view = LocalView.current
+    val settle = {
+        words.settle({ if (target != null) model.answerText(target) else model.draft }, { setText(it) }) {
+            if (model.boxInUse) view.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.restartInput(view)
+        }
+    }
+    val shown by remember(words) { androidx.compose.runtime.derivedStateOf { words.field.text.toString() } }
+    shown // changed in the field alone, it is taken in too
+    androidx.compose.runtime.SideEffect(settle)
     // DEC-10: a question that takes the empty box by itself opens no keyboard, and closes none: the new field has the cursor if the old one was being typed in.
     val keyboardUp = WindowInsets.isImeVisible
     val hadCursor = remember(target) { model.boxInUse && keyboardUp }
@@ -136,6 +149,7 @@ internal fun Composer(
     var sentOpen by remember { mutableStateOf(false) }
     /** Send, from the button or Ctrl+Enter on a keyboard (#57). */
     val sendTap: () -> Unit = {
+        settle()
         if (questionHold || doneHold || planHold) Unit // read when tapped, not when drawn (re-check: a tap in the frame after Done)
         // WRITE-6: at full size what waits for the owner is out of sight: seen first, and nothing goes with that tap.
         else if (writing == Writing.Full && waiting) onWriting(Writing.Half)
@@ -284,21 +298,17 @@ internal fun Composer(
                     if (!open && !below) left()
                     Box(Modifier.weight(1f).then(if (open) Modifier.fillMaxHeight() else Modifier).padding(start = if (hasLeft && !open && !below) 4.dp else 12.dp, end = if (!open && !below) 4.dp else 12.dp)) {
                         key(target?.id, target?.generation) {
-                            // Text set by the app (a picked skill, a restored answer) puts the cursor at the end.
-                            var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(draft, androidx.compose.ui.text.TextRange(draft.length))) }
-                            if (field.text != draft) field = androidx.compose.ui.text.input.TextFieldValue(draft, androidx.compose.ui.text.TextRange(draft.length))
                             BasicTextField(
-                                value = field,
-                                // The keyboard may report the same words once more after Send has emptied the box (only the cursor or its underline changed): nothing was written.
-                                onValueChange = {
+                                state = words.field,
+                                inputTransformation = { words.typed(this, { if (target != null) model.answerText(target) else model.draft }, { sentOpen = false; setText(it) }, closed = model.holding != null) { typed ->
                                     // One space alone, into the empty box: the words that are suggested there. Anything else is the owner's own, as typed.
-                                    if (offered != null && field.text.isEmpty() && it.text == " " && model.useSuggestion(offered)) field = androidx.compose.ui.text.input.TextFieldValue(offered, androidx.compose.ui.text.TextRange(offered.length))
-                                    else { if (it.text != field.text) { sentOpen = false; setText(it.text) }; field = it }
-                                }, readOnly = holding != null,
+                                    offered?.takeIf { typed == " " && model.useSuggestion(it) }
+                                } }, readOnly = holding != null,
                                 textStyle = style,
-                                cursorBrush = SolidColor(T.gold), maxLines = if (open) Int.MAX_VALUE else 6,
+                                cursorBrush = SolidColor(T.gold), lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = if (open) Int.MAX_VALUE else 6), scrollState = words.scroll,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                                 modifier = Modifier.fillMaxWidth().then(if (open) Modifier.fillMaxHeight() else Modifier).focusRequester(focus).onFocusChanged { model.boxInUse = it.isFocused }
+                                    .pullsFromWords(words.scroll, writing, holding == null, onWriting)
                                     // #57: with a keyboard, Ctrl+Enter sends (Enter alone is a new line, as before)
                                     .onPreviewKeyEvent { e ->
                                         val ctrlEnter = e.isCtrlPressed && (e.key == androidx.compose.ui.input.key.Key.Enter || e.key == androidx.compose.ui.input.key.Key.NumPadEnter)
@@ -306,8 +316,8 @@ internal fun Composer(
                                         ctrlEnter // never a new line; held down, it sends once
                                     }
                                     .testTag("composer").semantics { contentDescription = if (target != null) "Your answer" else "Message" },
-                                decorationBox = { inner ->
-                                    Box(Modifier.fillMaxWidth().heightIn(min = maxOf(48.dp, (wordsHigh ?: 0.dp) + 8.dp)).padding(vertical = if (open) 8.dp else 4.dp),
+                                decorator = { inner ->
+                                    Box(Modifier.takesNoDrops().fillMaxWidth().heightIn(min = maxOf(48.dp, (wordsHigh ?: 0.dp) + 8.dp)).padding(vertical = if (open) 8.dp else 4.dp),
                                         contentAlignment = if (open || wordsHigh != null) Alignment.TopStart else Alignment.CenterStart,
                                     ) {
                                         if (draft.isEmpty() && offered == null) Text(placeholder, color = T.placeholder, fontFamily = Inter, fontSize = 16.sp, maxLines = if (target != null && !answerFirst) 3 else 1, overflow = TextOverflow.Ellipsis,
@@ -406,14 +416,17 @@ private fun Modifier.pullSteps(now: Writing, enabled: Boolean, then: (Writing) -
     val go by androidx.compose.runtime.rememberUpdatedState(then)
     if (!enabled) return@composed this
     pointerInput(Unit) {
-        val step = STEP_DP.dp.toPx(); val far = FAR_DP.dp.toPx()
         var moved = 0f
         detectVerticalDragGestures(onDragStart = { moved = 0f }, onDragEnd = {
-            val by = when { moved < -far -> 2; moved < -step -> 1; moved > far -> -2; moved > step -> -1; else -> 0 }
-            val to = Writing.entries[(at.ordinal + by).coerceIn(0, Writing.entries.lastIndex)]
-            if (to != at) go(to)
+            val to = at.pulled(moved, this); if (to != at) go(to)
         }) { change, dy -> moved += dy; change.consume() }
     }
+}
+/** Where a slide of [moved] pixels leaves it. */
+internal fun Writing.pulled(moved: Float, d: androidx.compose.ui.unit.Density): Writing {
+    val step = with(d) { STEP_DP.dp.toPx() }; val far = with(d) { FAR_DP.dp.toPx() }
+    val by = when { moved < -far -> 2; moved < -step -> 1; moved > far -> -2; moved > step -> -1; else -> 0 }
+    return Writing.entries[(ordinal + by).coerceIn(0, Writing.entries.lastIndex)]
 }
 private const val STEP_DP = 40
 private const val FAR_DP = 200
