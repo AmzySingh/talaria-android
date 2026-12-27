@@ -48,8 +48,8 @@ class RelatedTest {
     /** Some versions of Hermes say when a chat was last used only in the listing: renamed or pinned, it stays in its place. */
     @Test fun aRenameKeepsWhenItWasLastUsed() {
         val listed = SessionDto("a", started_at = 1.0, last_active = 9.0)
-        assertEquals(9.0, SessionDto("a", title = "New", started_at = 1.0).keepingPreview(listed).activityEpoch, 0.0)
-        assertEquals("said, it is the newer one", 10.0, SessionDto("a", last_active = 10.0).keepingPreview(listed).activityEpoch, 0.0)
+        assertEquals(9.0, SessionDto("a", title = "New", started_at = 1.0).editing(listed).activityEpoch, 0.0)
+        assertEquals("said, it is the newer one", 10.0, SessionDto("a", last_active = 10.0).editing(listed).activityEpoch, 0.0)
     }
 
     /** Review 3: branched before its original was compacted: Hermes names the original's first part, listed as its live part. */

@@ -109,9 +109,11 @@ data class SessionDto(
     // #159: nor a scheduled job's instructions from Hermes, which a copy of its chat begins with.
     val preview: String? get() = rawPreview?.takeUnless(app.talaria.history.JobWords::instructed)?.let(app.talaria.attach.Parts::short)
 
-    /** Hermes gives [rawPreview] and [lineageRootId] only in its listing, some versions [last_active] too: a record from another reply keeps the ones [old] had. */
+    /** Hermes gives [rawPreview] and [lineageRootId] only in its listing: a record from another reply keeps the ones [old] had. */
     fun keepingPreview(old: SessionDto?): SessionDto =
-        if (old?.id != id) this else copy(rawPreview = rawPreview ?: old.rawPreview, lineageRootId = lineageRootId ?: old.lineageRootId, last_active = last_active ?: old.last_active)
+        if (old?.id != id) this else copy(rawPreview = rawPreview ?: old.rawPreview, lineageRootId = lineageRootId ?: old.lineageRootId)
+    /** The answer to a rename or a pin, for the row [old] in the list. Some versions of Hermes leave [last_active] out of it: the row keeps its place. */
+    fun editing(old: SessionDto): SessionDto = keepingPreview(old).let { if (old.id != id) it else it.copy(last_active = last_active ?: old.last_active) }
     val activityEpoch: Double get() = last_active ?: started_at ?: 0.0
 }
 

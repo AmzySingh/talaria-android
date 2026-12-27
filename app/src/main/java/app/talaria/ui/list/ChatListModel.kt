@@ -287,7 +287,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
     fun upsertLocal(agentId: String, session: SessionDto) {
         meanwhile[agentId]?.add(session)
         val have = pages[agentId] ?: emptyList()
-        pages[agentId] = if (have.any { it.id == session.id }) have.map { if (it.id == session.id) session.keepingPreview(it) else it } else listOf(session) + have
+        pages[agentId] = if (have.any { it.id == session.id }) have.map { if (it.id == session.id) session.editing(it) else it } else listOf(session) + have
     }
 
     fun hideLocal(row: ChatRow, hide: Boolean) { hidden[row.key] = hide }
