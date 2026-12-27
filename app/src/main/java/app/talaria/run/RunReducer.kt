@@ -6,6 +6,7 @@ import app.talaria.api.Prompt
 import app.talaria.api.RunEvent
 import app.talaria.api.RunStatus
 import app.talaria.api.steerText
+import app.talaria.api.str
 import app.talaria.history.ReplyMarkers
 import app.talaria.history.StreamedText
 
@@ -63,13 +64,17 @@ object RunReducer {
                 }, observedWork = true) }
             }
             is RunEvent.Subagent -> {
-                if (e.started) s.running().addLog { LogItem.Tool(it, "delegate_task", e.preview.ifBlank { "helper" }, StepStatus.Running, helper = true) }.copy(observedWork = true)
+                if (e.started) s.running().addLog { LogItem.Tool(it, "delegate_task", e.preview.ifBlank { "helper" }, StepStatus.Running, helper = true, helperId = e.fields.str("subagent_id")) }.copy(observedWork = true)
                 else {
-                    val idx = s.log.indexOfLast { it is LogItem.Tool && it.helper && it.status == StepStatus.Running }
+                    // Several can work at once: by Hermes's own id for it. Without one, the last still at work.
+                    val id = e.fields.str("subagent_id")
+                    val his = s.log.indices.filter { i -> id != null && (s.log[i] as? LogItem.Tool)?.helperId == id }
+                    val idx = his.lastOrNull { i -> (s.log[i] as LogItem.Tool).let { it.unsure || it.status == StepStatus.Running || it.status == StepStatus.Waiting } } ?: his.lastOrNull()
+                        ?: s.log.indexOfLast { it is LogItem.Tool && it.helper && it.status == StepStatus.Running && (id == null || it.helperId == null) }
                     if (idx < 0) s.copy(observedWork = true) else s.copy(log = s.log.toMutableList().also { l ->
                         val t = l[idx] as LogItem.Tool
-                        val failed = e.fields["status"]?.toString()?.contains("fail") == true
-                        l[idx] = t.copy(status = if (failed) StepStatus.Fail else StepStatus.Ok, output = e.preview.ifBlank { t.output })
+                        val failed = e.fields.str("status").let { it != null && it != "completed" } // Hermes: failed, error, timeout, interrupted
+                        l[idx] = t.copy(status = if (failed) StepStatus.Fail else StepStatus.Ok, unsure = false, output = e.preview.ifBlank { t.output })
                     }, observedWork = true)
                 }
             }
@@ -130,7 +135,7 @@ object RunReducer {
                 // Seen by polling, so the stream may have missed text: the status output wins.
                 // #221: when it ended, not when this was read. A run a restart cut off is only marked when the agent is back: that is no end.
                 val ended = st.updated_at?.takeIf { status != "interrupted" }?.let { (it * 1000).toLong() }
-                return terminal(n, status, st.output, st.error, st.pending_steer.steerText(), now, st.turn_exit_reason, st.usage).copy(repliedAtMs = ended).let {
+                return terminal(n, status, st.output, st.error, st.pending_steer.steerText(), now, st.turn_exit_reason, st.usage, failedAtMs = ended?.coerceAtMost(now)?.coerceAtLeast(s.startedAtMs)).copy(repliedAtMs = ended).let {
                     if (!st.output.isNullOrBlank() && (it.outcome == RunPhase.Done || it.error is RunError.Unfinished)) it.copy(answer = "", streamed = StreamedText()) else it
                 }
             }
@@ -176,7 +181,8 @@ object RunReducer {
     private fun hasUsageWork(u: app.talaria.api.Usage?): Boolean =
         u != null && ((u.tokens ?: 0L) > 0L || (u.input_tokens ?: 0L) > 0L || (u.output_tokens ?: 0L) > 0L)
 
-    fun terminal(s: RunUi, status: String, output: String?, error: String?, pendingSteer: String?, now: Long, exitReason: String? = null, usage: app.talaria.api.Usage? = null): RunUi {
+    /** [failedAtMs]: when it ended, for a limit said as "retry after …"; null: nobody knows, so neither when that is over. */
+    fun terminal(s: RunUi, status: String, output: String?, error: String?, pendingSteer: String?, now: Long, exitReason: String? = null, usage: app.talaria.api.Usage? = null, failedAtMs: Long? = s.endedAtMs ?: now): RunUi {
         val unfinished = unfinished(status, error, exitReason)
         // A failure without an error is said in its output: Hermes's own text about it, shown as such.
         val said = error ?: output?.takeIf { status == "failed" && !unfinished && it.isNotBlank() }
@@ -204,7 +210,7 @@ object RunReducer {
             // A finish that isn't a failure leaves no word of the connection's troubles before it (a clean end is clean).
             error = if (unfinished) RunError.Unfinished(exitReason!!)
                 else if (s.restarted && status == "interrupted") null // DEC-8: its card has said so already
-                else if (outcome == RunPhase.Failed) failure(said, status, s.endedAtMs ?: now, s.requestedProvider)
+                else if (outcome == RunPhase.Failed) failure(said, status, failedAtMs, s.requestedProvider)
                 else s.error.takeUnless { it == RunError.Unreachable || it == RunError.KeyRejected || it == RunError.KeyUnreadable || it is RunError.Restarting || it is RunError.Compressing },
             pendingSteer = pendingSteer ?: s.pendingSteer,
             observedWork = s.observedWork || terminalPartialOutput || hasUsageWork(usage),
@@ -214,11 +220,11 @@ object RunReducer {
     }
 
     /** Why a run failed, in kinds the owner can act on; the text itself is untrusted and only shown when nothing better is known. */
-    fun failure(error: String?, status: String, now: Long = System.currentTimeMillis(), asked: String? = null): RunError = when {
+    fun failure(error: String?, status: String, at: Long? = System.currentTimeMillis(), asked: String? = null): RunError = when {
         status == "interrupted" -> RunError.Failed(null, Why.Restarted)
         else -> RunError.Failed(
             error, Failure.why(error),
-            untilMs = Failure.retryAfterS(error)?.let { now + it * 1000 },
+            untilMs = Failure.retryAfterS(error)?.let { at?.plus(it * 1000) },
             otherModel = Failure.route(error)?.let { asked != null && asked.isNotBlank() && asked != it } == true,
         )
     }

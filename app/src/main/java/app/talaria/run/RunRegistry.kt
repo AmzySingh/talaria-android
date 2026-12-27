@@ -76,6 +76,8 @@ class RunRegistry(
      */
     val justEnded = MutableStateFlow<Map<String, app.talaria.data.Ending>>(emptyMap())
     var whyFailed: (RunUi) -> String? = { null }
+    /** The chat was deleted (set by AppGraph): the end of a task in it is no news. */
+    var isDeleted: (agentId: String, sessionId: String) -> Boolean = { _, _ -> false }
     override fun ending(state: RunUi) {
         val key = chatKey(state.agentId, state.sessionId ?: return)
         if (!read(key)) justEnded.update { it + (key to endingOf(state, clock(), whyFailed)) }
@@ -385,7 +387,6 @@ class RunRegistry(
         )
     }
 
-    /** The follow-up created when a run with queued text ends; started by [settled]. */
     /** Follow-ups whose finished task is still in storage because the swap failed, by follow-up id: that task, and the words that didn't reach it. */
     private class Unreplaced(val old: String, val undelivered: Pair<String, String>?)
     private val unreplaced = java.util.concurrent.ConcurrentHashMap<String, Unreplaced>()
@@ -393,6 +394,7 @@ class RunRegistry(
     /** A queued message on its way from a finished task to the one that will carry it, by the finished task's id. */
     private class Handoff(val agentId: String, val sessionId: String, val from: RunTracker)
     private val handoffs = java.util.concurrent.ConcurrentHashMap<String, Handoff>()
+    /** The follow-up created when a run with queued text ends, by the finished task's id; started by [settled]. */
     private val nextRun = java.util.concurrent.ConcurrentHashMap<String, RunTracker>()
 
 
@@ -444,7 +446,7 @@ class RunRegistry(
         val key = chatKey(s.agentId, s.sessionId ?: return)
         if (!isShown(key) || read(key) || tracker.suppressNotice) return // not shown: marked when it ended
         if (archived.computeIfPresent(key) { _, _ -> true } != null) return // off the list meanwhile
-        scope.launch { try { store.setEnded(key, endingOf(s, clock(), whyFailed)) } catch (_: java.io.IOException) { } } // a full phone: only the mark is missing
+        scope.launch { try { if (!isDeleted(s.agentId, s.sessionId)) store.setEnded(key, endingOf(s, clock(), whyFailed)) } catch (_: java.io.IOException) { } } // a full phone: only the mark is missing
     }
 
     override fun settled(tracker: RunTracker) {
@@ -454,7 +456,7 @@ class RunRegistry(
             val told = justEnded.value[key]
             val news = !read(key) && !tracker.suppressNotice
             scope.launch {
-                try { if (news && archived.computeIfPresent(key) { _, _ -> true } == null) store.setEnded(key, told ?: endingOf(s, clock(), whyFailed)) }
+                try { if (news && !isDeleted(s.agentId, s.sessionId.orEmpty()) && archived.computeIfPresent(key) { _, _ -> true } == null) store.setEnded(key, told ?: endingOf(s, clock(), whyFailed)) }
                 finally { if (news) kotlinx.coroutines.delay(STORED_MS); justEnded.update { if (told != null && it[key] === told) it - key else it } }
             }
         }

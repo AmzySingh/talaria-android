@@ -99,6 +99,9 @@ fun TasksBar(states: List<RunUi>, except: String?, tag: String, modifier: Modifi
     }
 }
 
+/** What a chat without a known name is called: the start of its [message], without the agent's words quoted in it. */
+fun firstWords(message: String): String = app.talaria.history.StepOutput.clip(app.talaria.history.ReplyQuote.split(message).second.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim(), 40)
+
 /** A chat with something new to read, as the tasks sheet lists it. */
 class ReadyChat(val agentId: String, val sessionId: String, val title: String)
 
@@ -119,7 +122,7 @@ fun TasksSheet(states: List<RunUi>, agents: List<AgentConfig>, title: (RunUi) ->
         Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             tasks.forEach { s ->
                 val agent = agents.firstOrNull { it.id == s.agentId }
-                val chat = title(s)?.takeIf { it.isNotBlank() } ?: app.talaria.history.ReplyQuote.split(s.userText).second.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(40)
+                val chat = title(s)?.takeIf { it.isNotBlank() } ?: firstWords(s.userText)
                 val asks = asksOwner(s)
                 val doing = if (asks) app.talaria.run.askWords(s) else if (waitsForOwner(s)) app.talaria.run.rowWords(s, "") else app.talaria.ui.chat.liveLineText(s)
                 Row(

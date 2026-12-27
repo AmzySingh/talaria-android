@@ -162,6 +162,17 @@ class FailureTest {
         assertEquals(5_000L + 319_581_000L, (again.error as RunError.Failed).untilMs)
     }
 
+    /** Read from the status long after it failed: "retry after" counts from the failure, not from when the phone read it. */
+    @Test fun aLimitReadLaterCountsFromWhenTheTaskFailed() {
+        val s = RunUi(localId = "a", agentId = "agent-0", sessionId = "s", userText = "Hi", startedAtMs = 0)
+        fun until(at: Double?) = (RunReducer.applyStatus(s, app.talaria.api.RunStatus(status = "failed", error = "Codex provider quota exhausted (429); retry after 100s.", updated_at = at), 900_000).error as RunError.Failed).also { assertEquals(Why.Limit, it.why) }.untilMs
+        assertEquals(600_000L, until(500.0))
+        assertNull("the agent doesn't say when it failed: no time is made up", until(null))
+        // The agent's clock is off: it can't have failed before it was sent, nor after it was read.
+        fun off(at: Double) = (RunReducer.applyStatus(s.copy(startedAtMs = 200_000), app.talaria.api.RunStatus(status = "failed", error = "Codex provider quota exhausted (429); retry after 100s.", updated_at = at), 900_000).error as RunError.Failed).untilMs
+        assertEquals(300_000L, off(100.0)); assertEquals(1_000_000L, off(2_000.0))
+    }
+
     /** Final check: ordinary words after "key" or "token" stay (only a value after a colon or = is a secret). */
     @Test fun plainWordsAboutKeysStay() {
         assertEquals("API key not valid. Please pass a valid API key.", Failure.plain("API key not valid. Please pass a valid API key."))

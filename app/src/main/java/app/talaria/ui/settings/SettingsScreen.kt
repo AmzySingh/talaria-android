@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -51,7 +51,8 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onColours: () -> Unit = {}, onGetMore: () -> Unit = {}, onConfirm: (then: () -> Unit) -> Unit = {}) {
     val toaster = LocalToaster.current
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    // The app's scope: leaving the screen at once must not lose the choice.
+    val scope = graph.scope
     val settings by graph.store.settings.collectAsState(initial = app.talaria.data.AppSettings())
     val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
     suspend fun saved(change: (app.talaria.data.AppSettings) -> app.talaria.data.AppSettings) {
@@ -59,7 +60,7 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onColours: () -> Unit = 
     }
 
     Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTap(onClick = onBack, label = "Back") { StrokeIcon(Ico.back, T.text, 22.dp) }
             Text("App settings", color = T.text, fontFamily = Inter, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp).semantics { heading() })
         }
