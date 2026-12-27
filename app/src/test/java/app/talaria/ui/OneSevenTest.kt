@@ -157,6 +157,8 @@ class OneSevenTest : UiTest() {
         val line = ModelCatalog.usageLine(o, "openai-codex")!!
         assertTrue(line, line.startsWith("Session 76% used, resets ")); assertTrue(line, line.endsWith(" · Weekly 12% used"))
         assertEquals(listOf("OpenAI Codex: $line"), limitLines(o))
+        val nearly = app.talaria.api.HermesJson.decodeFromJsonElement(app.talaria.api.ModelOptions.serializer(), buildJsonObject { put("providers", kotlinx.serialization.json.buildJsonArray { add(buildJsonObject { put("slug", "openai-codex"); put("usage", usage("Session" to 99.6, "Weekly" to 100.0)) }) }) })
+        ModelCatalog.usageLine(nearly, "openai-codex")!!.let { assertTrue("99.6 isn't reached: $it", it.startsWith("Session 99% used")); assertTrue(it, "Weekly 100% used" in it) }
         assertNull("nothing spent known: nothing said", ModelCatalog.usageLine(options(null), "openai-codex"))
         val past = app.talaria.api.HermesJson.decodeFromJsonElement(app.talaria.api.ModelOptions.serializer(), buildJsonObject { put("providers", kotlinx.serialization.json.buildJsonArray { add(buildJsonObject { put("slug", "openai-codex"); put("usage", usage("Session" to 100.0, resets = Instant.now().minusSeconds(60).toString())) }) }) })
         assertNull("a window that has reset says nothing of before", ModelCatalog.usageLine(past, "openai-codex"))

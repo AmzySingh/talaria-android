@@ -705,7 +705,7 @@ fun ChatScreen(
             if (s != null && agent != null) app.talaria.chat.FirstTitle.of(s, model.firstWords())?.let { t -> SheetItem("Use my first message as the title") { overlay = null; graph.scope.launch { actions.titleFromFirst(agent, s, t) } } }
             SheetItem(if (s?.pinned == true) "Unpin" else "Pin") {
                 overlay = null
-                if (s != null && agent != null) scope.launch { actions.setPinned(agent, s, !s.pinned)?.let { model.updateSession(it) } }
+                if (s != null && agent != null) graph.scope.launch { actions.setPinned(agent, s, !s.pinned) }
             }
             SheetItem("Saved answers") { overlay = null; boardsOpen = true }
             if (related().isNotEmpty()) SheetItem("Related chats") { overlay = ChatOverlay.Related }
@@ -776,7 +776,7 @@ fun ChatScreen(
         TextInputDialog("Rename chat", model.session?.title.orEmpty(), "Save", onConfirm = { t ->
             overlay = null
             val s = model.session
-            if (s != null && agent != null) scope.launch { actions.rename(agent, s, t)?.let { model.updateSession(it) } }
+            if (s != null && agent != null) graph.scope.launch { actions.rename(agent, s, t) }
         }, onDismiss = { overlay = null })
     }
     if (overlay == ChatOverlay.Delete) {
