@@ -8,8 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -549,6 +551,33 @@ class EndOfReplyTest : UiTest() {
         chat.performTouchInput { advanceEventTime(300); moveBy(androidx.compose.ui.geometry.Offset.Zero) }; settle(500); val was = y(ADDED); assertTrue("the words are in sight", was > list().top && was < list().bottom)
         chat.performTouchInput { up() }; val moved = mutableListOf<Float>(); hold(); repeat(60) { frame(); moved += y(ADDED) - was }; go(); settle(2_000); moved += y(ADDED) - was; assertTrue("as it lifts: ${moved.distinct().take(5)}", moved.all { abs(it) <= 4f })
     }
+    /** The finger is on the chat as the saved reply comes, and the steps over the words get their headings: until it lifts the list has the row as high as it was, and nothing more than that is drawn, so nothing lies over the words. */
+    @Test fun underAFingerNothingIsDrawnOverTheWords() {
+        val run = addedTo(6, 14); drag(list().top - y(QUESTION)); val chat = compose.onNodeWithTag("conversation"); fun move(px: Float) = chat.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, px)) }
+        hold(); chat.performTouchInput { down(center) }; repeat(4) { move(20f); frame() }; compose.mainClock.autoAdvance = true; watch(300, end = done(run)) { }; settle()
+        val l = list(); val e = node(ADDED); val from = (e.positionInRoot.y - l.top).toInt(); assertTrue("both are in sight: ${y(QUESTION)}, ${y(ADDED)} in $l", y(QUESTION) >= l.top && from + e.size.height <= l.height)
+        val all = chat.captureToImage().toPixelMap(); val left = (from until from + e.size.height).flatMap { y -> (0 until 150).map { x -> all[x, y] } } // the words are on the right, and the buttons in the middle
+        chat.performTouchInput { advanceEventTime(300); moveBy(androidx.compose.ui.geometry.Offset.Zero); up() }; settle(2_000)
+        assertEquals("beside the words nothing is drawn: one colour", 1, left.distinct().size)
+    }
+    /** Never scrolled, the keyboard up until the task is over: all of its turns fit once that goes, so the end comes into sight, and what comes next is followed. */
+    private fun theKeyboardGoes(long: Int, vararg words: List<String>, late: Boolean = false) {
+        reply = START + "\n\n" + "More words about the setup. ".repeat(long).trim() + "\n\n" + END; val run = shortChat(QUESTION); if (!late) keyboard(up = true)
+        until { h.graph.runs.trackers.value.any { it.state.value.runId != null } }; run.step("c1", "df -h"); until { has("df -h") }; settle(); run.stepDone("c1") // before that nothing can be added to it
+        words.forEachIndexed { i, together ->
+            for (w in together) { val n = local.steers.size; say(w); until { local.steers.size > n && has(w) }; settle() }
+            run.step("c${i + 2}", "uptime"); settle(60); run.stepDone("c${i + 2}"); until { !has("Not read yet") }; settle() // read as that step begins, seen as it ends
+        }
+        if (late) keyboard(up = true); run.replies(); run.finish(output = reply); until { model().merged.isNotEmpty() }; settle(3_000); assertTrue("held over the keyboard", hasTag("jumpLatest"))
+        fun inSight(t: String) = node(t).let { it.positionInRoot.y >= list().top && it.positionInRoot.y + it.size.height <= list().bottom + 1f }
+        keyboard(up = false); settle(2_000); for (t in listOf(QUESTION, START, END) + words.flatMap { it }) assertTrue("'$t' at ${y(t)} in ${list()}", inSight(t)); assertFalse(hasTag("jumpLatest"))
+        say("The next one"); until { local.runs.size > 1 && has("The next one") }; settle(2_000); local.latestRun().delta("A short answer."); until { has("A short answer.") }; settle(2_000); assertTrue("the next is followed", inSight("A short answer."))
+    }
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun onceTheKeyboardGoesTheEndIsInSight() = theKeyboardGoes(5, listOf(ADDED))
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun alsoOfALongerReply() = theKeyboardGoes(8, listOf(ADDED))
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi", fontScale = 0.7f) fun alsoWithWordsAddedTwice() = theKeyboardGoes(24, listOf(ADDED), listOf("And the disk"), late = true)
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun alsoWithTwoReadAtOnce() = theKeyboardGoes(6, listOf(ADDED, "And the disk"))
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun asWithoutWords() = theKeyboardGoes(12)
     /** Once it is over the rows are rows like any other: nothing of it is remembered. */
     @Test fun afterwardsTheyAreRowsLikeAnyOther() {
         val run = addedTo(14, 14); stays(300, QUESTION, end = done(run)); val m = model(); compose.onNodeWithTag("jumpLatest").performClick(); settle(3_000); assertFalse(hasTag("jumpLatest")); assertTrue(m.tookOver.isEmpty())

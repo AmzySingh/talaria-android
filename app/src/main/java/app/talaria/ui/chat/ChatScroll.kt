@@ -9,7 +9,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
@@ -49,7 +53,9 @@ internal class Held {
     /** The one held there now, for a reader who was at the bottom and hasn't gone anywhere or opened anything since: once it fits the list again they are at the bottom again. */
     var crossed: Any? = null
         get() = field.takeIf { since == moves() }
-        set(key) { field = key; since = moves() }
+        set(key) { field = key; since = moves(); turns = 1 }
+    /** How many rows [crossed] is by now, counted from the bottom: words added to the task cut it into several finished turns. All of them have to fit. */
+    var turns = 1
     private var since = 0
     /** How often the reader went somewhere by a tap (the end, a place in the outline, a match): without animations no scroll is seen then. */
     var moves: () -> Int = { 0 }
@@ -95,7 +101,9 @@ internal class Held {
         // The room kept over the reply goes then: it doesn't count, once the list has more room than when the task ended. Before that nothing moves.
         val room = room(state); val kept = stands.values.firstOrNull { it.row == row.key && it.kept && !it.gone }
         if (kept != null && kept.list < 0) kept.list = room
-        if (row.size - (if (kept != null && room > kept.list) maxOf(kept.room - kept.steps, 0) else 0) > room) return
+        val its = state.layoutInfo.visibleItemsInfo.filter { it.index < turns }; if (its.size < turns) return
+        val over = its.sumOf { if (it.key == row.key) 0 else it.size + state.layoutInfo.mainAxisItemSpacing } // the task's earlier turns
+        if (over + row.size - (if (kept != null && room > kept.list) maxOf(kept.room - kept.steps, 0) else 0) > room) return
         keys.remove(row.key); letGo(); atBottom.value = true
         if (state.firstVisibleItemScrollOffset > 0) state.requestScrollToItem(0)
     }
@@ -242,16 +250,20 @@ private data class GrowsInPlace(val state: LazyListState, val key: Any, val atBo
     override fun update(node: GrowsInPlaceNode) { node.at = this }
 }
 
-private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutModifierNode {
+private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutModifierNode, DrawModifierNode {
     private var shown = -1 // the height the list was last given
     private var reply = 0 // and how far down it the reply began
     private var done = false // a finished turn that has its place: a row like any other
     private var begins = false // a finished turn that wasn't placed yet
     private var target: Int? = null // how far above the list's lower edge its reply has to be
     private var byTop = false // not its reply: its top
+    private var cut = -1 // the height an earlier turn is drawn to, when it is higher than the list was told
+
+    /** What is kept back of an earlier turn isn't drawn either: it would lie over the words under it. */
+    override fun ContentDrawScope.draw() { if (cut >= 0) clipRect(bottom = cut.toFloat()) { this@draw.drawContent() } else drawContent() } // told, as [size] here is its own
 
     /** Off the screen: the list may use this again for another row. */
-    override fun onDetach() { shown = -1; done = false; begins = false; target = null; byTop = false; at.stand?.let { if (at.part) it.behind.remove(at.key) else if (it.row == at.key) it.waits = false } }
+    override fun onDetach() { shown = -1; done = false; begins = false; cut = -1; target = null; byTop = false; at.stand?.let { if (at.part) it.behind.remove(at.key) else if (it.row == at.key) it.waits = false } }
 
     /** A finished turn, measured for the first time: the list's last layout still has the live row it comes for, if that was on the screen. */
     private fun takeOver(): Unit = Snapshot.withoutReadObservation {
@@ -270,7 +282,7 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
                 return@withoutReadObservation
             }
             begins = true; shown = row.size; reply = if (byTop) mine!! else stand!!.reply; target = top - reply - held.taken(state); held.took = key
-            if (held.crossed == at.from) held.crossed = if (at.asked) key else null // the last of several turns isn't the whole task: that it fits the list, or where its top is, says nothing
+            if (held.crossed == at.from) { held.crossed = key; if (!at.asked) held.turns = stand!!.said.size } // all of its turns have to fit, not the last alone
         }
     }
 
@@ -300,7 +312,7 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
                 at.part && !begins && h != was && !scrolling && leftBehind() -> h
                 stays && fromFirst(state, at.from?.takeIf { begins } ?: key) -> if (held.opening == key) { if (h != was) held.moved = true; ask = h != was && !scrolling; was } else {
                     val inSight = state.layoutInfo.visibleItemsInfo.any { (it.key == key || it.key == at.from) && it.offset + it.size > reply }
-                    val top = stand?.top == true && held.crossed == key // its question is what stays: the steps close under it
+                    val top = stand?.top == true && held.crossed == key && at.asked // its question is what stays: the steps close under it
                     (if (!top && (inSight || begins)) was + start - reply else was).coerceAtLeast(0).also { ask = it != h && !scrolling }
                 }
                 was < 0 || h <= was -> h // new, or shrank: nothing to move
@@ -315,6 +327,7 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
         }
         if (at.from != null && !begins && give == h) { done = true; if (!at.part) held.asked = h }
         shown = give; reply = start
+        (if (at.part && give < h) give else -1).let { if (cut != it) { cut = it; invalidateDraw() } }
         if (!at.part) { stand?.waits = give != h } else if (give != h) { stand?.behind?.add(key) } else { stand?.behind?.remove(key) }
         return layout(p.width, give) {
             p.place(0, 0)
