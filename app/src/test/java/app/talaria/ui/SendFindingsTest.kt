@@ -258,7 +258,7 @@ class SendFindingsTest : UiTest() {
     @Test fun theSameWordsAgainAreNotDismissedUnseen() {
         val s = secondTask(); reads!!.ms = 1500; local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done.")
         until { trackers().all { it.state.value.synced } }; settle(200)
-        compose.runOnUiThread { m.dismissUndelivered() }; until(15_000) { m.undelivered == "and this\n\nand this" }; reads!!.ms = 0
+        compose.runOnUiThread { m.dismissUndelivered() }; settle(2500); assertEquals("and this\n\nand this", m.undelivered); reads!!.ms = 0
         compose.runOnUiThread { m.dismissUndelivered() }; settle(); assertEquals(null, m.undelivered); assertEquals(null, apart { h.rawStore.undelivered(k(s)) })
     }
     @Test fun theAgentSaysItDidNotGetThere() { val s = running(); local.dropSteerAfterAccept.set(1); add(); until { maybe(s).size == 1 }; local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered == "and this" }; until { maybe(s).isEmpty() } }
