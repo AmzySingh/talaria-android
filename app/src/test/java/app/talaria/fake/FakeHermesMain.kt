@@ -127,6 +127,7 @@ private fun serve(port: Int, key: String, log: File): Boolean {
             "dropsteer" -> local.dropSteerAfterAccept.set(1)
             "answer" -> local.answerAfterAdmit.set(arg.toInt())
             "nosteer" -> run?.steerOpen = false
+            "toolate" -> run?.let { it.pendingSteer = arg; it.finish(output = "Done.") } // 0.0.6: it ends without what was added last
             // 1.12.4 (send151.py): what was added last never shows up in the chat.
             "loseadded" -> run?.waiting?.let { if (it.isNotEmpty()) it.removeAt(it.size - 1) }
             // #223 (added1124.py): a step as Hermes saves it, with what was added before it; its end; the first answer of two in one task.

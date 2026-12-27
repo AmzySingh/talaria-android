@@ -8,6 +8,8 @@ interface Messages {
     fun show(text: String, action: String? = null, onAction: (() -> Unit)? = null)
     /** Something that must be read in full. */
     fun explain(text: String)
+    /** "Removed" with Undo ([Removals]). While one still shows, the next joins it, and [undo] gets them all, in the order they were removed. */
+    fun removed(what: List<Removed>, undo: (List<Removed>) -> Unit)
     /** A message with an action is up: another one with an action would take its place. */
     val actionShown: Boolean
 }
