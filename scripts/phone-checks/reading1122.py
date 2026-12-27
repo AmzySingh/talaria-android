@@ -245,7 +245,17 @@ shell(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}"); wait(rid="tableExplorer",
 tap(text="now-2"); wait(rid="record", timeout=15)
 check("a_row_of_the_arriving_table", has(text="2 of 3"))
 cmd(f"finish {NOW}")
-check("table_stays_as_its_reply_ends", not until(lambda: not has(rid="record"), 12) and has(text="2 of 3"))
+
+
+def taken_over():
+    """The saved reply is in the live one's place: the app has read the chat's messages since the end, and then, as it changes over, asks for the chat itself."""
+    asked = [l.split()[3].split("?")[0] for l in lines()[lines().index(f"CMD finish {NOW}"):] if l.startswith("REQ ") and l.split()[2] == "GET"]
+    read = next((i for i, p in enumerate(asked) if re.fullmatch(r"/api/sessions/[^/]+/messages", p)), None)
+    return read is not None and any(re.fullmatch(r"/api/sessions/[^/]+", p) for p in asked[read:])
+
+
+check("the_saved_reply_took_over", until(taken_over, 60)); still()
+check("table_stays_as_its_reply_ends", has(rid="record") and has(text="2 of 3"))
 screenshot(f"{OUT}/reading1122-table-stays.png")
 tap(rid="recordBack"); wait(rid="tableExplorer", timeout=15)
 tap(rid="exploreDone"); wait(rid="tableExplorer", gone=True, timeout=15)

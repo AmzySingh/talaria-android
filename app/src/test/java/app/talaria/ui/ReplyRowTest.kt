@@ -227,8 +227,6 @@ class ReplyRowTest : UiTest() {
      */
     private fun clock(from: Long, to: Long = System.currentTimeMillis()) = (from / 60_000..(to + 5_000) / 60_000).map { java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(java.time.Instant.ofEpochMilli(it * 60_000).atZone(ZoneId.systemDefault())) }
 
-    /** The agent's clock is three hours off: the live reply and the saved one say the same time, by this phone's clock. */
-
     @Test fun aMessageThatIsntThereYetHasNoTime() {
         chat(q("Is it up?", null), a("Yes.", null)); until { hasTag("copyAnswer") }
         local.runPostDelayMs = 1_500
