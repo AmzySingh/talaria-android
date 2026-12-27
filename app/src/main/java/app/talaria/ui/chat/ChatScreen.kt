@@ -732,7 +732,7 @@ fun ChatScreen(
             SheetItem("Archive") {
                 overlay = null
                 if (s != null && agent != null) ChatRow(agent, s).let { row ->
-                    archiver.archive(agent, s, hide = { list?.hideLocal(row, it) }, done = { if (here.value) onBack() }, undone = { list?.hideLocal(row, false); list?.upsertLocal(agent.id, it) })
+                    archiver.archive(agent, s, hide = { list?.hideLocal(row, it) }, done = { list?.archived(row); if (here.value) onBack() }, undone = { list?.hideLocal(row, false); list?.upsertLocal(agent.id, it) })
                 }
             }
             SheetItem("Delete…", color = T.fail) {

@@ -96,6 +96,24 @@ class ChatListPagingTest {
         assertEquals(all.filter { !it.archived }.map { it.title }.toSet(), titles().toSet()); assertEquals(55, titles().size)
     }
 
+    /** Restored elsewhere, then deleted or archived again while the list is on its way: that list is older, so the row stays away. */
+    @Test fun aListOnItsWayDoesntBringBackWhatIsHiddenAgain() {
+        val s = many(5)[2]; open(); val r = m.rows(agents).first { it.session.id == s.id }
+        m.hideLocal(r, true); m.archived(r); assertFalse("Chat 2" in titles())
+        fun reads() = local.requests.count { it.path == "/api/sessions" }
+        val n = reads(); local.listDelayMs = 600; m.refresh(withHealth = false); until { reads() > n }
+        m.hideLocal(r, true); until { !m.refreshing }
+        assertFalse(titles().toString(), "Chat 2" in titles())
+    }
+
+    /** The oldest chat loaded was archived here and restored elsewhere, and the list isn't read again before the next page. */
+    @Test fun aRestoredChatDoesntEndTheList() {
+        val s = many(100)[70]; open(); val r = m.rows(agents).last(); assertEquals(s.id, r.session.id)
+        s.archived = true; m.hideLocal(r, true); m.archived(r); s.archived = false
+        toTheEnd()
+        assertEquals(100, titles().size); m.search = "zzz"; assertEquals("Searched all 100 chats.", m.searched(agents))
+    }
+
     /** SCR-18: a rename that lands while older chats load stays. */
     @Test fun aRenameWhileOlderChatsLoadStays() {
         many(40); open()
