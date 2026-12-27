@@ -38,11 +38,11 @@ data class Doing(val run: RunUi? = null, val ending: Ending? = null) {
 data class Placed(val row: ChatRow, val section: Section, val group: NowGroup? = null) { val key: String get() = row.key }
 
 /** Every chat once: those NOW is about first, then as they were. */
-internal fun place(rows: List<ChatRow>, doing: (ChatRow) -> Doing, nowMs: Long = System.currentTimeMillis()): List<Placed> {
+internal fun place(rows: List<ChatRow>, doing: (ChatRow) -> Doing, nowMs: Long = System.currentTimeMillis(), today: java.time.LocalDate = java.time.LocalDate.now()): List<Placed> {
     val now = rows.mapNotNull { r -> doing(r).now(nowMs)?.let { (g, at) -> Triple(Placed(r, Section.Now, g), at, r.key) } }
         .sortedWith(compareBy({ it.first.group }, { it.second }, { it.third })).map { it.first }
     val taken = now.mapTo(HashSet()) { it.key }
-    return now + rows.filter { it.key !in taken }.map { Placed(it, ChatListModel.section(it.session)) }.sortedBy { it.section }
+    return now + rows.filter { it.key !in taken }.map { Placed(it, ChatListModel.section(it.session, today)) }.sortedBy { it.section }
 }
 
 /** The order the list shows. While it is held (a finger down, the list moving) nothing on it changes places. */

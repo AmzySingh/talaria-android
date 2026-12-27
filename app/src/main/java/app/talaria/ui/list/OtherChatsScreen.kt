@@ -56,6 +56,7 @@ import app.talaria.markdown.MarkdownView
 import app.talaria.ui.ChatActions
 import app.talaria.ui.Screen
 import app.talaria.ui.chat.UserBubble
+import app.talaria.ui.chat.rememberClockFace
 import app.talaria.ui.common.ConfirmDialog
 import app.talaria.ui.common.GoldButton
 import app.talaria.ui.common.Ico
@@ -111,6 +112,7 @@ private fun OtherChatsList(graph: AppGraph, screen: Screen.OtherChats, model: Ot
     val shown = if (only != null) listOf(only) else agents
     val rows = model.rows(shown)
     val reading = model.reading(shown)
+    val face = rememberClockFace()
     val what = if (screen.jobs) "job results" else "other chats"
     Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding()) {
         TopBar(if (screen.jobs) "Job results" else "Other Hermes chats", null, onBack) {
@@ -133,7 +135,7 @@ private fun OtherChatsList(graph: AppGraph, screen: Screen.OtherChats, model: Ot
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(r.title, color = T.text, fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                Text(ChatListModel.timeLabel(r.session.activityEpoch), color = T.text3, fontFamily = Inter, fontSize = 12.sp, maxLines = 1)
+                                Text(rememberTimeLabel(r.session.activityEpoch, face), color = T.text3, fontFamily = Inter, fontSize = 12.sp, maxLines = 1)
                             }
                             val under = listOfNotNull(r.agent.name.takeIf { agents.size > 1 && only == null }, ChatSource.of(r.session.source).name.takeIf { !screen.jobs }, if (running) "Not finished yet" else JobWords.NO_ANSWER.takeIf { r.session.end_reason == NO_OUTPUT })
                             if (under.isNotEmpty()) Text(under.joinToString(" · "), color = T.text3, fontFamily = Inter, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -188,11 +190,12 @@ private fun OtherChatView(graph: AppGraph, chat: OtherChat, listed: SessionDto?,
     LaunchedEffect(chat.toOpen, locked, tasks) { val to = chat.toOpen; if (to != null && !locked && !tasks) { chat.toOpen = null; onOpen(chat.agent.id, to) } }
     // Null until the phone has been read: nothing is offered before it is known whether there is a copy.
     val saved by produceState<Map<String, String>?>(null, chat) { graph.store.copies.collect { value = it } }
+    val face = rememberClockFace()
     val cards = app.talaria.ui.chat.LocalAnswerCards.current // its last reply's buttons can't be tapped here: words, as everywhere outside a chat
     val turns = remember(pages.rows, cards) { Transcript.turns(pages.rows).map { it.cardsAsWords(cards) } }
     Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding()) {
-        TopBar(OtherChats.titleOf(chat.session), listOf(chat.agent.name, chat.source.name, ChatListModel.timeLabel(chat.session.activityEpoch)).filter { it.isNotBlank() }.joinToString(" · "), onClose)
-        androidx.compose.runtime.CompositionLocalProvider(app.talaria.ui.chat.LocalClockFace provides app.talaria.ui.chat.rememberClockFace()) { // one for all of them, as in a chat
+        TopBar(OtherChats.titleOf(chat.session), listOf(chat.agent.name, chat.source.name, rememberTimeLabel(chat.session.activityEpoch, face)).filter { it.isNotBlank() }.joinToString(" · "), onClose)
+        androidx.compose.runtime.CompositionLocalProvider(app.talaria.ui.chat.LocalClockFace provides face) { // one for all of them, as in a chat
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("otherChat"), reverseLayout = true, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // Under the last message, scrolling with it: large text or a short screen never loses the chat behind it.
             item("continue") { Continue(chat, saved != null, chat.copyId(saved.orEmpty(), listed), { chat.openCopy(toaster, it, listed) }, { chat.lookAgain(toaster) }) { chat.continueHere(toaster) } }
