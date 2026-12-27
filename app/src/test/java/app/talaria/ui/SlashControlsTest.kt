@@ -89,7 +89,14 @@ class SlashControlsTest {
     @Test fun aSkillIsFoundByAnyPartOfItsName() {
         val skills = listOf(Skill("code-review", "Reads a change"), Skill("review-notes", "Reads notes"))
         assertEquals(listOf("/review-notes", "/code-review"), slashItems("/Review", skills).map { it.cmd })
-        assertEquals(listOf("/retry", "/review-notes"), slashItems("/r", skills).map { it.cmd })
+        assertEquals("skills first", listOf("/review-notes", "/retry"), slashItems("/r", skills).map { it.cmd })
+    }
+
+    /** WRITE-12: skills first. The word of a command of the app's stays the app's, listed or not: no skill of that name offers to send it. */
+    @Test fun aSkillNeverTakesACommandsWord() {
+        val skills = listOf(Skill("Stop", "Something else"), Skill("stop-services", "Stops them"))
+        assertEquals(listOf("/stop-services", "/stop"), slashItems("/s", skills).map { it.cmd })
+        assertEquals(listOf("/stop-services"), slashItems("/stop", skills, hidden = setOf("/stop")).map { it.cmd })
     }
 
     @Test fun theMenuLeavesRoomForTheDraftAndBothButtons() {
@@ -115,7 +122,7 @@ class SlashControlsTest {
                 assertTrue("Full button is reachable", button.boundsInRoot.height >= 48 && button.boundsInRoot.width >= 48)
             }
             assertTrue("A full-size draft stays reachable", compose.onNodeWithTag("composer").fetchSemanticsNode().boundsInRoot.height >= 48)
-            compose.onNodeWithText("Send your last message again", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Copy chat, end this one", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         } finally { fake.close() }
     }
 }

@@ -305,4 +305,35 @@ class WritingDeskTest {
         compose.mainClock.autoAdvance = true; wall(600)
         assertEquals("nothing sent 100 ms after Done", "restart nginx", box()); assertEquals(1, local.runs.size)
     }
+
+    // ---- 0.0.6: at full, the grip and what the phone keeps for itself at the top ----
+
+    /** What the phone says: its status bar, the height at the top where a pull down is its own, and the keyboard, in pixels. */
+    private fun phone(bar: Int, own: Int, keyboard: Int = 0) {
+        val view = (compose.onAllNodes(androidx.compose.ui.test.isRoot())[0].fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view
+        val t = androidx.core.view.WindowInsetsCompat.Type.ime(); val i = { v: Int -> androidx.core.graphics.Insets.of(0, v, 0, 0) }
+        compose.runOnUiThread { androidx.core.view.ViewCompat.dispatchApplyWindowInsets(view, androidx.core.view.WindowInsetsCompat.Builder()
+            .setInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars(), i(bar)).setInsets(androidx.core.view.WindowInsetsCompat.Type.mandatorySystemGestures(), i(own))
+            .setInsets(t, androidx.core.graphics.Insets.of(0, 0, 0, keyboard)).setVisible(t, keyboard > 0).build()) }; idle()
+    }
+    private fun pullTitle(dy: Float) { compose.onNodeWithTag("deskTitle", useUnmergedTree = true).performTouchInput { swipeDown(centerY, centerY + dy) }; idle() }
+
+    @Test fun atFullTheBoxStartsUnderThePhonesOwnPart() {
+        open(); phone(bar = 88, own = 132); compose.onNodeWithTag("composer").performTextInput("A long reply"); idle()
+        pull(-160f); until { hasTag("writingDesk") }; val half = top("writingDesk"); phone(bar = 88, own = 88); assertEquals("half stays as it was", half, top("writingDesk"), 0f); phone(bar = 88, own = 132)
+        pull(-160f); until { !hasTag("conversation") }
+        assertEquals(132f + 16f, top("writingDesk"), 1f); assertTrue(top("deskGripHandle") > 132f)
+        // A phone that names no more than its bar, or less: never under the bar.
+        phone(bar = 88, own = 0); assertEquals(88f + 16f, top("writingDesk"), 1f); phone(bar = 48, own = 48); assertEquals(48f + 16f, top("writingDesk"), 1f); phone(bar = 88, own = 132)
+        pullTitle(160f); until { hasTag("conversation") }; assertTrue("one step: half", hasTag("writingDesk")); assertEquals("A long reply", box())
+    }
+
+    /** Sideways with the keyboard up the words keep the room they had; the title, down among the buttons, pulls the box smaller. */
+    @Test @Config(qualifiers = "w844dp-h390dp-land-night-xhdpi") fun sidewaysWithTheKeyboardNoLineIsLost() {
+        open(); compose.onNodeWithTag("composer").performTextInput("A long reply"); idle(); tap("deskGrip"); tap("deskGrip"); until { !hasTag("conversation") }
+        fun lines() = bottom("composer") - top("composer")
+        phone(bar = 48, own = 48, keyboard = 400); val before = lines(); phone(bar = 48, own = 96, keyboard = 400); assertEquals("the words' room", before, lines(), 0f)
+        phone(bar = 48, own = 96); assertEquals(96f + 16f, top("writingDesk"), 1f)
+        phone(bar = 48, own = 96, keyboard = 400); pullTitle(160f); until { hasTag("conversation") }
+    }
 }

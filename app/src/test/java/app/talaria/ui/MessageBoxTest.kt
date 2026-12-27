@@ -238,8 +238,8 @@ class MessageBoxTest : UiTest() {
         val cloud = FakeHermes(); try {
             local.newSession("Web server").also { with(local) { it.addMessage(msg("user", "Why?")); it.addMessage(msg("assistant", "Because.")) } }
             h = UiHarness("Local" to local, "Cloud" to cloud); show(); until { hasTag("newChat") && h.graph.agents.value.size == 2 }
-            val one = app.talaria.data.Drafts.newChat("agent-0"); val two = app.talaria.data.Drafts.newChat("agent-1"); onMain { h.graph.drafts.setText(two, "for Cloud") }
-            compose.onNodeWithTag("newChat").performClick(); until { hasTag("composer") }; still(); touch(); val m = h.graph.runs.shownBy(one).filterIsInstance<ChatModel>().first(); if (m.agentId != "agent-0") { onMain { m.pickAgent("agent-0") }; still() }
+            val one = app.talaria.data.Drafts.newChat("agent-0"); val two = app.talaria.data.Drafts.newChat("agent-1")
+            compose.onNodeWithTag("newChat").performClick(); until { hasTag("composer") }; still(); touch(); val m = nav.modelFor(nav.current as Screen.Chat) { error("not open") }; if (m.agentId != "agent-0") { onMain { m.pickAgent("agent-0") }; still() }; onMain { h.graph.drafts.setText(two, "for Cloud") }
             fun both(a: String, b: String) { assertEquals(a, h.graph.drafts[one].text); assertEquals(b, h.graph.drafts[two].text) }
             keyboard { commitText("for ", 1); setComposingText("Local", 1) }; both("for Local", "for Cloud"); onMain { m.pickAgent("agent-1") }; assertEquals("for Cloud", box()); assertEquals(TextRange(9), cursor()); still(); z(); assertEquals("for Cloud", box()); both("for Local", "for Cloud")
             writes("!"); both("for Local", "for Cloud!"); onMain { m.pickAgent("agent-0") }; still(); z(); assertEquals("for Local", box()); both("for Local", "for Cloud!")
@@ -249,7 +249,7 @@ class MessageBoxTest : UiTest() {
         val other = with(local) { newSession("Backups").also { it.addMessage(msg("user", "Why?")); it.addMessage(msg("assistant", "Because of old build images.")) } }.id
         open(); keyboard { commitText("for the ", 1); setComposingText("server", 1) }; onMain { nav.reset(Screen.List) }; line = null; until { has("Backups") }; compose.onNodeWithText("Backups").performClick(); until { hasTag("composer") && has("Because of") }; still(); touch()
         assertEquals("", box()); z(); assertEquals("", box()); writes("for these"); assertEquals("for these", h.graph.drafts[chatKey("agent-0", other)].text); assertEquals("for the server", draft())
-        onMain { nav.reset(Screen.List) }; line = null; enter(); holds("for the server"); z(); holds("for the server"); assertEquals("for these", h.graph.drafts[chatKey("agent-0", other)].text)
+        onMain { nav.reset(Screen.List) }; line = null; enter(); keyboard { setSelection(14, 14) }; holds("for the server"); z(); holds("for the server"); assertEquals("for these", h.graph.drafts[chatKey("agent-0", other)].text)
     }
     /** Storage that takes its time with the drafts, and with nothing else. */
     private class Late(val inner: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>, val gate: kotlinx.coroutines.CompletableDeferred<Unit>) : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> by inner {
@@ -265,6 +265,13 @@ class MessageBoxTest : UiTest() {
 
     @Test fun theAppsWordsStand() {
         open(); writes("hello"); compose.runOnUiThread { h.graph.drafts.setText(key, "picked "); line!!.commitText("x", 1) }; compose.waitForIdle(); holds("picked "); writes("one"); holds("picked one")
+    }
+    /** Enter of a real keyboard, all at one time with letters before and after it: it picks for the words as they are now, and what follows comes behind what it picked. */
+    @Test fun enterPicksForTheLettersJustTyped() {
+        local.skills = listOf("ab-one" to "The first", "ac-two" to "The second"); open(); writes("/a"); until { hasTag("slash-/ac-two") }; still(); val v = view()
+        val enter = android.view.KeyEvent(0L, 0L, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER, 0, 0, 3, 0, android.view.KeyEvent.FLAG_FROM_SYSTEM, android.view.InputDevice.SOURCE_KEYBOARD)
+        compose.runOnUiThread { line!!.commitText("c", 1); assertTrue("the menu's", v.dispatchKeyEventPreIme(enter)); assertEquals("/ac-two ", draft()); v.onCreateInputConnection(about)!!.commitText("web", 1) }; compose.waitForIdle()
+        holds("/ac-two web"); repeat(3) { z() }; holds("/ac-two "); assertTrue(inputs().isEmpty())
     }
     @Test fun aSendThatWaitsForUndoStaysAsItWas() {
         open(undo = true); writes("restart nginx"); val send = send(); compose.runOnUiThread { send(); line!!.commitText("x", 1) }; compose.waitForIdle(); assertTrue(hasTag("undoSend")); tap("undoSend"); holds("restart nginx"); assertTrue(inputs().isEmpty())
@@ -405,7 +412,7 @@ class MessageBoxTest : UiTest() {
         assertEquals("half a thought", box()); assertEquals("half a thought", draft()); keyboard { setSelection(14, 14) }; writes("!"); holds("half a thought!"); assertTrue(inputs().isEmpty())
     }
     @Test fun theScreenTurned() {
-        open(); keyboard { commitText("Hello wide ", 1); setComposingText("world", 1); setSelection(2, 5) }
+        open(); keyboard { commitText("Hello wide ", 1); setComposingText("world", 1); finishComposingText(); setSelection(2, 5) }
         for (side in listOf(true, false)) { compose.runOnUiThread { turned = side }; still(); holds("Hello wide world", TextRange(2, 5)); assertEquals(true, focused()) }
         keyboard { commitText("y", 1) }; holds("Hey wide world", TextRange(3))
     }
