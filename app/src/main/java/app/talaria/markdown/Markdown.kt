@@ -143,7 +143,7 @@ object MarkdownParser {
             if (trimmed.isNotEmpty()) while (parents.isNotEmpty() && indent(line) < parents.last() + 2) parents.removeAt(parents.lastIndex)
             val b = bullet.matchEntire(line)
             val o = ordered.matchEntire(line)
-            if (trimmed.isNotEmpty() && b == null && o == null) for (d in parents.size until counts.size) counts[d] = 0 // something else: the list is over
+            if (trimmed.isNotEmpty() && (b == null && o == null || isRule(line))) for (d in parents.size until counts.size) counts[d] = 0 // something else: the list is over
             // fenced code
             val f = Fence.open(line)?.takeIf { it.indent <= 3 || parents.isNotEmpty() }
             if (f != null) {
@@ -253,6 +253,7 @@ object MarkdownParser {
     // By hand rather than by pattern: a repeated group on a very long line can overflow the stack.
     private fun isRule(line: String): Boolean {
         if (line.takeWhile { it == ' ' }.length > 3) return false
+        if ("**" in line && line.trim().any { it.isWhitespace() }) return false // "* **" is an item whose bold is still coming in
         val t = line.filterNot { it.isWhitespace() }
         return t.length >= 3 && t[0] in "-*_" && t.all { it == t[0] }
     }

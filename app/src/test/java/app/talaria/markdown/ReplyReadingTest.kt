@@ -246,6 +246,16 @@ class ReplyReadingTest {
         assertEquals("two are still an item", 3, items(parse("- a\n- b\n- - x").single()).size)
     }
 
+    @Test fun anItemWhoseBoldIsComingInIsNoLine() {
+        for (gap in listOf("\n", "\n\n")) assertEquals(listOf("**One:** x", "**"), items(parse("* **One:** x$gap* **").single()).map { it.text })
+        for (s in listOf("* **", "** **")) assertFalse(s, MdBlock.Rule in parse(s))
+        for (s in listOf("***", "* * *", "- - -", "****")) assertEquals(s, listOf(MdBlock.Rule), parse(s))
+    }
+
+    @Test fun aListAfterASpacedLineCountsFromItsOwnStart() {
+        assertEquals(listOf(1, 1), parse("1. a\n2. b\n\n* * *\n\n1. c").filterIsInstance<MdBlock.ListBlock>().map { it.start })
+    }
+
     @Test fun aTickedStepKeepsItsPlaceInTheNumbers() {
         fun marks(s: String) = markers(items(parse(s).single()))
         assertEquals(listOf("1.", "☑", "3.", "☐", "5."), marks("1. a\n2. [x] b\n3. c\n4. [ ] d\n5. e"))
