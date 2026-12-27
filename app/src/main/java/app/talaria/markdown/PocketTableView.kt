@@ -75,6 +75,39 @@ import app.talaria.ui.theme.T
 import kotlinx.coroutines.launch
 
 /**
+ * The table of a chat's turn that is read full screen, kept by the chat and not by the row it was opened from: a reply that ends
+ * gets another row, with its history. The [turn] by its key (or its task's) and the table's place in the reply's words.
+ */
+class OpenTable internal constructor(at: Pair<String, Int>?) {
+    internal var at by mutableStateOf(at)
+    val turn: String? get() = at?.first
+    /** As last shown, and whether its reply was whole by then. Null: not shown yet (the chat is still being loaded). */
+    internal var seen: Pair<MdBlock.Table, Boolean>? = null
+    internal fun open(turn: String, place: Int) { seen = null; at = turn to place }
+    internal fun close() { seen = null; at = null }
+}
+val LocalOpenTable = androidx.compose.runtime.compositionLocalOf<OpenTable?> { null }
+
+@Composable
+fun rememberOpenTable(): OpenTable = rememberSaveable(saver = androidx.compose.runtime.saveable.listSaver({ o -> o.at?.let { listOf(it.first, it.second) }.orEmpty() }, { l -> OpenTable(if (l.isEmpty()) null else l[0] as String to l[1] as Int) })) { OpenTable(null) }
+
+/** [open], full screen. [turn]: the key of the turn that has it by now, and [text] its reply's words as they are shown; null: there is no such turn. It closes once that table isn't there any more. */
+@Composable
+fun FullScreenTable(open: OpenTable, turn: String?, text: String?, pages: app.talaria.links.Pages, complete: Boolean, onCopied: () -> Unit) {
+    val place = open.at?.second ?: return
+    val t = remember(text, place) { text?.let { tablesOf(MarkdownParser.parse(it)).getOrNull(place) } }
+    val same = t != null && turn != null && open.seen.let { s -> if (s == null) turn == open.turn else t.continues(s.first, whole = s.second) }
+    androidx.compose.runtime.SideEffect { if (same) { open.at = turn to place; open.seen = t to complete } else if (open.seen != null || turn != null && turn != open.turn) open.close() }
+    if (!same) return
+    val link = rememberOpenLink(); val copied by androidx.compose.runtime.rememberUpdatedState(onCopied)
+    TableExplorer(t, remember(pages, complete, link) { Ctx(pages, complete, link) { copied() } }, open::close)
+}
+
+/** Whether it is [before], or, if that wasn't [whole] yet, what has become of it: its last line may have been cut short. */
+private fun MdBlock.Table.continues(before: MdBlock.Table, whole: Boolean): Boolean =
+    header == before.header && if (whole) rows == before.rows else before.rows.dropLast(1).let { rows.size >= it.size && rows.subList(0, it.size) == it }
+
+/**
  * #117 Pocket tables: a table too wide for the screen, full screen. Tap a heading to sort, type to filter, tap a row for
  * its record (swipe between records). Read only: nothing here sends, asks or runs anything, and no cell is an action;
  * in the table a tap anywhere on a row opens its record. Every heading and value is shown exactly as written.
