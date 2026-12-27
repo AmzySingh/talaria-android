@@ -234,5 +234,32 @@ tap(rid="exploreDone"); wait(rid="tableExplorer", gone=True, timeout=15)
 to_list(); tap(contains="Upgrade the server please"); wait(rid="conversation", timeout=20); still()
 check("read_opens_at_its_end", until(lambda: has(contains="load balancer") or has(rid="exploreTable"), 20) and not has(rid="jumpLatest"))
 
+# 7. A table opened while its reply is still being written stays open, with the row being read, as the reply ends.
+send("How are they now")
+NOW = ("| Host | CPU | Memory used | Disk used | Uptime | Notes |\\n|---|--:|---|--:|---|---|"
+       + "".join(f"\\n| now-{i} | {i}% | 1.2 GB | 41% | 41d | nothing new to say about this one |" for i in range(1, 4)))
+cmd(f"delta {NOW}"); wait(text="now-3", timeout=60); still()
+# An older reply's table may be on the screen too: the lowest Explore is this one's.
+x1, y1, x2, y2 = max((bounds(n) for n in nodes() if n.get("resource-id") == "exploreTable"), key=lambda b: b[1])
+shell(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}"); wait(rid="tableExplorer", timeout=15); still()
+tap(text="now-2"); wait(rid="record", timeout=15)
+check("a_row_of_the_arriving_table", has(text="2 of 3"))
+cmd(f"finish {NOW}")
+
+
+def taken_over():
+    """The saved reply is in the live one's place: the app has read the chat's messages since the end, and then, as it changes over, asks for the chat itself."""
+    asked = [l.split()[3].split("?")[0] for l in lines()[lines().index(f"CMD finish {NOW}"):] if l.startswith("REQ ") and l.split()[2] == "GET"]
+    read = next((i for i, p in enumerate(asked) if re.fullmatch(r"/api/sessions/[^/]+/messages", p)), None)
+    return read is not None and any(re.fullmatch(r"/api/sessions/[^/]+", p) for p in asked[read:])
+
+
+check("the_saved_reply_took_over", until(taken_over, 60)); still()
+check("table_stays_as_its_reply_ends", has(rid="record") and has(text="2 of 3"))
+screenshot(f"{OUT}/reading1122-table-stays.png")
+tap(rid="recordBack"); wait(rid="tableExplorer", timeout=15)
+tap(rid="exploreDone"); wait(rid="tableExplorer", gone=True, timeout=15)
+check("and_the_reply_is_there", until(lambda: has(rid="answerMore") and has(text="now-3"), 30))
+
 check("no_crash", app_crashes() == 0)
 print(f"{sum(res)}/{len(res)} passed")
