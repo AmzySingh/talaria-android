@@ -25,6 +25,11 @@ class ChatPicks {
      * put out of date doesn't, unless the agent refuses the newer one. Nothing waits for this: a message names its model itself.
      */
     val asking = Mutex()
+    /**
+     * The turn of a new chat's first message to give the chat its model, before any pick made in it: what to call when that is done.
+     * Null: it was in use already (its first answer was lost) and the agent has, or is being asked for, something newer. Never waits.
+     */
+    fun firstTurn(): (() -> Unit)? = if (!asking.tryLock()) null else if (times > 0) { asking.unlock(); null } else ({ asking.unlock() })
     /** The screen that chose its model, level or Fast last: what an older one still had waiting to go is out of date. */
     var chooser: Any? = null
 

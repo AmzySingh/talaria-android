@@ -54,6 +54,9 @@ class RunRegistry(
     var providerOf: (agentId: String, model: String) -> String? = { _, _ -> null }
     /** Reads an agent's list of models if there is none yet (set by AppGraph): it says who offers a model. */
     var loadModels: suspend (agentId: String) -> Unit = {}
+    /** See [RunHost.firstTurn] (set by AppGraph: the chat's picks). */
+    var turnIn: (agentId: String, sessionId: String) -> (() -> Unit)? = { _, _ -> {} }
+    override fun firstTurn(agentId: String, sessionId: String) = turnIn(agentId, sessionId)
     /** A choice as it is sent (set by AppGraph from the catalog: [app.talaria.chat.ModelCatalog.sendable]). */
     var sendable: (agentId: String, choice: ModelChoice) -> ModelChoice = { _, c -> c }
 

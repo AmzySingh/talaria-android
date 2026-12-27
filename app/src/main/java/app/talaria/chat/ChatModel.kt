@@ -532,7 +532,7 @@ class ChatModel(
         lookAtPrompts()
         for (t in trackers(graph.runs.trackers.value)) {
             val s = t.state.value
-            if (session == null && s.sessionId != null && s.agentId == agentId) adoptSession(s.sessionId)
+            if (session == null && s.sessionId != null && s.agentId == agentId) adoptSession(s.sessionId, t.choice)
             if (!choiceKnown && t.toldModel) choiceFrom(t, learned = true) // #204: the agent has told the task the chat's own model
             limitAsSent(t)
             if (s.synced && merged[t.localId] != true) mergeRun(t, s)
@@ -549,15 +549,20 @@ class ChatModel(
     /** Told when the agent took a model picked here. */
     var onModel: (agentId: String, sessionId: String, model: String) -> Unit = { _, _, _ -> }
 
-    private fun adoptSession(id: String) {
+    /** [sent]: what its first message went with, and the agent has the chat on. */
+    private fun adoptSession(id: String, sent: ModelChoice) {
         // Another message's chat now: one that still has none waits for the next new chat.
         trackers(graph.runs.trackers.value).filter { noChatYet(it) }.forEach { myRuns.remove(it.localId); held.remove(it.localId) }
         val typedMeanwhile = draftKey
+        // Another model was picked since: that is a pick like any other, now that there is a chat to ask it for.
+        val since = choice.takeIf { picked && it.model != null && !sendChoice().sameModel(ModelCatalog.sendable(graph.models.options.value[agentId], sent)) }
+        if (since != null) choice = sent
         session = SessionDto(id = id, model = choice.model, title = null, last_active = graph.runs.now() / 1000.0)
         graph.runs.show(this, chatKey(agentId, id))
         graph.drafts.move(typedMeanwhile, draftKey)
         keepChoice()
         session?.let { onAdopted(agentId, it) }
+        since?.model?.let { pickModel(it, since.provider, withLevel = since.effort != sent.effort, level = since.effort, fast = since.fast) }
     }
 
     // ------------------------------------------------------------ own-words answers
