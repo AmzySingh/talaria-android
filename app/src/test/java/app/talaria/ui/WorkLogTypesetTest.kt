@@ -195,6 +195,42 @@ class WorkLogTypesetTest : UiTest() {
         assertEquals(big, all)
     }
 
+    // ---- a step that is open as others join it in a fold ----
+
+    private val log = androidx.compose.runtime.mutableStateOf(steps.take(2))
+    private val opened = mutableStateMapOf<String, Boolean>()
+    private fun growing(times: Int = 1) = compose.setContent {
+        TalariaTheme { androidx.compose.foundation.layout.Column { repeat(times) { WorkLog(log.value, false, "Worked for 20s", null, null, true, {}, { opened[it] == true }, { opened[it] = opened[it] != true }, foldRepeats = true) } } }
+    }
+    private fun tapStep(label: String) { compose.onAllNodes(hasContentDescription("Read $label, done", substring = true))[0].performClick(); compose.waitForIdle() }
+    private fun tapFold() { compose.onAllNodes(hasTestTag("foldHeader"))[0].performClick(); compose.waitForIdle() }
+
+    @Test fun anOpenStepStaysInSightAsOthersJoinItInAFold() {
+        growing(); tapStep("/srv/app/src/Main.kt"); assertTrue(has("fun main() {}"))
+        log.value = steps.take(3); compose.waitForIdle()
+        assertEquals("they fold", 1, compose.onAllNodes(hasTestTag("foldHeader")).fetchSemanticsNodes().size)
+        assertTrue("what is read is still there", has("fun main() {}"))
+        // Closing the step doesn't take the rows around it away.
+        tapStep("/srv/app/src/Main.kt"); assertFalse(has("fun main() {}")); assertEquals(1, step("/srv/app/src/Turns.kt").size)
+        tapFold(); assertTrue("and the group closes as ever", step("/srv/app/src/Turns.kt").isEmpty())
+    }
+
+    /** The owner closes the group themselves: it stays closed, also as more join it, and the step in it is as it was when it opens again. */
+    @Test fun aGroupTheOwnerClosesStaysClosed() {
+        growing(); tapStep("/srv/app/src/Main.kt"); log.value = steps.take(3); compose.waitForIdle(); assertTrue(has("fun main() {}"))
+        tapFold(); assertFalse(has("fun main() {}")); assertTrue(step("/srv/app/src/Turns.kt").isEmpty())
+        log.value = steps.take(3) + read("/srv/app/src/More.kt", dur = 0.2); compose.waitForIdle(); assertTrue(step("/srv/app/src/Turns.kt").isEmpty())
+        tapFold(); assertTrue(has("fun main() {}")); assertEquals(1, step("/srv/app/src/Turns.kt").size)
+        tapFold(); assertTrue("a second time too", step("/srv/app/src/Turns.kt").isEmpty())
+    }
+
+    /** The chat's log and the sheet over it show the same steps at once. */
+    @Test fun inTwoPlacesAtOnce() {
+        growing(times = 2); tapStep("/srv/app/src/Main.kt"); log.value = steps.take(3); compose.waitForIdle()
+        assertEquals(2, step("/srv/app/src/Turns.kt").size)
+        tapFold(); assertTrue(step("/srv/app/src/Turns.kt").isEmpty())
+    }
+
     @Test fun aFoldIsOneScreenReaderStopThatSaysHowManyStepsAndWhetherItIsOpen() {
         show()
         val header = compose.onNodeWithTag("foldHeader")
