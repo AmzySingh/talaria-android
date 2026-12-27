@@ -390,30 +390,6 @@ class BetweenScreensTest : UiTest() {
         // 0.0.1: with Fast, without who chose the model; alone and with a chat under it.
         val one = listOf("a", null, 1L, false, haiku, "p", "high", true); val under = listOf("b", "s", 2L, true, null, null, null, false)
         for (l in listOf(one, one + under)) Reopen.Saver.restore(l)!!.waiting!!.let { assertEquals(ModelChoice(haiku, "p", "high", fast = true), it.choice); assertTrue(it.picked); assertEquals(if (l.size == 8) null else "s", it.under?.sessionId) }
-        // 0.0.6: without whether the agent had answered: picked is picked, as it was. Nine each.
-        val six = one + true; val below = under + false
-        for (l in listOf(six, six + below)) Reopen.Saver.restore(l)!!.waiting!!.let { assertEquals(ModelChoice(haiku, "p", "high", fast = true), it.choice); assertTrue(it.picked); assertEquals(null, it.unanswered); assertEquals(if (l.size == 9) null else "s", it.under?.sessionId); assertEquals(l.size == 9, it.under?.picked != false) }
-    }
-    /** What this version saves comes back as it was, alone and with a chat under it, whichever of the two waits for an answer. */
-    @Test fun whatIsSavedComesBackAsItWas() {
-        val waits = app.talaria.chat.Unanswered(true, "low"); val c = ModelChoice(haiku, "p", "high", fast = true)
-        for (u in listOf(null, waits, app.talaria.chat.Unanswered(false, null))) for (under in listOf(null, OpenChat("b", "s", 2L, true, picked = false, unanswered = if (u == null) waits else null))) {
-            val l = with(Reopen.Saver) { androidx.compose.runtime.saveable.SaverScope { true }.save(Reopen(OpenChat("a", "t", 1L, false, c, under, unanswered = u))) }!!; val o = Reopen.Saver.restore(l)!!.waiting!!
-            fun same(want: OpenChat, got: OpenChat) { assertEquals(listOf(want.agentId, want.sessionId, want.nonce, want.prefilled, want.choice, want.picked, want.unanswered?.withLevel, want.unanswered?.before), listOf(got.agentId, got.sessionId, got.nonce, got.prefilled, got.choice, got.picked, got.unanswered?.withLevel, got.unanswered?.before)) }
-            same(OpenChat("a", "t", 1L, false, c, unanswered = u), o); if (under == null) assertEquals(null, o.under) else same(under, o.under!!)
-        }
-    }
-    /** The phone closes the app while the agent still thinks about a model just picked, and it is refused: the chat comes back, and goes on, with its own. */
-    @Test fun aModelRefusedWhileTheAppWasClosedIsNotTheChats() {
-        val s = chat(local, "Web server", "Hello from the web server.", model = haiku); val opus = "anthropic/claude-opus-5-5"; val held = java.util.concurrent.CountDownLatch(1)
-        try {
-            val r = restorable(); openWebServer(); local.onLock = { held.await(20, java.util.concurrent.TimeUnit.SECONDS); false }; compose.runOnUiThread { model().pickModel(opus, "openrouter") }
-            fun asked() = local.requests.count { it.method == "POST" && it.path.endsWith("/model") }
-            until { asked() == 1 }
-            val next = UiHarness("Local" to local, restartOf = h); until { next.graph.agents.value.size == 1 }; local.onLock = { it != opus }; h = next
-            r.emulateSavedInstanceStateRestore(); until { hasTag("composer") && has("Hello from the web server.") }; until { asked() == 2 }; until { model().unanswered == null }; settle()
-            assertEquals(haiku, model().choice.model); assertEquals(haiku, s.model); assertEquals(haiku, sentModel())
-        } finally { held.countDown() }
     }
 
     /** Two first messages failed, each with its own model: after the phone built the app again the one tried again still goes with its own, not with the other's that the bar shows. */
