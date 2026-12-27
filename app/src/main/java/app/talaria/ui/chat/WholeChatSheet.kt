@@ -1,19 +1,12 @@
 package app.talaria.ui.chat
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.text.TextStyle
 import app.talaria.ui.common.PillButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,11 +66,7 @@ fun WholeChatSheet(client: HermesClient, sessionId: String, agentName: String, f
         Text("The whole chat, with summarised messages", color = T.text, fontFamily = Inter, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
         Text("As $agentName keeps it, earlier messages included. Read only.", color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
         if (searching) {
-            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(T.surface, T.pill).border(1.dp, T.lineSoft, T.pill).padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
-                if (words.isEmpty()) Text("Find", color = T.placeholder, fontFamily = Inter, fontSize = 15.sp, maxLines = 1, modifier = Modifier.clearAndSetSemantics { }) // the box says it
-                BasicTextField(words, { words = it }, singleLine = true, textStyle = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = T.text), cursorBrush = SolidColor(T.gold),
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Find in the whole chat" }.testTag("wholeFindText"))
-            }
+            FindField(words, { words = it }, "Find in the whole chat", "Find", "wholeFindText", "clearWholeFind", Modifier.fillMaxWidth())
             // Never "the whole chat" unless every page was read; nothing at all read is no count (the list says why).
             if (pattern != null && turns.isNotEmpty()) {
                 val messages = turns.sumOf { parts(it).size }

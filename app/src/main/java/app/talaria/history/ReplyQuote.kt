@@ -17,7 +17,7 @@ object ReplyQuote {
      */
     fun withQuote(draft: String, quote: String): String {
         // The agent's words may hold what a page or a file said: an `@` word in them mustn't be carried out when quoted back.
-        val q = app.talaria.Share.defuse(quote.replace(Regex("\\s+"), " ").trim().let { if (it.length > MAX) it.take(MAX - 1).trimEnd() + "…" else it }) // last: a cut can't make one again
+        val q = app.talaria.Share.defuse(quote.replace(Regex("\\s+"), " ").trim().let { if (it.length > MAX) StepOutput.clip(it, MAX - 1).trimEnd() + "…" else it }) // last: a cut can't make one again
         return "[Replying to your previous message: \"$q\"]\n\n" + split(draft).second
     }
 

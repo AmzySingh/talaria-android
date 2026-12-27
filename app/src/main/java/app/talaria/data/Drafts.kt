@@ -186,14 +186,14 @@ class Drafts(
             if (moved != Moved.Yes) return moved to null
             val r = post()
             return moved to when (r) {
-                Added.Yes -> r.also { dropAddition(key, a.id) }
+                Added.Yes, Added.Back -> r.also { dropAddition(key, a.id) }
                 // If that can't be written it stays where it is, and is told as what it is there.
                 Added.No -> if (move(key) { d -> d.copy(text = joined(a.words, d.text), additions = d.additions.filterNot { it.id == a.id }) } == Moved.Yes) r else Added.Maybe
                 Added.Maybe -> r
             }
         } finally { posting.remove(a.id) }
     }
-    enum class Added { Yes, No, Maybe }
+    enum class Added { Yes, No, Maybe, /** Accepted, but the task ended without reading it and gave it back: it waits under "Didn't reach the agent in time" already. */ Back }
 
     /** What may have been added to this chat's tasks, and is still to be told. */
     fun maybeAdded(key: String): List<Addition> = get(key).additions.filter { posting[it.id] != true }

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.agents.Reach
+import app.talaria.ui.chat.ClockFace
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -172,4 +173,104 @@ class ChatListStateTest : UiTest() {
         compose.onNodeWithTag("shareSearch").performTextInput("server backup")
         until { !hasTag("share-pick-agent-0-${o.id}") }; assertTrue(hasTag("share-pick-agent-0-${s.id}"))
     }
+
+    private fun lookAgain() = compose.runOnUiThread { h.graph.returns.value += 1 }
+
+    /** Archived here, restored on another device: its row is back, and older chats still load to the last. */
+    @Test fun aChatRestoredElsewhereComesBack() {
+        val all = many(60); val s = all[58]; show(); online(); until { hasTag("row-${s.id}") }; settle()
+        archive(s); until { s.archived && has("Chat archived") }; settle(); assertFalse(hasTag("row-${s.id}"))
+        val n = lists(); lookAgain(); until { lists() > n }; pass(300); assertFalse("still archived", hasTag("row-${s.id}"))
+        s.archived = false; lookAgain(); until { hasTag("row-${s.id}") }
+        scrollTo(28, 60); row(all[0]).assertIsDisplayed(); assertFalse(hasTag("moreFailed"))
+    }
+
+    /** The same when it was archived from inside the chat. */
+    @Test fun aChatArchivedFromItsMenuComesBackToo() {
+        val s = many(3)[1]; show(); online(); until { hasTag("row-${s.id}") }; settle()
+        row(s).performClick(); until { hasTag("composer") }; settle()
+        compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Rename") }; compose.onNodeWithText("Archive").performClick()
+        until { s.archived && hasTag("chatList") }; settle(); assertFalse(hasTag("row-${s.id}"))
+        s.archived = false; lookAgain(); until { hasTag("row-${s.id}") }
+    }
+
+    /** Guard: a list that was asked for before the chat was archived doesn't bring its row back. */
+    @Test fun aListFromBeforeTheArchiveDoesntBringTheRowBack() {
+        val s = many(3)[1]; show(); online(); until { hasTag("row-${s.id}") }; settle()
+        val n = lists(); local.listDelayMs = 2_500; lookAgain(); until { lists() > n }
+        archive(s); until { s.archived && has("Chat archived") }; compose.quiet(4_000)
+        assertFalse(hasTag("row-${s.id}"))
+    }
+
+    private fun manyOnCloud(n: Int) = repeat(n) { i -> cloud.newSession("Far $i").lastActive = 1_000.0 + i }
+    private fun older(f: FakeHermes) = f.requests.count { it.path == "/api/sessions" && (it.query["offset"]?.toInt() ?: 0) > 0 }
+
+    /** Filtered on one agent, another one that can't send its older chats says nothing there. */
+    @Test fun olderChatsAreAskedOnlyOfTheAgentInView() {
+        val all = many(95); manyOnCloud(95); cloud.morePagesFail = true
+        show("Local" to local, "Cloud" to cloud); online(); until { has("Chat 94") && has("Far 94") }
+        compose.onNodeWithTag("filter-Local").performClick(); until { !has("Far 94") }; settle()
+        scrollTo(28, 60, 90, 95); row(all[0]).assertIsDisplayed()
+        assertFalse("not Local's failure", hasTag("moreFailed")); assertEquals("not asked", 0, older(cloud))
+        compose.onNodeWithTag("filter-Cloud").performClick(); until { has("Far ") }; scrollTo(30); until { hasTag("moreFailed") }
+    }
+
+    /** Both were asked under All, and one is slow: the other's next page still comes once that is over, though nothing on its list changed. */
+    @Test fun aSlowAgentDoesntEndTheOthersList() {
+        val all = many(95); manyOnCloud(95); cloud.morePagesDelayMs = 4_000
+        show("Local" to local, "Cloud" to cloud); online(); until { has("Chat 94") && has("Far 94") }; settle()
+        scrollTo(58); until { older(cloud) == 1 && older(local) == 1 }
+        compose.onNodeWithTag("filter-Local").performClick(); until { !has("Far ") }; settle()
+        scrollTo(60, 90, 95); row(all[0]).assertIsDisplayed()
+    }
+
+    // ---- times ----
+
+    private val zone = java.util.TimeZone.getDefault()
+    @After fun clockBack() { ClockFace.now = System::currentTimeMillis; java.util.TimeZone.setDefault(zone) }
+    private val phone: android.app.Application get() = androidx.test.core.app.ApplicationProvider.getApplicationContext()
+
+    @Test fun aRowsTimeIsAsThePhoneIsSet() {
+        val t = anHourAgoInTheAfternoon(); android.provider.Settings.System.putString(phone.contentResolver, android.provider.Settings.System.TIME_12_24, "12")
+        local.newSession("Server").lastActive = t.toEpochSecond().toDouble(); show(); until { has("Server") }; settle()
+        assertTrue(has(t.said("h:mm a"))); assertFalse(has(t.said("HH:mm")))
+    }
+
+    /** A chat used now, on a list that nothing else changes, with the time of day in the test's hands. */
+    private fun usedNow(): Long {
+        val t = System.currentTimeMillis(); ClockFace.now = { t }
+        local.newSession("Server").lastActive = t / 1000.0; show(); online(); until { saysNow() && has("Today") }; settle(); return t
+    }
+    private fun saysNow() = compose.onAllNodes(hasText("now"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    @Test fun nowDoesntStayOnAListLeftOpen() {
+        val t = usedNow(); ClockFace.now = { t + 61_000 }
+        compose.mainClock.advanceTimeBy(61_000); until { !saysNow() }
+    }
+
+    /** While the phone sleeps no waiting goes on: the time is looked at again when the screen is back. */
+    @Test fun nowIsOverAfterThePhoneSlept() {
+        val t = System.currentTimeMillis(); ClockFace.now = { t }; val face = ClockFace.of(phone)
+        val screen = object : androidx.lifecycle.LifecycleOwner { override val lifecycle = androidx.lifecycle.LifecycleRegistry(this) }
+        fun to(s: androidx.lifecycle.Lifecycle.State) { compose.runOnUiThread { screen.lifecycle.currentState = s }; compose.waitForIdle() }
+        compose.runOnUiThread { screen.lifecycle.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+        compose.setContent { androidx.compose.runtime.CompositionLocalProvider(androidx.lifecycle.compose.LocalLifecycleOwner provides screen) { androidx.compose.material3.Text(app.talaria.ui.list.rememberTimeLabel(t / 1000.0, face)) } }
+        compose.waitForIdle(); assertTrue(saysNow())
+        to(androidx.lifecycle.Lifecycle.State.CREATED); ClockFace.now = { t + 20 * 60_000 }; to(androidx.lifecycle.Lifecycle.State.RESUMED)
+        val from = compose.mainClock.currentTime; until(3_000) { !saysNow() }
+        assertTrue("not by the wait for the minute's end", compose.mainClock.currentTime - from < 30_000)
+    }
+
+    @Test fun todayEndsAtMidnightOnAListLeftOpen() {
+        val t = usedNow(); ClockFace.now = { t + 86_400_000 }
+        phone.sendBroadcast(android.content.Intent(android.content.Intent.ACTION_TIME_TICK)); until { has("Earlier") && !has("Today") }
+    }
 }
+
+/** The phone's time zone is set to one where it is between three and four in the afternoon, whenever this runs: an hour ago there, the same day. */
+internal fun anHourAgoInTheAfternoon(): java.time.ZonedDateTime {
+    val now = java.time.Instant.now(); val ahead = 15 - now.atZone(java.time.ZoneOffset.UTC).hour
+    java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("GMT%+03d:00".format(ahead)))
+    return now.minusSeconds(3600).atZone(java.time.ZoneId.systemDefault())
+}
+internal fun java.time.ZonedDateTime.said(pattern: String): String = java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.getDefault()).format(this)

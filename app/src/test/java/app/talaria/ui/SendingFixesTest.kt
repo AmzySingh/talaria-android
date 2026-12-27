@@ -255,8 +255,8 @@ class SendingFixesTest : UiTest() {
 
     @Test fun aLateRefusalLeavesALaterModelAlone() {
         harness(); val gate = held(); val m = model(local.newSession("x").also { it.model = claude })
-        ui { m.pickModel(haiku, "openrouter") }; until { locks() == 1 }; ui { m.pickModel("vendor/c", "openrouter") }; until { local.sessions.values.single().model == "vendor/c" }
-        gate.countDown(); settle(600); assertEquals(ModelChoice("vendor/c", "openrouter", null), m.choice)
+        ui { m.pickModel(haiku, "openrouter") }; until { locks() == 1 }; ui { m.pickModel("vendor/c", "openrouter") }; assertEquals(ModelChoice("vendor/c", "openrouter", null), m.choice)
+        gate.countDown(); until { local.sessions.values.single().model == "vendor/c" }; settle(600); assertEquals(ModelChoice("vendor/c", "openrouter", null), m.choice)
     }
     @Test fun aLateRefusalLeavesALaterEffortAlone() {
         harness(); val gate = held(); val m = model(local.newSession("x").also { it.model = claude })
@@ -279,21 +279,21 @@ class SendingFixesTest : UiTest() {
     /** Both refused: back to the model the chat had, not to the first refused one. */
     @Test fun twoRefusedPicksGoBackToTheModelBeforeBoth() {
         harness(); val m = model(local.newSession("x").also { it.model = claude }); val gate = CountDownLatch(1).also { gates += it }; local.onLock = { gate.await(10, TimeUnit.SECONDS); false }
-        ui { m.pickModel(haiku, "openrouter"); m.pickModel("vendor/c", "openrouter") }; until { locks() == 2 }; gate.countDown(); settle(800); assertEquals(claude, m.choice.model)
+        ui { m.pickModel(haiku, "openrouter"); m.pickModel("vendor/c", "openrouter") }; until { locks() == 1 }; assertEquals("vendor/c", m.choice.model); gate.countDown(); until { locks() == 2 }; settle(800); assertEquals(claude, m.choice.model)
     }
 
     /** Review r1 (N1): the same model picked twice; the first pick's refusal says nothing about the second. */
     @Test fun aLateRefusalLeavesTheSameModelPickedAgainAlone() {
         harness(); val m = model(local.newSession("x").also { it.model = claude }); val one = CountDownLatch(1).also { gates += it }; val two = CountDownLatch(1).also { gates += it }; val n = java.util.concurrent.atomic.AtomicInteger()
         local.onLock = { if (n.incrementAndGet() == 1) { one.await(10, TimeUnit.SECONDS); false } else { two.await(10, TimeUnit.SECONDS); true } }
-        ui { m.pickModel(haiku, "openrouter") }; until { n.get() == 1 }; ui { m.pickModel(haiku, "openrouter") }; until { n.get() == 2 }
-        one.countDown(); settle(500); assertEquals(haiku, m.choice.model); two.countDown(); settle(500); assertEquals(haiku, m.choice.model)
+        ui { m.pickModel(haiku, "openrouter") }; until { n.get() == 1 }; ui { m.pickModel(haiku, "openrouter") }
+        one.countDown(); until { n.get() == 2 }; settle(500); assertEquals(haiku, m.choice.model); two.countDown(); settle(500); assertEquals(haiku, m.choice.model)
     }
-    /** The newest was refused before an older one was taken: the chat is on that one, "the last model it took". */
+    /** The older one is taken late and the newest refused: the chat is on that one, "the last model it took". */
     @Test fun aLateYesShowsOnceTheNewerPickWasRefused() {
         harness(); val m = model(local.newSession("x").also { it.model = claude }); val gate = CountDownLatch(1).also { gates += it }
         local.onLock = { if (it == haiku) { gate.await(10, TimeUnit.SECONDS); true } else false }
-        ui { m.pickModel(haiku, "openrouter") }; until { locks() == 1 }; ui { m.pickModel("vendor/c", "openrouter") }; until { m.choice.model == claude }
+        ui { m.pickModel(haiku, "openrouter") }; until { locks() == 1 }; ui { m.pickModel("vendor/c", "openrouter") }; assertEquals("vendor/c", m.choice.model)
         gate.countDown(); until { m.choice.model == haiku }; assertEquals("openrouter", m.choice.provider)
     }
 

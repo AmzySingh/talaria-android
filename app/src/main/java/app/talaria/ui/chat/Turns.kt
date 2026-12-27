@@ -83,7 +83,7 @@ fun rememberGuardedCopy(onCopied: () -> Unit): (String) -> Unit {
 }
 
 @Composable
-fun UserBubble(sent: String, with: String = "", status: String? = null, onTapStatus: (() -> Unit)? = null, onCopied: (() -> Unit)? = null, /** #221: null: it isn't sent, or nobody knows when. */ sentAtMs: Long? = null,
+fun UserBubble(sent: String, with: String = "", status: String? = null, onCopied: (() -> Unit)? = null, /** #221: null: it isn't sent, or nobody knows when. */ sentAtMs: Long? = null,
                /** #223: the agent hasn't read it: said in these words, and the bubble is faded. */ unread: String? = null, modifier: Modifier = Modifier.marksQuestion()) {
     // #55: a quote of the agent's words ("Ask about this") shows above your own, as a quote, not as what you wrote.
     val (quote, text) = remember(sent) { app.talaria.history.ReplyQuote.split(sent) }
@@ -111,7 +111,7 @@ fun UserBubble(sent: String, with: String = "", status: String? = null, onTapSta
         if (status != null) {
             Text(
                 status, color = T.fail, fontFamily = Inter, fontSize = 12.5.sp,
-                modifier = Modifier.then(if (onTapStatus != null) Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onTapStatus).padding(vertical = 12.dp) else Modifier).padding(top = 4.dp, end = 6.dp),
+                modifier = Modifier.padding(top = 4.dp, end = 6.dp),
             )
         } else if (unread != null) Text(unread, color = T.text2, fontFamily = Inter, fontSize = 12.sp, lineHeight = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.padding(top = 4.dp, start = 6.dp, end = 6.dp).testTag("notRead"))
         else MessageTime(SENT, sentAtMs, Modifier.padding(top = 4.dp, end = 6.dp))
@@ -571,7 +571,7 @@ fun chatLine(s: app.talaria.api.SessionDto?): String? {
 }
 
 fun tokensText(n: Long): String = when {
-    n >= 1_000_000 -> "%.1fM tokens".format(n / 1_000_000.0)
+    n >= 999_500 -> "%.1fM tokens".format(n / 1_000_000.0)
     n >= 1_000 -> "${(n + 500) / 1000}k tokens"
     else -> "$n tokens"
 }

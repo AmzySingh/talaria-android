@@ -34,7 +34,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,8 +86,12 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import androidx.lifecycle.compose.LifecycleStartEffect
+import app.talaria.ui.chat.ClockFace
+import app.talaria.ui.chat.rememberClockFace
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -136,7 +139,6 @@ fun ChatListScreen(
     val failedCount by graph.failedJobs.count.collectAsState(initial = 0)
     val toaster = LocalToaster.current
     val actions = remember { ChatActions(graph, toaster) }
-    val scope = rememberCoroutineScope()
     var statusFor by remember { mutableStateOf<String?>(null) }
     var menuFor by remember { mutableStateOf<ChatRow?>(null) }
     var renameFor by remember { mutableStateOf<ChatRow?>(null) }
@@ -144,7 +146,7 @@ fun ChatListScreen(
     val archiver = app.talaria.ui.rememberArchiver(graph)
     val archive: (ChatRow) -> Unit = { row ->
         // The chat open beside the list closes once it is archived: not before an answer to "still running", nor if it fails.
-        archiver.archive(row.agent, row.session, hide = { model.hideLocal(row, it) }, done = { onGone(row, true) }, undone = { model.hideLocal(row, false); model.upsertLocal(row.agent.id, it) })
+        archiver.archive(row.agent, row.session, hide = { model.hideLocal(row, it) }, done = { model.archived(row); onGone(row, true) }, undone = { model.hideLocal(row, false); model.upsertLocal(row.agent.id, it) })
     }
     // Read here, not inside SideEffect: reads there don't recompose, and the archive question is drawn in its own scope.
     val covering = menuFor != null || renameFor != null || deleteFor != null || statusFor != null || archiver.asking
@@ -162,7 +164,8 @@ fun ChatListScreen(
 
     val rows = model.rows(agents)
     val marks = remember(agents) { app.talaria.ui.common.Signatures.of(agents) }
-    val inView = if (model.searching) model.filterOn(agents) else null // a search asks only the agents it looks at
+    val inView = model.filterOn(agents) // older chats are asked only of the agents looked at
+    val face = rememberClockFace()
     val liveByChat = runs.filter { it.sessionId != null && !it.synced && !it.sendFailed }.groupBy { chatKey(it.agentId, it.sessionId!!) }
     val only = model.filterOn(agents)?.let { id -> agents.first { it.id == id } }
     val doing = { row: ChatRow -> Doing(app.talaria.run.rowTask(liveByChat[row.key].orEmpty()), endings[row.key]) }
@@ -178,7 +181,7 @@ fun ChatListScreen(
     LaunchedEffect(touching, touches) { if (touching) touched = true else { delay(HOLD_MS); touched = false } }
     val held = moving || settling
     val view = Triple(only?.id, model.search, agents.map { it.id })
-    val placed = model.order.of(place(rows, doing), view, held)
+    val placed = model.order.of(place(rows, doing, today = face.today), view, held)
 
     // The list's rows, in order. A task with no row here (filtered away, further down, folded) is said by the bar, which gets room of its own.
     val tasks = app.talaria.ui.common.trackedTasks(runs.filter { r -> agents.any { it.id == r.agentId } }).map { chatKey(it.agentId, it.sessionId!!) }.filter { it != openKey }
@@ -214,9 +217,9 @@ fun ChatListScreen(
         if (was != now || was.keys.toList() != now.keys.toList()) { model.places = now; listState.keepPlace(was, now) }
     }
     val nearEnd by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= listState.layoutInfo.totalItemsCount - 4 } == true } }
-    // Also once the first refresh ends: the end may have been reached before. A search loads only when asked.
+    // Also once the first refresh ends, or another agent's page has come: the end may have been reached before. A search loads only when asked.
     val allShown = placed.size >= rows.size // held back, more of them wouldn't show either: the next page waits
-    LaunchedEffect(nearEnd, rows.size, allShown, model.loadedOnce, model.searching) { if (nearEnd && allShown && model.loadedOnce && !model.searching) model.loadMore() }
+    LaunchedEffect(nearEnd, rows.size, allShown, model.loadedOnce, model.searching, inView, model.loadingMore) { if (nearEnd && allShown && model.loadedOnce && !model.searching) model.loadMore(only = inView) }
     val locked = LocalLocked.current
     LaunchedEffect(model.filter, model.search, model.refreshing, locked) { swipe.close() }
     LaunchedEffect(listState) { snapshotFlow { listState.isScrollInProgress }.collect { if (it) swipe.close() } }
@@ -263,7 +266,7 @@ fun ChatListScreen(
                         e.chat != null -> {
                             val row = e.chat.row
                             SwipeRow(row.key, swipe, onArchive = { archive(row) }, onDelete = { askDelete(row) }) {
-                                ChatRowView(row, marks[row.agent.id], doing(row), held = held, unread = row.key in unread, draft = graph.drafts[row.key].unsent,
+                                ChatRowView(row, marks[row.agent.id], doing(row), face, held = held, unread = row.key in unread, draft = graph.drafts[row.key].unsent,
                                     onClick = { if (swipe.openKey == row.key) swipe.close() else { swipe.close(); onOpen(row) } },
                                     onLongClick = { swipe.close(); menuFor = row },
                                     onArchive = { swipe.close(); archive(row) }, onDelete = { swipe.close(); askDelete(row) }, elapsedMs = { graph.runs.boot().elapsedMs })
@@ -350,7 +353,7 @@ fun ChatListScreen(
             app.talaria.chat.FirstTitle.of(row.session)?.let { t -> SheetItem("Use my first message as the title") { menuFor = null; graph.scope.launch { actions.titleFromFirst(row.agent, row.session, t) } } }
             SheetItem(if (row.session.pinned) "Unpin" else "Pin") {
                 menuFor = null
-                scope.launch { actions.setPinned(row.agent, row.session, !row.session.pinned)?.let { model.upsertLocal(row.agent.id, it) } }
+                graph.scope.launch { actions.setPinned(row.agent, row.session, !row.session.pinned) }
             }
             if (row.key !in unread) SheetItem("Mark as unread") { menuFor = null; onGone(row, false); graph.scope.launch { runCatching { graph.store.setUnread(row.key, true, marked = true) } } } // #56
             SheetItem("Archive") { menuFor = null; archive(row) }
@@ -360,7 +363,7 @@ fun ChatListScreen(
     renameFor?.let { row ->
         TextInputDialog("Rename chat", row.title, "Save", onConfirm = { t ->
             renameFor = null
-            scope.launch { actions.rename(row.agent, row.session, t)?.let { model.upsertLocal(row.agent.id, it) } }
+            graph.scope.launch { actions.rename(row.agent, row.session, t) }
         }, onDismiss = { renameFor = null })
     }
     deleteFor?.let { row ->
@@ -409,7 +412,7 @@ private fun Modifier.heldHeight(held: Boolean): Modifier = composed {
 /** Whose chat it is, its mark says; a screen reader hears the name there, on every row. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: Doing, held: Boolean, unread: Boolean, draft: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onArchive: () -> Unit, onDelete: () -> Unit, elapsedMs: () -> Long) {
+private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: Doing, face: ClockFace, held: Boolean, unread: Boolean, draft: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onArchive: () -> Unit, onDelete: () -> Unit, elapsedMs: () -> Long) {
     val line = rowLine(doing, row.agent.name)
     val preview = row.session.preview?.replace('\n', ' ')?.trim().orEmpty().takeIf { row.session.title?.isNotBlank() == true }.orEmpty()
     val alone = line == null && preview.isEmpty() && !draft && !unread // its name is all there is: in the middle of a row as high as the others
@@ -428,7 +431,7 @@ private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: 
                 Text(row.title, color = T.text, fontFamily = Inter, fontSize = 16.sp, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
-                RowTime(row, doing, elapsedMs)
+                RowTime(row, doing, face, elapsedMs)
             }
             if (!alone) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (line != null) {
@@ -455,12 +458,25 @@ private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: 
     }
 }
 
+/** [ChatListModel.timeLabel] as the phone's clock is set. [face] says when the day or the clock changes; "now" ends by itself. */
+@Composable
+internal fun rememberTimeLabel(epoch: Double, face: ClockFace): String {
+    var now by remember(epoch, face) { mutableStateOf(Instant.ofEpochMilli(ClockFace.now())) }
+    val ago = now.epochSecond - epoch.toLong()
+    if (ago in 0..59) {
+        LaunchedEffect(epoch, face, now) { delay((60 - ago) * 1000); now = Instant.ofEpochMilli(ClockFace.now()) }
+        // That wait stands still while the phone sleeps.
+        LifecycleStartEffect(epoch, face) { now = Instant.ofEpochMilli(ClockFace.now()); onStopOrDispose { } }
+    }
+    return ChatListModel.timeLabel(epoch, now, face.zone, face.hours24)
+}
+
 /** One time for each row: how long is left to answer, how long it has worked, when it ended, else when the chat was last used. */
 @Composable
-private fun RowTime(row: ChatRow, doing: Doing, elapsedMs: () -> Long) {
+private fun RowTime(row: ChatRow, doing: Doing, face: ClockFace, elapsedMs: () -> Long) {
     val run = doing.run?.takeIf { !doing.lost }
     val text = when {
-        run == null -> ChatListModel.timeLabel(if (doing.lost || doing.ending == null) row.session.activityEpoch else doing.ending.atMs / 1000.0)
+        run == null -> rememberTimeLabel(if (doing.lost || doing.ending == null) row.session.activityEpoch else doing.ending.atMs / 1000.0, face)
         doing.asked -> app.talaria.ui.common.rememberTimeToAnswer(run, row.agent.approvalTimeoutMinutes, elapsedMs)
         run.startedAtMs <= 0 -> ""
         else -> app.talaria.ui.chat.clock(app.talaria.ui.chat.rememberNow(true) - run.startedAtMs) // only this Text is drawn again each second

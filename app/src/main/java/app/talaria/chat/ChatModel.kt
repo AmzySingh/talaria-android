@@ -30,7 +30,9 @@ import app.talaria.data.KeptReply
 import app.talaria.data.SavedAnswer
 import app.talaria.data.chatKey
 import app.talaria.run.AnswerCheck
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import app.talaria.run.ModelChoice
 import app.talaria.run.RunError
 import app.talaria.run.RunPhase
@@ -134,6 +136,9 @@ class ChatModel(
     val details = mutableStateMapOf<String, ReplyDetails>()
     val logOpen = mutableStateMapOf<String, Boolean>()
     val stepOpen = mutableStateMapOf<String, Boolean>()
+    /** A step opens in its own turn only (or in its task, while that is live): some models count their steps from 0 again in every answer. */
+    fun stepIsOpen(turn: String, step: String) = stepOpen["$turn/$step"] == true
+    fun toggleStep(turn: String, step: String) { stepOpen["$turn/$step"] = !stepIsOpen(turn, step) }
     /** 1.10.0: a turn's log lists only its failed steps, by the same keys as [logOpen]. */
     val failedOnly = mutableStateMapOf<String, Boolean>()
     /** 1.10.0: wrapped code blocks, "turn key#place", by the same keys as [logOpen] ([app.talaria.markdown.CodeWraps]). */
@@ -337,6 +342,7 @@ class ChatModel(
         scope.launch {
             try {
                 val look = titleLooks.begin()
+                val asked = shared.times
                 val info = try { client.getSession(sid) } catch (_: ApiException) { null } // before the rows: what comes after them isn't seen yet
                 pages.pageLock.withLock {
                     val page = client.messages(sid, PAGE).data
@@ -345,7 +351,7 @@ class ChatModel(
                     pages.offerCompacted(client, sid) // all of the live rows in one page
                 }
                 loadError = null
-                learnChoice(info)
+                learnChoice(info, asked)
                 info?.let { chatInfo = it; recordIn = true; learnTitle(it, look); graph.seen(agentId, sid, it.message_count) }
             } catch (e: ApiException) {
                 unread = e.kind == ApiException.Kind.Network
@@ -400,7 +406,6 @@ class ChatModel(
     fun trackers(all: List<RunTracker>): List<RunTracker> =
         (all.filter { it.localId in myRuns } + held.values.filter { h -> h.localId in myRuns && all.none { it.localId == h.localId } }).sortedBy { it.state.value.startedAtMs }
 
-    /** The tasks shown as live turns (running, or over and not yet in [history]), oldest first. */
     /**
      * #64: the steps each working task had on screen when this chat was last left (the app going off screen), so coming
      * back can say how many came since. What was on screen, not what the stream did: reconnects and their order don't
@@ -446,6 +451,7 @@ class ChatModel(
     /** #153: a suggestion goes in the box after anything already there (never over it), for the owner to check. Sends nothing. */
     fun useFollowUp(text: String) { graph.drafts.update(draftKey) { it.copy(text = Drafts.joined(it.text, text)) }; deniedFollowUp = null }
 
+    /** The tasks shown as live turns (running, or over and not yet in [history]), oldest first. */
     fun liveRuns(all: List<RunTracker>, stateOf: (RunTracker) -> RunUi = { it.state.value }): List<Pair<RunTracker, RunUi>> =
         trackers(all).map { it to stateOf(it) }.filter { merged[it.first.localId] != true || it.second.transcript == null || liveKept[it.first.localId] == true }.map { (t, s) -> t to stillUnread(s) }
 
@@ -538,6 +544,8 @@ class ChatModel(
 
     /** Told when a new chat gets its id, so that coming back to this screen comes back to this chat. */
     var onAdopted: (agentId: String, session: SessionDto) -> Unit = { _, _ -> }
+    /** Told when the agent took a model picked here. */
+    var onModel: (agentId: String, sessionId: String, model: String) -> Unit = { _, _, _ -> }
 
     private fun adoptSession(id: String) {
         // Another message's chat now: one that still has none waits for the next new chat.
@@ -722,10 +730,12 @@ class ChatModel(
         val row = before.firstOrNull { !it.hidden && it.key !in hidden && (it.role == "user" || it.role == "assistant") }?.takeIf { it.role == "assistant" } ?: return
         val old = "a-${row.key}"
         val wraps = wrapped.keys.filter { it.startsWith("$old#") }
-        if (logOpen[old] == null && failedOnly[old] == null && wraps.isEmpty()) return
+        val steps = stepOpen.keys.filter { it.startsWith("$old/") }
+        if (logOpen[old] == null && failedOnly[old] == null && wraps.isEmpty() && steps.isEmpty()) return
         val new = Transcript.turns(visibleHistory.takeWhile { it.key != row.key } + row).lastOrNull()?.key?.takeIf { it != old } ?: return
         logOpen.remove(old)?.let { logOpen[new] = it }
         failedOnly.remove(old)?.let { failedOnly[new] = it }
+        steps.forEach { k -> stepOpen.remove(k)?.let { stepOpen[new + "/" + k.removePrefix("$old/")] = it } }
         wraps.forEach { k -> wrapped.remove(k)?.let { wrapped[new + "#" + k.substringAfter('#')] = it } }
     }
 
@@ -754,8 +764,13 @@ class ChatModel(
                 (logOpen[k] ?: logOpen[t.localId])?.let { logOpen[o.key] = it }
                 (failedOnly[k] ?: failedOnly[t.localId])?.let { failedOnly[o.key] = it } // the log stays as the owner left it, only the failed steps too
             }
+            // What was opened in the task stays open in the turn that has it now. The live log has one row for a name used twice: the first of them.
+            for ((k, on) in stepOpen.filterKeys { it.startsWith("${t.localId}/") }) {
+                val id = k.removePrefix("${t.localId}/")
+                stepOpen[own.firstNotNullOfOrNull { o -> o.log.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { i -> "${o.key}/${app.talaria.ui.chat.eachNamed(o.log)[i].id}" } } ?: "$end/$id"] = on
+            }
             // READ-5: a log being read stays as it is, its chapters open.
-            own.filter { logOpen[it.key] == true }.forEach { o -> app.talaria.ui.chat.Chapters.of(o.log)?.forEach { stepOpen[it.id] = true } }
+            own.filter { logOpen[it.key] == true }.forEach { o -> app.talaria.ui.chat.Chapters.of(app.talaria.ui.chat.eachNamed(o.log))?.forEach { stepOpen["${o.key}/${it.id}"] = true } }
             sentAgain[t.localId]?.let { sentAgain[end] = it }
             wrapped.filterKeys { it.startsWith("${t.localId}#") }.forEach { (k, on) -> wrapped[end + "#" + k.substringAfter('#')] = on } // and Wrap
             if (s.outcome == RunPhase.Done) whoAnswered(end, s) else sessionId?.let { sid -> graph.client(agentId)?.let { c -> graph.scope.launch { try { graph.seen(agentId, sid, c.getSession(sid).message_count) } catch (_: ApiException) { } } } }
@@ -985,16 +1000,13 @@ class ChatModel(
         return if (idx >= 0) rows.subList(0, idx) else rows
     }
 
-    /** The agent says that these words didn't reach the task. If they are the one addition we weren't sure of, now we are. */
-    private fun settleAddition(key: String, text: String) { graph.drafts.maybeAdded(key).filter { it.words.trim() == text.trim() }.singleOrNull()?.let { one -> graph.scope.launch { graph.drafts.dropAddition(key, one.id) } } }
-
     /** Counts reads and what the owner does with the notice: a read that comes back after a newer one, or after Dismiss or Send now, is old. */
     private var undeliveredAsked = 0
     /** The chat's own record, saved with the end of its task (docs/SENDING.md): this screen only reads it. */
     private fun readUndelivered() {
         val key = sessionId?.let { chatKey(agentId, it) } ?: return
         val asked = ++undeliveredAsked
-        scope.launch { runCatching { graph.store.undelivered(key) to graph.store.held(key) }.onSuccess { (s, h) -> if (asked == undeliveredAsked) { undelivered = s; heldBack = h; s?.let { t -> settleAddition(key, t) } } } }
+        scope.launch { runCatching { graph.store.undelivered(key) to graph.store.held(key) }.onSuccess { (s, h) -> if (asked == undeliveredAsked) { undelivered = s; heldBack = h } } }
     }
 
     /** "Didn't reach the agent in time": send it now, or dismiss it. Either way it's cleared everywhere. */
@@ -1069,7 +1081,7 @@ class ChatModel(
     private enum class From { Box, Undelivered, Held, Nowhere, /** A button of an answer card ([sendCard]): its words belong to no box, and go as a message of their own or not at all. */ Card }
 
     /** Where the words wait in storage until they are sent: none for the box (it is saved as the box). */
-    private fun waiting(from: From, key: String, words: String): Waiting? = when (from) { From.Undelivered -> Waiting.Undelivered(key); From.Held -> Waiting.Held(key, words); else -> null }
+    private fun waiting(from: From, key: String, words: String): Waiting? = when (from) { From.Undelivered -> Waiting.Undelivered(key, words); From.Held -> Waiting.Held(key, words); else -> null }
     /**
      * The chat's task for a new message. What was queued goes on as the next task, which this screen may not have taken in yet: the chat has
      * one all the same, and never two side by side. One that is over counts while what waits behind it is still to go out, not if that will be kept back.
@@ -1291,7 +1303,8 @@ class ChatModel(
             when (r) {
                 Drafts.Added.Yes -> { toaster.show("Added to the current task"); settleAdded() }
                 Drafts.Added.No -> toaster.show("Not added. Your text is back in the box.")
-                else -> Unit // it says so itself, in the chat
+                Drafts.Added.Back -> Unit // the card says it
+                else -> graph.settleAddition(live.state.value) // it says so itself, in the chat; unless the task ended while this waited for its answer, and named the words
             }
         }
     }
@@ -1358,8 +1371,7 @@ class ChatModel(
     /** What was sent from the box and waits there until a task that is over has let go of its queue. */
     private var closing: String? = null
 
-    /** Queue behind [live], or send now if it has already ended and taken its queue. One write either way. */
-    /** [ifOk] (#108): only if [live] finishes cleanly. */
+    /** Queue behind [live], or send now if it has already ended and taken its queue. One write either way. [ifOk] (#108): only if [live] finishes cleanly. */
     private fun queueOrSend(live: RunTracker, a: AgentConfig, body: String, from: From, words: String, ifOk: Boolean = false, again: Again? = null, made: Later? = null) {
         again?.placing = true
         if (choiceKnown) { keepChoice(); val c = sendChoice(); graph.scope.launch { try { graph.store.updateAgent(a.id) { it.used(c) } } catch (_: java.io.IOException) { } } } else keepLevel()
@@ -1420,6 +1432,7 @@ class ChatModel(
         if (choiceKnown) keepChoice() else keepLevel()
         val boundary = history.lastOrNull()?.key
         val limit = limitNow()
+        val scope = graph.scope // what is sent is remembered also when the screen is left right after Send
         moving = true
         graph.scope.launch {
             var next: (() -> Unit)? = null
@@ -1516,9 +1529,8 @@ class ChatModel(
         return when { words != null -> TakenBack.Yes; s.queued == null && s.queuedIfOk && s.outcome != null && !s.clean -> TakenBack.Held; s.queued == null -> TakenBack.AlreadySent; else -> TakenBack.NotSaved }
     }
 
-    /** "Send again" under a reply, and `/retry`. */
     /**
-     * "Send again" and /retry: while a task runs this goes after it (or into it), like a typed message. [turn] is the one it is
+     * "Send again" under a reply, and `/retry`: while a task runs this goes after it (or into it), like a typed message. [turn] is the one it is
      * tapped under: its words go once until it is known what became of them (SEND-13), however far apart the taps are.
      */
     fun resend(text: String, turn: String? = null) {
@@ -1604,18 +1616,38 @@ class ChatModel(
     private var levelKnown = session == null || session.started_at != null
     /** Something was sent here before that: what its task went with says nothing about the chat's own level. */
     private var levelGuessed = false
-    /** The agent's record of the chat says its model, once, if nothing else has. */
-    private fun learnChoice(info: SessionDto?) {
+    /** The agent's record of the chat, [asked] for when it had taken that many picks from this phone ([ChatPicks.times]): one taken since is newer. */
+    private fun learnChoice(info: SessionDto?, asked: Int = shared.times) {
         if (info == null) return
+        val p = shared
+        recorded = if (asked == p.times) info.model else p.has?.model
         val guessed = !levelKnown; levelKnown = true
-        if (!levelFixed) agent?.let { a -> choice = choice.copy(effort = a.levelOf(sessionId, info.started_at)); takenLevel = choice.effort; if (guessed && choiceKnown) carryChoice() }
-        if (choiceKnown) return
+        if (!levelFixed) agent?.let { a -> choice = choice.copy(effort = a.levelOf(sessionId, info.started_at)); if (!p.levelPicked) p.takenLevel = choice.effort; if (guessed && choiceKnown) carryChoice() }
+        if (choiceKnown) { if (p.waiting.isEmpty()) takeRecorded() else share(); return }
         choiceKnown = true
-        info.model?.let { choice = choiceOf(it).copy(effort = choice.effort) }
+        recorded?.let { choice = choiceOf(it).copy(effort = choice.effort) }
         if (picked) carryChoice() // the effort, picked before that
+        share(); answered()
     }
-    /** The chat's own model, or (null) the agent's last-used one. */
-    private fun choiceOf(model: String?): ModelChoice = agent?.choiceOf(sessionId, model, session?.started_at) ?: ModelChoice(model, null, null)
+    /** The model the agent has the chat on, by its record or by what it has taken since. */
+    private var recorded: String? = null
+    /**
+     * That can be another one than this screen was opened with (an older row of the list; changed elsewhere). It is the chat's, unless
+     * something was picked here, or words wait in the queue with theirs, or were sent: the record can be from before that, or name the
+     * model Hermes fell back on.
+     */
+    private fun takeRecorded() {
+        val model = recorded
+        if (model == null || picked || restored || sends > 0 || choice.model?.let { sameModel(it, model) } == true) return
+        if (trackers(graph.runs.trackers.value).any { it.state.value.queued != null }) return
+        choice = choiceOf(model).copy(effort = choice.effort); choiceKnown = true
+    }
+    /** Opened again after the phone closed the app: it goes on with the model that was picked in it. */
+    private val restored = chosen != null && chosenPicked
+    /** The chat's own model, or (null) the agent's last-used one. The provider the agent took it with counts, also before that is saved. */
+    private fun choiceOf(model: String?): ModelChoice = (agent?.choiceOf(sessionId, model, session?.started_at) ?: ModelChoice(model, null, null)).let { c ->
+        shared.has?.takeIf { model != null && it.model == c.model && it.provider != null && it.provider != c.provider }?.let { c.copy(provider = it.provider, fast = false) } ?: c
+    }
 
     /** [choice] as it is sent. */
     internal fun sendChoice(): ModelChoice = ModelCatalog.sendable(graph.models.options.value[agentId], choice)
@@ -1636,7 +1668,7 @@ class ChatModel(
         val s = t.state.value
         val chat = session ?: return run { if (!picked && s.sendFailed) { choice = t.choice; levelFixed = true } } // a new chat's choice is its own; a first message that failed is shown there with what it goes with
         if (s.synced || s.agentId != agentId) return
-        if (picked && choiceKnown) return graph.runs.queueChoice(t, sendChoice())
+        if ((picked || shared.waiting.isNotEmpty()) && choiceKnown) return graph.runs.queueChoice(t, sendChoice())
         if (t.asksModel) return // it doesn't know either, yet
         val waits = graph.runs.queuedChoice(t)
         val c = (waits ?: t.choice.takeIf { s.queued != null || !choiceKnown }?.let { c -> agent?.levels?.get(chat.id)?.let { c.copy(effort = it.ifEmpty { null }) } ?: c }) // picked since that task was sent
@@ -1647,65 +1679,104 @@ class ChatModel(
         if (picked && choiceKnown) carryChoice()
     }
 
-    /** What is queued in this chat goes out with what the chat shows, also when that is picked afterwards. */
-    private fun carryChoice() = trackers(graph.runs.trackers.value).filter { !it.state.value.synced }.forEach { graph.runs.queueChoice(it, knownChoice()) }
+    /** What is queued in this chat goes out with what the chat shows, also when that is picked afterwards, and by whichever screen it was queued. */
+    private fun carryChoice() = (trackers(graph.runs.trackers.value) + graph.runs.forChat(agentId, sessionId)).distinct().filter { !it.state.value.synced }.forEach { graph.runs.queueChoice(it, knownChoice()) }
 
-    /** Picks of a model, counted: [taken] is the newest the agent took (number [takenPick]; before any, what the chat had), to go back to if it refuses the last one. */
-    private var picks = 0
-    private var picking = 0
-    private var taken = ModelChoice(null, null, null)
-    private var takenPick = 0
-    private var takenKnown = true
-    private var takenLevel: String? = null
-    private var lastRefused = false
+    /** The picks of this chat, which its other screens share; a new chat has none yet. */
+    private val shared: ChatPicks get() = sessionId?.let { graph.picksOf(agentId, it) } ?: unshared
+    private val unshared = ChatPicks()
+    /** Some were made here and aren't settled; and whether anything had been [picked] here before them, or the agent took one. */
+    private var asks = false
+    private var pickedBefore = false
+    /** Goes on with its model if the phone closes the app: picked here, before it closed it the last time too, or on another screen just now. */
+    val keepsModel: Boolean get() = picked || restored || shared.waiting.isNotEmpty()
+
+    /** While the agent hasn't answered a pick, every screen of the chat shows the same. */
+    private fun share() { val p = shared; if (p.waiting.isEmpty()) return; p.now = choice.takeIf { choiceKnown }; otherScreens().forEach { o -> p.now?.let { o.choice = it; o.choiceKnown = true } ?: o.ownAgain() } }
+    /** All refused, and the chat's own model wasn't known when the first was picked: what this screen knows of it, or nothing until the agent's record is in. */
+    private fun ownAgain() {
+        val p = shared; val own = recorded ?: if (recordIn) chatInfo?.model else session?.model
+        choice = (if (own != null) choiceOf(own) else p.taken.copy(fast = false)).copy(effort = p.takenLevel); choiceKnown = own != null || recordIn
+    }
+    /** None of those made here waits any more. If the agent took none of them, nothing is picked here: its record of the chat counts again. */
+    private fun answered() { if (asks && choiceKnown && shared.waiting.none { it.by === this }) { asks = false; picked = pickedBefore } }
+    /** The agent has the chat on [c] now. */
+    private fun agentTook(p: ChatPicks, c: ModelChoice) { p.has = c; p.times++; (otherScreens() + this).forEach { it.recorded = c.model } }
 
     /** WRITE-4: a model with its thinking level, as one pick: the level goes back too if the agent refuses the model. */
     fun pickRecent(c: ModelChoice) {
-        val name = c.model ?: return
-        if (choiceKnown && choice.sameModel(c)) { if (choice.effort != c.effort) { val before = takenLevel; pickEffort(c.effort); if (picking > 0) takenLevel = before } } else pickModel(name, c.provider, withLevel = true, level = c.effort)
+        val name = c.model ?: return; val p = shared
+        if (!choiceKnown || !choice.sameModel(c)) return pickModel(name, c.provider, withLevel = true, level = c.effort)
+        if (choice.effort == c.effort) return
+        val before = p.takenLevel; pickEffort(c.effort)
+        p.waiting.lastOrNull()?.let { it.withLevel = true; it.level = c.effort; p.takenLevel = before }
     }
 
     /** [withLevel]: and with [level]; else the chat keeps the one it has. */
     fun pickModel(model: String, provider: String?, withLevel: Boolean = false, level: String? = null) {
-        if (picking == 0) { taken = choice; takenPick = picks; takenKnown = choiceKnown }
-        else if (taken.sameModel(choice)) taken = taken.copy(fast = choice.fast) // to go back to as it was left
-        if (picking == 0) takenLevel = choice.effort
-        val pick = ++picks
-        lastRefused = false; picked = true; if (withLevel) levelKnown = true
+        val p = shared
+        if (p.waiting.isEmpty()) { p.taken = choice; p.takenKnown = choiceKnown; p.takenLevel = choice.effort; p.levelPicked = false }
+        else { p.waiting.last().fast = choice.fast; if (p.taken.sameModel(choice)) p.taken = p.taken.copy(fast = choice.fast) } // to go back to as it was left
+        if (!asks) pickedBefore = picked
+        picked = true; if (withLevel) { levelKnown = true; p.levelPicked = true }
         choice = choice.at(model, provider).let { if (withLevel) it.copy(effort = level) else it }; choiceKnown = true
+        // The same one as before, picked again: whatever is refused now, Fast stays as the switch shows it.
+        if (p.taken.sameModel(choice)) p.taken = p.taken.copy(fast = choice.fast)
+        p.waiting.forEach { if (it.model == model && it.provider == provider) it.fast = choice.fast }
         choosing(); carryChoice(); keepChoice()
-        val sid = sessionId ?: return
+        if (sessionId == null) return
         val client = graph.client(agentId) ?: return
-        picking++
-        scope.launch {
-            try {
-                client.lockModel(sid, model, provider, (if (pick == picks) sendChoice() else choice.copy(fast = false)).options()) // Fast only if it is still this model that shows
-                if (pick < takenPick) return@launch
-                taken = (if (pick == picks) choice else taken).at(model, provider); takenPick = pick; takenKnown = true
-                if (pick == picks) takenLevel = choice.effort else if (withLevel) takenLevel = level
-                if (pick != picks) { // another one was picked meanwhile: this one shows only if that was refused
-                    if (!lastRefused) return@launch
-                    choice = choice.at(model, provider).copy(effort = takenLevel)
-                    carryChoice(); keepChoice()
-                }
-                session = session?.copy(model = model)
-                try { graph.store.updateAgent(agentId) { it.copy(lastModel = model, lastProvider = provider) } } catch (_: java.io.IOException) { } // a full phone: only not remembered for next time
-            } catch (e: ApiException) {
-                if (pick != picks) return@launch
-                lastRefused = true
-                choice = choice.copy(model = taken.model, provider = taken.provider, effort = takenLevel, fast = if (taken.sameModel(choice)) choice.fast else taken.fast) // the same one: Fast is as the switch shows it
-                // Picked before the agent's record of the chat was in: that says its model, now or once it comes.
-                if (!takenKnown) { choice = choice.copy(fast = false); choiceKnown = false; learnChoice(chatInfo?.takeIf { it.model != null || recordIn }) }
-                carryChoice(); keepChoice()
-                agent?.let { errors.show(toaster, it, e) }
-            } finally { picking-- }
+        asks = true; p.waiting += Pick(this, client, model, provider, withLevel, level); share()
+        askNext()
+    }
+
+    /** As its turn comes: the newest pick, or if there is none, the level and Fast unless the agent has them. In the app's scope: picked just before Back, it still has to reach the agent, and a refusal is still said. */
+    private fun askNext() { val p = shared; val sid = sessionId ?: return; graph.scope.launch { p.asking.withLock { p.waiting.lastOrNull()?.let { it.by.ask(p, sid, it) } ?: askLevel(p, sid) } } }
+
+    private suspend fun ask(p: ChatPicks, sid: String, pick: Pick) {
+        try {
+            p.now?.let { choice = it } // the level or Fast, picked on another screen of the chat since
+            val levels = p.levels
+            pick.client.lockModel(sid, pick.model, pick.provider, sendChoice().options())
+            p.now?.let { choice = it }
+            val shows = p.waiting.last() === pick // else another one was picked meanwhile: that one shows, and goes next
+            p.taken = if (shows) choice else ModelChoice(pick.model, pick.provider, null, pick.fast); p.takenKnown = true
+            if (shows) p.takenLevel = choice.effort else if (pick.withLevel) p.takenLevel = pick.level
+            while (p.waiting.first() !== pick) p.waiting.removeAt(0) // older ones that never went
+            pickedBefore = true; p.levelsTaken = levels
+            agentTook(p, p.taken)
+            session = session?.copy(model = pick.model)
+            onModel(agentId, sid, pick.model)
+            try { graph.store.updateAgent(agentId) { it.copy(lastModel = pick.model, lastProvider = pick.provider) } } catch (_: java.io.IOException) { } // a full phone: only not remembered for next time
+        } catch (e: ApiException) {
+            if (p.waiting.last() !== pick) return
+            p.now?.let { choice = it }
+            val before = p.waiting.getOrNull(p.waiting.size - 2)
+            if (before != null) choice = ModelChoice(before.model, before.provider, if (before.withLevel) before.level else p.takenLevel, before.fast) // picked before it, and goes next
+            else if (p.takenKnown) choice = p.taken.copy(effort = p.takenLevel, fast = if (p.taken.sameModel(choice)) choice.fast else p.taken.fast) // the same one: Fast is as the switch shows it
+            else ownAgain()
+            share(); carryChoice(); keepChoice()
+            agent?.let { errors.show(toaster, it, e) }
+        } finally {
+            p.waiting.remove(pick)
+            val all = otherScreens() + this; all.forEach { it.answered() }
+            // Until now the agent's record of the chat had to wait. After a refusal it can still say another model than the chat was opened with.
+            if (p.waiting.isEmpty()) { p.now = null; all.forEach { it.takeRecorded() } }
         }
     }
 
+    /** With the model the chat shows by then. */
+    private suspend fun askLevel(p: ChatPicks, sid: String) {
+        if (p.chooser !== chooser || p.levelsTaken == p.levels || !choiceKnown) return
+        val c = sendChoice(); val levels = p.levels; val model = c.model ?: return
+        runCatching { graph.client(agentId)?.let { it.lockModel(sid, model, c.provider, c.options()); p.levelsTaken = levels; agentTook(p, c) } }
+    }
+
     fun pickEffort(effort: String?) {
-        picked = true
-        choice = choice.copy(effort = effort); takenLevel = effort; levelKnown = true
-        carryChoice(); keepLevel()
+        picked = true; pickedBefore = true
+        choice = choice.copy(effort = effort); levelKnown = true
+        shared.let { p -> p.takenLevel = effort; p.levelPicked = true; p.waiting.forEach { it.withLevel = false } } // newer than those of the picks
+        carryChoice(); keepLevel(); share()
         lockChoice()
     }
 
@@ -1714,9 +1785,9 @@ class ChatModel(
         if (!choiceKnown) return
         val now = sendChoice()
         if (on && ModelCatalog.fast(graph.models.options.value[agentId], now.model, now.provider) != true) return
-        picked = true
+        picked = true; pickedBefore = true
         choice = if (on) now.copy(fast = true) else choice.copy(fast = false)
-        carryChoice(); keepChoice()
+        carryChoice(); keepChoice(); share()
         lockChoice()
     }
 
@@ -1740,18 +1811,13 @@ class ChatModel(
         graph.scope.launch { try { graph.store.updateAgent(a) { it.withLevel(sid, choice.effort) } } catch (_: java.io.IOException) { } }
     }
 
-    /** This screen, for [app.talaria.AppGraph.lastChooser]. */
+    /** This screen, for [ChatPicks.chooser]. */
     private val chooser = Any()
-    private fun choosing() { sessionId?.let { graph.lastChooser[chatKey(agentId, it)] = chooser } }
-    private val locking = kotlinx.coroutines.sync.Mutex()
-    /** One at a time, each with what is chosen by then: the agent ends up with the last one. */
+    private fun choosing() { shared.chooser = chooser }
+    /** The level or Fast was picked: the agent hears of it with the chat's model, once that is known: it would put the chat on another one's. */
     private fun lockChoice() {
-        val sid = sessionId ?: return
-        if (choice.model == null || !choiceKnown) return // not known yet: it would put the chat on another one's model
-        val client = graph.client(agentId) ?: return
-        choosing()
-        // Not the screen's own scope: turned off just before Back, it still has to reach the agent, unless the chat was opened again and another picked.
-        graph.scope.launch { locking.withLock { if (graph.lastChooser[chatKey(agentId, sid)] === chooser) runCatching { sendChoice().let { c -> c.model?.let { client.lockModel(sid, it, c.provider, c.options()) } } } } }
+        if (sessionId == null || choice.model == null || !choiceKnown) return
+        shared.levels++; choosing(); askNext()
     }
 
     fun updateSession(s: SessionDto) { titleLooks.edited(); session = s.keepingPreview(session) }
@@ -1790,13 +1856,15 @@ class ChatModel(
         agent?.takeIf { it.lastEffort != null && it.levelsFromMs == null }?.let { a ->
             graph.scope.launch { try { graph.store.updateAgent(a.id) { it.copy(levelsFromMs = it.levelsFromMs ?: System.currentTimeMillis()) } } catch (_: java.io.IOException) { } }
         }
+        shared.now?.let { choice = it; choiceKnown = true } // picked on a screen of this chat that was left since, or lies under this one: the agent hasn't answered yet
         if (session == null && !prefilled) adoptLeftover()
         // A first message that couldn't be sent has no chat yet: this is where it can be seen, tried again or taken back.
         if (session == null && !prefilled) graph.runs.trackers.value.filter { noChatYet(it) }.forEach { take(it) }
         session?.let { open(it) }
         scope.launch { graph.runs.states.collect { onRunStates() } }
         scope.launch { graph.drafts.loaded(); lookAtPrompts() }
-        scope.launch { graph.models.load(agentId) }
+        // Again at once if the agent gets another address while the chat is open: what the bar and the picker say is from its list.
+        scope.launch { graph.agents.map { l -> l.firstOrNull { it.id == this@ChatModel.agentId }?.baseUrl }.distinctUntilChanged().collect { graph.models.load(this@ChatModel.agentId) } }
     }
 
     companion object {

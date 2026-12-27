@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import app.talaria.fake.FakeHermes
@@ -129,5 +130,15 @@ class SummarisedFindTest : UiTest() {
         Thread.sleep(500); until { true }
         assertEquals(1, wholePages())
         assertTrue(hasTag("wholeFindOlder"))
+    }
+
+    /** As in Find itself. */
+    @Test fun theSearchHasItsCross() {
+        longChat()
+        openChat("Very long chat", "Latest answer."); until { hasTag("showCompacted") }
+        find("needle"); until { hasTag("foundSummarised") }
+        compose.onNodeWithTag("foundSummarised").performClick(); until { hasTag("wholeFindOlder") }
+        compose.onNodeWithTag("clearWholeFind").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); compose.waitForIdle()
+        compose.onNodeWithTag("wholeFindText").assertTextEquals(""); assertFalse(hasTag("clearWholeFind"))
     }
 }

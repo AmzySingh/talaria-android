@@ -236,21 +236,72 @@ class SendFindingsTest : UiTest() {
         assertEquals(2, posts()); assertEquals("and this", local.latestRun().input); assertEquals(null, apart { h.rawStore.undelivered(k(s)) })
     }
     private class SlowReads(val inner: DataStore<Preferences>) : DataStore<Preferences> { @Volatile var ms = 0L; override val data = kotlinx.coroutines.flow.flow { inner.data.collect { if (ms > 0) kotlinx.coroutines.delay(ms); emit(it) } }; override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = inner.updateData(transform) }
-    /** A read of the notice that is still on its way when the owner dismisses it doesn't put it back on screen. */
-    @Test fun aReadOnItsWayDoesntBringBackADismissedNotice() {
-        var slow: SlowReads? = null
-        h = UiHarness("Homelab" to local, timing = timing, boot = ::boot, wrap = { SlowReads(it).also { x -> slow = x } }); until { h.graph.agents.value.isNotEmpty() }; flushed()
+    /** A chat whose first task gave "and this" back, with a second one at work. */
+    private fun secondTask(): FakeHermes.Session {
+        h = UiHarness("Homelab" to local, timing = timing, boot = ::boot, wrap = { SlowReads(it).also { x -> reads = x } }); until { h.graph.agents.value.isNotEmpty() }; flushed()
         val s = local.newSession("x"); local.messagesFail = true; m = model(s)
         compose.runOnUiThread { m.draft = "go"; m.send() }; until { trackers().singleOrNull()?.state?.value?.runId != null }
         local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered == "and this" }
-        // A second task ends with the same words: the notice is read again, slowly, and meanwhile the owner dismisses it.
         compose.runOnUiThread { m.draft = "again"; m.send() }; until { local.runs.size == 2 && trackers().any { it.state.value.outcome == null && it.state.value.runId != null } }
-        slow!!.ms = 1500; local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done.")
+        return s
+    }
+    private var reads: SlowReads? = null
+    /** A read of the notice that is still on its way when the owner dismisses it doesn't put it back on screen. */
+    @Test fun aReadOnItsWayDoesntBringBackADismissedNotice() {
+        val s = secondTask(); val t = trackers().single { it.state.value.outcome == null }; var ok = false; h.scope.launch { ok = h.graph.runs.queue(t, "then this", true) }; until { ok }
+        // What was queued "if it succeeds" goes out: the notice is read again, slowly, and meanwhile the owner dismisses it.
+        reads!!.ms = 1500; local.latestRun().finish(output = "Done."); until { local.runs.size == 3 }; settle(200)
+        compose.runOnUiThread { m.dismissUndelivered() }; assertEquals(null, m.undelivered); val end = System.currentTimeMillis() + 2500; while (System.currentTimeMillis() < end) { settle(50); assertEquals(null, m.undelivered) }
+        reads!!.ms = 0; assertEquals(null, apart { h.rawStore.undelivered(k(s)) })
+    }
+    /** The second task gives the same words back, and the card doesn't show it yet as the owner dismisses it: nothing goes unseen, and the card says both. */
+    @Test fun theSameWordsAgainAreNotDismissedUnseen() {
+        val s = secondTask(); reads!!.ms = 1500; local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done.")
         until { trackers().all { it.state.value.synced } }; settle(200)
-        compose.runOnUiThread { m.dismissUndelivered() }; settle(2500); slow!!.ms = 0
-        assertEquals(null, m.undelivered)
+        compose.runOnUiThread { m.dismissUndelivered() }; settle(2500); assertEquals("and this\n\nand this", m.undelivered); reads!!.ms = 0
+        compose.runOnUiThread { m.dismissUndelivered() }; settle(); assertEquals(null, m.undelivered); assertEquals(null, apart { h.rawStore.undelivered(k(s)) })
     }
     @Test fun theAgentSaysItDidNotGetThere() { val s = running(); local.dropSteerAfterAccept.set(1); add(); until { maybe(s).size == 1 }; local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered == "and this" }; until { maybe(s).isEmpty() } }
+    /** As above, with words from an earlier task still waiting for "Send now?": both are kept, and what is now sure isn't told as unsure too. */
+    @Test fun theAgentsWordCountsBehindWordsThatWaited() { val s = running(); apart { h.rawStore.setUndelivered(k(s), "an earlier one") }; local.dropSteerAfterAccept.set(1); add(); until { maybe(s).size == 1 }; local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered == "an earlier one\n\nand this" }; until { maybe(s).isEmpty() } }
+    /** The same for a question about a quote: joined to what waits, the quote stands at the start of it all. */
+    @Test fun theAgentsWordCountsForAQuoteBehindWordsThatWaited() { val s = running(); val asked = app.talaria.history.ReplyQuote.withQuote("why?", "the logs"); apart { h.rawStore.setUndelivered(k(s), "an earlier one") }; local.dropSteerAfterAccept.set(1); add(asked); until { maybe(s) == listOf(asked) }; local.latestRun().pendingSteer = asked; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered != null && m.undelivered != "an earlier one" }; until { maybe(s).isEmpty() } }
+    /** The task ends, and names the words, while the answer to adding them is still awaited. */
+    private fun endsBeforeTheAnswer(lost: Boolean, before: String? = null, back: String = "and this"): FakeHermes.Session {
+        val s = running(); before?.let { b -> add(b); until { local.steers.size == 1 && h.graph.drafts[k(s)].additions.isEmpty() } }; val had = local.steers.size; val answer = java.util.concurrent.CountDownLatch(1); local.steerHeld.set(answer); if (lost) local.dropSteerAfterAccept.set(1)
+        add(); until { local.steers.size == had + 1 }
+        local.latestRun().pendingSteer = back; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered == back }; settle()
+        assertEquals("still awaited", 1, h.graph.drafts[k(s)].additions.size)
+        answer.countDown(); return s
+    }
+    private fun onlyThere(s: FakeHermes.Session, back: String = "and this", posts: Int = 1) { until { h.graph.drafts[k(s)].additions.isEmpty() }; settle(1500); assertEquals(back, apart { h.rawStore.undelivered(k(s)) }); assertEquals(back, m.undelivered); assertEquals(emptyList<Any>(), m.maybeAdded()); assertEquals("", h.graph.drafts[k(s)].text); assertEquals(posts, steerPosts()) }
+    @Test fun anAnswerLostAfterTheEndLeavesTheWordsInOnePlace() = onlyThere(endsBeforeTheAnswer(lost = true))
+    @Test fun anAnswerThatCameAfterTheEndLeavesTheWordsInOnePlace() = onlyThere(endsBeforeTheAnswer(lost = false))
+    /** An earlier one, accepted in time, is given back with it. */
+    @Test fun givenBackWithAnEarlierOneItIsInOnePlaceToo() = "one\nand this".let { onlyThere(endsBeforeTheAnswer(lost = false, before = "one", back = it), it, posts = 2) }
+    @Test fun givenBackWithTheSameWordsItIsInOnePlaceToo() = "and this\nand this".let { onlyThere(endsBeforeTheAnswer(lost = false, before = "and this", back = it), it, posts = 2) }
+    /** What waits there from another task says nothing about this one, whatever its last words are: nobody said that these failed. */
+    @Test fun wordsThatWaitedSettleNothing() {
+        val s = running(); apart { h.rawStore.setUndelivered(k(s), "Please check the logs.\n\nthanks") }; local.dropSteerAfterAccept.set(1); add("thanks"); until { maybe(s) == listOf("thanks") }
+        val again = model(s); until { again.undelivered != null }; settle(800)
+        assertEquals(listOf("thanks"), maybe(s))
+    }
+    /** Nor does the end of another task, with the very same words. */
+    @Test fun anotherTasksEndSettlesNothing() {
+        val s = running(); local.dropSteerAfterAccept.set(1); add(); until { maybe(s).size == 1 }; local.latestRun().waiting.clear(); local.latestRun().finish(output = "Done."); until(15_000) { trackers().all { it.state.value.synced } }
+        compose.runOnUiThread { m.draft = "again"; m.send() }; until { local.runs.size == 2 && trackers().any { it.state.value.outcome == null && it.state.value.runId != null } }
+        local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered == "and this" }; settle(800)
+        assertEquals(listOf("and this"), maybe(s))
+    }
+    /** Send now sends what its card shows. More came since: nothing goes, the card shows it all, and the next tap sends it all. */
+    @Test fun sendNowNeverLeavesOutWordsThatCameSince() {
+        harness(); val s = local.newSession("x"); apart { h.rawStore.setUndelivered(k(s), "late words") }; val m = model(s); until { m.undelivered == "late words" && m.choiceKnown }
+        apart { h.rawStore.setUndelivered(k(s), "late words\n\nand more") }
+        compose.runOnUiThread { m.sendUndelivered() }; until(15_000) { m.undelivered != "late words" }; settle(800)
+        assertEquals("late words\n\nand more", m.undelivered); assertEquals("late words\n\nand more", apart { h.rawStore.undelivered(k(s)) }); assertEquals(0, local.runs.size)
+        compose.runOnUiThread { m.sendUndelivered() }; until(15_000) { local.runs.size == 1 }; settle()
+        assertEquals("late words\n\nand more", local.latestRun().input); assertEquals(null, m.undelivered); assertEquals(null, apart { h.rawStore.undelivered(k(s)) })
+    }
     @Test fun stopAtTheSameMoment() { val s = running(); local.steerDelayMs = 200; add(); h.scope.launch { trackers().single().stop() }; until(15_000) { local.latestRun().status == "cancelled" }; settle(900); assertEquals(1, steerPosts()); val all = maybe(s).size + (if ("and this" in h.graph.drafts[k(s)].text) 1 else 0) + local.steers.size; assertEquals(1, all); assertEquals(1, local.runs.size) }
     @Test fun theTaskEndsMeanwhile() { val s = running(); local.steerDelayMs = 400; add(); settle(100); local.latestRun().finish(output = "Done."); settle(1200); assertEquals(1, steerPosts()); assertEquals("never a new message by itself", 1, local.runs.size); assertEquals(1, maybe(s).size + (if ("and this" in h.graph.drafts[k(s)].text) 1 else 0)) }
     @Test fun anEditedAddressGetsNoAddition() { val s = running(); apart { h.graph.store.updateAgent("agent-0") { it.copy(baseUrl = other.baseUrl) } }; until { agent().baseUrl == other.baseUrl }; add(); until { h.graph.drafts[k(s)].text == "and this" }; assertEquals(0, other.requests.count { "run_" in it.path }); assertEquals(0, steerPosts()) }

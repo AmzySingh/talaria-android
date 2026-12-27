@@ -189,8 +189,9 @@ class AppGraph(
         synchronized(endedLeaving) { leaving = now; if (!now) endedLeaving.clear() }
         if (!now) { runs.states.value.let { stopNotices(it); unsentNotices(it) } } // seen: not said when they leave later
     }
-    /** The screen (by its token) that chose a chat's model or Fast last: what an older one still had waiting to go is out of date. */
-    val lastChooser = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    /** By chat: what its screens share while its name, pin or model is being changed. */
+    private val picks = java.util.concurrent.ConcurrentHashMap<String, app.talaria.chat.ChatPicks>()
+    fun picksOf(agentId: String, sessionId: String): app.talaria.chat.ChatPicks = picks.getOrPut(app.talaria.data.chatKey(agentId, sessionId)) { app.talaria.chat.ChatPicks() }
     private val promptNoticed = HashSet<String>()
     /** The tasks from before Android closed the app are followed again: before that, one that isn't there may still be running. */
     internal val restored = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -261,6 +262,7 @@ class AppGraph(
     /** #193: the unread chats and how their tasks ended, read as the app starts. */
     val news: StateFlow<app.talaria.data.News> = store.news.stateIn(scope, SharingStarted.Eagerly, app.talaria.data.News())
     init { runs.whyFailed = { s -> app.talaria.ui.chat.failedReason(s, agents.value.firstOrNull { it.id == s.agentId }?.name ?: "The agent") } }
+    init { runs.isDeleted = { a, s -> cache.gone(a, s) } }
     init { runs.providerOf = { a, m -> app.talaria.chat.ModelCatalog.providerFor(models.options.value[a], m) }; runs.loadModels = { a -> if (models.options.value[a] == null) models.load(a) }; runs.sendable = { a, c -> app.talaria.chat.ModelCatalog.sendable(models.options.value[a], c) } }
     val skills = app.talaria.chat.SkillCatalog(::client)
 
@@ -369,11 +371,11 @@ class AppGraph(
     }
 
     fun chatTitle(agentId: String, sessionId: String?, fallback: String): String =
-        knownName(agentId, sessionId) ?: fallback.lineSequence().firstOrNull().orEmpty().take(40).ifBlank { "Your chat" }
+        knownName(agentId, sessionId) ?: app.talaria.ui.common.firstWords(fallback).ifBlank { "Your chat" }
 
     private fun knownName(agentId: String, sessionId: String?): String? = sessionId?.let { nameIn(cache.knownSessions(agentId), it) }
     private fun nameIn(chats: List<app.talaria.api.SessionDto>?, id: String): String? =
-        chats?.firstOrNull { it.id == id }?.let { it.title?.takeIf { t -> t.isNotBlank() } ?: it.preview?.take(40)?.takeIf { p -> p.isNotBlank() } }
+        chats?.firstOrNull { it.id == id }?.let { it.title?.takeIf { t -> t.isNotBlank() } ?: it.preview?.let { p -> app.talaria.ui.common.firstWords(p) }?.ifBlank { null } }
 
     /** #222: the name a chat has now; without a title, and not in the saved list either, its first words, which Hermes gives only in its listing. Null: it didn't say. */
     private suspend fun nameNow(agentId: String, sessionId: String): String? = kotlinx.coroutines.withTimeoutOrNull(10_000) {
@@ -462,6 +464,7 @@ class AppGraph(
             runCatching { File(context.dataDir, "shared_prefs").listFiles()?.filter { "unifiedpush" in it.name.lowercase() }?.forEach { context.deleteSharedPreferences(it.nameWithoutExtension) } }
         }
         lock.onTurnedOn = { app.talaria.notify.Notifier.cancelAll(context); promptNoticed.clear(); asksSaid.clear(); noticesChanged.value += 1 } // what still waits is said again, without the titles
+        runs.onUndelivered = ::settleAddition
         if (observeProcess) {
             app.talaria.notify.Notifier.channels(context)
             runs.onSettled = { t -> onRunSettled(t) }
@@ -662,6 +665,20 @@ class AppGraph(
         }
     }
 
+    /**
+     * [s]'s end says which words didn't reach it. If they are the one addition to it that only "may have been added", now it's certain.
+     * Only that end tells: what is saved for the chat waits there from any task. An end that wasn't seen through (the app was closed) leaves the notice.
+     * Looked at when it ends, and when an answer that was still awaited then turns out lost: whichever is later finds both.
+     */
+    fun settleAddition(s: app.talaria.run.RunUi) {
+        if (!s.synced) return // its end is still to come
+        val back = s.pendingSteer?.trim() ?: return; val key = app.talaria.data.chatKey(s.agentId, s.sessionId ?: return)
+        scope.launch {
+            drafts.loaded()
+            drafts.maybeAdded(key).filter { it.task == s.localId && it.words.trim() == back }.singleOrNull()?.let { drafts.dropAddition(key, it.id) }
+        }
+    }
+
     /** "Done · {chat title}" when a run ends while you're elsewhere (§8). */
     private fun onRunSettled(t: app.talaria.run.RunTracker) {
         val s = t.state.value
@@ -683,6 +700,7 @@ class AppGraph(
 
     /** [tapped]: it was stopped from its notice, so its end is said there, always, and quietly if it did stop. False: nothing was said. */
     private fun sayEnd(t: app.talaria.run.RunTracker, s: app.talaria.run.RunUi, sid: String, tapped: Boolean): Boolean {
+        if (app.talaria.notify.gone(this, s.agentId, sid)) return false // deleted as it ended
         if (synchronized(endedLeaving) { foreground.value.also { if (it && leaving) endedLeaving += t } }) return false // the chat (or the list) shows it; no need to buzz
         if (t.suppressNotice) return false // #181: user cancelled a pending compression retry
         if (!claimNotice("run|${s.runId ?: s.localId}")) return false
@@ -757,8 +775,8 @@ class AppGraph(
             when (item.status) {
                 // Waiting: an approval came while it worked (the log marks the step under way so): not its end.
                 app.talaria.run.StepStatus.Running, app.talaria.run.StepStatus.Waiting -> helpersWorking.add(key)
-                // A task that ended closes its steps itself: its own notice says how it ended, not each helper's.
-                else -> if (helpersWorking.remove(key) && s.outcome == null) done += s to item
+                // A task that ended closes its steps itself: its own notice says how it ended, not each helper's. So does one the owner is stopping.
+                else -> if (helpersWorking.remove(key) && s.outcome == null && !s.stopping) done += s to item
             }
         }
         if (helpersWorking.isNotEmpty()) { val ids = states.mapTo(HashSet()) { it.localId + "|" }; helpersWorking.retainAll { k -> ids.any { k.startsWith(it) } } }
@@ -786,4 +804,4 @@ internal fun startsService(states: List<app.talaria.run.RunUi>, keepAlive: Boole
     !refused && !keepAlive && states.any(::pending)
 
 /** Something the service runs for: being sent, at work, or its reply being fetched. */
-private fun pending(s: app.talaria.run.RunUi) = !s.synced && !s.sendFailed && !s.parked && s.phase != app.talaria.run.RunPhase.Unknown
+internal fun pending(s: app.talaria.run.RunUi) = !s.synced && !s.sendFailed && !s.parked && s.phase != app.talaria.run.RunPhase.Unknown

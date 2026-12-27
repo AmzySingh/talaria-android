@@ -8,33 +8,33 @@ import app.talaria.run.RunTracker
 import app.talaria.ui.common.Toaster
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /** Rename · Pin · Archive · Delete, shared by the list's swipe and long-press and the chat ⋮ menu (§5.5, §7.10). */
 class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
 
-    suspend fun rename(agent: AgentConfig, s: SessionDto, title: String): SessionDto? = call(agent) {
-        graph.client(agent.id)?.patchSession(s.id, title = title)
-    }
+    // Both tell every screen that shows the chat, the list too. Called in the app's scope: they outlive the screen they were tapped on.
+    suspend fun rename(agent: AgentConfig, s: SessionDto, title: String): SessionDto? = change(agent, s) { it.patchSession(s.id, title = title) }
+
+    /** One at a time for each chat, in the order they were tapped: the agent ends up with the last one, and so do the screens. */
+    private suspend fun change(agent: AgentConfig, s: SessionDto, ask: suspend (app.talaria.api.HermesClient) -> SessionDto): SessionDto? =
+        graph.picksOf(agent.id, s.id).lock.withLock { call(agent) { graph.client(agent.id)?.let { ask(it) } }?.also { graph.sessionEdits.tryEmit(agent.id to it) } }
 
     /** `/title Some name`: outlives the screen. Refused, what was [typed] is back in that chat's box, below anything typed since. */
     fun titleTyped(agent: AgentConfig, s: SessionDto, title: String, typed: String) = graph.scope.launchSafe {
-        val changed = rename(agent, s, title)
-        if (changed != null) graph.sessionEdits.tryEmit(agent.id to changed)
-        else graph.drafts.update(app.talaria.data.chatKey(agent.id, s.id)) { it.copy(text = app.talaria.data.Drafts.joined(it.text, typed)) }
+        if (rename(agent, s, title) == null) graph.drafts.update(app.talaria.data.chatKey(agent.id, s.id)) { it.copy(text = app.talaria.data.Drafts.joined(it.text, typed)) }
     }
 
     /** #7: the chat's first message as its title. Nothing goes to the agent; Undo puts the old title back. */
     suspend fun titleFromFirst(agent: AgentConfig, s: SessionDto, title: String) {
         val old = s.title
-        call(agent) { graph.client(agent.id)?.patchSession(s.id, title = title) }?.let { changed ->
-            graph.sessionEdits.tryEmit(agent.id to changed)
-            toaster.show("Title changed", "Undo") { graph.scope.launchSafe { call(agent) { graph.client(agent.id)?.patchSession(s.id, title = old.orEmpty()) }?.let { graph.sessionEdits.tryEmit(agent.id to it) } } }
+        rename(agent, s, title)?.let {
+            toaster.show("Title changed", "Undo") { graph.scope.launchSafe { rename(agent, s, old.orEmpty()) } }
         }
     }
 
-    suspend fun setPinned(agent: AgentConfig, s: SessionDto, pinned: Boolean): SessionDto? = call(agent) {
-        graph.client(agent.id)?.patchSession(s.id, pinned = pinned)
-    }?.also { toaster.show(if (pinned) "Pinned" else "Unpinned") }
+    suspend fun setPinned(agent: AgentConfig, s: SessionDto, pinned: Boolean): SessionDto? =
+        change(agent, s) { it.patchSession(s.id, pinned = pinned) }?.also { toaster.show(if (pinned) "Pinned" else "Unpinned") }
 
     /** Archive. Returns true when the chat has left the agent's list; the toast offers Undo (`archived: false`), unless it was already gone. */
     suspend fun close(agent: AgentConfig, s: SessionDto, onUndone: (SessionDto) -> Unit): Boolean {
@@ -116,7 +116,11 @@ class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
             graph.added.drop(app.talaria.data.chatKey(agent.id, s.id))
             val key = app.talaria.data.chatKey(agent.id, s.id)
             graph.helpers.forget(key); graph.openHelpers.drop(key)
-            graph.runs.forChat(agent.id, s.id).filter { it.state.value.sendFailed }.forEach { graph.runs.discard(it) }
+            // Also one that is over, its last history still being read: its end would mark the chat unread again.
+            graph.runs.forChat(agent.id, s.id).filter { t -> t.state.value.let { it.sendFailed || (it.outcome != null && it.queued == null) } }.forEach { t ->
+                val saved = graph.runs.records(t); graph.runs.discard(t)
+                graph.scope.launchSafe { saved.forEach { graph.store.removeRun(it) } } // also if its own removal was under way, and is now cut off
+            }
             graph.importer.free(theirs)
             app.talaria.notify.Notifier.cancel(graph.context, agent.id, s.id) // what it showed of the chat goes with it
             // Each on its own: one that can't be written doesn't keep back the others.

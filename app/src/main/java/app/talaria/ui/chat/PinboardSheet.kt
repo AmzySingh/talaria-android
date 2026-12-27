@@ -90,10 +90,12 @@ internal fun PinboardsSheet(pins: PinStore, agent: String, onDismiss: () -> Unit
         try { pins.watchShelf(agent).collect { all = it.pins; damaged = it.damaged } }
         catch (e: java.io.IOException) { error = e.message ?: "Couldn't read these saved answers." }
     }
+    // The change that failed, for "Try again"; null: it was the reading.
+    var undone by remember { mutableStateOf<(suspend () -> Unit)?>(null) }
     fun change(work: suspend () -> Unit) {
         if (busy) return
         busy = true
-        scope.launch { try { work() } catch (e: java.io.IOException) { error = e.message } finally { busy = false } }
+        scope.launch { try { work(); if (undone != null) { undone = null; error = null; retry++ } } catch (e: java.io.IOException) { undone = work; error = e.message } finally { busy = false } }
     }
     var removing by remember { mutableStateOf<String?>(null) }
     // The copy may be all that is left of its chat.
@@ -104,7 +106,7 @@ internal fun PinboardsSheet(pins: PinStore, agent: String, onDismiss: () -> Unit
         PinHeading("Saved answers")
         Text("Saved copies for this agent", color = T.text3, fontFamily = Inter, fontSize = 13.sp)
         if (all == null && error == null) Text("Loading…", color = T.text3)
-        error?.let { Text(it, color = T.fail); PillButton("Try again", { retry++ }) }
+        error?.let { Text(it, color = T.fail); PillButton("Try again", { val u = undone; if (u != null) change(u) else retry++ }, enabled = !busy) }
         if (damaged) Text(SOME_UNREAD, color = T.fail, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
         val cards = remember(all) { all.orEmpty().map { it.shown() } } // #185: copy, TalkBack labels and the follow-up read without markers
         if (all != null && cards.isEmpty()) Text("Nothing saved yet. Under an answer, tap More, then Save answer. Or select some words and choose Save.", color = T.text3, fontFamily = Inter, modifier = Modifier.padding(vertical = 12.dp))
@@ -144,7 +146,7 @@ private fun PinHeading(text: String) {
     Text(text, color = T.text, fontFamily = Inter, fontSize = 20.sp, modifier = Modifier.padding(bottom = 12.dp).semantics { heading() })
 }
 
-private fun pinPreview(text: String): String {
+internal fun pinPreview(text: String): String {
     val flat = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty().replace(Regex("\\s+"), " ")
-    return if (flat.length <= 40) flat else flat.take(40).trimEnd() + "…"
+    return if (flat.length <= 40) flat else app.talaria.history.StepOutput.clip(flat, 40).trimEnd() + "…"
 }

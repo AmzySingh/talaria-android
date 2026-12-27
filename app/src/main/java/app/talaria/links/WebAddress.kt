@@ -30,6 +30,7 @@ class WebAddress private constructor(val url: String, val site: String, val key:
             if (raw.length > 4096 || raw.any { it.isWhitespace() || it.isISOControl() || it in INVISIBLE }) return null
             if (!raw.startsWith("https://", true) && !raw.startsWith("http://", true)) return null
             if (raw.substringAfter("://").firstOrNull()?.let { it.isLetterOrDigit() || it == '[' } != true) return null // OkHttp would skip extra slashes
+            if ('\\' in raw.takeWhile { it !in "?#" }) return null // it would be read as "/": another page than the one written
             val u = raw.toHttpUrlOrNull() ?: return null
             // "https://bank.com@evil.com/" goes to evil.com: nobody writes that honestly.
             if (u.username.isNotEmpty() || u.password.isNotEmpty() || raw.substringAfter("://").takeWhile { it !in "/?#" }.contains('@')) return null
@@ -117,6 +118,7 @@ object Addresses {
                 c == ']' && square < 0 -> { square++; end-- }
                 else -> break
             }
+            if (end > 0 && s[end - 1] == '\\') end-- // an escaped mark goes whole
         }
         return s.substring(0, end)
     }
@@ -124,8 +126,10 @@ object Addresses {
     /** Shortened with dots: the rest isn't known, so it must never be opened. */
     fun elided(s: String) = s.contains('…') || s.contains("...")
 
-    val full = Regex("https?://[^\\s<>\"`|\\\\]+", RegexOption.IGNORE_CASE)
-    val bare = Regex("(?<![\\w@/\\\\.:~+=&%#?-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.){1,8}[A-Za-z]{2,24}(?::\\d{2,5})?/[^\\s<>\"`|\\\\]*")
+    /** An escaped mark in an address ("my\_page") and what follows it. Possessive: a repeated group on a long text could else overflow the stack. */
+    private const val ESCAPED = "(?:\\\\[!#\\$%&'()*+,\\-./:;=?@\\[\\]^_\\{\\}~][^\\s<>\"`|\\\\]*+)*+"
+    val full = Regex("https?://[^\\s<>\"`|\\\\]+$ESCAPED", RegexOption.IGNORE_CASE)
+    val bare = Regex("(?<![\\w@/\\\\.:~+=&%#?-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.){1,8}[A-Za-z]{2,24}(?::\\d{2,5})?/[^\\s<>\"`|\\\\]*$ESCAPED")
 
     /**
      * A bare address that no step returned is opened only if it can hardly be anything else: a lower-case site
