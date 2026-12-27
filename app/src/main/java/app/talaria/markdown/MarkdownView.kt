@@ -393,7 +393,8 @@ private fun TableBlock(t: MdBlock.Table, ctx: Ctx) {
             }
         }
     }
-    if (exploring) TableExplorer(t, ctx) { exploring = false }
+    // Not part of the reply's selection: it is a window of its own, and a long press in it would end the app.
+    if (exploring) DisableSelection { TableExplorer(t, ctx) { exploring = false } }
 }
 
 private fun cellStyle(s: TextStyle, end: Boolean) = if (end) s.copy(fontFeatureSettings = "tnum") else s
