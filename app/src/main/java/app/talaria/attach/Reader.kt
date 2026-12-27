@@ -25,31 +25,38 @@ class RawFile(val name: String, val bytes: ByteArray)
 /** Reads what the owner picked or shared. Nothing here trusts a type, a name or a size it is told. Off the main thread. */
 object Reader {
     /** Once, with the permission that came with it. Only `content:` and never our own files: another app could name them. */
-    fun raw(ctx: Context, uri: Uri, beat: () -> Unit = {}): RawFile {
+    fun raw(ctx: Context, uri: Uri, wholeMs: Long = WHOLE_MS, beat: () -> Unit = {}): RawFile {
         notOurs(ctx, uri)
         val name = nameOf(ctx, uri)
-        return RawFile(cleanName(name), bytes(ctx, uri, beat))
+        return RawFile(cleanName(name), bytes(ctx, uri, wholeMs, beat))
     }
-    private fun bytes(ctx: Context, uri: Uri, beat: () -> Unit, through: (InputStream) -> InputStream = { it }): ByteArray =
-        try { ctx.contentResolver.openInputStream(uri)?.let(through)?.use { s -> readAll(s, beat = beat) } } catch (e: Refused) { throw e } catch (e: Exception) { null }
+    private fun bytes(ctx: Context, uri: Uri, wholeMs: Long, beat: () -> Unit, through: (InputStream) -> InputStream = { it }): ByteArray =
+        try { ctx.contentResolver.openInputStream(uri)?.let(through)?.use { s -> readAll(s, wholeMs = wholeMs, beat = beat) } } catch (e: Refused) { throw e } catch (e: Exception) { null }
             catch (_: OutOfMemoryError) { throw Refused("That's too big for this phone to read.") }
         ?: throw Refused("That couldn't be read.")
 
     /** WRITE-13: a picture that was pasted, by the same rules. Anything else is refused at its start, not read to its end first. */
-    fun pasted(ctx: Context, uri: Uri, beat: () -> Unit = {}): RawFile {
+    fun pasted(ctx: Context, uri: Uri, wholeMs: Long = WHOLE_MS, beat: () -> Unit = {}): RawFile {
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw Refused(ONLY_PICTURES) // a link, say
         notOurs(ctx, uri)
-        val b = bytes(ctx, uri, beat, ::OnlyAPicture)
-        return if (type(b) == Type.Picture) RawFile("Pasted picture", b) else throw Refused(ONLY_PICTURES)
+        val b = bytes(ctx, uri, wholeMs, beat, ::OnlyAPicture)
+        return if (type(b) == Type.Picture) RawFile("Pasted picture", b) else throw notTaken(b)
     }
     private class OnlyAPicture(s: InputStream) : java.io.FilterInputStream(s) {
         private val start = ByteArray(32); private var n = 0
         override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { got ->
             val more = minOf(got, start.size - n); if (more <= 0) return@also
             b.copyInto(start, n, off, off + more); n += more
-            if (n == start.size && type(start) != Type.Picture) throw Refused(ONLY_PICTURES)
+            if (n == start.size && type(start) != Type.Picture) throw notTaken(start)
         }
     }
+    /** By its start alone. A BMP or a TIFF is a picture too, only none that is taken. */
+    private fun notTaken(b: ByteArray): Refused {
+        val bmp = starts(b, 'B'.code, 'M'.code) && b.size >= 18 && b[14] in listOf<Byte>(12, 16, 40, 52, 56, 64, 108, 124) && (15..17).all { b[it] == 0.toByte() } // "BM" can begin a text: the size of its second header can't
+        val tiff = listOf(42, 43).any { starts(b, 'I'.code, 'I'.code, it, 0) || starts(b, 'M'.code, 'M'.code, 0, it) }
+        return Refused(if (bmp || tiff) OTHER_PICTURE else ONLY_PICTURES)
+    }
+    const val OTHER_PICTURE = "This kind of picture can't be attached. Try JPEG or PNG."
     const val ONLY_PICTURES = "Only pictures can be pasted. Use + for files."
 
     private fun notOurs(ctx: Context, uri: Uri) { if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.orEmpty().substringAfterLast('@').startsWith(ctx.packageName)) throw Refused("That can't be read.") }
@@ -68,18 +75,21 @@ object Reader {
 
     /**
      * Another app's file, read while it keeps sending: one that sends nothing for [READ_MS] is closed under it (its read then
-     * fails), so it can't hold up every attachment after it. A big file arriving slowly (from the cloud, on mobile data) is fine.
+     * fails), so it can't hold up every attachment after it. A big file arriving slowly (from the cloud, on mobile data) is fine, but
+     * not one that is still coming after [WHOLE_MS]: a byte now and then would never end.
      */
-    internal fun readAll(s: InputStream, quietMs: Long = READ_MS, beat: () -> Unit = {}): ByteArray {
+    internal fun readAll(s: InputStream, quietMs: Long = READ_MS, wholeMs: Long = WHOLE_MS, beat: () -> Unit = {}): ByteArray {
         val gaveUp = java.util.concurrent.atomic.AtomicBoolean()
-        fun arm() = watchdog.schedule({ gaveUp.set(true); runCatching { s.close() } }, quietMs, java.util.concurrent.TimeUnit.MILLISECONDS)
-        var stop = arm()
-        try { return capped(s) { beat(); stop.cancel(false); stop = arm() }.also { if (gaveUp.get()) throw Refused("The other app didn't finish sending it.") } } // closed under it may read as the end: never a part as the whole
+        fun arm(ms: Long) = watchdog.schedule({ gaveUp.set(true); runCatching { s.close() } }, ms, java.util.concurrent.TimeUnit.MILLISECONDS)
+        val end = arm(wholeMs); var stop = arm(quietMs)
+        // Looked at here too: closing it may not stop what comes.
+        try { return capped(s) { if (gaveUp.get()) throw java.io.IOException("too late"); beat(); stop.cancel(false); stop = arm(quietMs) }.also { if (gaveUp.get()) throw Refused("The other app didn't finish sending it.") } } // closed under it may read as the end: never a part as the whole
         catch (e: java.io.IOException) { if (gaveUp.get()) throw Refused("The other app didn't finish sending it.") else throw e }
-        finally { stop.cancel(false) }
+        finally { stop.cancel(false); end.cancel(false) }
     }
     private val watchdog = java.util.concurrent.ScheduledThreadPoolExecutor(1) { r -> Thread(r, "talaria-read-watchdog").apply { isDaemon = true } }.apply { removeOnCancelPolicy = true }
     const val READ_MS = 30_000L
+    const val WHOLE_MS = 600_000L
 
     fun capped(s: InputStream, max: Int = Limits.RAW, tooBig: () -> Refused = { Refused("That's too big: ${max / 1_000_000} MB at most.") }, onChunk: () -> Unit = {}): ByteArray {
         val out = ByteArrayOutputStream()

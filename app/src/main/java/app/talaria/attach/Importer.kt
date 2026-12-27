@@ -46,6 +46,7 @@ class Importer(private val ctx: Context, private val scope: CoroutineScope, priv
     /** What of a PDF's forms and notes the pictures of its pages show. */
     internal var drawn: Set<String> = Reader.DRAWN
     internal var quietMs = Guarded.QUIET_MS
+    internal var wholeMs = Reader.WHOLE_MS
     internal var pdfPages: (RawFile) -> Int = { Reader.pdfPages(ctx, it) }
     internal var pdfPictures: (RawFile, IntRange, () -> Unit) -> List<ByteArray> = { f, pages, beat -> Reader.pdfPictures(ctx, f, pages, beat) }
     /** Android's PDF part takes one caller at a time and can't be stopped: while it hangs in one file, every other would hang behind it. */
@@ -69,7 +70,7 @@ class Importer(private val ctx: Context, private val scope: CoroutineScope, priv
     fun addPasted(key: String, uris: List<Uri>, letGo: () -> Unit = {}) {
         val some = uris.take(Limits.ITEMS); val left = java.util.concurrent.atomic.AtomicInteger(some.size)
         some.forEach { uri ->
-            work(key, { Guarded.run("The other app didn't finish sending it.", quietMs) { beat -> Reader.pasted(ctx, uri, beat) } }, ended = { if (left.decrementAndGet() == 0) letGo() })
+            work(key, { Guarded.run("The other app didn't finish sending it.", quietMs) { beat -> Reader.pasted(ctx, uri, wholeMs, beat) } }, ended = { if (left.decrementAndGet() == 0) letGo() })
         }
         if (uris.size > Limits.ITEMS) say("At most ${Limits.ITEMS} things fit in one message.")
     }
@@ -113,7 +114,7 @@ class Importer(private val ctx: Context, private val scope: CoroutineScope, priv
     /** What is still being read for this box isn't wanted any more. */
     fun cancel(key: String) = jobs.filter { it.key == key }.forEach { it.run?.cancel() }
 
-    private suspend fun read(uri: Uri) = Guarded.run("The other app didn't finish sending it.", quietMs) { beat -> Reader.raw(ctx, uri, beat) }
+    private suspend fun read(uri: Uri) = Guarded.run("The other app didn't finish sending it.", quietMs) { beat -> Reader.raw(ctx, uri, wholeMs, beat) }
     private suspend fun <T> guarded(name: String, block: (() -> Unit) -> T): T = Guarded.run("“$name” takes too long to read on this phone.", quietMs, block = block)
     private suspend fun <T> guardedPdf(name: String, block: (() -> Unit) -> T): T {
         stuck?.let { t -> withContext(Dispatchers.IO) { t.join(minOf(quietMs, 5_000)) } } // called off, it mostly ends at once

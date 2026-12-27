@@ -152,13 +152,18 @@ class Drafts(
 
     // ---- WRITE-9: removed words, back in their box
 
-    /** [box]: the words of this box wait for their own Undo ([takeBack] ends that wait), or are on their way out of it. */
-    private class Leaving(val box: () -> String, val takeBack: (() -> Unit)?)
+    /** [box]: the words of this box wait for their own Undo ([takeBack] ends that wait), or are on their way out of it. [why], [still]: see [whyNot]. */
+    private class Leaving(val box: () -> String, val takeBack: (() -> Unit)?, val why: () -> String, val still: (ChatDraft) -> Boolean)
     private val leaving = java.util.concurrent.ConcurrentHashMap.newKeySet<Leaving>()
     /** The words of [box] (asked each time: a new chat can get its id meanwhile) are about to be sent, until [job] is over. */
-    fun leaving(job: Job, box: () -> String, takeBack: (() -> Unit)? = null) { val l = Leaving(box, takeBack); leaving += l; job.invokeOnCompletion { leaving -= l } }
+    fun leaving(job: Job, box: () -> String, takeBack: (() -> Unit)? = null, why: () -> String = { WAIT }, still: (ChatDraft) -> Boolean = { true }) { val l = Leaving(box, takeBack, why, still); leaving += l; job.invokeOnCompletion { leaving -= l } }
     /** A message is on its way out of this box: until that is over its words are still in it. */
     fun isLeaving(key: String) = leaving.any { it.box() == key }
+    /**
+     * Why nothing can be attached to this box at this moment: a message on its way out of it would change, and not go. Null: it can. One that can wait
+     * without an end counts only while the box still holds it ([Leaving.still]): emptied or written anew, that message doesn't go any more.
+     */
+    fun whyNot(key: String): String? = leaving.firstOrNull { it.box() == key && it.still(get(key)) }?.why?.invoke()
 
     /**
      * [words] that waited elsewhere and were removed go into [box], after what is there, in one write. Never into a message on its way: one that
@@ -226,6 +231,7 @@ class Drafts(
     private fun agentOf(key: String) = key.substringBefore('/')
 
     companion object {
+        const val WAIT = "Wait until your message has gone, or tap Undo."
         /** How long [putBack] waits for a message that is being placed. */
         private const val PLACED_MS = 3_000L
 

@@ -111,6 +111,19 @@ class AttachTest {
         assertEquals(20, Reader.readAll(slow, quietMs = 300).size) // 2 s in all, never 300 ms without data
     }
 
+    /** One byte now and then is never silent: the whole read has an end of its own, also if closing the file doesn't stop it. */
+    @Test(timeout = 20_000) fun aTrickleHasAnEnd() {
+        for (closes in listOf(true, false)) {
+            var left = 1_000; var closed = false
+            val trickle = object : java.io.InputStream() {
+                override fun read(): Int = throw UnsupportedOperationException()
+                override fun read(b: ByteArray, off: Int, len: Int): Int { if (closed && closes) throw java.io.IOException("closed"); if (left-- <= 0) return -1; Thread.sleep(5); b[off] = 7; return 1 }
+                override fun close() { closed = true }
+            }
+            assertEquals("The other app didn't finish sending it.", refused { Reader.readAll(trickle, quietMs = 5_000, wholeMs = 300) }); assertTrue("closed under it", closed)
+        }
+    }
+
     @Test fun nothingIsReadPastTheLimit() { assertTrue("too big" in refused { Reader.capped(object : java.io.InputStream() { override fun read() = 1; override fun read(b: ByteArray, o: Int, l: Int) = l }, 1_000_000) }); assertEquals(5, Reader.capped(ByteArray(5).inputStream(), 5).size) }
     @Test fun onlyOtherAppsContentIsRead() {
         for (u in listOf("file:///data/data/app.talaria/files/x", "http://x/y", "content://${ctx.packageName}.other/x", "content://0@${ctx.packageName}.files/x", "content://${ctx.packageName}/x", "data:text/plain,x"))

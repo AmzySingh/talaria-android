@@ -162,6 +162,12 @@ class PasteTest : UiTest() {
         }
         copied(clip(ClipData.Item(Uri.parse("https://example.org/a.png")), type = "text/uri-list")); paste(); until { has("Only pictures can be pasted. Use + for files.") }; compose.onNodeWithText("OK").performClick(); nothing()
     }
+    /** A picture to its owner, though not one that is taken: never told that it is none. */
+    @Test fun aBmpOrATiffIsCalledAPicture() {
+        open(); val bmp = "BM".toByteArray() + byteArrayOf(70, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0) + ByteArray(60) { 1 }
+        for (b in listOf(bmp, bmp.copyOf(20), "II*\u0000".toByteArray() + ByteArray(60) { 8 }, "MM\u0000*".toByteArray() + ByteArray(60) { 8 })) { keyboard(uri(b), "image/bmp"); until { has("pictures can be pasted") || has("kind of picture") }; assertTrue(has("This kind of picture can't be attached. Try JPEG or PNG.")); compose.onNodeWithText("OK").performClick(); nothing() }
+        keyboard(uri("BMW and Mini, all of the prices of this year".toByteArray())); until { has("Only pictures can be pasted. Use + for files.") }; compose.onNodeWithText("OK").performClick(); nothing()
+    }
     /** Its start says what it is: a long film isn't read to its end first. */
     @Test fun aBigFileIsRefusedAtItsStart() {
         open(); var read = 0L; val film = object : InputStream() { override fun read() = 7; override fun read(b: ByteArray, off: Int, len: Int): Int { b.fill(7, off, off + len); read += len; return len } }
@@ -221,6 +227,14 @@ class PasteTest : UiTest() {
     }
     @Test fun calledOffItIsGivenBack() { open(); keyboard(slowly()); until { hasTag("attachStop") }; tap("attachStop"); until { h.graph.importer.idle && Lent.out == 0 }; slow.countDown(); nothing() }
     @Test fun twoThatWaitForEachOtherAreBothGivenBack() { open(); keyboard(slowly()); keyboard(uri(png)); until { h.graph.importer.busy(key) == 2 }; assertEquals(2, Lent.out); tap("attachStop"); until { h.graph.importer.idle && Lent.out == 0 }; slow.countDown(); nothing() }
+
+    /** An app that sends a byte now and then, always soon enough: it holds up nothing for ever, and the next one is read. */
+    @Test fun aTrickleHoldsNothingUp() {
+        open(); h.graph.importer.wholeMs = 1_000; var left = 1_500
+        keyboard(uri { object : InputStream() { override fun read() = throw UnsupportedOperationException(); override fun read(b: ByteArray, off: Int, len: Int): Int { if (left-- <= 0) return -1; Thread.sleep(5); b[off] = if (left >= 1_500 - png.size) png[1_499 - left] else 0; return 1 } } })
+        until { h.graph.importer.busy(key) == 1 }; copied(uri(png)); paste(); attached()
+        assertTrue(has("The other app didn't finish sending it.")); still(); assertEquals("only the second", 1, files().size); assertEquals(1, Lent.asked.get()); assertEquals("given back, once", 1, Lent.given.get())
+    }
 
     /** As with one from +: it stays in the box until the task has finished, and that is said. */
     @Test fun whileATaskRunsItWaits() {

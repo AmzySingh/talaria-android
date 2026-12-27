@@ -1,6 +1,7 @@
 package app.talaria.ui
 
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -8,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import app.talaria.api.SessionDto
 import app.talaria.chat.ChatModel
@@ -119,7 +121,7 @@ class WriteLaterTest : WriteBoxTest() {
         org.robolectric.Shadows.shadowOf(h.context.contentResolver).registerInputStreamSupplier(u) { png.inputStream() }
         h.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(u)))
         fun paste() { compose.onNodeWithTag("composer").performSemanticsAction(SemanticsActions.PasteText); compose.waitForIdle() }
-        paste(); until { has("Wait until your message has gone") || draft().files.isNotEmpty() }; assertTrue("not attached", draft().files.isEmpty() && h.graph.importer.idle); assertEquals("Look at the logs", box()); local.messagesDelayMs = 0
+        paste(); until { said().isNotEmpty() || draft().files.isNotEmpty() }; assertEquals("no Undo is there", listOf(ONCE_CLOSED), said()); assertTrue("not attached", draft().files.isEmpty() && h.graph.importer.idle); assertEquals("Look at the logs", box()); local.messagesDelayMs = 0
         until { local.runs.size == 2 && box() == "" }; settle(); assertFalse(has("Nothing was sent")); assertEquals(listOf("Look at the logs"), local.runs.values.map { it.input } - "Move the photos")
         paste(); until { draft().files.size == 1 }
     }
@@ -137,6 +139,134 @@ class WriteLaterTest : WriteBoxTest() {
         run.status = "unknown"; run.streamGone = true; local.dropAllConnections(); until(20_000) { live()?.lost == true }; idle()
         type("Look at the logs"); send(); until { tries() >= 2 }; send(); until(30_000) { tries() == 20 }; settle(1_500); assertEquals("tapped while it tried: no more for that", 20, tries()); assertEquals("Look at the logs", box()); assertEquals(1, local.runs.size)
         local.closeRefused.set(0); send(); until(20_000) { local.runs.size == 2 && box() == "" }; settle(); assertEquals(21, tries()); assertEquals(listOf("Look at the logs"), local.runs.values.map { it.input } - "Move the photos"); assertEquals("first", runBlocking { h.rawStore.held(chatKey("agent-0", sid)) })
+    }
+    private fun picture(): android.net.Uri {
+        val png = java.io.ByteArrayOutputStream().also { android.graphics.Bitmap.createBitmap(60, 40, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        return android.net.Uri.parse("content://other.app/${System.nanoTime()}").also { u -> org.robolectric.Shadows.shadowOf(h.context.contentResolver).registerInputStreamSupplier(u) { png.inputStream() } }
+    }
+    private fun pastePicture() {
+        h.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(picture())))
+        compose.onNodeWithTag("composer").performSemanticsAction(SemanticsActions.PasteText); compose.waitForIdle()
+    }
+    private fun rewrite(words: String) { compose.onNodeWithTag("composer").performTextClearance(); if (words.isNotEmpty()) type(words); idle() }
+    /** "Look at the logs" was sent and waits in the box for a task from before a restart, which the app can't close and has given up on. */
+    private fun givenUp() {
+        val run = working(); type("first"); pick("If it succeeds"); send(); until { live()?.queued == "first" }; idle(); local.closeRefused.set(1_000)
+        run.status = "unknown"; run.streamGone = true; local.dropAllConnections(); until(20_000) { live()?.lost == true }; idle()
+        type("Look at the logs"); send(); until(30_000) { posts("/resolve-unknown") == 20 }; settle(1_500); assertEquals("Look at the logs", box())
+    }
+    /** WRITE-13: nobody sends those words any more once the box is empty, or holds others. */
+    @Test fun aBoxWithOtherWordsThanTheWaitingOnesTakesAPicture() {
+        givenUp(); rewrite(""); pastePicture(); until { draft().files.size == 1 || said().isNotEmpty() }; assertEquals("emptied: ${said()}", 1, draft().files.size)
+        compose.onNodeWithContentDescription("Remove Pasted picture").performClick(); until { draft().files.isEmpty() }; idle()
+        type("Look at the disks"); pastePicture(); until { draft().files.size == 1 || said().isNotEmpty() }; assertEquals("written anew: ${said()}", 1, draft().files.size); assertEquals("Look at the disks", box()); assertEquals(1, local.runs.size)
+    }
+    private val ONCE_CLOSED = "Your message goes once the last task is closed. To attach something now, empty the box."
+    private fun said() = listOf("Wait until your message has gone", "Your message hasn't gone yet", ONCE_CLOSED).filter(::has)
+    /** With the same words still there it says what helps: Send again. Then they go, without the picture, and the next one is taken. */
+    @Test fun givenUpItSaysToSendAgain() {
+        givenUp(); pastePicture(); until { has("Your message hasn't gone yet. Tap Send again, or empty the box.") }; assertTrue(draft().files.isEmpty() && h.graph.importer.idle)
+        local.closeRefused.set(0); send(); until(20_000) { local.runs.size == 2 && box() == "" }; settle(); assertEquals(listOf("Look at the logs"), local.runs.values.map { it.input } - "Move the photos"); assertTrue(local.latestRun().pictures.isEmpty())
+        pastePicture(); until { draft().files.size == 1 }
+    }
+    /** It says "Keep this chat open": left and opened again, nobody sends those words but the owner. */
+    @Test fun aChatThatWasLeftTakesAPicture() {
+        givenUp(); compose.onNodeWithContentDescription("Back to chats").performClick(); idle(); openChat(); assertEquals("Look at the logs", box())
+        pastePicture(); until { draft().files.size == 1 || said().isNotEmpty() }; assertEquals("${said()}", 1, draft().files.size); assertEquals("Look at the logs", box())
+    }
+    // ---- a file, by whatever way, while a sent message still waits in the box: it would change that message, and nothing would go
+
+    /** A task from before a restart, with something behind it that goes only if it succeeds, and the agent out of reach: what is sent now waits for as long as that lasts. */
+    private fun lostTask() {
+        val run = working(); h.write { updateSettings { it.copy(attachNoted = setOf("agent-0")) } }; type("first"); pick("If it succeeds"); send(); until { live()?.queued == "first" }; idle()
+        local.closeRefused.set(1_000); run.status = "unknown"; run.streamGone = true; local.dropAllConnections(); until(20_000) { live()?.lost == true }; idle()
+    }
+    private fun waits() { lostTask(); type("Look at the logs"); send(); idle(); assertEquals("Look at the logs", box()); assertEquals(1, local.runs.size) }
+    private fun model() = h.graph.runs.shownBy(chatKey("agent-0", sid)).filterIsInstance<ChatModel>().first()
+    /** The agent closes that task now: the message goes, once, as it was written and with nothing else. */
+    private fun goes() {
+        local.closeRefused.set(0); until(20_000) { local.runs.size == 2 && box() == "" }; settle(); assertFalse(has("Nothing was sent"))
+        assertEquals(listOf("Look at the logs"), local.runs.values.map { it.input } - "Move the photos"); assertTrue(local.latestRun().pictures.isEmpty())
+    }
+    private fun refused(what: String) { until { said().isNotEmpty() || draft().files.isNotEmpty() || hasTag("attachStop") }; assertTrue(what, draft().files.isEmpty() && h.graph.importer.idle); assertEquals("Look at the logs", draft().text) }
+    private fun plus() { compose.onNodeWithContentDescription("Attach").performClick(); idle() }
+
+    @Test fun plusSaysToWaitWhileAMessageWaitsInTheBox() {
+        waits(); plus(); assertFalse("nothing to choose from", has("From Saved")); refused("+"); goes()
+        local.latestRun().finish(output = "They are fine."); until { hasTag("composer") && nodes(androidx.compose.ui.test.hasContentDescription("Attach")).isNotEmpty() }; idle(); idle(); plus(); assertTrue(has("From Saved"))
+    }
+    /** Out of reach that can take days: there is no Undo, and what helps is said, by whatever way. */
+    @Test fun outOfReachItSaysToEmptyTheBox() {
+        lostTask(); local.reachable = false; local.dropAllConnections(); type("Look at the logs"); send(); idle(); assertFalse(hasTag("undoSend"))
+        plus(); assertEquals("+", listOf(ONCE_CLOSED), said()); assertFalse(has("tap Undo")); assertFalse(has("From Saved"))
+        share("a caption"); tap(row); until { hasTag("notice") }; assertFalse(has("tap Undo")); assertTrue("share", nodes(hasTestTag("notice")).single().let { ONCE_CLOSED in allTexts(it) }); stays()
+        compose.runOnUiThread { h.graph.shared.value = null }; idle(); rewrite(""); settle(4_000); plus(); assertTrue("empty, it takes one", has("From Saved")); assertEquals(emptyList<String>(), said()); assertEquals(1, local.runs.size)
+    }
+    /** Send was tapped as the picker opened. Files are still on the phone and are picked again: that is said. */
+    @Test fun whatWasPickedBeforeSendDoesNotStopTheMessage() {
+        waits(); compose.runOnUiThread { model().attach(listOf(picture())) }; refused("files"); assertTrue(has("Then pick it again.")); goes()
+    }
+    /** The camera's photo is nowhere else: in the box at once, and saved. The message has changed: it doesn't go by itself, and says so. */
+    @Test fun theCamerasPhotoIsInTheBoxAtOnceAndSaved() {
+        waits(); val f = photo(); compose.runOnUiThread { model().attachPhoto(f) }; settle(); assertEquals(listOf("photo.jpg"), draft().files.map { it.name }); assertEquals("Look at the logs", draft().text); assertFalse(f.exists())
+        killed(); assertEquals("after a restart", listOf("photo.jpg"), draft().files.map { it.name }); assertEquals("Look at the logs", box()); assertEquals(1, local.runs.size)
+    }
+    @Test fun withThePhotoTheWaitingMessageDoesNotGoByItself() {
+        waits(); val f = photo(); compose.runOnUiThread { model().attachPhoto(f) }; until { draft().files.size == 1 }
+        local.closeRefused.set(0); if (live()?.lost == true) compose.runOnUiThread { trackers().first { it.state.value.lost }.closeRestarted() }
+        until(20_000) { has("Nothing was sent: the box changed meanwhile.") }; assertEquals(1, local.runs.size); assertEquals(1, draft().files.size); assertEquals("Look at the logs", box())
+    }
+    /** As with any other file ([AttachSendTest.theAgentIsNotSwitchedFromUnderAFile]). */
+    @Test fun thePhotoStaysWithTheAgentItWasTakenFor() {
+        undoMs = 60_000; local.newSession("Web server").let { sid = it.id }; h = UiHarness("Homelab" to local, "Other" to local, timing = timing); show(); until { h.graph.agents.value.size == 2 }; undoOn(); h.write { updateSettings { it.copy(attachNoted = setOf("agent-0", "agent-1")) } }
+        val m = ChatModel(h.graph, h.scope, app.talaria.ui.common.Toaster(), "agent-0", null); val f = photo(); val mine = app.talaria.data.Drafts.newChat("agent-0"); val theirs = app.talaria.data.Drafts.newChat("agent-1")
+        compose.runOnUiThread { h.graph.drafts.setText(theirs, "for the other agent"); m.draft = "look"; m.send(); assertTrue(m.holding != null); m.attachPhoto(f); m.pickAgent("agent-1") }
+        until { h.graph.importer.idle && (h.graph.drafts[mine].files + h.graph.drafts[theirs].files).isNotEmpty() }; assertEquals(emptyList<Any>(), h.graph.drafts[theirs].files); assertEquals(1, h.graph.drafts[mine].files.size)
+    }
+    /** "Empty the box", then the same words again, now with a picture: that is another message, and doesn't go once the task is closed. */
+    @Test fun theSameWordsWithAPictureAreNotTheWaitingMessage() {
+        givenUp(); rewrite(""); pastePicture(); until { draft().files.size == 1 }; idle(); type("Look at the logs"); send(); idle()
+        assertFalse("not promised", has(ChatModel.SENDS_ONCE_CLOSED)); assertTrue(has(ChatModel.ATTACHED_AFTER_RESTART)); assertEquals(1, draft().files.size); assertEquals("Look at the logs", box()); assertEquals(1, local.runs.size)
+    }
+    /** Nor while the picture is still being read: the old message doesn't go without it. */
+    @Test fun theSameWordsWithAPictureStillBeingReadNeither() {
+        val gate = java.util.concurrent.CountDownLatch(1); val u = android.net.Uri.parse("content://other.app/slow")
+        try {
+            waits(); val real = picture(); val r = org.robolectric.Shadows.shadowOf(h.context.contentResolver); val bytes = h.context.contentResolver.openInputStream(real)!!.readBytes(); r.registerInputStreamSupplier(u) { gate.await(); bytes.inputStream() }
+            rewrite(""); compose.runOnUiThread { model().attach(listOf(u)) }; until { model().attaching == 1 }; compose.onNodeWithTag("composer").performTextInput("Look at the logs"); compose.waitForIdle()
+            local.closeRefused.set(0); compose.runOnUiThread { trackers().first { it.state.value.lost }.closeRestarted() }
+            until(20_000) { local.runs.size == 2 || has("Nothing was sent: the box changed meanwhile.") }; settle(); assertEquals("not without it", 1, local.runs.size); assertEquals("Look at the logs", box())
+        } finally { gate.countDown() }
+        until { draft().files.size == 1 }; assertEquals("Look at the logs", box()); assertEquals(1, local.runs.size)
+    }
+    /** "Keep this chat open": left, it goes neither by itself nor behind the task that carries what waited before it. */
+    @Test fun leftItDoesNotGoBehindTheNextTask() {
+        waits(); val run = local.latestRun(); compose.onNodeWithContentDescription("Back to chats").performClick(); idle()
+        run.finish(output = "Moved."); until(20_000) { local.runs.size == 2 }; settle(2_000); assertEquals("first", local.latestRun().input); assertNull(live()?.queued); assertEquals("Look at the logs", draft().text)
+        local.latestRun().finish(output = "ok"); settle(3_000); assertEquals(2, local.runs.size); assertEquals("Look at the logs", draft().text)
+    }
+    private fun photo() = java.io.File(java.io.File(h.context.cacheDir, "camera").apply { mkdirs() }, "${System.nanoTime()}.jpg").apply { outputStream().use { android.graphics.Bitmap.createBitmap(60, 40, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) } }
+    @Test fun fromSavedNothingIsAddedMeanwhileAndTheTicksStay() {
+        lostTask(); var id: String? = null; val b = java.io.ByteArrayOutputStream().also { android.graphics.Bitmap.createBitmap(60, 40, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+        val t = Thread { runBlocking { h.graph.collected.addPhoto(b); id = h.graph.collected.load().single().id } }.apply { start() }; until { !t.isAlive }
+        type("Look at the logs"); plus(); compose.onNodeWithText("From Saved").performSemanticsAction(SemanticsActions.OnClick); until { hasTag("collected-$id") }; idle(); tap("collected-$id"); until { hasTag("fromSavedAdd") }
+        compose.runOnUiThread { model().send() }; idle(); tap("fromSavedAdd"); refused("Saved"); assertTrue("still there, still ticked", hasTag("fromSavedAdd"))
+        local.closeRefused.set(0); until(20_000) { local.runs.size == 2 && draft().text == "" }; settle(); assertEquals("Look at the logs", local.latestRun().input); assertTrue(local.latestRun().pictures.isEmpty())
+        tap("fromSavedAdd"); until { draft().files.size == 1 }
+    }
+
+    private fun share(words: String) { compose.runOnUiThread { h.graph.shared.value = app.talaria.SharedText(words, files = listOf(picture().toString())) }; until { hasTag(row) }; idle() }
+    private val row get() = "share-chat-agent-0-$sid"
+    private fun stays() { refused("share"); assertEquals("a caption", h.graph.shared.value?.text); compose.onNodeWithText("OK").performClick(); idle(); assertTrue(hasTag(row)) }
+    /** Refused, all of it is still there to be shared: the words too. */
+    @Test fun aSharedFileIsRefusedMeanwhileAndCanBeSharedAgain() {
+        waits(); share("a caption"); tap(row); stays(); goes(); tap(row); until { draft().files.size == 1 }; assertEquals("a caption", draft().text); assertNull(h.graph.shared.value); assertEquals(2, local.runs.size)
+    }
+    @Test fun aSharedFileIsRefusedWhileSendWaitsForItsUndo() {
+        undoMs = 60_000; chat(); h.write { updateSettings { it.copy(attachNoted = setOf("agent-0")) } }; undoOn(); type("Look at the logs"); send(); until { hasTag("undoSend") }
+        share("a caption"); tap(row); assertTrue("${said()}", has("Wait until your message has gone, or tap Undo.")); stays(); assertTrue("it still waits", model().holding != null)
+        compose.runOnUiThread { model().undoSend() }; idle(); tap(row); until { has("Add it to your draft?") }; compose.onNodeWithText("Add it").performClick(); until { draft().files.size == 1 }
+        assertEquals("Look at the logs\n\na caption", draft().text); assertTrue(local.runs.isEmpty())
     }
     /** The agent's answer to the last addition comes when the next message is written: its choice stays. */
     @Test fun theAnswerToTheLastAdditionDoesntTakeTheNextOnesChoice() {
@@ -243,5 +373,14 @@ class WriteLaterTest : WriteBoxTest() {
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun theRowFitsASmallPhoneWithHugeText() {
         working(2f); type("Then the logs"); val root = nodes(androidx.compose.ui.test.isRoot()).first().boundsInRoot
         for (c in three) { compose.onNodeWithText(c).assertHeightIsAtLeast(48.dp); val b = compose.onNodeWithText(c).fetchSemanticsNode().boundsInRoot; assertTrue("$c $b", b.left >= 0 && b.right <= root.right && b.bottom <= compose.onNodeWithTag("composerContainer").fetchSemanticsNode().boundsInRoot.top + 1) }
+    }
+
+    /** After an ordinary end nothing said to keep the chat open: left meanwhile, the message goes behind the next task as ever. */
+    @Test fun leftAfterAnOrdinaryEndItStillGoes() {
+        val run = working(); type("first"); pick("If it succeeds"); send(); until { live()?.queued == "first" }; idle()
+        local.messagesDelayMs = 4_000; run.finish(output = "Moved."); until { live() == null }; idle(); type("Look at the logs"); send(); idle()
+        assertFalse(has(ChatModel.SENDS_ONCE_CLOSED))
+        compose.onNodeWithContentDescription("Back to chats").performClick(); compose.waitForIdle(); local.messagesDelayMs = 0
+        until(20_000) { live()?.queued == "Look at the logs" }; assertEquals("", draft().text)
     }
 }
