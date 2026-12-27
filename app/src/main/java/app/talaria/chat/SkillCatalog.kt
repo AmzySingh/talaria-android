@@ -3,6 +3,7 @@ package app.talaria.chat
 import app.talaria.api.HermesClient
 import app.talaria.api.Skill
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,17 +18,22 @@ class SkillCatalog(private val clients: (String) -> HermesClient?, private val n
     val skills: StateFlow<Map<String, List<Skill>>> = _skills.asStateFlow()
 
     /** One question to one client. A changed address or key makes a new client, and that one starts afresh. */
-    private class Attempt(val client: HermesClient, val at: Long) { var done = false }
+    private class Attempt(val client: HermesClient, val at: Long) { var done = false; val over = Job() }
     private val attempts = HashMap<String, Attempt>()
 
     suspend fun load(agentId: String) {
         val client = clients(agentId) ?: return
-        val mine = synchronized(attempts) {
+        val mine = Attempt(client, now())
+        val asking = synchronized(attempts) {
             val last = attempts[agentId]
-            if (last != null && last.client === client && now() - last.at < (if (last.done) FRESH_MS else AGAIN_MS)) return
-            if (last != null && last.client !== client) _skills.update { it - agentId } // another machine's skills
-            Attempt(client, now()).also { attempts[agentId] = it }
+            if (last != null && last.client === client) {
+                if (last.over.isActive) return@synchronized last
+                if (now() - last.at < (if (last.done) FRESH_MS else AGAIN_MS)) return
+            } else if (last != null) _skills.update { it - agentId } // another machine's skills
+            attempts[agentId] = mine; null
         }
+        // Another chat asks already. It can be left before the answer comes, and then this one asks.
+        if (asking != null) { asking.over.join(); return load(agentId) }
         try {
             val list = client.skills()
             synchronized(attempts) { if (attempts[agentId] === mine && clients(agentId) === client) { mine.done = true; _skills.update { it + (agentId to list) } } }
@@ -35,7 +41,7 @@ class SkillCatalog(private val clients: (String) -> HermesClient?, private val n
             synchronized(attempts) { if (attempts[agentId] === mine) attempts.remove(agentId) } // the chat was left before an answer came
             throw e
         } catch (_: Exception) {
-        }
+        } finally { mine.over.complete() }
     }
 
     companion object {

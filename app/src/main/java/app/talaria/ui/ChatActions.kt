@@ -12,15 +12,14 @@ import kotlinx.coroutines.launch
 /** Rename · Pin · Archive · Delete, shared by the list's swipe and long-press and the chat ⋮ menu (§5.5, §7.10). */
 class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
 
+    // Both tell every screen that shows the chat, the list too. Called in the app's scope: they outlive the screen they were tapped on.
     suspend fun rename(agent: AgentConfig, s: SessionDto, title: String): SessionDto? = call(agent) {
         graph.client(agent.id)?.patchSession(s.id, title = title)
-    }
+    }?.also { graph.sessionEdits.tryEmit(agent.id to it) }
 
     /** `/title Some name`: outlives the screen. Refused, what was [typed] is back in that chat's box, below anything typed since. */
     fun titleTyped(agent: AgentConfig, s: SessionDto, title: String, typed: String) = graph.scope.launchSafe {
-        val changed = rename(agent, s, title)
-        if (changed != null) graph.sessionEdits.tryEmit(agent.id to changed)
-        else graph.drafts.update(app.talaria.data.chatKey(agent.id, s.id)) { it.copy(text = app.talaria.data.Drafts.joined(it.text, typed)) }
+        if (rename(agent, s, title) == null) graph.drafts.update(app.talaria.data.chatKey(agent.id, s.id)) { it.copy(text = app.talaria.data.Drafts.joined(it.text, typed)) }
     }
 
     /** #7: the chat's first message as its title. Nothing goes to the agent; Undo puts the old title back. */
@@ -34,7 +33,7 @@ class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
 
     suspend fun setPinned(agent: AgentConfig, s: SessionDto, pinned: Boolean): SessionDto? = call(agent) {
         graph.client(agent.id)?.patchSession(s.id, pinned = pinned)
-    }?.also { toaster.show(if (pinned) "Pinned" else "Unpinned") }
+    }?.also { graph.sessionEdits.tryEmit(agent.id to it); toaster.show(if (pinned) "Pinned" else "Unpinned") }
 
     /** Archive. Returns true when the chat has left the agent's list; the toast offers Undo (`archived: false`), unless it was already gone. */
     suspend fun close(agent: AgentConfig, s: SessionDto, onUndone: (SessionDto) -> Unit): Boolean {

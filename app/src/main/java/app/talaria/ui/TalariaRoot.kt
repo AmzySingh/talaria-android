@@ -355,6 +355,7 @@ fun TalariaRoot(
                     val model = nav.modelFor(chat) { scope ->
                         ChatModel(graph, scope, toaster, chat.opened?.first ?: chat.agentId, chat.session ?: chat.opened?.second, prefilled = chat.prefilled, chosen = chat.back?.choice, chosenPicked = chat.back?.picked != false).also { m ->
                             m.onAdopted = { a, session -> chat.opened = a to session; listModel.upsertLocal(a, session) } // a new chat shows in the list (beside it, too)
+                            m.onModel = { a, sid, name -> listModel.session(a, sid)?.let { listModel.upsertLocal(a, it.copy(model = name)) } } // opened again from its row, it starts from this one
                             if (chat.prefill != null) m.prefill(chat.prefill) // once: the model is made once per screen
                         }
                     }
@@ -379,7 +380,7 @@ fun TalariaRoot(
                         onTasks = { graph.tasksOpen.value = true },
                         returnTo = nav.under(chat)?.let { u ->
                             val sid = u.opened?.second?.id ?: u.session?.id
-                            ((u.opened?.second ?: u.session)?.title?.takeIf { it.isNotBlank() } ?: sid?.let { listModel.session(u.opened?.first ?: u.agentId, it)?.title?.takeIf { t -> t.isNotBlank() } })
+                            (sid?.let { listModel.session(u.opened?.first ?: u.agentId, it)?.title?.takeIf { t -> t.isNotBlank() } } ?: (u.opened?.second ?: u.session)?.title?.takeIf { it.isNotBlank() }) // the list's first: renamed since it was opened
                                 ?.let { "Return to “$it”" } ?: "Return to your last chat"
                         },
                         onReturn = { nav.pop(); listModel.refresh(withHealth = false) },

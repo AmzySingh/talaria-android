@@ -86,6 +86,20 @@ class ModelCatalogTest {
         assertTrue(names().isNotEmpty())
     }
 
+    /** The agent's address was changed: nothing of the machine before is offered, or sent with. */
+    @Test fun anotherMachinesModelsAreNotKept() = runBlocking {
+        a.modelLists = listOf(listOf("old", "both")); b.modelLists = listOf(listOf("both"))
+        var at = clients["a"]; val c = ModelCatalog({ 0L }) { at }; fun offered() = ModelCatalog.entries(c.options.value["a"]).map { it.model }
+        c.load("a"); assertEquals(listOf("old", "both"), offered())
+        at = clients["b"]; c.load("a"); assertEquals("read again, though the list is fresh", listOf("both"), offered())
+        at = clients["a"]; c.load("a"); at = clients["b"]; b.modelsFail = true; c.load("a"); assertEquals("nor when the new one doesn't answer", emptyList<String>(), offered())
+    }
+    @Test fun aLateAnswerOfTheMachineBeforeIsDropped() = runBlocking {
+        var at = clients["a"]; val c = ModelCatalog({ 0L }) { at }
+        a.modelsDelayMs = 500; val look = scope.launch { c.look("a") }; val load = scope.launch { c.load("a") }; until { calls().size == 2 }
+        at = clients["b"]; look.join(); load.join(); assertTrue("a" !in c.options.value)
+    }
+
     @Test fun aSlowAgentDoesNotBlockAnother() = runBlocking {
         a.modelsDelayMs = 4000
         val slow = scope.launch { catalog.load("a", refresh = true) }

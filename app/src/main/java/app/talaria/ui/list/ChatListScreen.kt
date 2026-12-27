@@ -34,7 +34,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -136,7 +135,6 @@ fun ChatListScreen(
     val failedCount by graph.failedJobs.count.collectAsState(initial = 0)
     val toaster = LocalToaster.current
     val actions = remember { ChatActions(graph, toaster) }
-    val scope = rememberCoroutineScope()
     var statusFor by remember { mutableStateOf<String?>(null) }
     var menuFor by remember { mutableStateOf<ChatRow?>(null) }
     var renameFor by remember { mutableStateOf<ChatRow?>(null) }
@@ -350,7 +348,7 @@ fun ChatListScreen(
             app.talaria.chat.FirstTitle.of(row.session)?.let { t -> SheetItem("Use my first message as the title") { menuFor = null; graph.scope.launch { actions.titleFromFirst(row.agent, row.session, t) } } }
             SheetItem(if (row.session.pinned) "Unpin" else "Pin") {
                 menuFor = null
-                scope.launch { actions.setPinned(row.agent, row.session, !row.session.pinned)?.let { model.upsertLocal(row.agent.id, it) } }
+                graph.scope.launch { actions.setPinned(row.agent, row.session, !row.session.pinned) }
             }
             if (row.key !in unread) SheetItem("Mark as unread") { menuFor = null; onGone(row, false); graph.scope.launch { runCatching { graph.store.setUnread(row.key, true, marked = true) } } } // #56
             SheetItem("Archive") { menuFor = null; archive(row) }
@@ -360,7 +358,7 @@ fun ChatListScreen(
     renameFor?.let { row ->
         TextInputDialog("Rename chat", row.title, "Save", onConfirm = { t ->
             renameFor = null
-            scope.launch { actions.rename(row.agent, row.session, t)?.let { model.upsertLocal(row.agent.id, it) } }
+            graph.scope.launch { actions.rename(row.agent, row.session, t) }
         }, onDismiss = { renameFor = null })
     }
     deleteFor?.let { row ->

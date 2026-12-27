@@ -93,4 +93,15 @@ class SkillCatalogTest {
         c.load("a")
         assertEquals(2, asks()); assertTrue("a" in c.skills.value)
     }
+
+    /** Two chats with one agent, the first left while it is still asking: the second one asks then. */
+    @Test fun theNextChatAsksWhenTheOneThatAskedIsLeft() = runBlocking {
+        fake.skillsDelayMs = 2_000
+        val first = async(kotlinx.coroutines.Dispatchers.IO) { c.load("a") }
+        while (asks() == 0) kotlinx.coroutines.delay(10)
+        val second = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { c.load("a") }
+        assertEquals("one question at a time", 1, asks())
+        fake.skillsDelayMs = 0; first.cancel(); first.join(); second.await()
+        assertEquals(2, asks()); assertTrue("a" in c.skills.value)
+    }
 }

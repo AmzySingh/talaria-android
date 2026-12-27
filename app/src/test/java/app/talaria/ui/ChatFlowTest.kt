@@ -249,7 +249,7 @@ class ChatFlowTest {
         compose.openListSearch(); compose.onNodeWithTag("search").performTextInput("x"); compose.onNodeWithTag("search").performTextReplacement("")
         h.graph.agents.value // list refresh below
 
-        waitFor("Old title") // the list keeps its loaded row until refreshed
+        waitFor("New title") // the list has it at once
         menu(); compose.onNodeWithText("Pin").performClick()
         waitFor("Pinned")
         assertTrue(s.pinned)

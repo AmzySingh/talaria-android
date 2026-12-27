@@ -25,9 +25,15 @@ class ModelCatalog(private val now: () -> Long = { System.nanoTime() / 1_000_000
 
     /** When each list was last read: the agent's own model can have been changed on its machine since. */
     private val readAt = ConcurrentHashMap<String, Long>()
+    /** Whose list it is. A changed address makes a new client, and that one starts afresh. */
+    private val readFrom = ConcurrentHashMap<String, HermesClient>()
+    private fun clientOf(agentId: String): HermesClient? = clients(agentId)?.also { c ->
+        if (readFrom[agentId].let { it != null && it !== c }) { readFrom.remove(agentId); readAt.remove(agentId); _options.update { it - agentId } } // another machine's models
+    }
 
     /** The list we have, or the agent's if we have none or ours is old. `refresh` makes the agent re-probe its providers. */
     suspend fun load(agentId: String, refresh: Boolean = false): ModelOptions? = lock(agentId).withLock {
+        clientOf(agentId)
         val old = _options.value[agentId]
         if (refresh || old == null) fetch(agentId, refresh) else if (now() - (readAt[agentId] ?: 0L) >= FRESH_MS) look(agentId) ?: old else old
     }
@@ -45,7 +51,7 @@ class ModelCatalog(private val now: () -> Long = { System.nanoTime() / 1_000_000
 
     /** Call with the agent's lock held. A failure keeps the list we have. */
     private suspend fun fetch(agentId: String, refresh: Boolean = false, mayShrink: Boolean = true): ModelOptions? {
-        val client = clients(agentId) ?: return null
+        val client = clientOf(agentId) ?: return null
         val old = _options.value[agentId]
         val new = try {
             client.modelOptions(refresh)
@@ -55,7 +61,8 @@ class ModelCatalog(private val now: () -> Long = { System.nanoTime() / 1_000_000
             _failed.update { it + agentId }
             return old
         }
-        _failed.update { it - agentId }; readAt[agentId] = now()
+        if (clients(agentId) !== client) return null // a late answer of the machine before
+        _failed.update { it - agentId }; readAt[agentId] = now(); readFrom[agentId] = client
         if (!mayShrink && old != null && !ids(new).containsAll(ids(old))) return withNews(old, new).also { kept -> _options.update { it + (agentId to kept) } }
         _options.update { it + (agentId to new) }
         return new
@@ -63,9 +70,10 @@ class ModelCatalog(private val now: () -> Long = { System.nanoTime() / 1_000_000
 
     /** One look at what the agent says now, for a task that is silent or failed. Never shrinks the list on screen. */
     suspend fun look(agentId: String): ModelOptions? {
-        val client = clients(agentId) ?: return null
+        val client = clientOf(agentId) ?: return null
         val new = try { client.modelOptions() } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
-        readAt[agentId] = now()
+        if (clients(agentId) !== client) return null
+        readAt[agentId] = now(); readFrom[agentId] = client
         _options.update { all -> val old = all[agentId]; all + (agentId to if (old != null && !ids(new).containsAll(ids(old))) withNews(old, new) else new) }
         return new
     }
@@ -182,17 +190,12 @@ class ModelCatalog(private val now: () -> Long = { System.nanoTime() / 1_000_000
                 .filter { w -> w.used_percent != null && at(w.resets_at)?.let { it > now } != false }
             if (windows.isEmpty()) return null
             return windows.joinToString(" · ") { w ->
-                val pct = w.used_percent!!.coerceIn(0.0, 100.0).let { kotlin.math.round(it).toInt() }
+                val pct = kotlin.math.floor(w.used_percent!!.coerceIn(0.0, 100.0)).toInt() // 100% only once it is reached
                 val reset = at(w.resets_at)?.takeIf { pct >= 50 }
                 (w.label?.takeIf { it.isNotBlank() }?.let { "$it " } ?: "") + "$pct% used" + (reset?.let { ", resets ${app.talaria.run.Failure.moment(it)}" } ?: "")
             }
         }
 
-        /**
-         * The owner's bug (6 Dec): one quiet line above the box when the chosen provider (null: the agent's own) reports a window
-         * at 90% or more: "ChatGPT allowance 92% used, resets today 14:30"; spent, in a limit's words before anything is sent.
-         * A window that has reset since Hermes read it says nothing. Null below 90%.
-         */
         /** The provider that offers [model], if only one does. */
         fun providerFor(o: ModelOptions?, model: String): String? = entries(o).filter { it.model == model }.map { it.provider }.distinct().singleOrNull()
 
@@ -211,6 +214,11 @@ class ModelCatalog(private val now: () -> Long = { System.nanoTime() / 1_000_000
             return if (to.fast && fast(o, to.model, to.provider) == false) to.copy(fast = false) else to
         }
 
+        /**
+         * The owner's bug (6 Dec): one quiet line above the box when the chosen provider (null: the agent's own) reports a window
+         * at 90% or more: "ChatGPT allowance 92% used, resets today 14:30"; spent, in a limit's words before anything is sent.
+         * A window that has reset since Hermes read it says nothing. Null below 90%.
+         */
         fun allowanceLine(o: ModelOptions?, model: String?, provider: String?, now: Long = System.currentTimeMillis()): String? {
             // The provider in use, as the picker shows it: a model chosen without a provider is the one that offers it, if only one does.
             val chosen = model?.takeIf { it.isNotBlank() }

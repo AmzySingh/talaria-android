@@ -261,14 +261,14 @@ class FastTest : UiTest() {
     @Test fun anotherProviderPickedJustBeforeLeavingStays() {
         twoProviders(); harness(); val s = chat(); val m = screen(SessionDto(s.id, model = claude)); ui { m.first.pickFast(true) }; until { locked().size == 1 }; settle()
         val gate = CountDownLatch(1).also { gates += it }; local.onLock = { gate.await(10, TimeUnit.SECONDS); false }
-        ui { m.first.pickModel(claude, "anthropic") }; say(m.first, "go"); sent(1); leave(m); gate.countDown()
-        local.latestRun().finish(output = "Done."); restart(); until(15_000) { trackers().all { it.state.value.outcome != null } }
+        ui { m.first.pickModel(claude, "anthropic") }; say(m.first, "go"); sent(1); leave(m)
+        local.latestRun().finish(output = "Done."); restart(); gate.countDown(); until(15_000) { trackers().all { it.state.value.outcome != null } }
         assertEquals(ModelChoice(claude, "anthropic", null), model(s).choice)
     }
     @Test fun andWithNothingSent() {
         twoProviders(); harness(); val s = chat(); val m = screen(SessionDto(s.id, model = claude)); ui { m.first.pickFast(true) }; until { locked().size == 1 }; settle()
         val gate = CountDownLatch(1).also { gates += it }; local.onLock = { gate.await(10, TimeUnit.SECONDS); false }
-        ui { m.first.pickModel(claude, "anthropic") }; leave(m); gate.countDown(); restart(); assertEquals(ModelChoice(claude, "anthropic", null), model(s).choice)
+        ui { m.first.pickModel(claude, "anthropic") }; leave(m); restart(); gate.countDown(); assertEquals(ModelChoice(claude, "anthropic", null), model(s).choice)
     }
     /** A new chat, still being sent, has no id yet. */
     @Test fun aNewChatTurnedOffWhileItIsSentStaysOff() {

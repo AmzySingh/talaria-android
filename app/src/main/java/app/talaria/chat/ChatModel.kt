@@ -396,7 +396,6 @@ class ChatModel(
     fun trackers(all: List<RunTracker>): List<RunTracker> =
         (all.filter { it.localId in myRuns } + held.values.filter { h -> h.localId in myRuns && all.none { it.localId == h.localId } }).sortedBy { it.state.value.startedAtMs }
 
-    /** The tasks shown as live turns (running, or over and not yet in [history]), oldest first. */
     /**
      * #64: the steps each working task had on screen when this chat was last left (the app going off screen), so coming
      * back can say how many came since. What was on screen, not what the stream did: reconnects and their order don't
@@ -442,6 +441,7 @@ class ChatModel(
     /** #153: a suggestion goes in the box after anything already there (never over it), for the owner to check. Sends nothing. */
     fun useFollowUp(text: String) { graph.drafts.update(draftKey) { it.copy(text = Drafts.joined(it.text, text)) }; deniedFollowUp = null }
 
+    /** The tasks shown as live turns (running, or over and not yet in [history]), oldest first. */
     fun liveRuns(all: List<RunTracker>, stateOf: (RunTracker) -> RunUi = { it.state.value }): List<Pair<RunTracker, RunUi>> =
         trackers(all).map { it to stateOf(it) }.filter { merged[it.first.localId] != true || it.second.transcript == null || liveKept[it.first.localId] == true }.map { (t, s) -> t to stillUnread(s) }
 
@@ -534,6 +534,8 @@ class ChatModel(
 
     /** Told when a new chat gets its id, so that coming back to this screen comes back to this chat. */
     var onAdopted: (agentId: String, session: SessionDto) -> Unit = { _, _ -> }
+    /** Told when the agent took a model picked here. */
+    var onModel: (agentId: String, sessionId: String, model: String) -> Unit = { _, _, _ -> }
 
     private fun adoptSession(id: String) {
         // Another message's chat now: one that still has none waits for the next new chat.
@@ -1322,8 +1324,7 @@ class ChatModel(
     /** What was sent from the box and waits there until a task that is over has let go of its queue. */
     private var closing: String? = null
 
-    /** Queue behind [live], or send now if it has already ended and taken its queue. One write either way. */
-    /** [ifOk] (#108): only if [live] finishes cleanly. */
+    /** Queue behind [live], or send now if it has already ended and taken its queue. One write either way. [ifOk] (#108): only if [live] finishes cleanly. */
     private fun queueOrSend(live: RunTracker, a: AgentConfig, body: String, from: From, words: String, ifOk: Boolean = false, again: Again? = null, made: Later? = null) {
         again?.placing = true
         if (choiceKnown) { keepChoice(); val c = sendChoice(); graph.scope.launch { try { graph.store.updateAgent(a.id) { it.used(c) } } catch (_: java.io.IOException) { } } } else keepLevel()
@@ -1409,7 +1410,7 @@ class ChatModel(
             }
             next?.invoke()
         }
-        scope.launch {
+        graph.scope.launch { // left right after Send, it is remembered all the same
             try {
                 graph.store.setLastAgent(a.id)
                 graph.store.updateAgent(a.id) { it.copy(lastModel = sent.model ?: it.lastModel, lastProvider = if (sent.model == null) it.lastProvider else sent.provider).used(sent) } // never another model's provider
@@ -1480,9 +1481,8 @@ class ChatModel(
         return when { words != null -> TakenBack.Yes; s.queued == null && s.queuedIfOk && s.outcome != null && !s.clean -> TakenBack.Held; s.queued == null -> TakenBack.AlreadySent; else -> TakenBack.NotSaved }
     }
 
-    /** "Send again" under a reply, and `/retry`. */
     /**
-     * "Send again" and /retry: while a task runs this goes after it (or into it), like a typed message. [turn] is the one it is
+     * "Send again" under a reply, and `/retry`: while a task runs this goes after it (or into it), like a typed message. [turn] is the one it is
      * tapped under: its words go once until it is known what became of them (SEND-13), however far apart the taps are.
      */
     fun resend(text: String, turn: String? = null) {
@@ -1570,11 +1570,23 @@ class ChatModel(
         if (info == null) return
         val guessed = !levelKnown; levelKnown = true
         if (!levelFixed) agent?.let { a -> choice = choice.copy(effort = a.levelOf(sessionId, info.started_at)); takenLevel = choice.effort; if (guessed && choiceKnown) carryChoice() }
-        if (choiceKnown) return
+        if (choiceKnown) return takeModel(info.model, fromRecord = true)
         choiceKnown = true
         info.model?.let { choice = choiceOf(it).copy(effort = choice.effort) }
         if (picked) carryChoice() // the effort, picked before that
     }
+    /**
+     * The agent has the chat on another [model] than this screen was opened with (an older row of the list; picked elsewhere, or on a
+     * screen left since). It is the chat's, unless one was picked here, or words wait in the queue with theirs. [fromRecord]: its
+     * record can be from before what was just sent.
+     */
+    private fun takeModel(model: String?, fromRecord: Boolean = false) {
+        if (model == null || picked || restored || fromRecord && sends > 0 || choice.model?.let { sameModel(it, model) } == true) return
+        if (trackers(graph.runs.trackers.value).any { it.state.value.queued != null }) return
+        choice = choiceOf(model).copy(effort = choice.effort); choiceKnown = true
+    }
+    /** Opened again after the phone closed the app: it goes on with the model it had. */
+    private val restored = chosen != null
     /** The chat's own model, or (null) the agent's last-used one. */
     private fun choiceOf(model: String?): ModelChoice = agent?.choiceOf(sessionId, model, session?.started_at) ?: ModelChoice(model, null, null)
 
@@ -1638,7 +1650,8 @@ class ChatModel(
         val sid = sessionId ?: return
         val client = graph.client(agentId) ?: return
         picking++
-        scope.launch {
+        // As in [lockChoice]: picked just before Back, it still has to reach the agent, and a refusal is still said.
+        graph.scope.launch {
             try {
                 client.lockModel(sid, model, provider, (if (pick == picks) sendChoice() else choice.copy(fast = false)).options()) // Fast only if it is still this model that shows
                 if (pick < takenPick) return@launch
@@ -1647,9 +1660,11 @@ class ChatModel(
                 if (pick != picks) { // another one was picked meanwhile: this one shows only if that was refused
                     if (!lastRefused) return@launch
                     choice = choice.at(model, provider).copy(effort = takenLevel)
-                    carryChoice(); keepChoice()
+                    if (choseLast(sid)) { carryChoice(); keepChoice() }
                 }
                 session = session?.copy(model = model)
+                if (!choseLast(sid)) return@launch
+                onModel(agentId, sid, model); otherScreens().forEach { it.takeModel(model) }
                 try { graph.store.updateAgent(agentId) { it.copy(lastModel = model, lastProvider = provider) } } catch (_: java.io.IOException) { } // a full phone: only not remembered for next time
             } catch (e: ApiException) {
                 if (pick != picks) return@launch
@@ -1657,7 +1672,7 @@ class ChatModel(
                 choice = choice.copy(model = taken.model, provider = taken.provider, effort = takenLevel, fast = if (taken.sameModel(choice)) choice.fast else taken.fast) // the same one: Fast is as the switch shows it
                 // Picked before the agent's record of the chat was in: that says its model, now or once it comes.
                 if (!takenKnown) { choice = choice.copy(fast = false); choiceKnown = false; learnChoice(chatInfo?.takeIf { it.model != null || recordIn }) }
-                carryChoice(); keepChoice()
+                if (choseLast(sid)) { carryChoice(); keepChoice() }
                 agent?.let { errors.show(toaster, it, e) }
             } finally { picking-- }
         }
@@ -1704,6 +1719,8 @@ class ChatModel(
     /** This screen, for [app.talaria.AppGraph.lastChooser]. */
     private val chooser = Any()
     private fun choosing() { sessionId?.let { graph.lastChooser[chatKey(agentId, it)] = chooser } }
+    /** False: another screen of the chat has chosen since, and what comes of a pick here is out of date. */
+    private fun choseLast(sid: String) = graph.lastChooser[chatKey(agentId, sid)] === chooser
     private val locking = kotlinx.coroutines.sync.Mutex()
     /** One at a time, each with what is chosen by then: the agent ends up with the last one. */
     private fun lockChoice() {
@@ -1712,7 +1729,7 @@ class ChatModel(
         val client = graph.client(agentId) ?: return
         choosing()
         // Not the screen's own scope: turned off just before Back, it still has to reach the agent, unless the chat was opened again and another picked.
-        graph.scope.launch { locking.withLock { if (graph.lastChooser[chatKey(agentId, sid)] === chooser) runCatching { sendChoice().let { c -> c.model?.let { client.lockModel(sid, it, c.provider, c.options()) } } } } }
+        graph.scope.launch { locking.withLock { if (choseLast(sid)) runCatching { sendChoice().let { c -> c.model?.let { client.lockModel(sid, it, c.provider, c.options()) } } } } }
     }
 
     fun updateSession(s: SessionDto) { titleLooks.edited(); session = s.keepingPreview(session) }
