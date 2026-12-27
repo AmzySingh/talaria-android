@@ -62,6 +62,18 @@ class Importer(private val ctx: Context, private val scope: CoroutineScope, priv
     /** 1.11.1 (#118): a photo kept in Collected, copied into this box (Collected keeps its own until it runs out or is removed). */
     fun addKept(key: String, read: suspend () -> ByteArray?) = work(key, { RawFile("photo.jpg", read() ?: throw Refused("A photo has gone from Saved (it ran out or was removed).")) })
 
+    /**
+     * WRITE-13: pictures pasted into the box, or put there by the keyboard. [letGo]: the permission to read them isn't needed any more. Called once,
+     * whatever came of them: attached, refused, or called off.
+     */
+    fun addPasted(key: String, uris: List<Uri>, letGo: () -> Unit = {}) {
+        val some = uris.take(Limits.ITEMS); val left = java.util.concurrent.atomic.AtomicInteger(some.size)
+        some.forEach { uri ->
+            work(key, { Guarded.run("The other app didn't finish sending it.", quietMs) { beat -> Reader.pasted(ctx, uri, beat) } }, ended = { if (left.decrementAndGet() == 0) letGo() })
+        }
+        if (uris.size > Limits.ITEMS) say("At most ${Limits.ITEMS} things fit in one message.")
+    }
+
     /** A PDF that went in as words: its pages can still go as pictures. */
     fun canBePictures(a: Attached): Boolean = a.id in sources
     /** The pages of [a] as pictures, in its place. It is read once more, and stays as it is if that fails. */
@@ -109,7 +121,8 @@ class Importer(private val ctx: Context, private val scope: CoroutineScope, priv
         return Guarded.run("“$name” takes too long to read on this phone.", quietMs, stuck = { stuck = it }, block = block)
     }
 
-    private fun work(key: String, read: suspend () -> RawFile, then: suspend (Job, RawFile) -> Unit = { job, f -> take(job, f, null) }) {
+    /** [ended]: whatever came of it, also if it was called off before its turn. */
+    private fun work(key: String, read: suspend () -> RawFile, ended: () -> Unit = {}, then: suspend (Job, RawFile) -> Unit = { job, f -> take(job, f, null) }) {
         val job = Job(key).also { jobs += it }
         job.run = scope.launch {
             try {
@@ -117,7 +130,7 @@ class Importer(private val ctx: Context, private val scope: CoroutineScope, priv
             } catch (e: Refused) { say(e.words) } catch (e: java.io.IOException) { say("That couldn't be read.") } catch (e: IllegalStateException) { if (e is kotlinx.coroutines.CancellationException) throw e; say("That couldn't be kept on the phone.") }
             catch (_: OutOfMemoryError) { say("That's too big for this phone.") }
             finally { jobs.remove(job) }
-        }
+        }.also { it.invokeOnCompletion { ended() } }
     }
 
     private suspend fun take(job: Job, f: RawFile, uri: Uri?) {

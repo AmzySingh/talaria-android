@@ -157,6 +157,8 @@ class Drafts(
     private val leaving = java.util.concurrent.ConcurrentHashMap.newKeySet<Leaving>()
     /** The words of [box] (asked each time: a new chat can get its id meanwhile) are about to be sent, until [job] is over. */
     fun leaving(job: Job, box: () -> String, takeBack: (() -> Unit)? = null) { val l = Leaving(box, takeBack); leaving += l; job.invokeOnCompletion { leaving -= l } }
+    /** A message is on its way out of this box: until that is over its words are still in it. */
+    fun isLeaving(key: String) = leaving.any { it.box() == key }
 
     /**
      * [words] that waited elsewhere and were removed go into [box], after what is there, in one write. Never into a message on its way: one that
@@ -169,7 +171,7 @@ class Drafts(
             val key = box()
             leaving.forEach { if (it.box() == key) it.takeBack?.invoke() }
             var wait = false
-            val r = move(key, asItWas = { wait = box() != key || leaving.any { it.box() == key }; !wait }) { it.copy(text = joined(it.text, words)) }
+            val r = move(key, asItWas = { wait = box() != key || isLeaving(key); !wait }) { it.copy(text = joined(it.text, words)) }
             if (!wait) return r
             if (System.nanoTime() > end) return Moved.NotSaved
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(25) }

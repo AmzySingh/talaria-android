@@ -55,7 +55,7 @@ A thinking level stays in the chat you picked it in; new chats start at the agen
 
 ## Files
 
-Attach pictures, PDFs, documents (Word, Excel, PowerPoint, LibreOffice, e-books) and text files, or share them into Talaria from another app. Documents go as their words. Shared pictures can also go to **Saved** with **Save for later**.
+Attach pictures, PDFs, documents (Word, Excel, PowerPoint, LibreOffice, e-books) and text files, or share them into Talaria from another app. A picture you copied can also be pasted into the message box. Documents go as their words. Shared pictures can also go to **Saved** with **Save for later**.
 
 ## Saved
 

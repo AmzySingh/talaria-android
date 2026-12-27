@@ -28,12 +28,31 @@ object Reader {
     fun raw(ctx: Context, uri: Uri, beat: () -> Unit = {}): RawFile {
         notOurs(ctx, uri)
         val name = nameOf(ctx, uri)
-        val bytes = try { ctx.contentResolver.openInputStream(uri)?.use { s -> readAll(s, beat = beat) } } catch (e: Refused) { throw e } catch (e: Exception) { null }
-            catch (_: OutOfMemoryError) { throw Refused("That's too big for this phone to read.") }
-        return RawFile(cleanName(name), bytes ?: throw Refused("That couldn't be read."))
+        return RawFile(cleanName(name), bytes(ctx, uri, beat))
     }
+    private fun bytes(ctx: Context, uri: Uri, beat: () -> Unit, through: (InputStream) -> InputStream = { it }): ByteArray =
+        try { ctx.contentResolver.openInputStream(uri)?.let(through)?.use { s -> readAll(s, beat = beat) } } catch (e: Refused) { throw e } catch (e: Exception) { null }
+            catch (_: OutOfMemoryError) { throw Refused("That's too big for this phone to read.") }
+        ?: throw Refused("That couldn't be read.")
 
-    private fun notOurs(ctx: Context, uri: Uri) { if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.orEmpty().substringAfter('@').startsWith(ctx.packageName)) throw Refused("That can't be read.") }
+    /** WRITE-13: a picture that was pasted, by the same rules. Anything else is refused at its start, not read to its end first. */
+    fun pasted(ctx: Context, uri: Uri, beat: () -> Unit = {}): RawFile {
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw Refused(ONLY_PICTURES) // a link, say
+        notOurs(ctx, uri)
+        val b = bytes(ctx, uri, beat, ::OnlyAPicture)
+        return if (type(b) == Type.Picture) RawFile("Pasted picture", b) else throw Refused(ONLY_PICTURES)
+    }
+    private class OnlyAPicture(s: InputStream) : java.io.FilterInputStream(s) {
+        private val start = ByteArray(32); private var n = 0
+        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { got ->
+            val more = minOf(got, start.size - n); if (more <= 0) return@also
+            b.copyInto(start, n, off, off + more); n += more
+            if (n == start.size && type(start) != Type.Picture) throw Refused(ONLY_PICTURES)
+        }
+    }
+    const val ONLY_PICTURES = "Only pictures can be pasted. Use + for files."
+
+    private fun notOurs(ctx: Context, uri: Uri) { if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.orEmpty().substringAfterLast('@').startsWith(ctx.packageName)) throw Refused("That can't be read.") }
     private fun nameOf(ctx: Context, uri: Uri): String? = runCatching {
         ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }.getOrNull()

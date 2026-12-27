@@ -318,6 +318,7 @@ internal fun Composer(
                                     .pullsFromWords(words.scroll, writing, holding == null, onWriting)
                                     // HAND-13: before the keyboard app sees the key: that one may take a real key for itself, and what it sends of its own never comes by here.
                                     .onPreInterceptKeyBeforeSoftKeyboard { e -> holding == null && menuKeys(e).also { if (it) settle() } } // what it picked is in the box before the next letter comes
+                                    .takesPictures(model, answer = target != null, { toaster.show(it) }) // WRITE-13
                                     // #57: with a keyboard, Ctrl+Enter sends (Enter alone is a new line, as before)
                                     .onPreviewKeyEvent { e ->
                                         val ctrlEnter = e.isCtrlPressed && (e.key == androidx.compose.ui.input.key.Key.Enter || e.key == androidx.compose.ui.input.key.Key.NumPadEnter)

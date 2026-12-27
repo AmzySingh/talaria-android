@@ -322,21 +322,25 @@ class MessageBoxTest : UiTest() {
         ctrl(android.view.KeyEvent.KEYCODE_A); ctrl(android.view.KeyEvent.KEYCODE_V); until { box() == "two\nlines" }; holds("two\nlines"); assertTrue(inputs().isEmpty())
     }
 
-    private val droppedWords = android.content.ClipData.newPlainText("", "dropped")
+    private var dropped = android.content.ClipData.newPlainText("", "dropped")
     private fun drag(v: View, action: Int, x: Float, y: Float) = compose.runOnUiThread {
         val make = android.view.DragEvent::class.java.declaredMethods.filter { it.name == "obtain" }.maxBy { it.parameterCount }.apply { isAccessible = true }; var at = 0
         v.dispatchDragEvent(make.invoke(null, *make.parameterTypes.map { t -> when (t) {
             Int::class.java -> if (at++ == 0) action else 0
             Float::class.java -> when (at++) { 1 -> x; 2 -> y; else -> 0f }
             Boolean::class.java -> false
-            android.content.ClipDescription::class.java -> droppedWords.description
-            android.content.ClipData::class.java -> droppedWords.takeIf { action == android.view.DragEvent.ACTION_DROP }
+            android.content.ClipDescription::class.java -> dropped.description
+            android.content.ClipData::class.java -> dropped.takeIf { action == android.view.DragEvent.ACTION_DROP }
             else -> null
         } }.toTypedArray()) as android.view.DragEvent)
     }
     /** From another app beside this one: the box takes paste and typing only. */
     @Test fun nothingIsDroppedIntoIt() {
-        open(); writes("mine"); val c = rect("composer").center; val v = view(); drag(v, 1, c.x, c.y); drag(v, 5, 0f, 0f); drag(v, 2, c.x, c.y); compose.waitForIdle(); drag(v, 3, c.x, c.y); drag(v, 4, 0f, 0f); compose.waitForIdle(); holds("mine")
+        open(); writes("mine"); val c = rect("composer").center; val v = view()
+        val picture = android.net.Uri.parse("content://other.app/1/file"); var opened = false; org.robolectric.Shadows.shadowOf(h.context.contentResolver).registerInputStreamSupplier(picture) { opened = true; ByteArray(0).inputStream() }
+        for (d in listOf(dropped, android.content.ClipData("", arrayOf("image/png"), android.content.ClipData.Item(picture)))) {
+            dropped = d; drag(v, 1, c.x, c.y); drag(v, 5, 0f, 0f); drag(v, 2, c.x, c.y); compose.waitForIdle(); drag(v, 3, c.x, c.y); drag(v, 4, 0f, 0f); still(); holds("mine"); assertFalse(opened); assertTrue(h.graph.importer.idle && h.graph.drafts[key].files.isEmpty()); assertFalse("no word about it", has("can be pasted"))
+        }
     }
 
     // ---- answers ----
