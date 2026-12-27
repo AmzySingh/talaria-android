@@ -762,6 +762,7 @@ App only, no agent change, nothing new sent or fetched.
 - **The record:** each heading, quiet, above its value; "{i} of {n}" in the order the table shows (sorted, filtered); swipe sideways, or the arrows, for the next and previous. Each heading is a heading for screen readers. "Table" (or Back) goes back to the table where it was, down and sideways; if the record was swiped to another, the table shows that row. Back again (or Done) closes it. A link in a record opens the same way as in the chat (its true site shown).
 - **As written:** every heading, value and unit is the text the agent wrote, drawn as in the chat; only the order and which rows show change. Nothing is run, sent, asked or put in the box.
 - **Over the chat:** the explorer covers the chat as a sheet does: a send waiting to go (Undo send) is taken back into the box, and an approval's buttons wait a moment after it closes (Deny works at once).
+- **When its reply ends (0.0.7):** the table stays open where it was (sort, filter, row, place) as the saved reply takes the live one's place. If the saved reply has another table there, or none, it closes.
 - **Left out for now:** pin and compare two rows, tablet side by side, select rows and "Ask about these".
 
 ### 7.19 Find in steps (1.11.0, #117; "Show in results" until 1.12.2)
