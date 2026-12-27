@@ -138,6 +138,7 @@ No key and nothing to ask afterwards, so: **posted at most once**, never retried
 | agent's address changed | not posted: back in the box |
 | that task's own end reports `pending_steer` with exactly these words, and there is only one such addition to it | it didn't get there: the notice goes, the words are in "Didn't reach the agent in time" |
 | the chat's history has these words, as whole lines, in a row Hermes marked as added, newer than the send (1.12.4) | it did get there: the notice goes, it is that message in the chat |
+| the answer "accepted" comes after that end, which gave these words back, alone or with others | it didn't get there: no notice, the words are in "Didn't reach the agent in time", once |
 | two of them unsure with the same words, the app closed before it had seen that end, or right then, or anything less clear | the notice stays |
 | chat deleted, agent removed | goes |
 

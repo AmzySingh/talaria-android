@@ -1276,8 +1276,9 @@ class RunTracker(
         val runId = state.value.runId ?: return Drafts.Added.No
         return try {
             client.steer(runId, one.words)
-            // The task ended before this answer came, and handed the words back: they wait there already.
-            if (state.value.pendingSteer?.let { app.talaria.history.AddedRows.holds(it, one.words.trim()) } == true) return Drafts.Added.Maybe
+            // The task ended before this answer came, and handed the words back: they wait there, once that end is saved. Until then the addition keeps them.
+            if (state.value.pendingSteer?.let { app.talaria.history.AddedRows.holds(it, one.words.trim()) } == true)
+                return if (withTimeoutOrNull(30_000) { state.first { it.synced } } != null) Drafts.Added.Back else Drafts.Added.Maybe
             // Hermes takes the ends off. Accepted, not read: that is only known from the chat's history.
             set { RunReducer.added(it, app.talaria.history.AddedWords(one.id, one.words.trim(), one.atMs, localId, after, asked = one.taskText)) }
             // The task may have ended meanwhile, and be let go of: then the chat settles it.

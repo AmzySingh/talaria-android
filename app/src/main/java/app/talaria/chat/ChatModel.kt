@@ -1252,6 +1252,7 @@ class ChatModel(
             when (r) {
                 Drafts.Added.Yes -> { toaster.show("Added to the current task"); settleAdded() }
                 Drafts.Added.No -> toaster.show("Not added. Your text is back in the box.")
+                Drafts.Added.Back -> Unit // the card says it
                 else -> graph.settleAddition(live.state.value) // it says so itself, in the chat; unless the task ended while this waited for its answer, and named the words
             }
         }
