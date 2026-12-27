@@ -154,13 +154,9 @@ class ChatModel(
     val files: List<Attached> get() = graph.drafts[draftKey].files
     val attaching: Int get() = graph.importer.busy(draftKey)
     /** What was picked with +. It can come back after a Send that was tapped as the picker opened: then it is to be picked again. */
-    fun attach(uris: List<android.net.Uri>) { onItsWay()?.let(toaster::show) ?: graph.importer.add(draftKey, uris) }
-    /** The camera's photo is nowhere else, so it isn't refused: it comes into the box once the message has gone, also if this chat is left meanwhile. */
-    fun attachPhoto(f: java.io.File) {
-        val no = onItsWay() ?: return graph.importer.addPhoto(draftKey, f)
-        toaster.show(no)
-        graph.scope.launch { while (graph.drafts.whyNot(draftKey) != null) kotlinx.coroutines.delay(250); graph.importer.addPhoto(draftKey, f) }
-    }
+    fun attach(uris: List<android.net.Uri>) { onItsWay()?.let { toaster.show("$it Then pick it again.") } ?: graph.importer.add(draftKey, uris) }
+    /** The camera's photo is nowhere else, so it is never refused: a message on its way out of the box has changed then, and waits for another Send. */
+    fun attachPhoto(f: java.io.File) = graph.importer.addPhoto(draftKey, f)
     /** WRITE-13: into the message, never an answer. [letGo]: see [app.talaria.attach.Importer.addPasted]. */
     fun attachPasted(uris: List<android.net.Uri>, letGo: () -> Unit) = graph.importer.addPasted(draftKey, uris, letGo)
     /** WRITE-13: why the box takes no picture at this moment; empty: it is locked. Null: it does. Asked as it is pasted, the box may not be drawn anew yet. */
@@ -1224,7 +1220,7 @@ class ChatModel(
             if (with.isNotEmpty()) Parts.NO_WORDS else { if (quote != null) toaster.show("Add your question about it."); return }
         }.let { if (quote != null) ReplyQuote.withQuote(it, quote) else it }
         val a = agent ?: return
-        if (from == From.Box && words == closing) {
+        if (from == From.Box && words == closing && with.isEmpty()) { // with something attached since, it isn't that message
             current()?.takeIf { it.state.value.lost }?.closeRestarted() // the app may have given up on that; does nothing while it is at it
             return toaster.show(SENDS_ONCE_CLOSED)
         }
@@ -1279,8 +1275,8 @@ class ChatModel(
      */
     private fun tooLongToAdd(body: String) = body.codePointCount(0, body.length) > 65_536
 
-    /** Only the box the owner sent: typed or sent from another screen meanwhile, nothing happens. */
-    private fun asItWas(from: From, words: String, with: List<Attached> = emptyList()): (app.talaria.data.ChatDraft) -> Boolean = { from != From.Box || (it.text == words && it.files == with) }
+    /** Only the box the owner sent: typed, sent from another screen or something attached meanwhile (also if it is still being read), nothing happens. */
+    private fun asItWas(from: From, words: String, with: List<Attached> = emptyList()): (app.talaria.data.ChatDraft) -> Boolean = { from != From.Box || (it.text == words && it.files == with && attaching == 0) }
     private fun taken(from: From): (app.talaria.data.ChatDraft) -> app.talaria.data.ChatDraft = { if (from == From.Box) it.copy(text = "", files = emptyList()) else it }
     /** The words went where they were sent, and what was chosen for them ([made], WRITE-2) with them; the box may be on its next message by now. */
     private fun left(from: From, made: Later? = null) { if (made != null && later === made) later = null; if (from == From.Undelivered) { undeliveredAsked++; undelivered = null }; if (from == From.Held) { undeliveredAsked++; heldBack = null } }
@@ -1407,8 +1403,10 @@ class ChatModel(
                 val sid = sessionId ?: live.state.value.sessionId
                 fun following() = sid?.let { graph.runs.forChat(agentId, it) }.orEmpty().lastOrNull { it !== live && it.state.value.outcome == null && !it.state.value.sendFailed }
                 // Its queue is just being handed over: the task that carries it is listed in a moment.
-                val next = following() ?: if ((!apart || live.state.value.clean) && graph.runs.handedOn(live)) kotlinx.coroutines.withTimeoutOrNull(5_000) { graph.runs.trackers.first { following() != null }; following() } else null
-                if (next != null) { behind = next; q = next.queueWith(body) { w, o -> write(next, w, o) } }
+                // Left while it waited in the box ("Keep this chat open"): it stays there, and doesn't go behind that one either.
+                fun stays() = apart && !scope.isActive
+                val next = if (stays()) null else following() ?: if ((!apart || live.state.value.clean) && graph.runs.handedOn(live)) kotlinx.coroutines.withTimeoutOrNull(5_000) { graph.runs.trackers.first { following() != null }; following() } else null
+                if (next != null && !stays()) { behind = next; q = next.queueWith(body) { w, o -> write(next, w, o) } }
             }
             if (q != RunTracker.Queued.Ended || !scope.isActive || agent == null) again?.at(behind.takeIf { q == RunTracker.Queued.Yes }, queued = true)
             when (q) {
@@ -1418,7 +1416,7 @@ class ChatModel(
             }
         }.also { job ->
             // This can wait as long as the agent is out of reach. It is nobody's message any more once the box is another one or this chat was left.
-            if (from == From.Box) graph.drafts.leaving(job, { draftKey }, why = { if (live.state.value.lost && !live.closes) NOT_GONE else Drafts.WAIT }) { scope.isActive && asItWas(from, words)(it) }
+            if (from == From.Box) graph.drafts.leaving(job, { draftKey }, why = { if (live.state.value.let { it.lost && it.phase == RunPhase.Unknown } && !live.closes) NOT_GONE else GOES_ONCE_CLOSED }) { scope.isActive && asItWas(from, words)(it) }
         }
     }
 
@@ -1897,6 +1895,7 @@ class ChatModel(
         const val ONE_WAITS = "A message is about to go. Undo it first."
         const val CARD_GONE = "Nothing was sent: the chat has moved on."
         const val CARD_UNSEEN = "Not sent: Undo was out of sight."
+        const val GOES_ONCE_CLOSED = "Your message goes once the last task is closed. To attach something now, empty the box."
         /** The app has given up on closing the task it waits for. */
         const val NOT_GONE = "Your message hasn't gone yet. Tap Send again, or empty the box."
         const val SENDS_ONCE_CLOSED = "Sends once the last task is closed. Keep this chat open."
