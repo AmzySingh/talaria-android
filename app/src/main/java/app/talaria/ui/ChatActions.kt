@@ -116,7 +116,11 @@ class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
             graph.added.drop(app.talaria.data.chatKey(agent.id, s.id))
             val key = app.talaria.data.chatKey(agent.id, s.id)
             graph.helpers.forget(key); graph.openHelpers.drop(key)
-            graph.runs.forChat(agent.id, s.id).filter { it.state.value.sendFailed }.forEach { graph.runs.discard(it) }
+            // Also one that is over, its last history still being read: its end would mark the chat unread again.
+            graph.runs.forChat(agent.id, s.id).filter { t -> t.state.value.let { it.sendFailed || (it.outcome != null && it.queued == null) } }.forEach { t ->
+                val saved = graph.runs.records(t); graph.runs.discard(t)
+                graph.scope.launchSafe { saved.forEach { graph.store.removeRun(it) } } // also if its own removal was under way, and is now cut off
+            }
             graph.importer.free(theirs)
             app.talaria.notify.Notifier.cancel(graph.context, agent.id, s.id) // what it showed of the chat goes with it
             // Each on its own: one that can't be written doesn't keep back the others.

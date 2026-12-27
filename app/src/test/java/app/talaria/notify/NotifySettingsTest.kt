@@ -118,6 +118,16 @@ class NotifySettingsTest {
         assertEquals("A task needs you" to "", last()); assertFalse(posted().single().extras.toString().let { "Homelab" in it || "machine" in it || "rm -rf" in it })
     }
 
+    /** The owner's own Stop interrupts the helpers too: that isn't news. */
+    @Test fun aHelperStoppedWithItsTaskIsNotSaid() {
+        harness(prefs = NotifyPrefs(helpers = true)); val r = started(); away(); helperStarts(r)
+        home.ignoreStop = true // the task's own end is still to come
+        h.scope.launch { h.graph.runs.trackers.value.single().stop() }; until { seen.any { it.runId == r.id && it.stopping } }
+        r.emit("subagent.complete", buildJsonObject { put("preview", "interrupted"); put("status", "interrupted") })
+        until { seen.any { s -> s.runId == r.id && s.log.any { it is app.talaria.run.LogItem.Tool && it.helper && it.status == app.talaria.run.StepStatus.Fail } } }; settle()
+        assertTrue("no helper notice: ${titles()}", posted().isEmpty())
+    }
+
     /** An agent turned off posts nothing, not even trouble; the other agent's notices are as before. */
     @Test fun anAgentTurnedOffPostsNothing() {
         harness(two = true); val gpuId = h.graph.agents.value.first { it.baseUrl == gpu.baseUrl }.id

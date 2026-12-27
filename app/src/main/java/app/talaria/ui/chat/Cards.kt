@@ -1108,12 +1108,13 @@ private fun MissedCard(command: String, more: Int, onAsk: () -> Unit, onDismiss:
 enum class Fix(val label: String) { Retry("Try again"), SendAgain("Send again"), ChooseModel("Choose another model"), ChangeText("Change the text"), NewChat("New chat with this"), EditAgent("Edit agent"), Continue("Continue from here"),
     /** DEC-4: another model, for a task that had steps done. */ ContinueElsewhere("Choose another model"), Cancel("Cancel"), None("") }
 
-fun fixFor(e: RunError): Fix = when (e) {
+fun fixFor(e: RunError, limit: ModelLimit? = null): Fix = when (e) {
     RunError.KeyRejected -> Fix.EditAgent
     RunError.ReadOnly -> Fix.None
     is RunError.Unfinished -> Fix.Continue
     is RunError.Compressing -> Fix.Cancel
     is RunError.Failed -> when {
+        limitOver(e, limit) -> Fix.SendAgain
         // Hermes 0.23.5 tries its main route first: another model doesn't help, and nothing else does until it resets.
         e.otherModel && e.why == Why.Limit -> Fix.None
         else -> when (e.why) {
@@ -1127,11 +1128,18 @@ fun fixFor(e: RunError): Fix = when (e) {
     else -> Fix.Retry
 }
 
+/** The limit that stopped it should be over by now, by the time that came with the failure, and the agent reports no later one for that service. */
+private fun limitOver(e: RunError.Failed, limit: ModelLimit?): Boolean {
+    val now = System.currentTimeMillis()
+    val later = limit?.takeIf { l -> Failure.named(e.reason).let { it == null || it == l.provider } }?.resetsAtMs
+    return e.why == Why.Limit && e.untilMs != null && e.untilMs <= now && (later == null || later <= now)
+}
+
 /**
  * DEC-4: a task that failed after steps that are done goes on from there: the whole request sent again would do them a second time. [e] fails and its
  * fix is of that kind; null: as [fixFor] says. Not one the model refused or a chat that is too long: those need other words, or another chat.
  */
-private fun goesOn(e: RunError): Fix? = when (fixFor(e).takeIf { e is RunError.Failed }) { Fix.SendAgain -> Fix.Continue; Fix.ChooseModel -> Fix.ContinueElsewhere; Fix.None -> Fix.None; else -> null }
+private fun goesOn(e: RunError, limit: ModelLimit?): Fix? = when (fixFor(e, limit).takeIf { e is RunError.Failed }) { Fix.SendAgain -> Fix.Continue; Fix.ChooseModel -> Fix.ContinueElsewhere; Fix.None -> Fix.None; else -> null }
 
 /** [steps]: done before it failed ([app.talaria.run.finishedSteps]), of a question the agent has in its history; [placed] false: whether it has isn't known yet, so there is no button. [waiting]: a prompt is open, so the agent isn't working (DEC-12). [limit]: what the agent reports about the model's limit, if anything. [onFix] does what [fixFor] says; null hides the button. */
 @Composable
@@ -1144,7 +1152,7 @@ fun ErrorCard(e: RunError, agentName: String, limit: ModelLimit? = null, accepte
     val toaster = app.talaria.ui.common.LocalToaster.current
     // A picture a provider refuses comes back with every later message of the chat. Nobody can say that it was the picture, or that it was seen.
     val maybePicture = pictures && e is RunError.Failed && (e.why == Why.Unknown || e.why == Why.Refused)
-    val goOn = if (steps > 0 && accepted && !maybePicture) goesOn(e) else null
+    val goOn = if (steps > 0 && accepted && !maybePicture) goesOn(e, limit) else null
     val (named, usual) = errorWords(e, agentName, limit, offline, noTailscale)
     val words = if (goOn == null) usual else when ((e as RunError.Failed).why) { // "send it again" would be the whole request
         Why.PerMinute -> "Wait a minute, then continue."
@@ -1157,7 +1165,7 @@ fun ErrorCard(e: RunError, agentName: String, limit: ModelLimit? = null, accepte
     val kept = listOfNotNull("It may have arrived.".takeIf { maybe && title != it }, if (!maybe) "Your message is kept here." else if (again != null) "Trying again can't send it twice." else "Check the chat.").joinToString(" ")
     val body = if (!accepted) (if (e == RunError.Unreachable || e == RunError.NotSent) kept else listOfNotNull(words, kept).joinToString(" "))
         else if (e == RunError.Unreachable && waiting) "$agentName was waiting for you when the connection dropped." else words
-    val fix = if (maybePicture) Fix.NewChat else if (goOn != null) goOn.takeIf { placed } ?: Fix.None else fixFor(e)
+    val fix = if (maybePicture) Fix.NewChat else if (goOn != null) goOn.takeIf { placed } ?: Fix.None else fixFor(e, limit)
     // One place for each thing a message that didn't go out can do: sending it again is [again]'s button, whatever else helps.
     val resends = !accepted && (fix == Fix.Retry || fix == Fix.SendAgain || fix == Fix.None)
     // What the service itself said, cleaned (Failure.plain), so the owner can see it (not where it already is the body, or when redundant).
@@ -1259,10 +1267,11 @@ private fun failedWords(e: RunError.Failed, agent: String, limit: ModelLimit?): 
         val who = named ?: known?.provider ?: "The model"
         // When it can be used again: as the provider said with the failure, else as the agent reports it.
         val until = e.untilMs?.takeIf { it > System.currentTimeMillis() }
-        val title = if (until != null) "$who's allowance is used up until ${Failure.moment(until)}." else "$who's limit is reached."
-        val reset = if (until != null) null else known?.resetsAtMs?.let { "It resets ${Failure.moment(it)}." } ?: "$agent doesn't know when it resets."
+        val over = limitOver(e, limit)
+        val title = if (over) "$who's allowance was used up." else if (until != null) "$who's allowance is used up until ${Failure.moment(until)}." else "$who's limit is reached."
+        val reset = if (over) "It should have reset ${Failure.moment(e.untilMs!!)}." else if (until != null) null else known?.resetsAtMs?.let { "It resets ${Failure.moment(it)}." } ?: "$agent doesn't know when it resets."
         // Hermes 0.23.5 tries its main route first: another model, from another provider, fails the same way.
-        title to listOfNotNull(reset, "On this Hermes version, picking another model doesn't get round it.".takeIf { e.otherModel }).joinToString(" ").ifBlank { null }
+        title to listOfNotNull(reset, "On this Hermes version, picking another model doesn't get round it.".takeIf { e.otherModel && !over }).joinToString(" ").ifBlank { null }
     }
     Why.PerMinute -> "Too many requests to the model just now." to "Wait a minute, then send it again."
     Why.Throttled -> "The model's service is refusing requests right now." to null

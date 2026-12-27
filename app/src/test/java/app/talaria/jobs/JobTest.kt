@@ -16,9 +16,11 @@ class JobTest {
     @Test fun commonSchedulesInPlainWords() {
         val t = " (agent's time)"
         mapOf(
-            "* * * * *" to "Every minute", "*/15 * * * *" to "Every 15 minutes", "0 * * * *" to "Every hour, on the hour", "5 * * * *" to "Every hour, 5 minutes past",
+            "* * * * *" to "Every minute", "*/15 * * * *" to "Every 15 minutes", "0 * * * *" to "Every hour, on the hour", "5 * * * *" to "Every hour, 5 minutes past", "1 * * * *" to "Every hour, 1 minute past", "1 */2 * * *" to "Every 2 hours, 1 minute past$t",
             "0 */6 * * *" to "Every 6 hours, on the hour$t", "0 9 * * *" to "Every day at 09:00$t", "30 7,19 * * *" to "Every day at 07:30 and 19:30$t",
-            "0 9 * * 1-5" to "Weekdays at 09:00$t", "0 9 * * mon-fri" to "Weekdays at 09:00$t", "0 10 * * 0,6" to "Weekends at 10:00$t", "0 10 * * 6-7" to "Weekends at 10:00$t",
+            "0 9 * * 1-5" to "Weekdays at 09:00$t", "0 9 * * mon-fri" to "Weekdays at 09:00$t", "0 10 * * 0,6" to "Weekends at 10:00$t", "0 10 * * 6-7" to "Weekends at 10:00$t", "0 9 * * 0-7" to "Every day at 09:00$t", "0 9 * * 5-7" to "Every Friday, Saturday and Sunday at 09:00$t",
+            // Hermes runs these every day, whatever day they name
+            "0 9 * * 7-7" to "Custom: 0 9 * * 7-7", "0 9 * * 3-3" to "Custom: 0 9 * * 3-3",
             "0 10 * * 7" to "Every Sunday at 10:00$t", "15 8 * * MON,WED,FRI" to "Every Monday, Wednesday and Friday at 08:15$t",
             "0 3 1 * *" to "The 1st of every month at 03:00$t", "0 3 2,13,23 * *" to "The 2nd, the 13th and the 23rd of every month at 03:00$t",
         ).forEach { (e, w) -> assertEquals(e, w, ScheduleWords.cron(e)) }
