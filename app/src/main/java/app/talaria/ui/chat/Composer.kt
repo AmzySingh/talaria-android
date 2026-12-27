@@ -80,7 +80,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.zIndex
 import app.talaria.api.Prompt
 import kotlinx.coroutines.delay
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun Composer(
     model: ChatModel, agentName: String, busy: Boolean, stopping: Boolean, focus: FocusRequester,
@@ -106,13 +106,15 @@ internal fun Composer(
     val words = remember(target?.id, target?.generation) { BoxText(draft) }
     val view = LocalView.current
     val settle = {
-        words.settle({ if (target != null) model.answerText(target) else model.draft }, { setText(it) }) {
+        words.settle({ if (target != null) model.answerText(target) else model.draft }, { setText(it) }, closed = model.holding != null) {
             if (model.boxInUse) view.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.restartInput(view)
         }
     }
     val shown by remember(words) { androidx.compose.runtime.derivedStateOf { words.field.text.toString() } }
     shown // changed in the field alone, it is taken in too
     androidx.compose.runtime.SideEffect(settle)
+    // Another agent, and both boxes are empty: nothing is written, but what was typed for the one is no step of the other's.
+    androidx.compose.runtime.DisposableEffect(words, model.agentId) { onDispose { words.field.undoState.clearHistory() } }
     // DEC-10: a question that takes the empty box by itself opens no keyboard, and closes none: the new field has the cursor if the old one was being typed in.
     val keyboardUp = WindowInsets.isImeVisible
     val hadCursor = remember(target) { model.boxInUse && keyboardUp }
