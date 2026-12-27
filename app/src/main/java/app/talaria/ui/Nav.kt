@@ -88,7 +88,7 @@ sealed interface Screen {
  * The open chat as the phone's saved state holds it: never what is in it. [sessionId] null: a new chat, [prefilled] in the box
  * for ready-made text. [choice]: the model it goes to; null when the app doesn't know the chat's own. [under]: the chat it was
  * opened over, which Back goes to (KEEP-1). [picked]: the owner picked [choice] in it; else a new chat only shows what a message that failed goes with.
- * [unanswered]: the agent hadn't answered that pick yet: it may refuse it while the app is closed.
+ * [unanswered]: the agent hadn't answered that pick yet: whether it took it is known once its record of the chat is in.
  */
 class OpenChat(val agentId: String, val sessionId: String?, val nonce: Long, val prefilled: Boolean = false, val choice: ModelChoice? = null, val under: OpenChat? = null, val picked: Boolean = true, val unanswered: Unanswered? = null)
 
@@ -105,7 +105,7 @@ class Reopen(var waiting: OpenChat? = null) {
             save = { r -> (r.waiting ?: r.nav.openChat())?.let { c -> flat(c) + c.under?.let { u -> flat(u) }.orEmpty() }.orEmpty() },
             restore = { l -> val kept = if (l.size % 7 == 0) 7 else if (l.size % 8 == 0) 8 else if (l.size % 9 == 0) 9 else 11 // one chat or two; 7: saved by a version without Fast, 8: without [OpenChat.picked], 9: without [OpenChat.unanswered]
                 Reopen(open(l.take(kept), if (l.size > kept) open(l.drop(kept), null) else null)) })
-        private fun flat(c: OpenChat): List<Any?> = listOf(c.agentId, c.sessionId, c.nonce, c.prefilled, c.choice?.model, c.choice?.provider, c.choice?.effort, c.choice?.fast == true, c.picked, c.unanswered?.withLevel, c.unanswered?.before)
+        private fun flat(c: OpenChat): List<Any?> = listOf(c.agentId, c.sessionId, c.nonce, c.prefilled, c.choice?.model, c.choice?.provider, c.choice?.effort, c.choice?.fast == true, c.picked, c.unanswered?.otherModel, c.unanswered?.before)
         private fun open(l: List<Any?>, under: OpenChat?) = OpenChat(l[0] as String, l[1] as String?, l[2] as Long, l[3] as Boolean, (l[4] as String?)?.let { ModelChoice(it, l[5] as String?, l[6] as String?, l.getOrNull(7) == true) }, under, l.getOrNull(8) != false, (l.getOrNull(9) as Boolean?)?.let { Unanswered(it, l[10] as String?) })
     }
 }
@@ -146,7 +146,7 @@ class Navigator(start: Screen) {
     /** The chat [c] was opened over and goes back to, while it is still there. */
     fun under(c: Screen.Chat): Screen.Chat? = if (c.jumped) stack.getOrNull(stack.indexOf(c) - 1) as? Screen.Chat else null
 
-    private fun kept(c: Screen.Chat, under: OpenChat?): OpenChat = models[c]?.first.let { m -> OpenChat(m?.agentId ?: c.agentId, if (m != null) m.sessionId else c.session?.id, c.nonce, c.prefilled, if (m != null) m.choice.takeIf { m.choiceKnown } else c.back?.choice, under, if (m != null) m.keepsModel else c.back?.picked != false, if (m != null) m.unanswered else c.back?.unanswered) }
+    private fun kept(c: Screen.Chat, under: OpenChat?): OpenChat = models[c]?.first.let { m -> OpenChat(m?.agentId ?: c.agentId, if (m != null) m.sessionId else c.session?.id, c.nonce, c.prefilled, if (m != null) m.keptChoice else c.back?.choice, under, if (m != null) m.keepsModel else c.back?.picked != false, if (m != null) m.unanswered else c.back?.unanswered) }
 
     /** The models of chats no longer on the stack are closed (their tasks let go of as before). */
     private fun settle() {

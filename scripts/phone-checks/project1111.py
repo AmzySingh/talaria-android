@@ -313,9 +313,8 @@ hide_keyboard()
 check("the_chats_own_model", in_the_bar("opus-5-5"))
 tap(rid="picker"); wait(text="ALL MODELS", timeout=20); time.sleep(1); tap(text="claude-haiku-5-5"); tap(text="Done")
 end = time.monotonic() + 30
-while posts() == before and time.monotonic() < end: time.sleep(0.5)
+while not re.search(r" POST /api/sessions/\S+/model ", open(LOG).read()) and time.monotonic() < end: time.sleep(0.5)  # the agent has it
 check("picked_in_the_project", in_the_bar("haiku-5-5") and posts() == before + 1, f"before={before} after={posts()}")
-time.sleep(2)  # the agent's answer is in
 with open(FIFO, "w") as f: f.write("offline\n")
 to_list()
 tap(text="Fleet security review")
@@ -323,7 +322,7 @@ wait(rid="composer", timeout=30)
 check("opened_from_its_row_it_has_it", in_the_bar("haiku-5-5"))
 screenshot(f"{OUT}/project1111-row.png")
 with open(FIFO, "w") as f: f.write("online\n")
-time.sleep(1); before = posts()
+before += 1  # that pick, and nothing else
 
 # Force-stop and reopen: the local link and decisions survive, with no send.
 shell(f"am force-stop {PKG}")

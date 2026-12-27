@@ -10,12 +10,12 @@ class Pick(val by: ChatModel, val client: HermesClient, val model: String, val p
     var fast = false
 }
 
-/** The model a chat shows still waits for the agent's answer. [withLevel]: its level was picked with it, and [before] is the one the chat had. */
-class Unanswered(val withLevel: Boolean, val before: String?)
+/** The agent hasn't answered the last pick. [otherModel]: it is another model, not only another provider, so the agent's record can say whether it took it. [before]: the level the chat has if it didn't. */
+class Unanswered(val otherModel: Boolean, val before: String?)
 
 /**
  * What the screens of one chat have in common while it is being changed, for as long as the app runs: a pick goes on after its
- * screen is left, and the chat can be open twice. So a screen always shows what the next message goes with. Main thread only.
+ * screen is left, and the chat can be open twice. So a screen always shows what the next message goes with. Main thread only, but for [firstTurn].
  */
 class ChatPicks {
     /** Its name and pin: one request at a time, in the order they were asked for. */
@@ -28,6 +28,7 @@ class ChatPicks {
     /**
      * The turn of a new chat's first message to give the chat its model, before any pick made in it: what to call when that is done.
      * Null: it was in use already (its first answer was lost) and the agent has, or is being asked for, something newer. Never waits.
+     * On the send's own thread: a chat that was just made has no picks, and [times] is written by who holds [asking].
      */
     fun firstTurn(): (() -> Unit)? = if (!asking.tryLock()) null else if (times > 0) { asking.unlock(); null } else ({ asking.unlock() })
     /** The screen that chose its model, level or Fast last: what an older one still had waiting to go is out of date. */
