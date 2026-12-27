@@ -343,6 +343,8 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
     @Volatile var deleteNothing = false
     /** Hold `/steer` this long before answering. */
     @Volatile var steerDelayMs = 0L
+    /** Added to the task: the answer to it is held until this opens (once). */
+    val steerHeld = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CountDownLatch?>()
     /** Delay every `/messages` response (to force overlapping page requests). */
     @Volatile var messagesDelayMs = 0L
     /** Hold the next `/messages` until this opens. */
@@ -1048,6 +1050,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
                             steers += r.json()["input"].str() ?: ""
                             synchronized(run.waiting) { run.waiting += r.json()["input"].str().orEmpty().trim() }
                             run.emit("run.steered", buildJsonObject { put("accepted", true) })
+                            steerHeld.getAndSet(null)?.await(30, java.util.concurrent.TimeUnit.SECONDS)
                             steerAfterAccept.getAndSet(null)?.let { proxy(out, it); return true }
                             if (dropSteerAfterAccept.getAndUpdate { if (it > 0) it - 1 else it } > 0) { sock.close(); return false }
                             respond(out, 200, buildJsonObject { put("object", "hermes.run.steer"); put("run_id", run.id); put("accepted", true) })

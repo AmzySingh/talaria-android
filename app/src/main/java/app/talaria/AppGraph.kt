@@ -664,8 +664,10 @@ class AppGraph(
     /**
      * [s]'s end says which words didn't reach it. If they are the one addition to it that only "may have been added", now it's certain.
      * Only that end tells: what is saved for the chat waits there from any task. An end that wasn't seen through (the app was closed) leaves the notice.
+     * Looked at when it ends, and when an answer that was still awaited then turns out lost: whichever is later finds both.
      */
-    private fun settleAddition(s: app.talaria.run.RunUi) {
+    fun settleAddition(s: app.talaria.run.RunUi) {
+        if (!s.synced) return // its end is still to come
         val back = s.pendingSteer?.trim() ?: return; val key = app.talaria.data.chatKey(s.agentId, s.sessionId ?: return)
         scope.launch {
             drafts.loaded()

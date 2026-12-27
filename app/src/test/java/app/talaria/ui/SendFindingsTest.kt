@@ -255,6 +255,17 @@ class SendFindingsTest : UiTest() {
     @Test fun theAgentsWordCountsBehindWordsThatWaited() { val s = running(); apart { h.rawStore.setUndelivered(k(s), "an earlier one") }; local.dropSteerAfterAccept.set(1); add(); until { maybe(s).size == 1 }; local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered == "an earlier one\n\nand this" }; until { maybe(s).isEmpty() } }
     /** The same for a question about a quote: joined to what waits, the quote stands at the start of it all. */
     @Test fun theAgentsWordCountsForAQuoteBehindWordsThatWaited() { val s = running(); val asked = app.talaria.history.ReplyQuote.withQuote("why?", "the logs"); apart { h.rawStore.setUndelivered(k(s), "an earlier one") }; local.dropSteerAfterAccept.set(1); add(asked); until { maybe(s) == listOf(asked) }; local.latestRun().pendingSteer = asked; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered != null && m.undelivered != "an earlier one" }; until { maybe(s).isEmpty() } }
+    /** The task ends, and names the words, while the answer to adding them is still awaited. */
+    private fun endsBeforeTheAnswer(lost: Boolean): FakeHermes.Session {
+        val s = running(); val answer = java.util.concurrent.CountDownLatch(1); local.steerHeld.set(answer); if (lost) local.dropSteerAfterAccept.set(1)
+        add(); until { local.steers.size == 1 }
+        local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered == "and this" }; settle()
+        assertEquals("still awaited", 1, h.graph.drafts[k(s)].additions.size)
+        answer.countDown(); return s
+    }
+    private fun onlyThere(s: FakeHermes.Session) { until { h.graph.drafts[k(s)].additions.isEmpty() }; settle(1500); assertEquals("and this", apart { h.rawStore.undelivered(k(s)) }); assertEquals("and this", m.undelivered); assertEquals(emptyList<Any>(), m.maybeAdded()); assertEquals("", h.graph.drafts[k(s)].text); assertEquals(1, steerPosts()) }
+    @Test fun anAnswerLostAfterTheEndLeavesTheWordsInOnePlace() = onlyThere(endsBeforeTheAnswer(lost = true))
+    @Test fun anAnswerThatCameAfterTheEndLeavesTheWordsInOnePlace() = onlyThere(endsBeforeTheAnswer(lost = false))
     /** What waits there from another task says nothing about this one, whatever its last words are: nobody said that these failed. */
     @Test fun wordsThatWaitedSettleNothing() {
         val s = running(); apart { h.rawStore.setUndelivered(k(s), "Please check the logs.\n\nthanks") }; local.dropSteerAfterAccept.set(1); add("thanks"); until { maybe(s) == listOf("thanks") }
