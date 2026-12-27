@@ -193,10 +193,25 @@ class MessageBoxTest : UiTest() {
         z(); assertTrue("it does take back: ${box()}", box().length < 13); repeat(2) { z() }; put("other words"); z(); writes("!"); assertEquals(box(), draft()); z(); assertTrue(inputs().isEmpty())
     }
 
+    // ---- a key in the very moment the app writes, before the box is drawn again ----
+
+    @Test fun theAppsWordsStand() {
+        open(); writes("hello"); compose.runOnUiThread { h.graph.drafts.setText(key, "picked "); line!!.commitText("x", 1) }; compose.waitForIdle(); holds("picked "); writes("one"); holds("picked one")
+    }
+    @Test fun aSendThatWaitsForUndoStaysAsItWas() {
+        open(undo = true); writes("restart nginx"); val send = send(); compose.runOnUiThread { send(); line!!.commitText("x", 1) }; compose.waitForIdle(); assertTrue(hasTag("undoSend")); tap("undoSend"); holds("restart nginx"); assertTrue(inputs().isEmpty())
+    }
+    @Test fun whatIsTakenBackAndSentAtOnce() {
+        open(); writes("restart", " nginx"); val send = send(); var seen = ""
+        press(android.view.KeyEvent.KEYCODE_Z); compose.runOnUiThread { seen = line!!.getTextBeforeCursor(100, 0).toString() + line!!.getTextAfterCursor(100, 0); send() }; until { inputs().isNotEmpty() }
+        assertTrue("it does take back: $seen", seen.length < 13); assertEquals(listOf(seen.trim()), inputs()); still(); holds("")
+    }
+
     /** A letter held with Ctrl, which on a phone writes nothing (Robolectric's keyboard gives it the letter). */
-    private fun ctrl(code: Int) {
+    private fun ctrl(code: Int) { press(code); compose.waitForIdle() }
+    private fun press(code: Int) {
         val down = object : android.view.KeyEvent(0, 0, ACTION_DOWN, code, 0, META_CTRL_ON or META_CTRL_LEFT_ON) { override fun getUnicodeChar() = 0 }
-        compose.onNodeWithTag("composer").performKeyPress(androidx.compose.ui.input.key.KeyEvent(down)); compose.waitForIdle()
+        compose.onNodeWithTag("composer").performKeyPress(androidx.compose.ui.input.key.KeyEvent(down))
     }
 
     // ---- Space ----
@@ -227,8 +242,8 @@ class MessageBoxTest : UiTest() {
     }
     @Test fun paste() {
         open(); (h.context.getSystemService(android.content.ClipboardManager::class.java)).setPrimaryClip(android.content.ClipData.newPlainText("", "two\nlines")); writes("one ")
-        compose.onNodeWithTag("composer").performSemanticsAction(SemanticsActions.PasteText); compose.waitForIdle(); holds("one two\nlines")
-        ctrl(android.view.KeyEvent.KEYCODE_A); ctrl(android.view.KeyEvent.KEYCODE_V); holds("two\nlines"); assertTrue(inputs().isEmpty())
+        compose.onNodeWithTag("composer").performSemanticsAction(SemanticsActions.PasteText); until { box() != "one " }; holds("one two\nlines")
+        ctrl(android.view.KeyEvent.KEYCODE_A); ctrl(android.view.KeyEvent.KEYCODE_V); until { box() == "two\nlines" }; holds("two\nlines"); assertTrue(inputs().isEmpty())
     }
 
     private val droppedWords = android.content.ClipData.newPlainText("", "dropped")
@@ -255,11 +270,12 @@ class MessageBoxTest : UiTest() {
         r.clarify("q1", "Which port?", emptyList()); until { has("Which port?") }; still(); assertEquals(listOf("Your answer"), field()[SemanticsProperties.ContentDescription]); touch(); still()
         fun answer() = h.graph.drafts[key].answers.singleOrNull()?.text.orEmpty()
         fun gives(w: String, at: Int = w.length) { assertEquals(w, box()); assertEquals(w, answer()); assertEquals(TextRange(at), cursor()); assertEquals("", draft()) }
+        ctrl(android.view.KeyEvent.KEYCODE_Z); still(); assertEquals("the message's words don't come back here", "", box())
         line = null; keyboard({ assertEquals("84", answer()) }) { setComposingText("84", 1) }; gives("84"); keyboard { commitText("8443", 1); setSelection(2, 2) }; keyboard { commitText("4", 1) }; gives("84443", 3)
         onMain { model.addSpoken(model.answering, "please") }; gives("84443 please"); writes("!")
         put("a message"); still(); assertEquals("an answer begun keeps the box", "84443 please!", box())
         tap("send"); until { local.answers.isNotEmpty() }; assertEquals("84443 please!", local.answers.single().third); r.settle("q1"); until { !has("Which port?") }; still(); line = null; holds("a message"); assertEquals(listOf("Message"), field()[SemanticsProperties.ContentDescription])
-        writes("."); holds("a message.")
+        touch(); still(); writes("."); holds("a message.")
     }
 
     // ---- the box, small and large ----
