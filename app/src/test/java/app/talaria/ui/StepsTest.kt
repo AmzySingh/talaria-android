@@ -295,7 +295,7 @@ class StepsTest : UiTest() {
         setUp(); openChat("Fix the bug", "Fixed it."); until { hasTag("changes") }
         compose.onNodeWithTag("changes", useUnmergedTree = true).performClick(); idle(); until { hasTag("change") }
         compose.onAllNodes(hasTestTag("change"), useUnmergedTree = true)[0].performClick(); idle(); until { has("+new line") }
-        assertTrue(texts(), has("1 of 2") && has("Line 12") && has("Find in this file")); assertFalse(has("+++ b/app.py")); assertFalse(has("@@"))
+        assertTrue(texts(), has("1 of 2") && has("Line 12")); compose.onNodeWithContentDescription("Find in this file").assertExists(); assertFalse(has("+++ b/app.py")); assertFalse(has("@@"))
         press("copyOutput"); assertEquals(app.trimEnd(), clip())
         press("fileNext"); until { has("+# Notes") }; assertTrue(has("2 of 2") && has("Line 1")); assertFalse(has("+new line") || has("/dev/null"))
         press("filePrevious"); until { has("+new line") }; assertTrue(has("1 of 2"))

@@ -987,7 +987,7 @@ fun queuedWords(ifOk: Boolean) = (if (ifOk) Goes.IfOk else Goes.Done).words!!
 fun QueuedSheet(text: String, onTakeBack: () -> Unit, onDismiss: () -> Unit, title: String = queuedWords(false), action: String = "Take back and edit") {
     app.talaria.ui.common.Sheet(onDismiss) {
         Text(title, color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
-        androidx.compose.foundation.text.selection.SelectionContainer(Modifier.heightIn(max = 360.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+        androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(1f, fill = false).heightIn(max = 360.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
             Text(text, color = T.text, fontFamily = Inter, fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.padding(4.dp).testTag("queuedText"))
         }
         PillButton(action, onTakeBack, height = 48.dp, modifier = Modifier.padding(top = 12.dp).testTag("queuedTakeBack"))
@@ -1103,7 +1103,6 @@ private fun MissedCard(command: String, more: Int, onAsk: () -> Unit, onDismiss:
     }
 }
 
-/** §7.11: plain words and one fix. Raw codes never appear. */
 /** What one tap does about it. One per message. */
 enum class Fix(val label: String) { Retry("Try again"), SendAgain("Send again"), ChooseModel("Choose another model"), ChangeText("Change the text"), NewChat("New chat with this"), EditAgent("Edit agent"), Continue("Continue from here"),
     /** DEC-4: another model, for a task that had steps done. */ ContinueElsewhere("Choose another model"), Cancel("Cancel"), None("") }
@@ -1133,7 +1132,7 @@ fun fixFor(e: RunError): Fix = when (e) {
  */
 private fun goesOn(e: RunError): Fix? = when (fixFor(e).takeIf { e is RunError.Failed }) { Fix.SendAgain -> Fix.Continue; Fix.ChooseModel -> Fix.ContinueElsewhere; Fix.None -> Fix.None; else -> null }
 
-/** [steps]: done before it failed ([app.talaria.run.finishedSteps]), of a question the agent has in its history; [placed] false: whether it has isn't known yet, so there is no button. [waiting]: a prompt is open, so the agent isn't working (DEC-12). [limit]: what the agent reports about the model's limit, if anything. [onFix] does what [fixFor] says; null hides the button. */
+/** §7.11: plain words and one fix. Raw codes never appear. [steps]: done before it failed ([app.talaria.run.finishedSteps]), of a question the agent has in its history; [placed] false: whether it has isn't known yet, so there is no button. [waiting]: a prompt is open, so the agent isn't working (DEC-12). [limit]: what the agent reports about the model's limit, if anything. [onFix] does what [fixFor] says; null hides the button. */
 @Composable
 fun ErrorCard(e: RunError, agentName: String, limit: ModelLimit? = null, accepted: Boolean = true, maybe: Boolean = true, pictures: Boolean = false, waiting: Boolean = false, steps: Int = 0, placed: Boolean = true,
     /** A message that didn't go out ([accepted] false): sends it again, under the same key (null: too long ago to be sure), and puts it back in the box. */

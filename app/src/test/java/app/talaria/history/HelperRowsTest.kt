@@ -93,6 +93,15 @@ class HelperRowsTest {
         assertEquals("nobody knows how that went", true, cut.unsure); assertEquals(StepStatus.Ok, cut.status)
     }
 
+    /** Some models count their calls from 0 again: each step has its own name and its own time, also before the older rows are read. */
+    @Test fun stepsWithOneNameAreToldApart() {
+        val c = chat(); val h = FakeHelpers(fake, c, listOf("disks"), at = 100.0); val s = h.one
+        for ((at, took) in listOf(90.0 to 4.0, 60.0 to 10.0)) { h.row(s, fake.toolCallMsg("call_0", "terminal", """{"command":"df"}"""), ago = at); h.ends(s, "call_0", "ok", ago = at - took) }
+        val all = HelperRows.steps(s.rows(), working = true).filterIsInstance<LogItem.Tool>()
+        assertEquals(2, all.map { it.id }.toSet().size); assertEquals(listOf(4.0, 10.0), all.map { Math.round(it.durationS!!).toDouble() })
+        assertEquals("the same name without the older ones", all.last().id, HelperRows.steps(s.rows().takeLast(2), working = true).single().id)
+    }
+
     /** Hermes can call a tool through one of its own: the step itself is what is shown. */
     @Test fun aToolCalledThroughAnotherIsShownAsItself() {
         val c = chat(); val h = FakeHelpers(fake, c, listOf("updates")); val s = h.one

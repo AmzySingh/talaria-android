@@ -41,12 +41,12 @@ class MessageSelectionTest {
     private var copied = 0
     private val toaster = Toaster()
     private val message = "Check all backups please.\nKeep the full message."
-    private fun show(scale: Float = 2f, status: String? = null, onRetry: (() -> Unit)? = null, sent: String = message, with: String = "", around: Modifier = Modifier) {
+    private fun show(scale: Float = 2f, sent: String = message, with: String = "", around: Modifier = Modifier) {
         compose.setContent {
             clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
             val d = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(d.density, scale), LocalTextContextMenuToolbarProvider provides menu, LocalToaster provides toaster) {
-                TalariaTheme { Box(around) { UserBubble(sent, with = with, status = status, onTapStatus = onRetry, onCopied = { copied++ }) } }
+                TalariaTheme { Box(around) { UserBubble(sent, with = with, onCopied = { copied++ }) } }
             }
         }
         compose.runOnUiThread { clipboard.setPrimaryClip(ClipData.newPlainText("before", "Keep this clipboard")) }
@@ -125,14 +125,5 @@ class MessageSelectionTest {
         compose.waitUntil(5000) { menu.shown == null }
         assertEquals("Keep this clipboard", clip()); assertEquals(0, copied)
         assertEquals(explanation, toaster.notice)
-    }
-
-    @Test fun failedMessageStillRetriesOnlyFromItsStatus() {
-        var retried = 0
-        show(status = "Not sent · Tap to retry", onRetry = { retried++ })
-        compose.onNodeWithTag("userBubble").performTouchInput { click() }
-        assertEquals(0, retried); assertEquals("Keep this clipboard", clip())
-        compose.onNodeWithText("Not sent · Tap to retry").assertHeightIsAtLeast(48.dp).performClick()
-        assertEquals(1, retried); assertEquals(0, copied)
     }
 }

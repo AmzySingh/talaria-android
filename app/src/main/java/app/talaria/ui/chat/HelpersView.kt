@@ -249,25 +249,29 @@ internal fun helperGone(agent: String) = "$agent doesn't have this helper's step
 private class HelperChat(private val client: HermesClient, private val id: String) {
     var rows by mutableStateOf<List<MessageDto>>(emptyList())
     var hasOlder by mutableStateOf(false)
-    var loading by mutableStateOf(false)
     /** The last read got no answer; [gone]: the agent doesn't have it any more. */
     var failed by mutableStateOf(false)
     var gone by mutableStateOf(false)
+    /** The older ones got no answer: said where they would be. */
+    var olderFailed by mutableStateOf(false)
+    private var loading = false
 
     private suspend fun page(offset: Int) = client.messages(id, PAGE, offset, toolPreviewChars = PREVIEW).data.map { it.markedShort() }
-    private suspend fun read(f: suspend () -> Unit) {
-        try { f(); failed = false; gone = false } catch (e: ApiException) { if (e.kind == ApiException.Kind.NotFound) gone = true else failed = true }
-    }
+    /** False: no answer. */
+    private suspend fun read(f: suspend () -> Unit): Boolean =
+        try { f(); gone = false; true } catch (e: ApiException) { gone = e.kind == ApiException.Kind.NotFound; gone }
     /** What is new; after more than a page of it, from there on: what came before is loaded again on the way up. */
-    suspend fun latest() = read {
-        val page = page(0)
-        if (rows.isEmpty() || !Transcript.overlaps(rows, page)) { rows = page; hasOlder = page.size >= PAGE } else rows = Transcript.merge(rows, page)
+    suspend fun latest() {
+        failed = !read {
+            val page = page(0)
+            if (rows.isEmpty() || !Transcript.overlaps(rows, page)) { rows = page; hasOlder = page.size >= PAGE } else rows = Transcript.merge(rows, page)
+        }
     }
     suspend fun older() {
         if (loading || !hasOlder) return
         loading = true
         val top = rows.firstOrNull()?.key
-        try { read { val page = page(rows.size); if (rows.firstOrNull()?.key == top) { hasOlder = page.size >= PAGE; rows = Transcript.merge(page, rows) } } } finally { loading = false }
+        try { olderFailed = !read { val page = page(rows.size); if (rows.firstOrNull()?.key == top) { hasOlder = page.size >= PAGE; rows = Transcript.merge(page, rows) } } } finally { loading = false }
     }
     /** A step's result, whole. */
     suspend fun whole(row: MessageDto): MessageDto = if (row.talaria_cut == null) row else client.message(id, row.key)
@@ -290,7 +294,7 @@ internal fun HelperStepsView(h: Helper, seen: Helpers, agent: String, client: He
     val newest = all.lastOrNull()?.id
     LaunchedEffect(newest) { if (atBottom.value) list.scrollToItem(0) }
     val nearTop by remember(list) { derivedStateOf { list.layoutInfo.let { i -> (i.visibleItemsInfo.lastOrNull()?.index ?: 0) >= i.totalItemsCount - 4 } } }
-    LaunchedEffect(chat, nearTop, rows.size, chat?.hasOlder, again) { if (nearTop && chat?.hasOlder == true && !chat.failed && !locked) chat.older() }
+    LaunchedEffect(chat, nearTop, rows.size, chat?.hasOlder, chat?.olderFailed, locked) { if (nearTop && chat?.hasOlder == true && !chat.olderFailed && !locked) chat.older() }
     val open = remember(chat) { mutableStateMapOf<String, Boolean>() }
     var whole by remember(chat) { mutableStateOf<LogItem.Tool?>(null) }
     // Its own first message; the list has only the start of a task it was given in another way.
@@ -300,8 +304,7 @@ internal fun HelperStepsView(h: Helper, seen: Helpers, agent: String, client: He
             item("foot") {
                 Column {
                     if (chat == null || chat.gone) Foot0(helperGone(agent), "helperGone")
-                    else if (chat.failed) Text("Couldn't load its steps. Tap to try again.", color = T.text2, fontFamily = Inter, fontSize = 13.5.sp,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(T.small).clickable(role = Role.Button) { again++; chat.failed = false }.padding(vertical = 14.dp).testTag("helperFailed"))
+                    else if (chat.failed) TryAgain("helperFailed") { again++; chat.failed = false }
                     Foot0(if (h.over) "Only to read." else "Only to read. New steps appear as they are done.", "helperFoot")
                 }
             }
@@ -312,7 +315,7 @@ internal fun HelperStepsView(h: Helper, seen: Helpers, agent: String, client: He
                     else -> LogLine(Typeset.One(i), { open[it] == true }, { open[it] = open[it] != true }) { whole = it }
                 }
             }
-            if (chat != null && (chat.hasOlder || rows.isEmpty() && !chat.failed && !chat.gone)) item("older") { SkeletonRow() }
+            if (chat != null && (chat.hasOlder || rows.isEmpty() && !chat.failed && !chat.gone)) item("older") { if (chat.olderFailed) TryAgain("helperOlderFailed") { chat.olderFailed = false } else SkeletonRow() }
             else item("asked") {
                 Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionLabel("Asked by $agent", Modifier.padding(top = 14.dp))
@@ -331,4 +334,6 @@ internal fun HelperStepsView(h: Helper, seen: Helpers, agent: String, client: He
     }
 }
 
+@Composable private fun TryAgain(tag: String, onClick: () -> Unit) = Text("Couldn't load its steps. Tap to try again.", color = T.text2, fontFamily = Inter, fontSize = 13.5.sp,
+    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(T.small).clickable(role = Role.Button, onClick = onClick).padding(vertical = 14.dp).testTag(tag))
 @Composable private fun Foot0(text: String, tag: String) = Text(text, color = T.text3, fontFamily = Inter, fontSize = 13.5.sp, lineHeight = 19.sp, modifier = Modifier.padding(vertical = 8.dp).testTag(tag))

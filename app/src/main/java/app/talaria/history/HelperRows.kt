@@ -196,7 +196,7 @@ object HelperRows {
 
     /** Its steps and words, oldest first, without what it was asked. [working]: a step without a result is still at it; else nobody knows how that went. */
     fun steps(rows: List<MessageDto>, working: Boolean): List<LogItem> {
-        val own = (if (rows.firstOrNull()?.let { it.role == "user" && it.display_kind == null } == true) rows.drop(1) else rows).map(::unwrapped)
+        val own = eachNamed((if (rows.firstOrNull()?.let { it.role == "user" && it.display_kind == null } == true) rows.drop(1) else rows).map(::unwrapped))
         val began = HashMap<String, Double>(); val took = HashMap<String, Double>()
         for (m in own) {
             // Steps that ran at once all end with the last of them: none has a time of its own (READ-9).
@@ -211,6 +211,19 @@ object HelperRows {
         return out.map { i ->
             if (i !is LogItem.Tool) i else if (!i.noResult) i.copy(durationS = took[i.id])
             else if (working && i === last) i.copy(status = StepStatus.Running) else i.copy(unsure = true)
+        }
+    }
+
+    /** Some models count their calls from 0 again: each gets the name of its row too, and so does its result. Rows read later, before or after it, change no name. */
+    private fun eachNamed(rows: List<MessageDto>): List<MessageDto> {
+        val now = HashMap<String, String>()
+        return rows.map { m ->
+            val calls = (m.tool_calls as? JsonArray)?.takeIf { m.role == "assistant" }
+            if (calls != null) m.copy(tool_calls = JsonArray(calls.mapIndexed { i, c ->
+                val id = (c as? JsonObject)?.str("id")
+                if (c !is JsonObject || id == null) c else JsonObject(c + ("id" to JsonPrimitive("$id@${m.key}-$i".also { now[id] = it })))
+            }))
+            else m.tool_call_id?.takeIf { m.role == "tool" }?.let { now[it] }?.let { m.copy(tool_call_id = it) } ?: m
         }
     }
 

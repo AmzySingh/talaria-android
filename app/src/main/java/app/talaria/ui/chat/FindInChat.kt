@@ -209,8 +209,8 @@ private const val KEYBOARD_GONE_MS = 700L
 
 /** The box for the words, with its × once there are some. */
 @Composable
-internal fun FindField(text: String, onText: (String) -> Unit, label: String, placeholder: String, tag: String, clearTag: String, modifier: Modifier = Modifier) {
-    Row(modifier.testTag("${tag}Box").heightIn(min = 48.dp).background(T.surface, T.pill).border(1.dp, T.lineSoft, T.pill).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun FindField(text: String, onText: (String) -> Unit, label: String, placeholder: String, tag: String, clearTag: String, modifier: Modifier = Modifier, fill: androidx.compose.ui.graphics.Color = T.surface) {
+    Row(modifier.testTag("${tag}Box").heightIn(min = 48.dp).background(fill, T.pill).border(1.dp, T.lineSoft, T.pill).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f).padding(end = if (text.isEmpty()) 14.dp else 0.dp, top = 8.dp, bottom = 8.dp), contentAlignment = Alignment.CenterStart) {
             if (text.isEmpty()) Text(placeholder, color = T.placeholder, fontFamily = Inter, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clearAndSetSemantics { }) // the box says it
             BasicTextField(

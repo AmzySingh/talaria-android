@@ -134,6 +134,9 @@ class ChatModel(
     val details = mutableStateMapOf<String, ReplyDetails>()
     val logOpen = mutableStateMapOf<String, Boolean>()
     val stepOpen = mutableStateMapOf<String, Boolean>()
+    /** A step opens in its own turn only (or in its task, while that is live): some models count their steps from 0 again in every answer. */
+    fun stepIsOpen(turn: String, step: String) = stepOpen["$turn/$step"] == true
+    fun toggleStep(turn: String, step: String) { stepOpen["$turn/$step"] = !stepIsOpen(turn, step) }
     /** 1.10.0: a turn's log lists only its failed steps, by the same keys as [logOpen]. */
     val failedOnly = mutableStateMapOf<String, Boolean>()
     /** 1.10.0: wrapped code blocks, "turn key#place", by the same keys as [logOpen] ([app.talaria.markdown.CodeWraps]). */
@@ -718,10 +721,12 @@ class ChatModel(
         val row = before.firstOrNull { !it.hidden && it.key !in hidden && (it.role == "user" || it.role == "assistant") }?.takeIf { it.role == "assistant" } ?: return
         val old = "a-${row.key}"
         val wraps = wrapped.keys.filter { it.startsWith("$old#") }
-        if (logOpen[old] == null && failedOnly[old] == null && wraps.isEmpty()) return
+        val steps = stepOpen.keys.filter { it.startsWith("$old/") }
+        if (logOpen[old] == null && failedOnly[old] == null && wraps.isEmpty() && steps.isEmpty()) return
         val new = Transcript.turns(visibleHistory.takeWhile { it.key != row.key } + row).lastOrNull()?.key?.takeIf { it != old } ?: return
         logOpen.remove(old)?.let { logOpen[new] = it }
         failedOnly.remove(old)?.let { failedOnly[new] = it }
+        steps.forEach { k -> stepOpen.remove(k)?.let { stepOpen[new + "/" + k.removePrefix("$old/")] = it } }
         wraps.forEach { k -> wrapped.remove(k)?.let { wrapped[new + "#" + k.substringAfter('#')] = it } }
     }
 
@@ -750,8 +755,10 @@ class ChatModel(
                 (logOpen[k] ?: logOpen[t.localId])?.let { logOpen[o.key] = it }
                 (failedOnly[k] ?: failedOnly[t.localId])?.let { failedOnly[o.key] = it } // the log stays as the owner left it, only the failed steps too
             }
+            // What was opened in the task stays open in the turn that has it now.
+            for ((k, on) in stepOpen.filterKeys { it.startsWith("${t.localId}/") }) { val id = k.removePrefix("${t.localId}/"); stepOpen[(own.firstOrNull { o -> o.log.any { it.id == id } }?.key ?: end) + "/" + id] = on }
             // READ-5: a log being read stays as it is, its chapters open.
-            own.filter { logOpen[it.key] == true }.forEach { o -> app.talaria.ui.chat.Chapters.of(o.log)?.forEach { stepOpen[it.id] = true } }
+            own.filter { logOpen[it.key] == true }.forEach { o -> app.talaria.ui.chat.Chapters.of(app.talaria.ui.chat.eachNamed(o.log))?.forEach { stepOpen["${o.key}/${it.id}"] = true } }
             sentAgain[t.localId]?.let { sentAgain[end] = it }
             wrapped.filterKeys { it.startsWith("${t.localId}#") }.forEach { (k, on) -> wrapped[end + "#" + k.substringAfter('#')] = on } // and Wrap
             if (s.outcome == RunPhase.Done) whoAnswered(end, s) else sessionId?.let { sid -> graph.client(agentId)?.let { c -> graph.scope.launch { try { graph.seen(agentId, sid, c.getSession(sid).message_count) } catch (_: ApiException) { } } } }
