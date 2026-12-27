@@ -399,7 +399,7 @@ class BetweenScreensTest : UiTest() {
         val waits = app.talaria.chat.Unanswered(true, "low"); val c = ModelChoice(haiku, "p", "high", fast = true)
         for (u in listOf(null, waits, app.talaria.chat.Unanswered(false, null))) for (under in listOf(null, OpenChat("b", "s", 2L, true, picked = false, unanswered = if (u == null) waits else null))) {
             val l = with(Reopen.Saver) { androidx.compose.runtime.saveable.SaverScope { true }.save(Reopen(OpenChat("a", "t", 1L, false, c, under, unanswered = u))) }!!; val o = Reopen.Saver.restore(l)!!.waiting!!
-            fun same(want: OpenChat, got: OpenChat) { assertEquals(listOf(want.agentId, want.sessionId, want.nonce, want.prefilled, want.choice, want.picked, want.unanswered?.otherModel, want.unanswered?.before), listOf(got.agentId, got.sessionId, got.nonce, got.prefilled, got.choice, got.picked, got.unanswered?.otherModel, got.unanswered?.before)) }
+            fun same(want: OpenChat, got: OpenChat) { assertEquals(listOf(want.agentId, want.sessionId, want.nonce, want.prefilled, want.choice, want.picked, want.unanswered?.withLevel, want.unanswered?.before), listOf(got.agentId, got.sessionId, got.nonce, got.prefilled, got.choice, got.picked, got.unanswered?.withLevel, got.unanswered?.before)) }
             same(OpenChat("a", "t", 1L, false, c, unanswered = u), o); if (under == null) assertEquals(null, o.under) else same(under, o.under!!)
         }
     }
@@ -411,8 +411,8 @@ class BetweenScreensTest : UiTest() {
             fun asked() = local.requests.count { it.method == "POST" && it.path.endsWith("/model") }
             until { asked() == 1 }
             val next = UiHarness("Local" to local, restartOf = h); until { next.graph.agents.value.size == 1 }; local.onLock = { it != opus }; h = next
-            r.emulateSavedInstanceStateRestore(); until { hasTag("composer") && has("Hello from the web server.") }; until { model().choiceKnown }; settle()
-            assertEquals("not asked again", 1, asked()); assertTrue(pickerShows("claude-haiku-5-5")); assertEquals(haiku, model().choice.model); assertEquals(haiku, s.model); assertEquals(haiku, sentModel())
+            r.emulateSavedInstanceStateRestore(); until { hasTag("composer") && has("Hello from the web server.") }; until { asked() == 2 }; until { model().unanswered == null }; settle()
+            assertEquals(haiku, model().choice.model); assertEquals(haiku, s.model); assertEquals(haiku, sentModel())
         } finally { held.countDown() }
     }
 

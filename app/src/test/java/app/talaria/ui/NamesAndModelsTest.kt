@@ -302,62 +302,22 @@ class NamesAndModelsTest : UiTest() {
         }
     }
     private fun ChatModel.shown() = Shown(this, h.scope)
-    /** Refused while the app was closed: the agent's record says so. The chat has its own model and level; nothing is asked again. */
+    /** Refused while the app was closed, or never heard of: the chat has its own model and level, and it is said. */
     @Test fun aPickRefusedAfterThePhoneClosedTheAppIsNotTheChats() {
         harness(); val s = chat("x"); slow(haiku, haiku); val (_, close) = closedAndBack(s, null) { pickRecent(ModelChoice(haiku, "openrouter", "high")) }; until { picks().size == 1 }; val back = close()
-        assertEquals(haiku, back.choice?.model); assertEquals(true, back.unanswered?.otherModel)
-        val (m, _) = closedAndBack(s, back); assertEquals(null, m.unanswered); assertEquals(ModelChoice(claude, "openrouter", null), m.choice); assertFalse(m.keepsModel); shows(m.shown(), claude); assertEquals("not asked again", 1, picks().size)
+        assertEquals(haiku, back.choice?.model); assertEquals(true, back.unanswered?.withLevel); local.onLock = { it != haiku }
+        val (m, _) = closedAndBack(s, back); until { said.isNotEmpty() }; until { m.unanswered == null }; assertEquals(ModelChoice(claude, "openrouter", null), m.choice); assertFalse(m.keepsModel); shows(m.shown(), claude)
     }
-    /** Taken while the app was closed: the chat has it, with the level it was picked with. */
-    @Test fun aPickTakenAfterThePhoneClosedTheAppIsKept() {
-        harness(); val s = chat("x"); val g = slow(haiku); val (_, close) = closedAndBack(s, null) { pickRecent(ModelChoice(haiku, "openrouter", "high")) }; until { picks().size == 1 }; val back = close(); g.countDown(); until { s.model == haiku }
-        val (m, _) = closedAndBack(s, back); assertEquals(null, m.unanswered); shows(m.shown(), haiku, level = "high"); assertEquals(1, picks().size)
+    /** It never arrived: it still does, also when the phone closes the app twice before that. */
+    @Test fun aPickThatNeverArrivedIsMadeAgain() {
+        harness(); val s = chat("x"); slow(haiku); val (_, close) = closedAndBack(s, null) { pickModel(haiku, "openrouter") }; until { picks().size == 1 }; val once = close()
+        val (a, again) = closedAndBack(s, once); assertEquals("shown at once", haiku, a.choice.model); until { picks().size == 2 }; val twice = again(); assertEquals(haiku, twice.choice?.model); assertTrue(twice.unanswered != null)
+        local.onLock = { true }; val (m, _) = closedAndBack(s, twice); until { s.model == haiku }; until { m.unanswered == null }; assertEquals(emptyList<String>(), said); shows(m.shown(), haiku)
     }
-    /** Until the agent has said which model the chat has, none is shown as if it were sure; the phone may close the app again meanwhile. It never arrived: it is let go. */
-    @Test fun aPickThatNeverArrivedIsLetGoOnceTheAgentSaysSo() {
-        harness(); val s = chat("x"); line = gate(); val (_, close) = closedAndBack(s, null) { pickRecent(ModelChoice(haiku, "openrouter", "high")) }; until { inLine.get() == 1 }; val once = close(); line = null; local.reachable = false
-        val (a, again) = closedAndBack(s, once); assertFalse("not sure", a.choiceKnown); assertEquals("the level of before", null, a.choice.effort); val twice = again(); assertEquals(ModelChoice(haiku, "openrouter", "high"), twice.choice); assertEquals(true, twice.unanswered?.otherModel)
-        local.reachable = true; val (m, _) = closedAndBack(s, twice); assertEquals(null, m.unanswered); shows(m.shown(), claude); assertEquals(emptyList<String?>(), picks()); assertEquals(emptyList<String>(), said)
-    }
-    /** Sent before the agent has said it: the message asks for the chat's own model first, and goes with that. */
-    @Test fun aMessageSentBeforeTheRecordIsInGoesWithTheChatsOwnModel() {
-        harness(); val s = chat("x"); slow(haiku, haiku); val (_, close) = closedAndBack(s, null) { pickRecent(ModelChoice(haiku, "openrouter", "high")) }; until { picks().size == 1 }; val back = close(); s.model = c; records = gate()
-        lateinit var m: ChatModel; ui { m = ChatModel(h.graph, h.scope, messages, "agent-0", SessionDto(s.id, model = claude), chosen = back.choice, chosenPicked = back.picked, unanswered = back.unanswered) }
-        assertFalse(m.choiceKnown); say(m.shown(), "go"); until { trackers().size == 1 }; Quiet.pass(300); assertEquals("waits for the agent", 0, bodies().size)
-        records!!.countDown(); until { bodies().size == 1 }; assertEquals(c, bodies().single().str("model")); assertFalse("high" in bodies().single()["model_options"].toString()); until { m.choiceKnown }; assertEquals(c, m.choice.model); assertEquals(null, m.choice.effort)
-    }
-    /** The same model at another provider, which can cost money: the record names the model only, so it can't say that this was taken. */
-    @Test fun anotherProviderNotAnsweredForIsNotTheChats() {
-        harness(); val s = chat("x"); slow(claude, claude); val (_, close) = closedAndBack(s, null) { pickModel(claude, "anthropic") }; until { picks().size == 1 }; val back = close(); assertEquals("anthropic", back.choice?.provider)
-        val (m, _) = closedAndBack(s, back); shows(m.shown(), claude, "openrouter")
-    }
-    /** A level picked while the agent hasn't said the chat's model yet: that is the newest, whatever the model turns out to be. */
-    @Test fun aLevelPickedBeforeTheRecordIsInStays() {
-        harness(); val s = chat("x"); val g = slow(haiku); val (_, close) = closedAndBack(s, null) { pickRecent(ModelChoice(haiku, "openrouter", "high")) }; until { picks().size == 1 }; val back = close(); g.countDown(); until { s.model == haiku }; local.reachable = false
-        val (a, again) = closedAndBack(s, back) { pickEffort("low") }; assertFalse(a.choiceKnown); val twice = again(); local.reachable = true; val (m, _) = closedAndBack(s, twice); shows(m.shown(), haiku, level = "low")
-    }
-    /** Words queued with it: they go with what the chat turns out to have. */
-    @Test fun wordsQueuedWithAPickThatWasRefusedGoWithTheChatsOwn() {
-        harness(); val s = chat("x"); val (a, close) = closedAndBack(s, null); say(a.shown(), "go"); until { trackers().singleOrNull()?.state?.value?.runId != null }
-        ui { a.mode = ComposeMode.Queue }; say(a.shown(), "then"); until { trackers().single().state.value.queued == "then" }; slow(haiku, haiku); ui { a.pickRecent(ModelChoice(haiku, "openrouter", "high")) }; until { picks().size == 1 }; Quiet.pass(300); val back = close()
-        until { trackers().singleOrNull()?.state?.value?.queued == "then" }; val (m, _) = closedAndBack(s, back); assertEquals(claude, m.choice.model); until { h.graph.runs.queuedChoice(trackers().single())?.model == claude }
-        local.latestRun().finish(output = "Done."); until(15_000) { bodies().size == 2 }; assertEquals(claude, bodies()[1].str("model")); assertFalse("high" in bodies()[1]["model_options"].toString())
-    }
-    /** The agent took it after the app's state was saved, and the chat was given another model on another device since: that one stays, and opening the chat asks for nothing. */
-    @Test fun oneTakenAndThenChangedElsewhereDoesntComeBack() {
-        harness(); val s = chat("x"); val g = slow(haiku); val (_, close) = closedAndBack(s, null) { pickModel(haiku, "openrouter") }; until { picks().size == 1 }
-        val back = close(); g.countDown(); until { s.model == haiku }; s.model = c; local.onLock = { true }
-        val (m, _) = closedAndBack(s, back); until { m.unanswered == null }; Quiet.pass(400); assertEquals("the newer choice elsewhere stays", c, s.model); assertEquals(1, picks().size); shows(m.shown(), c, null)
-    }
-    /** ... nor one that never arrived. */
-    @Test fun oneThatNeverArrivedDoesntUndoAChangeElsewhere() {
-        harness(); val s = chat("x"); line = gate(); val (_, close) = closedAndBack(s, null) { pickModel(haiku, "openrouter") }; until { inLine.get() == 1 }; val back = close(); s.model = c; line = null
-        val (m, _) = closedAndBack(s, back); until { m.unanswered == null }; Quiet.pass(400); assertEquals("the newer choice elsewhere stays", c, s.model); assertEquals(emptyList<String?>(), picks()); shows(m.shown(), c, null)
-    }
-    /** Refused while the app still ran, after its state was saved: said once, and the chat has its own. */
-    @Test fun aPickRefusedWhileTheAppStillRanDoesntComeBack() {
-        harness(); val s = chat("x"); val g = slow(haiku, haiku); val a = screen(s); recordIn(a); ui { a.model.pickModel(haiku, "openrouter") }; until { picks().size == 1 }; val waits = a.model.unanswered!!; val was = a.model.choice; leave(a); g.countDown(); until { said.size == 1 }
-        lateinit var m: ChatModel; ui { m = ChatModel(h.graph, h.scope, messages, "agent-0", SessionDto(s.id, model = claude), chosen = was, unanswered = waits) }; recordIn(m.shown()); assertEquals(claude, m.choice.model); assertEquals(1, picks().size); assertEquals(1, said.size); shows(m.shown(), claude)
+    /** Answered while the app still ran, after its state was saved: that answer stands, and nothing is asked twice. */
+    @Test fun aPickRefusedWhileTheAppStillRanIsntAskedForAgain() {
+        harness(); val s = chat("x"); val g = slow(haiku, haiku); val a = screen(s); recordIn(a); ui { a.model.pickModel(haiku, "openrouter") }; until { picks().size == 1 }; val waits = a.model.unanswered!!; val c = a.model.choice; leave(a); g.countDown(); until { said.size == 1 }
+        lateinit var m: ChatModel; ui { m = ChatModel(h.graph, h.scope, messages, "agent-0", SessionDto(s.id, model = claude), chosen = c, unanswered = waits) }; assertEquals(claude, m.choice.model); recordIn(m.shown()); assertEquals(1, picks().size); shows(m.shown(), claude)
     }
 
     @Test fun leftRightAfterSendTheModelIsRemembered() {

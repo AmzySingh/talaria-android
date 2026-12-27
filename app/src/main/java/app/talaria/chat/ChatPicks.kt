@@ -10,8 +10,8 @@ class Pick(val by: ChatModel, val client: HermesClient, val model: String, val p
     var fast = false
 }
 
-/** The agent hasn't answered the last pick. [otherModel]: it is another model, not only another provider, so the agent's record can say whether it took it. [before]: the level the chat has if it didn't. */
-class Unanswered(val otherModel: Boolean, val before: String?)
+/** The model a chat shows still waits for the agent's answer. [withLevel]: its level was picked with it, and [before] is the one the chat had. */
+class Unanswered(val withLevel: Boolean, val before: String?)
 
 /**
  * What the screens of one chat have in common while it is being changed, for as long as the app runs: a pick goes on after its
