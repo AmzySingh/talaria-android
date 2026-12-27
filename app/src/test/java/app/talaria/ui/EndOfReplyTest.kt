@@ -8,8 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -455,6 +457,163 @@ class EndOfReplyTest : UiTest() {
         val kept = gap(); while (gap() > kept - 40f && tall < 862) { tall += 4; settle(100) }; settle()
         val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
         assertTrue("$kept was kept, then ${gap()}", gap() < kept - 40f); assertTrue("as soon as it fits: ${y(QUESTION)} in $list", y(QUESTION) > list.top && y(QUESTION) - list.top < 100f)
+    }
+
+    // ---- 0.0.7: with words added, by a reader who isn't down to the reply, or not at its end ----
+
+    private val ADDED = "Also check the logs"
+    private fun list() = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
+    /** A slow finger, that lets go at rest: the chat goes [px] down under it, and no further. */
+    private fun drag(px: Float) {
+        compose.onNodeWithTag("conversation").performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(0f, viewConfiguration.touchSlop + 1f)); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, px / 10)) }; advanceEventTime(300); moveBy(androidx.compose.ui.geometry.Offset.Zero); up() }; settle(2_000)
+    }
+    /** Up in the chat until [t] is at the top of the screen. */
+    private fun upTo(t: String) {
+        val l = list(); var n = 0; fun there() = nodes(hasText(t, substring = true) and !hasTestTag("announcer")).singleOrNull()?.let { it.positionInRoot.y >= l.top } == true
+        while (!there() && n++ < 300) drag(l.height / 5); assertTrue("'$t' is in sight", there() && y(t) < l.bottom)
+    }
+    private fun below(t: String) = nodes(hasText(t, substring = true) and !hasTestTag("announcer")).all { it.positionInRoot.y >= list().bottom }
+    /** Steps with some words before every fourth: saved, those are headings, and the steps stand higher than they did. */
+    private fun FakeHermes.Run.steps(which: IntRange) { for (i in which) { step("c$i", "cat /srv/s$i/x.kt", say = if (i % 4 == 2) "Now the part $i of it, which is looked at with care." else ""); settle(60); stepDone("c$i"); settle(60) } }
+    private fun FakeHermes.Run.replies() { reply.chunked(70).forEach { delta(it); settle(40) }; until { has(END) }; settle() }
+    /** [words] are added, and read as step [next] begins: only the chat's newest rows are looked at, so no other step comes before that is seen. */
+    private fun reads(run: FakeHermes.Run, words: String, next: Int) { add(words); run.steps(next..next); until { !has("Not read yet") }; settle() }
+    /** Steps left open: [before] of them, the words, [after] more, and the reply. The reader is at [at]. */
+    private fun addedTo(before: Int, after: Int, open: Boolean = true, at: String = QUESTION): FakeHermes.Run {
+        val run = working(); if (open) { compose.onNodeWithTag("logHeader").performClick(); settle() }; run.stepDone("c1"); run.steps(2..before)
+        reads(run, ADDED, before + 1); run.steps(before + 2..before + after); run.replies(); if (y(at) < list().top) upTo(at); return run
+    }
+    private fun stepsAfterIt(late: Long = 1_000, marks: Array<String> = arrayOf(QUESTION, ADDED)) { val run = addedTo(1, 15); assertTrue("the reply is below", below(START)); stays(late, *marks, end = done(run)) }
+    @Test fun atTheQuestionTheStepsAfterTheWordsMoveNothing() = stepsAfterIt()
+    @Test fun norWithTheHistoryThereAtOnceEither() = stepsAfterIt(late = 0)
+    @Test fun norWithoutAnimations() { animationsOff(); stepsAfterIt() }
+    @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun norInTwoPanesWithWords() = atTheWords()
+    @Test @Config(qualifiers = "w844dp-h390dp-land-night-xhdpi") fun norSidewaysWithWords() = atTheWords()
+    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f) fun norOnASmallScreenWithLargeText() = stepsAfterIt(marks = arrayOf(QUESTION))
+    /** The steps before the words get their headings too: the question stays, and what is under it goes down. */
+    @Test fun norTheStepsBeforeThem() { val run = addedTo(14, 2); assertTrue(below(START)); stays(1_000, QUESTION, end = done(run)) }
+    @Test fun norBothOfThem() { val run = addedTo(14, 14); assertTrue(below(START)); stays(1_000, QUESTION, end = done(run)) }
+    @Test fun atTheWordsNothingMoves() = atTheWords()
+    private fun atTheWords() { val run = addedTo(14, 14, at = ADDED); assertTrue(below(START) && y(QUESTION) < list().top); stays(1_000, ADDED, end = done(run)) }
+    /** At the last steps, with neither the question nor the words in sight and the reply just below: the reply is what stays, as without the words, not words nobody sees. */
+    @Test fun atTheLastStepsTheReplyStays() {
+        val run = addedTo(1, 16, at = END); if (hasTag("jumpLatest")) toTheEnd(); val last = "/srv/s17/x.kt"; upTo(last); var n = 0; while (!below(START) && n++ < 40) drag(40f)
+        assertTrue("the reply is below, the words are above", below(START) && y(last) < list().bottom && y(ADDED) < list().top - 100f); stays(1_000, START, end = done(run))
+    }
+    /** The whole reply comes in one piece, longer than the screen, for a reader at the bottom: the question goes to the top once, and stays there. */
+    @Test fun aReplyInOnePieceAfterAddedWordsStartsUnderItsQuestion() {
+        val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); run.stepDone("c1")
+        for (i in 2..3) { run.step("c$i", "cat /srv/s$i/x.kt", say = "Now the part $i of it, which is looked at with care."); settle(60); run.stepDone("c$i"); settle(60) }
+        reads(run, ADDED, 4); assertFalse(hasTag("jumpLatest")); val at = mutableListOf<Pair<String, Float>>(); watch(1_000, end = done(run)) { w -> y(QUESTION).let { if (at.isEmpty() || abs(at.last().second - it) > 4f) at += w to it } }
+        assertTrue("once: $at", at.size == 2 && "in its place" !in at[1].first && at[1].second >= list().top)
+    }
+    /** Never scrolled, the steps closed: the task just outgrows the screen and is held at its question. The last of its saved turns would fit by itself; that takes nobody to the end. */
+    @Test fun aReaderWhoNeverScrolledStaysAtTheQuestion() {
+        QUESTION = "Explain the whole setup " + "and all of the parts it has ".repeat(9).trim(); val run = working(); run.stepDone("c1"); reads(run, ADDED, 2); run.stepDone("c2")
+        reply = "$START\n\n"; run.delta(reply); settle(60)
+        fun more() { val w = "More words about it all, one part more. "; run.delta(w); reply += w; settle(300) }
+        var n = 0; while (y(QUESTION) > list().top + 40f && n++ < 200) more(); more(); more() // just higher than the screen
+        reply = reply.trim(); settle(); assertTrue("held at its question", n < 200 && y(QUESTION) >= list().top && y(QUESTION) < list().top + 60f); stays(1_000, QUESTION, START, end = done(run))
+    }
+    @Test fun norWithTheStepsClosed() { val run = addedTo(14, 14, open = false); stays(1_000, QUESTION, ADDED, START, end = done(run)) }
+    @Test fun norWhenThatTaskIsStopped() {
+        val run = addedTo(1, 15); stays(1_000, QUESTION, ADDED) { run.finish(status = "cancelled", output = "", transcript = with(local) { listOf(msg("assistant", reply)) } + run.failedTurn()) }
+    }
+    /** Words added twice, the first read after some steps, the second after more. */
+    private fun twice(at: String): FakeHermes.Run {
+        val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); run.stepDone("c1"); run.steps(2..7)
+        reads(run, ADDED, 8); run.steps(9..15); reads(run, "And the disk", 16); run.steps(17..27); run.replies(); if (y(at) < list().top) upTo(at); return run
+    }
+    @Test fun norWithWordsAddedTwice() { val run = twice(QUESTION); assertTrue(below(START)); stays(1_000, QUESTION, end = done(run)) }
+    @Test fun norAtTheFirstOfThem() { val run = twice(ADDED); assertTrue(below(START) && y(QUESTION) < list().top); stays(1_000, ADDED, end = done(run)) }
+    @Test fun norAtTheSecond() { val run = twice("And the disk"); assertTrue(below(START) && y(ADDED) < list().top); stays(1_000, "And the disk", end = done(run)) }
+    /** At the end of the chat the end stays in sight, as without the words. */
+    @Test fun atTheEndItIsFollowedWithWordsToo() {
+        val run = addedTo(14, 14, at = END); if (hasTag("jumpLatest")) toTheEnd(); val l = list()
+        watch(1_000, end = done(run)) { w -> val e = node(END); val top = e.positionInRoot.y; assertTrue("$w: $top..${top + e.size.height} in $l", top >= l.top && top + e.size.height <= l.bottom) }; assertFalse(hasTag("jumpLatest"))
+    }
+    /** The finger is on the chat as the saved reply comes: the chat goes where it goes, and once lifted what was read is where the finger left it. */
+    @Test fun aFingerKeepsTheQuestion() {
+        val run = addedTo(14, 14); val chat = compose.onNodeWithTag("conversation"); var finger = 0f; hold(); chat.performTouchInput { down(center) }; repeat(6) { chat.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, 20f)) }; frame() }
+        compose.mainClock.autoAdvance = true; val was = y(QUESTION); val wrong = mutableListOf<String>(); var n = 0
+        watch(300, end = done(run)) { w ->
+            (y(QUESTION) - was - finger).let { if (abs(it) > 4f) wrong += "$w: by $it" }
+            if (!compose.mainClock.autoAdvance && ++n <= 60) { chat.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, 3f)) }; finger += 3f }
+        }
+        chat.performTouchInput { advanceEventTime(300); moveBy(androidx.compose.ui.geometry.Offset.Zero); up() }; settle(2_000)
+        (y(QUESTION) - was - finger).let { if (abs(it) > 4f) wrong += "lifted: by $it" }; assertTrue("${wrong.size}: ${wrong.take(3)} ... ${wrong.takeLast(2)}", wrong.isEmpty())
+    }
+    /** The finger is at the question as the saved reply comes, and goes on until that is out of sight: what is in sight then stays as it lifts. */
+    @Test fun aFingerThatWentOnLeavesTheWordsWhereTheyAre() {
+        val run = addedTo(6, 14); val chat = compose.onNodeWithTag("conversation"); fun move(px: Float) = chat.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, px)) }
+        hold(); chat.performTouchInput { down(center) }; repeat(4) { move(20f); frame() }; compose.mainClock.autoAdvance = true; watch(300, end = done(run)) { }; assertTrue("still at the question", y(QUESTION) >= list().top)
+        var n = 0; while (nodes(hasText(QUESTION) and !hasTestTag("announcer")).any { it.positionInRoot.y > list().top - 200f } && n++ < 200) { move(-20f); settle(20) }
+        chat.performTouchInput { advanceEventTime(300); moveBy(androidx.compose.ui.geometry.Offset.Zero) }; settle(500); val was = y(ADDED); assertTrue("the words are in sight", was > list().top && was < list().bottom)
+        chat.performTouchInput { up() }; val moved = mutableListOf<Float>(); hold(); repeat(60) { frame(); moved += y(ADDED) - was }; go(); settle(2_000); moved += y(ADDED) - was; assertTrue("as it lifts: ${moved.distinct().take(5)}", moved.all { abs(it) <= 4f })
+    }
+    /** The finger is on the chat as the saved reply comes, and the steps over the words get their headings: until it lifts the list has the row as high as it was, and nothing more than that is drawn, so nothing lies over the words. */
+    @Test fun underAFingerNothingIsDrawnOverTheWords() {
+        val run = addedTo(6, 14); drag(list().top - y(QUESTION)); val chat = compose.onNodeWithTag("conversation"); fun move(px: Float) = chat.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, px)) }
+        hold(); chat.performTouchInput { down(center) }; repeat(4) { move(20f); frame() }; compose.mainClock.autoAdvance = true; watch(300, end = done(run)) { }; settle()
+        val l = list(); val e = node(ADDED); val from = (e.positionInRoot.y - l.top).toInt(); assertTrue("both are in sight: ${y(QUESTION)}, ${y(ADDED)} in $l", y(QUESTION) >= l.top && from + e.size.height <= l.height)
+        val all = chat.captureToImage().toPixelMap(); val left = (from until from + e.size.height).flatMap { y -> (0 until 150).map { x -> all[x, y] } } // the words are on the right, and the buttons in the middle
+        chat.performTouchInput { advanceEventTime(300); moveBy(androidx.compose.ui.geometry.Offset.Zero); up() }; settle(2_000)
+        assertEquals("beside the words nothing is drawn: one colour", 1, left.distinct().size)
+    }
+    /** Never scrolled, the keyboard up until the task is over: all of its turns fit once that goes, so the end comes into sight, and what comes next is followed. */
+    private fun theKeyboardGoes(long: Int, vararg words: List<String>) {
+        reply = START + "\n\n" + "More words about the setup. ".repeat(long).trim() + "\n\n" + END; val run = shortChat(QUESTION); keyboard(up = true)
+        until { h.graph.runs.trackers.value.any { it.state.value.runId != null } }; run.step("c1", "df -h"); until { has("df -h") }; settle(); run.stepDone("c1") // before that nothing can be added to it
+        words.forEachIndexed { i, together ->
+            for (w in together) { val n = local.steers.size; say(w); until { local.steers.size > n && has(w) }; settle() }
+            run.step("c${i + 2}", "uptime"); settle(60); run.stepDone("c${i + 2}"); until { !has("Not read yet") }; settle() // read as that step begins, seen as it ends
+        }
+        run.replies(); run.finish(output = reply); until { model().merged.isNotEmpty() }; settle(3_000); assertTrue("held over the keyboard", hasTag("jumpLatest"))
+        fun inSight(t: String) = node(t).let { it.positionInRoot.y >= list().top && it.positionInRoot.y + it.size.height <= list().bottom + 1f }
+        keyboard(up = false); settle(2_000); for (t in listOf(QUESTION, START, END) + words.flatMap { it }) assertTrue("'$t' at ${y(t)} in ${list()}", inSight(t)); assertFalse(hasTag("jumpLatest"))
+        say("The next one"); until { local.runs.size > 1 && has("The next one") }; settle(2_000); local.latestRun().delta("A short answer."); until { has("A short answer.") }; settle(2_000); assertTrue("the next is followed", inSight("A short answer."))
+    }
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun onceTheKeyboardGoesTheEndIsInSight() = theKeyboardGoes(5, listOf(ADDED))
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun alsoOfALongerReply() = theKeyboardGoes(8, listOf(ADDED))
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi", fontScale = 0.7f) fun alsoWithWordsAddedTwice() = theKeyboardGoes(2, listOf(ADDED), listOf("And the disk"))
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun alsoWithTwoReadAtOnce() = theKeyboardGoes(6, listOf(ADDED, "And the disk"))
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun asWithoutWords() = theKeyboardGoes(12)
+    /** Once it is over the rows are rows like any other: nothing of it is remembered. */
+    @Test fun afterwardsTheyAreRowsLikeAnyOther() {
+        val run = addedTo(14, 14); stays(300, QUESTION, end = done(run)); val m = model(); compose.onNodeWithTag("jumpLatest").performClick(); settle(3_000); assertFalse(hasTag("jumpLatest")); assertTrue(m.tookOver.isEmpty())
+        val l = list(); val e = node(END); assertTrue("the end is in sight", e.positionInRoot.y + e.size.height <= l.bottom)
+    }
+
+    /** Words nobody read, and the task ends: for a reader who went [px] up from the end, less than the words are high and more. */
+    private fun unread(px: Float, late: Long = 1_000, vararg marks: String = arrayOf(START, END), end: (FakeHermes.Run) -> Unit = { it.fails() }) {
+        val run = working().says(); add(ADDED); assertTrue(has("Not read yet")); if (hasTag("jumpLatest")) toTheEnd(); val at = y(END); drag(px)
+        assertTrue("went up by ${y(END) - at}", y(END) - at > px - 4f); stays(late, *marks) { end(run) }
+    }
+    private fun FakeHermes.Run.fails() = finish(status = "failed", output = "", error = "The model went away", transcript = with(local) { listOf(msg("assistant", reply)) } + failedTurn())
+    @Test fun norWithWordsNeverReadWhenItFails() = unread(80f)
+    @Test fun norSomeMoreAboveTheEnd() = unread(240f)
+    @Test fun norFarAboveTheEnd() = unread(700f)
+    @Test fun norThenWithTheHistoryAtOnce() = unread(240f, late = 0)
+    @Test fun norWhenItReadThemInItsLastWords() = unread(240f) { it.finish(output = reply) }
+    /** Stopped, they are offered in a card over the box: that comes up under the chat and takes it along, as every card there does. Nothing else moves it. */
+    @Test fun norWhenItIsStoppedWithWordsUnread() {
+        val run = working().says(); add(ADDED); if (hasTag("jumpLatest")) toTheEnd(); drag(240f)
+        fun over() = list().bottom - y(END)
+        val was = over(); val moved = mutableListOf<String>()
+        watch(1_000, end = { run.finish(status = "cancelled", output = "", transcript = with(local) { listOf(msg("assistant", reply)) } + run.failedTurn()) }) { w -> (over() - was).let { if (abs(it) > 4f) moved += "$w: by $it" } }
+        assertTrue("${moved.size}: ${moved.take(3)}", moved.isEmpty()); assertTrue(has("Didn't reach the agent in time"))
+    }
+    @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun norInTwoPanesWithWordsUnread() = unread(240f)
+    @Test @Config(qualifiers = "w844dp-h390dp-land-night-xhdpi") fun norSidewaysWithWordsUnread() = unread(240f)
+    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f) fun norOnASmallScreenWithWordsUnread() = unread(240f, marks = arrayOf(END))
+    /** One read, one not. */
+    @Test fun norWithOneReadAndOneNot() {
+        val run = addedTo(3, 13, at = END); add("And the disk"); assertTrue(has("Not read yet")); if (hasTag("jumpLatest")) toTheEnd(); drag(240f); stays(1_000, START, END) { run.fails() }
+    }
+    /** At the end the words stay in sight, and what is said of them. */
+    @Test fun atTheEndTheWordsStayInSight() {
+        val run = working().says(); add(ADDED); if (hasTag("jumpLatest")) toTheEnd(); val l = list()
+        watch(1_000, end = { run.fails() }) { w -> val e = node(ADDED); val top = e.positionInRoot.y; assertTrue("$w: $top..${top + e.size.height} in $l", top >= l.top && top + e.size.height <= l.bottom) }; assertFalse(hasTag("jumpLatest"))
     }
 
     private fun add(text: String) {

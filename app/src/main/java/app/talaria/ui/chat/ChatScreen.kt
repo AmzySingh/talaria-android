@@ -471,11 +471,13 @@ fun ChatScreen(
                                     }
                                 } }
                             }
+                            var whole: String? = null // the task whose last turn, begun by words added to it, is under this one: this is a part of it too
                             for (turn in turns.asReversed()) {
                                 for (a in unsure.filter { placeOf(it) == turn.key }.asReversed()) item(key = "added-${a.id}") { MaybeAdded(a, { toaster.show("Copied") }) { model.dismissAddition(a) } }
                                 loose(turn.key)
                                 val from = model.tookOver[turn.key]
-                                item(key = "turn-${turn.key}") { Box((if (from == null) Modifier else Modifier.growsInPlace(listState, "turn-${turn.key}", atBottom, held, held.stand(from), over = true, from = "live-$from", asked = !turn.added)).holdsItsTop(listState, "turn-${turn.key}", atBottom, held).marksRow(rowMarks.takeIf { turn.key == newest })) {
+                                val task = from ?: whole; whole = task.takeIf { turn.added }
+                                item(key = "turn-${turn.key}") { Box((if (task == null) Modifier else Modifier.growsInPlace(listState, "turn-${turn.key}", atBottom, held, held.stand(task), over = true, from = "live-$task", asked = !turn.added, part = from == null)).holdsItsTop(listState, "turn-${turn.key}", atBottom, held).marksRow(rowMarks.takeIf { turn.key == newest })) {
                                     val pin = remember(turn.key, model.sessionId) { pinFor(turn.key) }
                                     val canEdit = editAgain != null
                                     // #223: a task is asked again with its question, not with what was added to it.
