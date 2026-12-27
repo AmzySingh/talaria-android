@@ -209,19 +209,25 @@ class ReplyRowTest : UiTest() {
     @Test fun aLiveReplySaysWhenItCameAndTheHistorySaysTheSame() {
         local.clockAheadMs = 3 * 3_600_000L
         chat(q("Is it up?", null), a("Yes.", null)); until { hasTag("copyAnswer") }
-        val sent = clock(); val run = send("Since when?"); until { hasTag("sentAt") }
-        val before = clock(); local.messagesDelayMs = 3_000
+        val sent = System.currentTimeMillis(); val run = send("Since when?"); until { hasTag("sentAt") }
+        val before = System.currentTimeMillis(); local.messagesDelayMs = 3_000
         run.delta("Since noon."); run.finish(output = "Since noon.")
         until { hasTag("receivedAt") }; assertTrue("still live", h.graph.runs.trackers.value.isNotEmpty())
-        val live = words("Received").single(); assertTrue(live, live.removePrefix("Received ") in listOf(before, clock()))
+        val live = words("Received").single(); assertTrue(live, live.removePrefix("Received ") in clock(before))
         val top = area("answerMore").top
         local.messagesDelayMs = 0
         until(15_000) { h.graph.runs.trackers.value.isEmpty() }; quiet()
-        assertTrue(words("Received").toString(), words("Received").single().removePrefix("Received ") in listOf(before, clock()))
-        assertTrue(words("Sent").toString(), words("Sent").single().removePrefix("Sent ") in listOf(sent, before))
+        assertTrue(words("Received").toString(), words("Received").single().removePrefix("Received ") in clock(before))
+        assertTrue(words("Sent").toString(), words("Sent").single().removePrefix("Sent ") in clock(sent, before))
         assertEquals("nothing moves when the history takes over", top, area("answerMore").top, 2f)
     }
-    private fun clock() = java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(LocalDateTime.now())
+    /**
+     * What a clock says from [from] to [to]. The agent dates its answers in whole seconds and they take a moment to come, so a time put
+     * right by them is up to a second and that moment late: just before the minute turns over it is said as the next one.
+     */
+    private fun clock(from: Long, to: Long = System.currentTimeMillis()) = (from / 60_000..(to + 5_000) / 60_000).map { java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(java.time.Instant.ofEpochMilli(it * 60_000).atZone(ZoneId.systemDefault())) }
+
+    /** The agent's clock is three hours off: the live reply and the saved one say the same time, by this phone's clock. */
 
     @Test fun aMessageThatIsntThereYetHasNoTime() {
         chat(q("Is it up?", null), a("Yes.", null)); until { hasTag("copyAnswer") }
