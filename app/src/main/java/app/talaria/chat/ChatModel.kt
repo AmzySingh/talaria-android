@@ -158,7 +158,9 @@ class ChatModel(
     /** WRITE-13: into the message, never an answer. [letGo]: see [app.talaria.attach.Importer.addPasted]. */
     fun attachPasted(uris: List<android.net.Uri>, letGo: () -> Unit) = graph.importer.addPasted(draftKey, uris, letGo)
     /** WRITE-13: why the box takes no picture at this moment; empty: it is locked. Null: it does. Asked as it is pasted, the box may not be drawn anew yet. */
-    fun noPicture(): String? = when { graph.locked.value -> ""; answering != null -> "A picture can't go with an answer."; holding != null || placing || graph.drafts.isLeaving(draftKey) -> "Wait until your message has gone, or tap Undo."; else -> null }
+    fun noPicture(): String? = when { graph.locked.value -> ""; answering != null -> "A picture can't go with an answer."; else -> onItsWay() }
+    /** Why nothing can be attached at this moment, by whatever way: a message is on its way out of the box. Null: it can. */
+    fun onItsWay(): String? = if (holding != null || placing) Drafts.WAIT else graph.drafts.whyNot(draftKey)
     /** 1.12.1 (KEEP-6): a photo kept in Saved, by its note's id. */
     fun attachKept(id: String) = graph.importer.addKept(draftKey) { graph.collected.photoBytes(id) }
     fun detach(a: Attached) = graph.importer.remove(draftKey, a)
@@ -1408,7 +1410,10 @@ class ChatModel(
                 RunTracker.Queued.Failed -> notMoved(from, moved)
                 RunTracker.Queued.Ended -> if (scope.isActive && agent != null) startRun(a, body, from, words, again = again, made = made) // else: nobody is here, and the words are where they were
             }
-        }.also { if (from == From.Box) graph.drafts.leaving(it, { draftKey }) }
+        }.also { job ->
+            // This can wait as long as the agent is out of reach. It is nobody's message any more once the box is another one or this chat was left.
+            if (from == From.Box) graph.drafts.leaving(job, { draftKey }, why = { if (live.state.value.lost && !live.closes) NOT_GONE else Drafts.WAIT }) { scope.isActive && asItWas(from, words)(it) }
+        }
     }
 
     fun startRun(a: AgentConfig, body: String) = startRun(a, body, From.Nowhere, body)
@@ -1886,6 +1891,8 @@ class ChatModel(
         const val ONE_WAITS = "A message is about to go. Undo it first."
         const val CARD_GONE = "Nothing was sent: the chat has moved on."
         const val CARD_UNSEEN = "Not sent: Undo was out of sight."
+        /** The app has given up on closing the task it waits for. */
+        const val NOT_GONE = "Your message hasn't gone yet. Tap Send again, or empty the box."
         const val SENDS_ONCE_CLOSED = "Sends once the last task is closed. Keep this chat open."
         const val CONTINUE = "Please continue from where you stopped. First check what you already completed, then finish the rest of the task."
     }

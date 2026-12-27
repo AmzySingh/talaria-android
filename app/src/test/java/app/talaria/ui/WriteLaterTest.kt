@@ -138,6 +138,39 @@ class WriteLaterTest : WriteBoxTest() {
         type("Look at the logs"); send(); until { tries() >= 2 }; send(); until(30_000) { tries() == 20 }; settle(1_500); assertEquals("tapped while it tried: no more for that", 20, tries()); assertEquals("Look at the logs", box()); assertEquals(1, local.runs.size)
         local.closeRefused.set(0); send(); until(20_000) { local.runs.size == 2 && box() == "" }; settle(); assertEquals(21, tries()); assertEquals(listOf("Look at the logs"), local.runs.values.map { it.input } - "Move the photos"); assertEquals("first", runBlocking { h.rawStore.held(chatKey("agent-0", sid)) })
     }
+    private fun picture(): android.net.Uri {
+        val png = java.io.ByteArrayOutputStream().also { android.graphics.Bitmap.createBitmap(60, 40, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        return android.net.Uri.parse("content://other.app/${System.nanoTime()}").also { u -> org.robolectric.Shadows.shadowOf(h.context.contentResolver).registerInputStreamSupplier(u) { png.inputStream() } }
+    }
+    private fun pastePicture() {
+        h.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(picture())))
+        compose.onNodeWithTag("composer").performSemanticsAction(SemanticsActions.PasteText); compose.waitForIdle()
+    }
+    private fun rewrite(words: String) { compose.onNodeWithTag("composer").performTextClearance(); if (words.isNotEmpty()) type(words); idle() }
+    /** "Look at the logs" was sent and waits in the box for a task from before a restart, which the app can't close and has given up on. */
+    private fun givenUp() {
+        val run = working(); type("first"); pick("If it succeeds"); send(); until { live()?.queued == "first" }; idle(); local.closeRefused.set(1_000)
+        run.status = "unknown"; run.streamGone = true; local.dropAllConnections(); until(20_000) { live()?.lost == true }; idle()
+        type("Look at the logs"); send(); until(30_000) { posts("/resolve-unknown") == 20 }; settle(1_500); assertEquals("Look at the logs", box())
+    }
+    /** WRITE-13: nobody sends those words any more once the box is empty, or holds others. */
+    @Test fun aBoxWithOtherWordsThanTheWaitingOnesTakesAPicture() {
+        givenUp(); rewrite(""); pastePicture(); until { draft().files.size == 1 || has("your message") }; assertEquals("emptied: ${said()}", 1, draft().files.size)
+        compose.onNodeWithContentDescription("Remove Pasted picture").performClick(); until { draft().files.isEmpty() }; idle()
+        type("Look at the disks"); pastePicture(); until { draft().files.size == 1 || has("your message") }; assertEquals("written anew: ${said()}", 1, draft().files.size); assertEquals("Look at the disks", box()); assertEquals(1, local.runs.size)
+    }
+    private fun said() = listOf("Wait until your message has gone", "Your message hasn't gone yet").filter(::has)
+    /** With the same words still there it says what helps: Send again. Then they go, without the picture, and the next one is taken. */
+    @Test fun givenUpItSaysToSendAgain() {
+        givenUp(); pastePicture(); until { has("Your message hasn't gone yet. Tap Send again, or empty the box.") }; assertTrue(draft().files.isEmpty() && h.graph.importer.idle)
+        local.closeRefused.set(0); send(); until(20_000) { local.runs.size == 2 && box() == "" }; settle(); assertEquals(listOf("Look at the logs"), local.runs.values.map { it.input } - "Move the photos"); assertTrue(local.latestRun().pictures.isEmpty())
+        pastePicture(); until { draft().files.size == 1 }
+    }
+    /** It says "Keep this chat open": left and opened again, nobody sends those words but the owner. */
+    @Test fun aChatThatWasLeftTakesAPicture() {
+        givenUp(); compose.onNodeWithContentDescription("Back to chats").performClick(); idle(); openChat(); assertEquals("Look at the logs", box())
+        pastePicture(); until { draft().files.size == 1 || has("your message") || has("Your message") }; assertEquals("${said()}", 1, draft().files.size); assertEquals("Look at the logs", box())
+    }
     /** The agent's answer to the last addition comes when the next message is written: its choice stays. */
     @Test fun theAnswerToTheLastAdditionDoesntTakeTheNextOnesChoice() {
         working(); local.steerDelayMs = 2_500; type("Also the logs"); send(); until { box() == "" }
