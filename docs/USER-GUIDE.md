@@ -30,6 +30,12 @@ How to install Talaria and connect an agent is in the [README](../README.md). Pi
 
 A thinking level stays in the chat you picked it in; new chats start at the agent's own level. Your last three models are at the top of the list. To change the agent or the model, tap the chat's name at the top or the line under it.
 
+## Skills, commands and the message box
+
+- Type **/** in the message box for your agent's skills, with Talaria's own commands below them. A command that can't do anything just now isn't listed.
+- With a real keyboard, the arrow keys move in that list, Enter or Tab picks, and Esc closes it. **/retry** is only put in the box: send it with Ctrl+Enter.
+- Pull the box up by the small bar at its top for more room, and again for the whole screen. Pull it down by that bar or its title line to make it smaller.
+
 ## Approvals and questions
 
 - A command can be allowed only once its end has been on your screen. **Deny** always works.

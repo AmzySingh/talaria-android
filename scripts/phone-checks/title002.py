@@ -165,6 +165,29 @@ for i, words in enumerate(("Backup check", LONG)):
 check("a_name_is_no_message", runs() == n + 1, runs() - n)
 bar_whole("long_name"); screenshot(f"{OUT}/t002-long.png")
 
+# ---- 0.0.6: the "/" menu: skills first, no command that can't work, and the keys of a keyboard (`input keyboard keyevent`: without that word a key says it comes from nowhere) ----
+def rows():
+    """The menu's rows on screen, from the top."""
+    return [n.get("resource-id")[6:] for n in sorted((n for n in nodes() if (n.get("resource-id") or "").startswith("slash-")), key=lambda n: bounds(n)[1])]
+
+
+def words():
+    n = find(rid="composer")
+    return (n.get("text") or "") if n is not None else ""
+
+
+m = runs()
+tap(rid="composer"); type_text("/"); wait(rid="slashMenu", timeout=20); until(lambda: len(rows()) > 1); time.sleep(1); shown = rows(); screenshot(f"{OUT}/t002-menu.png")
+heads = at(text="Skills"), at(text="Commands")
+check("skills_first", shown and shown[0] not in ("/new", "/model") and heads[0][3] > 0 and (heads[1][3] == 0 or heads[0][1] < heads[1][1]), (shown, heads))
+type_text("stop"); check("no_stop_with_nothing_running", until(lambda: has(text="Nothing is running")) and not has(rid="slash-/stop"), rows())
+shell("input keyevent " + " ".join(["KEYCODE_DEL"] * 4)); until(lambda: words() == "/")
+type_text("mo"); wait(rid="slash-/model", timeout=20); shell("input keyboard keyevent KEYCODE_ENTER"); check("enter_picks_model", until(sheet, 15)); shell("input keyevent KEYCODE_BACK"); until(lambda: not sheet() and has(rid="picker"), 15)
+tap(rid="composer"); type_text("/re"); wait(rid="slash-/retry", timeout=20); shell("input keyboard keyevent KEYCODE_ENTER"); check("enter_only_puts_retry_in_the_box", until(lambda: words() == "/retry"), words())
+shell("input keyboard keyevent KEYCODE_ESCAPE"); check("esc_closes_the_menu", until(lambda: not has(rid="slashMenu")) and words() == "/retry", words())
+time.sleep(2); check("the_menu_sent_nothing", runs() == m, runs() - m)
+tap(rid="composer"); shell("input keyevent " + " ".join(["KEYCODE_DEL"] * 6)); check("box_empty_again", until(lambda: "/" not in words()), words()); hide_keyboard()
+
 # ---- 320 dp wide, text at 200%: too short a screen for the name, which is still read out ----
 w = int(re.search(r"(\d+)x(\d+)", shell("wm size")).group(1))
 shell("settings put system font_scale 2.0"); shell(f"wm density {w * 160 // 320}"); time.sleep(3)

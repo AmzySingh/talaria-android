@@ -1,5 +1,8 @@
 package app.talaria.ui.chat
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import kotlin.math.roundToInt
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -387,7 +390,7 @@ fun ChatScreen(
     val pickers = rememberPickers(onUris = model::attach, onPhoto = model::attachPhoto, onMissing = { toaster.show(it) })
 
     Box(Modifier.fillMaxSize().background(T.bg)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().then(if (outlineOpen) Modifier else Modifier.imePadding()).then(if (outlineOpen || playbookOpen || helpersOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().then(if (outlineOpen) Modifier else Modifier.imePadding()).then(if (desk == Writing.Full) Modifier.belowThePhones() else Modifier).then(if (outlineOpen || playbookOpen || helpersOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
             // #117: an approval on the decision desk has the whole screen: no top bar, conversation or message box meanwhile.
             if (!onDesk && desk != Writing.Full) { // nor while the writing desk has the screen
                 // #191: sideways with the keyboard up there is no room for a bar and a whole message box: the bar and the lines under it
@@ -541,16 +544,36 @@ fun ChatScreen(
             }
             val skills by graph.skills.skills.collectAsState()
             LaunchedEffect(model.agentId, agent?.baseUrl) { graph.skills.load(model.agentId) }
-            val slash = if (overlay == null && model.answering == null) slashItems(model.draft, skills[model.agentId].orEmpty()) else emptyList()
+            // ---- the "/" menu (WRITE-12) ---- not over the open desk (#117 review)
+            fun slashOpen() = slashWord(model.draft) != null && overlay == null && model.answering == null && !onDesk && desk == Writing.Closed
+            // What surely can't work now isn't listed; while a task the phone knew of may still be read back, it may.
+            val ready = graph.runs.restored.isCompleted
+            val hidden = if (!slashOpen()) emptyMap() else buildMap {
+                if (ready && activeTracker == null && model.sessionId?.let { graph.runs.running(model.agentId, it) } == null) put("/stop", "Nothing is running")
+                if (model.sessionId == null) { put("/title", "Send a message first"); put("/branch", "Send a message first") }
+                if ((ready || model.isNew) && model.nothingToRetry()) put("/retry", "Nothing to send again")
+            }
+            fun slashNow() = if (slashOpen()) slashList(model.draft, skills[model.agentId].orEmpty(), hidden) else null
+            val slash = slashNow()
+            // What comes or goes by itself moves the rows under a finger: for the usual moment no tap counts, nor Enter. Another list, or the same one somewhere else.
+            val slashHeld by pausedAfter(slash?.items?.map { it.cmd } to slash?.reason, own = model.draft to (slash != null))
+            val slashRows = remember(model) { RowsStand() }
+            slashRows.Follow(slash?.draft)
+            fun slashMoved() = slashHeld || slashRows.moved
+            val slashKeys = remember(model) { SlashKeys() }
+            slashKeys.onWords(model.draft)
+            val pick: (SlashItem, Boolean) -> Unit = { item, byKey ->
+                if (item.kind == "Skill") model.draft = item.cmd + " "
+                else if (byKey && item.cmd == "/retry") model.draft = item.cmd // it would send at once, on what may be a half-typed word
+                else { model.draft = ""; runCommand(item.cmd) }
+            }
+            slashKeys.look = ::slashNow; slashKeys.held = ::slashMoved; slashKeys.onPick = { pick(it, true) }
             // Measure the box and its controls first. A wrapped slash menu scrolls in the room left above them.
             // The grip's target reaches above the border. Content above the composer keeps its own taps and scrolls.
             Column(Modifier.zIndex(-1f).then(if (onDesk) Modifier.weight(1f) else Modifier)) {
-                if (model.draft.startsWith("/") && !model.draft.contains(' ') && !model.draft.contains('\n') && overlay == null && model.answering == null && !onDesk && desk == Writing.Closed) { // #117 review: not over the open desk
-                    Box(Modifier.weight(1f, fill = false).padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
-                        SlashMenu(slash) { item ->
-                            if (item.kind == "Skill") model.draft = item.cmd + " "
-                            else { model.draft = ""; runCommand(item.cmd) }
-                        }
+                if (slash != null && !slashKeys.isClosed(slash.draft)) {
+                    Box(Modifier.weight(1f, fill = false).padding(start = 12.dp, end = 12.dp, bottom = 8.dp).onGloballyPositioned { slashRows.onPlace(it.positionInWindow().y.roundToInt(), it.size.height) }) {
+                        SlashMenu(slash.items, slashKeys.marked(slash), slash.reason, slashMoved(), slashKeys.said(slash)) { if (!slashMoved()) pick(it, false) }
                     }
                 }
                 Column(Modifier.zIndex(-1f).toastFloor().then(if (onDesk) Modifier.weight(1f) else Modifier)) {
@@ -602,6 +625,7 @@ fun ChatScreen(
                     taskId = activeTracker?.localId, plan = plan,
                     working = atWork(active), sight = !coveredBeside && !sharing,
                     suggestion = suggestion, staysPut = Modifier.keepsPlaceAbove(listState, atBottom, held, suggestion, closed = desk == Writing.Closed),
+                    menuKeys = slashKeys::take,
                 )
                 }
             }

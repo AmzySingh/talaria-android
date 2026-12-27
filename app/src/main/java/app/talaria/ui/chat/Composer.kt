@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -48,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -89,6 +92,8 @@ internal fun Composer(
     working: Boolean = false, sight: Boolean = true,
     /** 0.0.5: what the newest reply suggests to type next ([ChatModel.suggestion]): only there while the box is empty. [staysPut]: see [keepsPlaceAbove]. */
     suggestion: String? = null, staysPut: Modifier = Modifier,
+    /** HAND-13: a key the "/" menu takes for itself ([SlashKeys]). */
+    menuKeys: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { false },
 ) {
     // Which question the box answers (null = the ordinary message). Typing and Send below are tied to this
     // value, so a question closing at that very moment can't turn an answer into a message, or the reverse.
@@ -299,6 +304,8 @@ internal fun Composer(
                                 cursorBrush = SolidColor(T.gold), maxLines = if (open) Int.MAX_VALUE else 6,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                                 modifier = Modifier.fillMaxWidth().then(if (open) Modifier.fillMaxHeight() else Modifier).focusRequester(focus).onFocusChanged { model.boxInUse = it.isFocused }
+                                    // HAND-13: before the keyboard app sees the key: that one may take a real key for itself, and what it sends of its own never comes by here.
+                                    .onPreInterceptKeyBeforeSoftKeyboard { e -> holding == null && menuKeys(e) }
                                     // #57: with a keyboard, Ctrl+Enter sends (Enter alone is a new line, as before)
                                     .onPreviewKeyEvent { e ->
                                         val ctrlEnter = e.isCtrlPressed && (e.key == androidx.compose.ui.input.key.Key.Enter || e.key == androidx.compose.ui.input.key.Key.NumPadEnter)
@@ -398,6 +405,21 @@ private fun Modifier.half() = layout { m, c ->
     val p = m.measure(c.copy(minHeight = h, maxHeight = h)); layout(p.width, p.height) { p.place(0, 0) }
 }
 private val SHORT = 200.dp
+
+/**
+ * 0.0.6: at full size the box starts under what the phone keeps for itself at the top, which is more than its status bar: a pull down that begins there
+ * opens the notifications, and the grip lay in it. Where the room is short (sideways, the keyboard up) that would cost a line of the words: there it
+ * stays, and is pulled by its title. After the status bar's own padding, which is taken off.
+ */
+@Composable
+internal fun Modifier.belowThePhones(): Modifier {
+    val phones = WindowInsets.mandatorySystemGestures; val bar = WindowInsets.statusBars
+    return layout { m, c ->
+        val more = (phones.getTop(this) - bar.getTop(this)).coerceAtLeast(0).takeIf { c.maxHeight - it >= (SHORT + 40.dp).roundToPx() } ?: 0
+        val p = m.measure(c.copy(minHeight = (c.minHeight - more).coerceAtLeast(0), maxHeight = c.maxHeight - more))
+        layout(p.width, p.height + more) { p.place(0, more) }
+    }
+}
 
 /** #117: a slide up or down moves the desk one step, past [STEP_DP]; past [FAR_DP], two. Counted when the finger lifts (the box
  *  moving under a finger that is still down would count twice), so the desk settles at one of its two points. Only the view changes. */

@@ -86,18 +86,6 @@ def pull_grip(dy):
     pull(*center(wait(rid="deskGrip")), dy)
 
 
-def pull_down_from_full():
-    """At full the grip lies under Android's status bar, partly or (when the phone starts with a low bar) altogether, and a pull that starts
-    there is Android's own: it opens the shade. So the desk is pulled from the grip's middle, then a little lower each time, as far as the
-    title's line, which pulls it too. A NOTE says how much of the top did nothing."""
-    x, middle = center(wait(rid="deskGrip")); grip, end = box("deskGrip")[3], box("deskTitle")[3]
-    for y in range(middle, end + 1, 15):
-        pull(x, y, PULL)
-        shell("cmd statusbar collapse"); time.sleep(1)
-        if not full(): print(f"pulled from y {y}; the grip is at {(x, middle)}, it ends at y {grip}, the title at y {end}", flush=True); return
-        print(f"NOTE: at full a pull down from y {y} did nothing", flush=True)
-
-
 def text_in_box():
     n = find(rid="composer")
     return (n.get("text") or "") if n is not None else None
@@ -155,8 +143,13 @@ check("chat_scrolls_above", has(rid="jumpLatest") and has(rid="writingDesk"))
 pull_grip(-PULL)
 screenshot(f"{OUT}/w1110-full.png")
 check("pull_up_full", full())
-pull_down_from_full()
+# 0.0.6: at full the box starts under what Android keeps for itself at the top, also with a low status bar: the grip itself pulls, not the shade.
+print(f"at full the grip is at {box('deskGrip')}, the box starts at {box('writingDesk')}; {re.findall(r'type=(?:mandatorySystemGestures|statusBars)[^}]*?frame=.[^]]*.[^]]*.', shell('dumpsys window'))[:2]}", flush=True)
+pull_grip(PULL)
 check("pull_down_half", half())
+pull_grip(-PULL); check("full_again", full())
+pull(*center(wait(rid="deskTitle")), PULL)
+check("title_pulls_down_half", half())
 pull_grip(PULL)
 check("pull_down_closed", closed() and has(rid="send"))
 check("draft_kept", text_in_box() == "Draft written on the desk", text_in_box())
