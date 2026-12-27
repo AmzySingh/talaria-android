@@ -205,6 +205,25 @@ class TidyUpTest : UiTest() {
         compose.waitForIdle(); chosen(compose.onNodeWithTag("lockAfter-300"), true); chosen(compose.onNodeWithTag("lockAfter-$was"), false)
     }
 
+    /** A switch tapped just before leaving: the phone is still saving it when the screen goes. */
+    @Test fun leavingSettingsAtOnceKeepsTheChoice() {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>(); var slow = false; val asked = java.util.concurrent.atomic.AtomicInteger()
+        val h = UiHarness("Local" to local, wrap = { inner -> object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> by inner {
+            override suspend fun updateData(transform: suspend (t: androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences): androidx.datastore.preferences.core.Preferences {
+                if (slow) { asked.incrementAndGet(); gate.await() }
+                return inner.updateData(transform)
+            }
+        } })
+        h.write { updateSettings { it.copy(appLock = true, answerCards = false) } }; h.graph.lock.unlocked()
+        val open = androidx.compose.runtime.mutableStateOf(true)
+        compose.setContent { TalariaTheme { if (open.value) app.talaria.ui.settings.SettingsScreen(h.graph, onBack = {}, onConfirm = { it() }) } }
+        until { hasTag("lockAfter-300") }; compose.waitForIdle()
+        slow = true
+        compose.onNodeWithTag("answerCardsSwitch").performClick(); compose.onNodeWithTag("appLockSwitch").performClick(); until { asked.get() >= 2 }
+        compose.runOnUiThread { open.value = false }; compose.waitForIdle(); gate.complete(Unit)
+        until { kotlinx.coroutines.runBlocking { h.rawStore.settings.first() }.let { it.answerCards && !it.appLock } }
+    }
+
     /** Weakening the lock (off, or a longer wait) asks for the phone's own lock first; not given, nothing changes. Tightening doesn't ask. */
     @Test fun weakeningTheLockAsksFirst() {
         val h = UiHarness("Local" to local)
