@@ -314,6 +314,6 @@ private const val AFTER = 240
 private suspend fun LazyListState.jumpTo(spot: FindSpot) {
     scrollToItem(spot.index)
     val size = layoutInfo.visibleItemsInfo.firstOrNull { it.index == spot.index }?.size ?: return
-    val room = layoutInfo.viewportSize.height
+    val room = room(this) // the row is this far from the bottom of what is seen, not of the edge under it: else a question over a long reply is cut off at the top
     if (size > room) scrollToItem(spot.index, ((1 - spot.down) * size - room / 2f).toInt().coerceIn(0, size - room))
 }

@@ -134,6 +134,12 @@ class FindScreenTest : UiTest() {
         }
     }
 
+    /** A question over a reply longer than the screen: its line isn't cut off under the bar (seen on a phone). */
+    @Test fun aQuestionOverALongReplyIsSeenWhole() {
+        show(); compose.typeInFind("and the disks"); compose.onAllNodes(hasTestTag("foundMatch"))[0].performClick(); idle(); assertTrue(said("findWords").startsWith("1 of 1"))
+        assertTrue(inChat("And the disks?").single().positionInRoot.y >= chatBox().top)
+    }
+
     @Test fun theArrowsAndNewWordsGoOnFromThere() {
         show(); compose.typeInFind("postgres"); compose.onAllNodes(hasTestTag("foundMatch"))[1].performClick(); idle()
         tap("findNext"); assertTrue(said("findWords").startsWith("3 of 3")); assertTrue(inSight("db-1: Postgres is open"))
