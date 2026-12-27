@@ -44,7 +44,7 @@ class ExtrasTest : UiTest() {
 
     @Test fun slashFilter() {
         val skills = listOf(Skill("disk-report", "Disk usage across hosts"), Skill("deploy", "Ship it"))
-        assertEquals(listOf("/new", "/model", "/stop", "/retry", "/title", "/branch", "/disk-report", "/deploy"), slashItems("/", skills).map { it.cmd })
+        assertEquals(listOf("/disk-report", "/deploy", "/new", "/model", "/stop", "/retry", "/title", "/branch"), slashItems("/", skills).map { it.cmd })
         assertEquals(listOf("/disk-report", "/deploy"), slashItems("/d", skills).map { it.cmd })
         assertEquals(emptyList<String>(), slashItems("/disk-report all hosts", skills).map { it.cmd })
         assertEquals(emptyList<String>(), slashItems("hello /x", skills).map { it.cmd })

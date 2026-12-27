@@ -1539,6 +1539,9 @@ class ChatModel(
             ?: turnsNow().lastOrNull { it.userText != null && !it.machine && !it.added }?.userText) // what the owner said, not Hermes's own rows
             ?.let { if (lastHadFiles()) Parts.ownWords(it) else it }
 
+    /** WRITE-12: surely nothing to send again: a new chat, or one whose whole history is in, as the agent has it now, without a message of the owner's. Not sure is no. */
+    fun nothingToRetry(): Boolean = isNew || serverSynced && !refreshing && loadError == null && !showingSaved && !hasOlder && !compactedOffered && lastUserText() == null
+
     // ------------------------------------------------------------ picker
 
     /** A prefilled new chat ("Ask {agent} instead") that was left unsent shows up in the next ordinary one, if that is empty. */
