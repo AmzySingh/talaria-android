@@ -92,6 +92,7 @@ class NamesAndModelsTest : UiTest() {
     }
     private val said = mutableListOf<String>()
     private val messages = object : Messages {
+        override fun removed(what: List<app.talaria.chat.Removed>, undo: (List<app.talaria.chat.Removed>) -> Unit) = Unit
         override fun show(text: String, action: String?, onAction: (() -> Unit)?) { said += text }
         override fun explain(text: String) { said += text }
         override val actionShown = false
