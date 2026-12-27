@@ -234,6 +234,18 @@ class ErrorsTest : UiTest() {
         compose.onNodeWithTag("silenceStop").performClick(); until { local.requests.any { it.path.endsWith("/stop") } }; assertEquals("stopping sends nothing", 1, local.runs.size)
     }
 
+    /** Each way to stop says so when the task goes on. */
+    @Test fun aStopThatDidNotArriveIsSaid() {
+        start(); local.stopAlways = 502; local.modelLimit = limit(); pass(11_000); until { hasTag("silenceStop") }; assertFalse(has("Couldn't reach Local. Try again."))
+        compose.onNodeWithTag("silenceStop").performClick(); until { has("Couldn't reach Local. Try again.") }
+        assertEquals("the task goes on", null, h.graph.runs.trackers.value.single().state.value.outcome)
+    }
+    @Test fun aTypedStopThatDidNotArriveIsSaid() {
+        start(); local.stopAlways = 502
+        compose.onNodeWithTag("composer").performTextInput("/stop"); until { hasTag("slash-/stop") }; compose.onNodeWithTag("slash-/stop").performClick()
+        until { has("Couldn't reach Local. Try again.") }; assertEquals("the task goes on", null, h.graph.runs.trackers.value.single().state.value.outcome)
+    }
+
     @Test fun aLimitThatWasThereBeforeIsOnlyMentioned() {
         local.modelLimit = limit(); start(); pass(130_000)
         until { has("No reply yet (2 min). ChatGPT reported a limit earlier.") }; assertFalse(hasTag("silenceStop"))

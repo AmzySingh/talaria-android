@@ -177,6 +177,20 @@ class OneTenTest : UiTest() {
         assertTrue("still wrapped in the history", hasTag("codeWrapped"))
     }
 
+    /** A table open full screen stays open, as it was sorted, while its reply comes in, ends and joins the history. */
+    @Test fun anExploredTableOutlivesTheEndOfItsReply() {
+        val run = startRun()
+        val table = "| Host | CPU | Memory used | Disk free | Uptime | Notes that go on for quite a while so this column is wide |\n|---|--:|---|---|---|---|\n| web-1 | 12% | 1.2 GB | 340 GB | 41d | fine |\n| db-1 | 97% | 30.5 GB | 8 GB | 9d | fine |\n"
+        val more = "| cache-1 | 5% | 1 GB | 20 GB | 2d | fine |\n"
+        fun sorted() = compose.onNodeWithTag("sort-1", useUnmergedTree = true).fetchSemanticsNode().config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.StateDescription) { null }
+        run.delta(table); until { hasTag("exploreTable") }; press("exploreTable"); until { hasTag("tableExplorer") && has("2 rows") }
+        press("sort-1"); until { sorted() == "Sorted up" }
+        run.delta(more); until { has("3 rows") }
+        run.finish(output = table + more); until(15_000) { h.graph.runs.trackers.value.isEmpty() }; compose.waitForIdle()
+        assertTrue("still open", hasTag("tableExplorer")); assertTrue(has("3 rows")); assertEquals("Sorted up", sorted())
+        press("exploreDone"); until { !hasTag("tableExplorer") }; assertTrue(hasTag("exploreTable"))
+    }
+
     /** Review: a note that takes another's place is another text: its code starts unwrapped. */
     @Test fun anotherNoteStartsUnwrapped() {
         val run = startRun()

@@ -235,6 +235,32 @@ class BetweenScreensTest : UiTest() {
         }
     }
 
+    /** Android may close the app behind the phone's speech screen: an answer dictated there is still an answer, never the message. */
+    @Test fun wordsSpokenForAQuestionAreItsAnswerAfterARestart() {
+        var code = 0; val phone = object : ActivityResultRegistry() { override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) { code = requestCode } }
+        val owner = object : ActivityResultRegistryOwner { override val activityResultRegistry = phone }
+        val heard = mutableListOf<Pair<app.talaria.api.Prompt?, String>>(); var mic: (app.talaria.api.Prompt?) -> Unit = {}
+        val there = androidx.compose.runtime.mutableStateOf(true); var drawn = 0
+        compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
+            val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder() // what is saved comes back, and nothing else
+            if (there.value) saved.SaveableStateProvider("chat") {
+                mic = app.talaria.ui.chat.rememberVoiceTyping({ p, said -> heard += p to said }, {})
+                androidx.compose.runtime.DisposableEffect(Unit) { drawn++; onDispose { drawn-- } }
+            }
+        } }; until { drawn == 1 }
+        fun speak(p: app.talaria.api.Prompt?, words: String) {
+            compose.runOnUiThread { mic(p) }; there.value = false; until { drawn == 0 }; there.value = true; until { drawn == 1 }
+            compose.runOnUiThread { phone.dispatchResult(code, android.app.Activity.RESULT_OK, android.content.Intent().putStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS, arrayListOf(words))) }; compose.waitForIdle()
+        }
+        val question = app.talaria.api.Prompt(app.talaria.api.Prompt.Kind.Clarify, "q", 2, question = "Which port?")
+        speak(question, "twenty two"); val (target, words) = heard.single()
+        assertEquals("q" to 2, target?.let { it.id to it.generation })
+        h = UiHarness("Local" to local); until { h.graph.agents.value.isNotEmpty() }
+        val m = app.talaria.chat.ChatModel(h.graph, h.scope, app.talaria.ui.common.Toaster(), "agent-0", app.talaria.api.SessionDto(local.newSession("Web server").id))
+        compose.runOnUiThread { m.addSpoken(target, words) }; assertEquals("twenty two", m.answerText(question)); assertEquals("", m.draft)
+        speak(null, "for the message"); assertEquals(null to "for the message", heard.last())
+    }
+
     /** AND-6 */
     @Test fun theOpenChatOpensAgain() {
         val s = chat(local, "Web server", "Hello from the web server."); chat(local, "Other", "Something else.")

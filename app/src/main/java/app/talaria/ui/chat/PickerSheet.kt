@@ -34,10 +34,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -75,7 +77,9 @@ fun PickerSheet(
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
-    var query by remember { mutableStateOf("") }
+    /** The agent whose list a tap on Refresh couldn't read: the old one still shows. */
+    var notRefreshed by remember { mutableStateOf<String?>(null) }
+    var query by remember(model.agentId) { mutableStateOf("") }
     LaunchedEffect(model.agentId) { graph.models.reloadWhileOpen(model.agentId) }
     // 1.10.0: each agent's warnings, read once as the picker opens; this picker's own, so none from an earlier read shows.
     val readiness = remember { androidx.compose.runtime.mutableStateMapOf<String, app.talaria.ui.agents.Readiness>() }
@@ -175,11 +179,13 @@ fun PickerSheet(
                                 Text(
                                     if (refreshing) "Refreshing…" else "Refresh", color = T.text3, fontFamily = Inter, fontSize = 12.5.sp,
                                     modifier = Modifier.clip(T.chip).clickable(enabled = !refreshing, role = Role.Button, onClickLabel = "Read the list of models again") {
-                                        refreshing = true
-                                        scope.launch { graph.models.load(model.agentId, refresh = true); refreshing = false }
+                                        refreshing = true; notRefreshed = null; val asked = model.agentId
+                                        scope.launch { graph.models.load(asked, refresh = true); refreshing = false; notRefreshed = asked.takeIf { it in graph.models.failed.value } }
                                     }.heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp),
                                 )
                             }
+                            if (o != null && notRefreshed == model.agentId && model.agentId in failedModels) Text("Couldn't refresh. This is the last list.", color = T.text3, fontFamily = Inter, fontSize = 13.5.sp,
+                                modifier = Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite })
                             // Its row in the list says it, if it has one there; else, also while loading or after a failure, it is said here.
                             if (selected.model == null || entries.none { it.model == selected.model && it.provider == activeProvider }) Column(
                                 Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(T.row).background(T.chosen).border(1.dp, T.goldBorder, T.row)
@@ -200,7 +206,8 @@ fun PickerSheet(
                                 Text("This agent didn't list any models." + if (selected.isDefault) " It will use its default." else "", color = T.text3, fontFamily = Inter, fontSize = 13.5.sp, modifier = Modifier.padding(horizontal = 4.dp))
                             } else {
                                 // Agents with many providers list dozens of models: a search box finds one fast.
-                                if (entries.size > SEARCH_FROM) {
+                                val searchable = entries.size > SEARCH_FROM
+                                if (searchable) {
                                     Row(
                                         Modifier.fillMaxWidth().heightIn(min = 48.dp).background(T.surface2, T.small).border(1.dp, T.lineSoft, T.small)
                                             .padding(start = 12.dp),
@@ -221,7 +228,7 @@ fun PickerSheet(
                                         }
                                     }
                                 }
-                                val q = query.trim()
+                                val q = if (searchable) query.trim() else "" // never by words that can't be seen or cleared
                                 val shown = if (q.isEmpty()) entries else entries.filter { it.model.contains(q, true) || it.providerName.contains(q, true) }
                                 if (shown.isEmpty()) Text("No model matches “$q”.", color = T.text3, fontFamily = Inter, fontSize = 13.5.sp, modifier = Modifier.padding(4.dp))
                                 val byProvider = shown.groupBy { it.provider }

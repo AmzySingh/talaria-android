@@ -81,6 +81,23 @@ class FindControlsTest {
     @Test fun findClearsAndNavigatesAtOneAndAHalfText() = find(1.5f)
     @Test fun findClearsAndNavigatesAtTwiceText() = find(2f)
 
+    /** A turn half loaded is named after its oldest row until its question is there, a live one after its task: under its new name it is still the match shown. */
+    @Test fun theMatchShownStaysItWhenItsTurnGetsAnotherName() {
+        val h = UiHarness("Local" to fake); val model = ChatModel(h.graph, h.scope, Toaster(), "agent-0", null)
+        val find = FindState().also { it.open = true; it.text = "turn" }; val keys = androidx.compose.runtime.mutableStateListOf("live-task", "a-row")
+        compose.setContent { CompositionLocalProvider(LocalDensity provides Density(1f)) { TalariaTheme {
+            val list = rememberLazyListState()
+            Column { FindBar(find, keys.mapIndexed { i, k -> FindSpot(k, i, 0f) }, list, model, 6); LazyColumn(state = list) { items(3) { Text("Matching turn $it") } } }
+        } } }
+        fun says(words: String) = compose.onNodeWithTag("findWords").assertTextEquals("$words in all 6 messages.")
+        says("1 of 2"); compose.onNodeWithTag("findNext").performClick(); says("2 of 2")
+        compose.runOnUiThread { keys[1] = "turn-question"; keys += "turn-older" }; compose.waitForIdle()
+        says("2 of 3"); compose.onNodeWithTag("findNext").performClick(); says("3 of 3")
+        compose.onNodeWithTag("findPrevious").performClick(); compose.onNodeWithTag("findPrevious").performClick(); says("1 of 3")
+        compose.runOnUiThread { keys[0] = "turn-task" }; compose.waitForIdle()
+        says("1 of 3"); compose.onNodeWithTag("findNext").performClick(); says("2 of 3")
+    }
+
     // ---- the second jump to the chosen match, once the keyboard has gone (the clock is held) ----
 
     private val rows = androidx.compose.runtime.mutableStateListOf("newest", "chosen", "older", "oldest")

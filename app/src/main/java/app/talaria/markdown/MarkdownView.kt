@@ -334,6 +334,28 @@ fun CodeBlock(code: String, onCopied: () -> Unit, lang: String? = null, place: I
     }
 }
 
+/**
+ * The table that is open full screen. A chat keeps it over its list ([LocalOpenTable]), so it stays open, as it is sorted and read,
+ * when its reply moves into the history. Without one a table keeps its own. [by]: which table opened it.
+ */
+internal class OpenTable(opener: androidx.compose.runtime.MutableState<String?>) {
+    var by by opener; private set
+    var table by mutableStateOf<Pair<MdBlock.Table, Ctx>?>(null); private set
+    fun show(from: String, t: MdBlock.Table, ctx: Ctx) { by = from; table = t to ctx }
+    fun close() { by = null; table = null }
+}
+internal val LocalOpenTable = androidx.compose.runtime.compositionLocalOf<OpenTable?> { null }
+
+@Composable
+internal fun rememberOpenTable(): OpenTable {
+    val by = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    return remember { OpenTable(by) }
+}
+
+/** Not part of the reply's selection: it is a window of its own, and a long press in it would end the app. */
+@Composable
+internal fun ExploredTable(open: OpenTable) = DisableSelection { open.table?.let { (t, ctx) -> TableExplorer(t, ctx, open::close) } }
+
 @Composable
 private fun TableBlock(t: MdBlock.Table, ctx: Ctx) {
     val cell = body.copy(fontSize = 14.5.sp, lineHeight = 20.sp)
@@ -342,7 +364,11 @@ private fun TableBlock(t: MdBlock.Table, ctx: Ctx) {
     val density = LocalDensity.current
     val all = remember(t) { listOf(t.header) + t.rows }
     val ends = remember(t) { t.header.indices.map(t::alignEnd) } // once per table: it looks at every row
-    var exploring by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val me = androidx.compose.runtime.saveable.rememberSaveable { java.util.UUID.randomUUID().toString() }
+    val shared = LocalOpenTable.current
+    val open = shared ?: rememberOpenTable()
+    val mine = open.by == me
+    androidx.compose.runtime.SideEffect { if (mine) open.show(me, t, ctx) } // more of its rows came in, or the app was restarted
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val room = maxWidth
         val (widths, wide) = remember(t, room, density) {
@@ -385,12 +411,12 @@ private fun TableBlock(t: MdBlock.Table, ctx: Ctx) {
             if (wide) DisableSelection {
                 Text("Explore", color = T.text2, fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Explore the table") { exploring = true }
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Explore the table") { open.show(me, t, ctx) }
                         .wrapContentHeight().padding(horizontal = 10.dp).testTag("exploreTable"))
             }
         }
     }
-    if (exploring) TableExplorer(t, ctx) { exploring = false }
+    if (shared == null) ExploredTable(open)
 }
 
 private fun cellStyle(s: TextStyle, end: Boolean) = if (end) s.copy(fontFeatureSettings = "tnum") else s
