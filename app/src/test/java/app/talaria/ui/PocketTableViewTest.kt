@@ -120,6 +120,17 @@ class PocketTableViewTest : UiTest() {
         assertTrue(hasTag("exploreTable")) // the chat's table is as it was
     }
 
+    /** Hebrew or Arabic with an English name in it is ordered as in the chat, in the table and in its record. */
+    @Test fun aCellInHebrewRunsItsOwnWayAsInTheChat() {
+        explore(wide.replace("| fine |", "| שלום web-1 |"))
+        fun ways(tag: String) = compose.onAllNodes(hasText("שלום web-1") and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).fetchSemanticsNodes()
+            .map { n -> mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { n.config[SemanticsActions.GetTextLayoutResult].action!!(it) }.single().getParagraphDirection(0) }
+        val own = listOf(androidx.compose.ui.text.style.ResolvedTextDirection.Rtl)
+        assertEquals(own, ways("tableExplorer"))
+        compose.onNodeWithTag("ptRow-0").performClick(); settle()
+        assertEquals(own, ways("record-0"))
+    }
+
     @Test fun tappingAHeadingSortsUpThenDownThenBackAsWritten() {
         explore()
         compose.onNodeWithTag("sort-1").performClick(); settle() // CPU

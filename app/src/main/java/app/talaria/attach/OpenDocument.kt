@@ -260,9 +260,12 @@ internal class Html(private val h: String, private val budget: Budget) {
     fun words(): String {
         val out = StringBuilder(); var i = 0; var pre = 0; var cell = false
         val lists = ArrayDeque<Int>() // a numbered one: its last number; -1: dots
-        fun line() { while (out.isNotEmpty() && out.last() == ' ') out.setLength(out.length - 1); if (out.isNotEmpty() && out.last() != '\n') out.append('\n') }
+        var row = 0 // where the table's row began
+        var piece = 0; var gap = false // in a cell: where the words of its paragraph began, and whether another paragraph comes
+        fun line() { gap = false; while (out.isNotEmpty() && out.last() == ' ') out.setLength(out.length - 1); if (out.isNotEmpty() && out.last() != '\n') out.append('\n') }
         var up = -1; var after = -1 // where a raised figure began, and where one ended
-        fun put(c: Char) { if (out.length == after && c.isLetterOrDigit()) out.append(' '); if (pre == 0 && c.isWhitespace() && c != ' ') { if (out.isNotEmpty() && !out.last().isWhitespace()) out.append(' ') } else out.append(c) }
+        fun apart() { if (gap) { gap = false; while (out.length > piece && out.last().isWhitespace()) out.setLength(out.length - 1); if (out.length > piece) out.append(" / ") } }
+        fun put(c: Char) { if (!c.isWhitespace()) apart(); if (out.length == after && c.isLetterOrDigit()) out.append(' '); if (pre == 0 && c.isWhitespace() && c != ' ') { if (out.isNotEmpty() && !out.last().isWhitespace()) out.append(' ') } else out.append(c) }
         while (i < h.length) {
             budget.tick(); if (out.length > Budget.CHARS) throw budget.tooLong()
             val c = h[i]
@@ -275,15 +278,15 @@ internal class Html(private val h: String, private val budget: Budget) {
                 i = e + 1
                 when (tag) {
                     "script", "style", "head", "svg", "template" -> if (!closing && !alone) { val z = h.indexOf("</$tag", i, ignoreCase = true); i = if (z < 0) h.length else (h.indexOf('>', z).let { if (it < 0) h.length else it + 1 }) }
-                    "sup" -> if (!closing) up = out.length else { if (up in 0..out.length && Raised.mark(out, up)) after = out.length; up = -1 }
+                    "sup" -> if (!closing) { apart(); up = out.length } else { if (up in 0..out.length && Raised.mark(out, up)) after = out.length; up = -1 }
                     "br" -> { while (out.isNotEmpty() && out.last() == ' ') out.setLength(out.length - 1); out.append('\n') }
-                    "h1", "h2", "h3", "h4", "h5", "h6" -> { line(); if (!closing) out.append('\n').append("#".repeat(tag[1] - '0')).append(' ') }
+                    "h1", "h2", "h3", "h4", "h5", "h6" -> { line(); if (!closing) out.append('\n').append("#".repeat(tag[1] - '0')).append(' '); piece = out.length }
                     "ul", "ol" -> { line(); if (closing) lists.removeLastOrNull() else if (lists.size < 50) lists.addLast(if (tag == "ol") 0 else -1) }
-                    "li" -> { line(); if (!closing) { out.append("  ".repeat((lists.size - 1).coerceIn(0, 8))); val n = lists.lastOrNull() ?: -1; if (n < 0) out.append("- ") else { lists[lists.lastIndex] = n + 1; out.append("${n + 1}. ") } } }
-                    "tr" -> { line(); cell = false }
-                    "td", "th" -> if (!closing) { if (cell) { while (out.endsWith(" ") || out.endsWith("\n")) out.setLength(out.length - 1); out.append(" | ") }; cell = true }
+                    "li" -> { line(); if (!closing) { out.append("  ".repeat((lists.size - 1).coerceIn(0, 8))); val n = lists.lastOrNull() ?: -1; if (n < 0) out.append("- ") else { lists[lists.lastIndex] = n + 1; out.append("${n + 1}. ") } }; piece = out.length }
+                    "tr" -> { line(); cell = false; row = out.length }
+                    "td", "th" -> if (!closing) { if (cell) { while (out.length > row && (out.endsWith(" ") || out.endsWith("\n"))) out.setLength(out.length - 1); out.append(" | ") }; cell = true; piece = out.length; gap = false }
                     "pre" -> { line(); pre = if (closing) 0 else 1 }
-                    "p", "div", "hr", "blockquote", "section", "article", "aside", "header", "footer", "nav", "table", "dl", "dt", "dd", "figure", "figcaption", "body", "title" -> if (!cell || tag == "table") { line(); if (tag == "p" || tag == "blockquote" || tag == "table") { if (out.isNotEmpty() && closing) out.append('\n') } ; if (tag == "table") cell = false }
+                    "p", "div", "hr", "blockquote", "section", "article", "aside", "header", "footer", "nav", "table", "dl", "dt", "dd", "figure", "figcaption", "body", "title" -> if (!cell || tag == "table") { line(); if (tag == "p" || tag == "blockquote" || tag == "table") { if (out.isNotEmpty() && closing) out.append('\n') } ; if (tag == "table") cell = false } else gap = true
                 }
             } else if (c == '&') {
                 val e = h.substring(i, minOf(i + 13, h.length)).indexOf(';').takeIf { it >= 2 }?.plus(i); val s = if (e == null) null else entity(h.substring(i + 1, e))
