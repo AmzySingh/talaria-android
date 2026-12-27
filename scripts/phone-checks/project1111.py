@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Projects: two agents' chats linked on the phone, a swipe between them, decisions kept with them, words sent across only after a look at
-them ("Send to AtomGPU…"), and the "Ask AtomGPU" sheet that goes to the project's other chat. Nothing of it posts to an agent.
+them ("Send to AtomGPU…"), and the "Ask AtomGPU" sheet that goes to the project's other chat. Nothing of it posts to an agent, but for a model picked.
 Tags inside bottom sheets can't be seen by uiautomator: they are read by their words.
 Usage: project1111.py <fifo> <fake.log> <old-staging.apk> <new-staging.apk>   (FakeHermesMain on 8642 and 8643; WANT = the new version's name)
 """
@@ -293,6 +293,37 @@ while composer_text() == want and time.monotonic() < end: time.sleep(0.5)
 got = composer_text() or ""
 check("question_below_the_draft", got.startswith(want + "\n\n") and len(got) > len(want) + 4, repr(got))
 check("asking_never_posts", posts() == before, f"before={before} after={posts()}")
+
+# 0.0.7: a model picked in the project's chat is in that chat's row too: opened from the list it has it, also while the agent can't say so.
+def in_the_bar(words, timeout=30):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        root = dump(); bar = find(rid="picker", root=root)
+        l, t, r, b = bounds(bar) if bar is not None else (0, 0, 0, 0)
+        for n in nodes(root):
+            x1, y1, x2, y2 = bounds(n)
+            if words in (n.get("text") or "") + (n.get("content-desc") or "") and l <= x1 < x2 <= r and t <= y1 < y2 <= b: return True
+        time.sleep(0.5)
+    return False
+
+
+tap(rid="projectTab-0")
+wait_tab(0, "Fleet security review")
+hide_keyboard()
+check("the_chats_own_model", in_the_bar("opus-5-5"))
+tap(rid="picker"); wait(text="ALL MODELS", timeout=20); time.sleep(1); tap(text="claude-haiku-5-5"); tap(text="Done")
+end = time.monotonic() + 30
+while posts() == before and time.monotonic() < end: time.sleep(0.5)
+check("picked_in_the_project", in_the_bar("haiku-5-5") and posts() == before + 1, f"before={before} after={posts()}")
+time.sleep(2)  # the agent's answer is in
+with open(FIFO, "w") as f: f.write("offline\n")
+to_list()
+tap(text="Fleet security review")
+wait(rid="composer", timeout=30)
+check("opened_from_its_row_it_has_it", in_the_bar("haiku-5-5"))
+screenshot(f"{OUT}/project1111-row.png")
+with open(FIFO, "w") as f: f.write("online\n")
+time.sleep(1); before = posts()
 
 # Force-stop and reopen: the local link and decisions survive, with no send.
 shell(f"am force-stop {PKG}")

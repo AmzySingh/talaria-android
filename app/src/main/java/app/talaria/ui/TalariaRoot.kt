@@ -398,6 +398,7 @@ fun TalariaRoot(
                         onChat = { a, session, text -> if (session == null) open(Screen.Chat(a, null, text)) else known(a, session) { open(Screen.Chat(a, it, text)) } },
                         onAgent = { nav.push(Screen.AgentEdit(it)) },
                         onTasks = { graph.tasksOpen.value = true },
+                        onModel = listModel::modelChanged,
                     )
                 }
                 Screen.Agents -> AgentsScreen(graph, onBack = { nav.pop() }, onEdit = { nav.push(Screen.AgentEdit(it)) }, onJobs = { nav.push(Screen.Jobs(it)) })
