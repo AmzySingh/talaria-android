@@ -144,7 +144,7 @@ class Navigator(start: Screen) {
     /** The chat [c] was opened over and goes back to, while it is still there. */
     fun under(c: Screen.Chat): Screen.Chat? = if (c.jumped) stack.getOrNull(stack.indexOf(c) - 1) as? Screen.Chat else null
 
-    private fun kept(c: Screen.Chat, under: OpenChat?): OpenChat = models[c]?.first.let { m -> OpenChat(m?.agentId ?: c.agentId, if (m != null) m.sessionId else c.session?.id, c.nonce, c.prefilled, if (m != null) m.choice.takeIf { m.choiceKnown } else c.back?.choice, under, if (m != null) m.picked else c.back?.picked != false) }
+    private fun kept(c: Screen.Chat, under: OpenChat?): OpenChat = models[c]?.first.let { m -> OpenChat(m?.agentId ?: c.agentId, if (m != null) m.sessionId else c.session?.id, c.nonce, c.prefilled, if (m != null) m.choice.takeIf { m.choiceKnown } else c.back?.choice, under, if (m != null) m.keepsModel else c.back?.picked != false) }
 
     /** The models of chats no longer on the stack are closed (their tasks let go of as before). */
     private fun settle() {

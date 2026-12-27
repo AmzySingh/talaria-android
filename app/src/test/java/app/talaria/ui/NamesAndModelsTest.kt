@@ -170,6 +170,12 @@ class NamesAndModelsTest : UiTest() {
             ui { val own = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate); out = Shown(ChatModel(h.graph, own, messages, "agent-0", SessionDto(s.id, model = claude), chosen = ModelChoice(claude, "openrouter", null), chosenPicked = picked), own) }; return out }
         val a = again(chat("x", model = haiku), false); recordIn(a); assertEquals(haiku, a.model.choice.model); val b = again(chat("y", model = haiku), true); recordIn(b); assertEquals(claude, b.model.choice.model)
     }
+    /** ... and twice, though nothing was picked in between: the pick of before may never have reached the agent. */
+    @Test fun closedTwiceByThePhoneAPickIsStillThere() {
+        harness(); val s = chat("x"); val row = SessionDto(s.id, model = claude); var back = OpenChat("agent-0", s.id, 1, choice = ModelChoice(haiku, "openrouter", null))
+        repeat(2) { ui { val n = Navigator(Screen.List); val chat = Screen.Chat("agent-0", row, back = back); n.push(chat)
+            n.modelFor(chat) { ChatModel(h.graph, it, messages, "agent-0", row, chosen = back.choice, chosenPicked = back.picked) }; back = n.openChat()!!; n.closeAll() }; assertTrue("time ${it + 1}", back.picked); assertEquals(haiku, back.choice?.model) }
+    }
     /** The agent moves to another machine under an open chat: what the bar and the picker say is from that one's list. */
     @Test fun anOpenChatReadsTheListOfTheNewAddress() {
         val moved = FakeHermes().also { it.modelLists = listOf(listOf("only/there")) }
@@ -182,14 +188,53 @@ class NamesAndModelsTest : UiTest() {
         harness(); local.onLock = { false }; line = gate(); val m = screen(chat("x")); recordIn(m); ui { m.model.pickModel(haiku, "openrouter") }; until { inLine.get() == 1 }; leave(m)
         assertEquals(emptyList<String>(), said); line!!.countDown(); until { said.isNotEmpty() }; assertEquals(claude, agent().lastModel)
     }
-    /** Opened again and another one picked, before the agent takes the first: that changes nothing any more. */
+    /** The agent holds its answer about [model] until the gate opens; what [refused] names it refuses. */
+    private fun slow(model: String, vararg refused: String): CountDownLatch { val g = gate(); local.onLock = { if (it == model) g.await(20, TimeUnit.SECONDS); it !in refused }; return g }
+    private val c = "vendor/c"
+    private val d = "vendor/d"
+
+    /** Opened again and another one picked, before the agent takes the first: it hears of them in that order, and the last one stays. */
     @Test fun anOlderPickDoesntCountOverANewerScreens() {
-        harness(); val s = chat("x"); val g = gate(); local.onLock = { if (it == haiku) g.await(20, TimeUnit.SECONDS); true }
-        val a = screen(s); var told = 0; ui { a.model.onModel = { _, _, _ -> told++ }; a.model.pickModel(haiku, "openrouter") }; until { local.requests.any { it.path.endsWith("/model") } }; leave(a)
-        val b = screen(s); ui { b.model.pickModel("vendor/c", "openrouter") }; until { agent().lastModel == "vendor/c" }
-        g.countDown(); until { picks().size == 3 }; until { s.model == "vendor/c" }; assertEquals("the agent took the older one last, and is told again", listOf(haiku, "vendor/c", "vendor/c"), picks())
-        Quiet.pass(400); assertEquals("vendor/c", agent().lastModel); assertEquals("vendor/c", b.model.choice.model); assertEquals(0, told)
+        harness(); val s = chat("x"); val g = slow(haiku); val a = screen(s); ui { a.model.pickModel(haiku, "openrouter") }; until { picks().size == 1 }; leave(a)
+        val b = screen(s); ui { b.model.pickModel(c, "openrouter") }; shows(b, c); g.countDown(); until { s.model == c && agent().lastModel == c }; assertEquals(listOf(haiku, c), picks()); assertEquals(c, b.model.choice.model)
     }
+    /** ... also when the chat is opened again while the agent still has it on the first one. */
+    @Test fun openedAgainBetweenTwoPicksItShowsTheLast() {
+        harness(); val s = chat("x"); val one = gate(); val two = gate(); local.onLock = { if (it == haiku) one.await(20, TimeUnit.SECONDS) else if (s.model == haiku) two.await(20, TimeUnit.SECONDS); true }
+        val a = screen(s); recordIn(a); ui { a.model.pickModel(haiku, "openrouter"); a.model.pickModel(c, "openrouter") }; until { haiku in picks() }; Quiet.pass(300); leave(a)
+        one.countDown(); until { s.model == haiku && picks().last() == c }; rows = gate(); val b = screen(s); until { asked.get() == 1 }
+        two.countDown(); until { s.model == c }; until { agent().lastModel == c }; Quiet.pass(400); rows!!.countDown(); recordIn(b); shows(b, c)
+    }
+    /** Three picks, the last one refused: the one before it, wherever the chat is open, for the agent and for its row in the list. */
+    @Test fun theLastOfThreeRefusedItIsTheOneBefore() {
+        harness(); val s = chat("x"); val one = gate(); val three = gate(); local.onLock = { if (it == haiku) one.await(20, TimeUnit.SECONDS); if (it == d) three.await(20, TimeUnit.SECONDS); it != d }
+        val a = screen(s); val b = screen(s); recordIn(a); recordIn(b); var row = claude; ui { a.model.onModel = { _, _, m -> row = m }; for (m in listOf(haiku, c, d)) a.model.pickModel(m, "openrouter") }; until { haiku in picks() }; assertEquals(d, b.model.choice.model)
+        one.countDown(); until { s.model == haiku }; until { d in picks() }; three.countDown(); until { said.isNotEmpty() }; until { s.model == c }; until { row == c && agent().lastModel == c }
+        assertEquals("said once", 1, said.size); shows(a, c); assertEquals(c, b.model.choice.model); val again = screen(s, row); recordIn(again); assertEquals(c, again.model.choice.model)
+    }
+    /** The first is taken and the second refused: the first is the chat's, for its row in the list and for new chats too. */
+    @Test fun theFirstTakenAndTheSecondRefusedTheFirstIsKept() {
+        harness(); val s = chat("x"); val one = gate(); val two = gate(); local.onLock = { (if (it == haiku) one else two).await(20, TimeUnit.SECONDS); it == haiku }
+        val a = screen(s); recordIn(a); var row = claude; ui { a.model.onModel = { _, _, m -> row = m }; a.model.pickModel(haiku, "openrouter"); a.model.pickModel(c, "openrouter") }; until { haiku in picks() }
+        one.countDown(); until { s.model == haiku }; Quiet.pass(400); two.countDown(); until { said.isNotEmpty() }; until { row == haiku }; until { agent().lastModel == haiku }; assertEquals(haiku, a.model.choice.model); leave(a)
+        local.sessionDelayMs = 20_000; assertEquals("from its row, before the agent says anything", haiku, screen(s, row).model.choice.model)
+    }
+    /** The level goes with the model of that moment. A model picked after it comes after it. */
+    @Test fun aSlowLevelDoesntComeAfterANewerModel() {
+        harness(); val s = chat("x"); val g = slow(claude); val a = screen(s); recordIn(a); ui { a.model.pickEffort("high") }; until { picks().size == 1 }; ui { a.model.pickModel(haiku, "openrouter") }; Quiet.pass(400); leave(a)
+        g.countDown(); until { picks().size == 2 }; Quiet.pass(600); assertEquals(haiku, s.model); val b = screen(s); recordIn(b); shows(b, haiku, level = "high")
+    }
+    /** Two screens of a chat whose row was out of date, a pick refused on each: both show what the agent says. [held]: neither has left the phone when the second is made. */
+    private fun bothRefused(held: Boolean) {
+        harness(); val s = chat("x", model = haiku); val g = gate(); local.onLock = { g.await(20, TimeUnit.SECONDS); false }; val a = screen(s); val b = screen(s)
+        if (held) screen(s).let { o -> recordIn(o); ui { o.model.pickEffort("high") }; until { picks().size == 1 } }
+        rows = gate(); val e = screen(s); val f = screen(s); ui { e.model.pickModel(c, "openrouter"); f.model.pickModel(d, "openrouter") }; until { picks().isNotEmpty() }; rows!!.countDown(); for (m in listOf(a, b, e, f)) recordIn(m)
+        g.countDown(); until { picks().containsAll(listOf(c, d)) }; until { said.isNotEmpty() }; until { e.model.choice.model == haiku && f.model.choice.model == haiku }; Quiet.pass(300)
+        for (m in listOf(a, b, e, f)) assertEquals(haiku, m.model.choice.model); assertFalse(e.model.picked); assertFalse(f.model.picked); say(e, "go"); until { bodies().size == 1 }; assertEquals(haiku, bodies().single().str("model"))
+    }
+    @Test fun bothRefusedTheOlderFirst() = bothRefused(held = false)
+    @Test fun bothRefusedTheNewerFirst() = bothRefused(held = true)
+
     @Test fun leftRightAfterSendTheModelIsRemembered() {
         harness(); val s = chat("x", model = haiku); val m = screen(s, haiku); recordIn(m); assertEquals(claude, agent().lastModel)
         ui { m.model.draft = "go"; m.model.send(); m.model.close(); m.scope.cancel() }

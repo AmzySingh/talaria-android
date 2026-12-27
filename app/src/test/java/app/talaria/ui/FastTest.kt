@@ -197,12 +197,12 @@ class FastTest : UiTest() {
         val gate = CountDownLatch(1).also { gates += it }; val n = java.util.concurrent.atomic.AtomicInteger(); local.onLock = { n.incrementAndGet(); gate.await(10, TimeUnit.SECONDS); false }
         ui { m.pickModel(claude, "openrouter") }; until { n.get() == 1 }; ui { m.pickFast(false) }; gate.countDown(); settle(800); assertFalse(m.choice.fast)
     }
-    /** SEND-9: the older pick is taken after the newer one was refused. It shows, without the Fast of the model shown meanwhile. */
+    /** SEND-9: the older pick is taken late, and the newer one refused. The older shows, without the Fast of the model shown meanwhile. */
     @Test fun aLateYesDoesNotTakeOverFast() {
         local.fastModels = setOf(claude, haiku); harness(); val gate = CountDownLatch(1).also { gates += it }
         local.onLock = { if (it == haiku) { gate.await(10, TimeUnit.SECONDS); true } else it != "vendor/c" }
         val m = model(chat()); ui { m.pickFast(true); m.pickModel(haiku, "openrouter") }; until { local.requests.count { it.path.endsWith("/model") } == 2 }
-        ui { m.pickModel("vendor/c", "openrouter") }; until { m.choice.model == claude }; assertTrue(m.choice.fast)
+        ui { m.pickModel("vendor/c", "openrouter") }; assertEquals("vendor/c", m.choice.model)
         gate.countDown(); until { m.choice.model == haiku }; assertFalse(m.choice.fast)
     }
 
@@ -219,16 +219,16 @@ class FastTest : UiTest() {
     @Test fun aLateYesForTheSameModelLeavesFastOn() {
         harness(); val m = model(chat()); ui { m.pickFast(true) }; until { locked().size == 1 }
         val gate = CountDownLatch(1).also { gates += it }; local.onLock = { if (it == claude) { gate.await(10, TimeUnit.SECONDS); true } else false }
-        ui { m.pickModel(claude, "openrouter") }; until { locked().size == 2 }; ui { m.pickModel(haiku, "openrouter") }; until { m.choice.model == claude }; assertTrue(m.choice.fast)
-        gate.countDown(); settle(800); assertTrue(m.choice.fast)
+        ui { m.pickModel(claude, "openrouter") }; until { locked().size == 2 }; ui { m.pickModel(haiku, "openrouter") }; assertEquals(haiku, m.choice.model)
+        gate.countDown(); until { m.choice.model == claude }; settle(800); assertTrue(m.choice.fast)
     }
     /** The same, and yet another model is refused after it. */
     @Test fun aLateYesForTheSameModelIsGoneBackToWithFastOn() {
         harness(); val m = model(chat()); ui { m.pickFast(true) }; until { locked().size == 1 }
         val yes = CountDownLatch(1).also { gates += it }; val no = CountDownLatch(1).also { gates += it }
         local.onLock = { when (it) { claude -> { yes.await(10, TimeUnit.SECONDS); true } haiku -> false; else -> { no.await(10, TimeUnit.SECONDS); false } } }
-        ui { m.pickModel(claude, "openrouter") }; until { locked().size == 2 }; ui { m.pickModel(haiku, "openrouter") }; until { m.choice.model == claude }
-        ui { m.pickModel("vendor/c", "openrouter") }; until { locked().size == 4 }; yes.countDown(); settle(800); assertEquals("vendor/c", m.choice.model); no.countDown(); until { m.choice.model == claude }; assertTrue(m.choice.fast)
+        ui { m.pickModel(claude, "openrouter") }; until { locked().size == 2 }; ui { m.pickModel(haiku, "openrouter"); m.pickModel("vendor/c", "openrouter") }
+        yes.countDown(); until { locked().size == 3 }; settle(800); assertEquals("vendor/c", m.choice.model); no.countDown(); until { m.choice.model == claude }; assertTrue(m.choice.fast)
     }
     /** Refused before the agent said which model the chat is on: nothing of the refused one's stays, Fast least of all. */
     @Test fun aRefusalBeforeItsModelIsKnownLeavesNothingOn() {
@@ -326,8 +326,8 @@ class FastTest : UiTest() {
     @Test fun whatIsPickedAfterComingBackStays() {
         local.fastModels = setOf(claude, haiku); harness(); val gate = CountDownLatch(1).also { gates += it }; local.onLock = { gate.await(10, TimeUnit.SECONDS); true }
         val s = chat(); val m = screen(SessionDto(s.id, model = claude)); ui { m.first.pickFast(true) }; until { locked().size == 1 }; ui { m.first.pickFast(false) }; leave(m)
-        val b = screen(SessionDto(s.id, model = claude)); ui { b.first.pickModel(haiku, "openrouter") }; until { locked().size == 2 }
-        gate.countDown(); settle(1_000); assertEquals(listOf(claude, haiku), local.requests.filter { it.method == "POST" && it.path.endsWith("/model") }.map { it.json().str("model") })
+        val b = screen(SessionDto(s.id, model = claude)); ui { b.first.pickModel(haiku, "openrouter") }; assertEquals(haiku, b.first.choice.model)
+        gate.countDown(); until { locked().size == 2 }; settle(1_000); assertEquals(listOf(claude, haiku), local.requests.filter { it.method == "POST" && it.path.endsWith("/model") }.map { it.json().str("model") })
     }
     /** Until the chat's own model is known the app has only the agent's last one: nothing to turn on, and nothing said to the agent. */
     @Test fun notBeforeTheChatsModelIsKnown() {
