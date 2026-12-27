@@ -461,6 +461,7 @@ class AppGraph(
             runCatching { File(context.dataDir, "shared_prefs").listFiles()?.filter { "unifiedpush" in it.name.lowercase() }?.forEach { context.deleteSharedPreferences(it.nameWithoutExtension) } }
         }
         lock.onTurnedOn = { app.talaria.notify.Notifier.cancelAll(context); promptNoticed.clear(); asksSaid.clear(); noticesChanged.value += 1 } // what still waits is said again, without the titles
+        runs.onUndelivered = ::settleAddition
         if (observeProcess) {
             app.talaria.notify.Notifier.channels(context)
             runs.onSettled = { t -> onRunSettled(t) }
@@ -658,6 +659,20 @@ class AppGraph(
             if (!lostSaid.add(a) || deliver(app.talaria.notify.NoticeKind.Trouble, a) == app.talaria.notify.Delivery.Skip) continue
             app.talaria.notify.Notifier.notice(context, app.talaria.notify.Notifier.CH_DONE, "Lost touch with $name", "It may still be working. Open Talaria to check.", a, null,
                 tag = app.talaria.notify.Notifier.LOST, quiet = true, about = "lost|$a")
+        }
+    }
+
+    /**
+     * [s]'s end says which words didn't reach it. If they are the one addition to it that only "may have been added", now it's certain.
+     * Only that end tells: what is saved for the chat waits there from any task. An end that wasn't seen through (the app was closed) leaves the notice.
+     * Looked at when it ends, and when an answer that was still awaited then turns out lost: whichever is later finds both.
+     */
+    fun settleAddition(s: app.talaria.run.RunUi) {
+        if (!s.synced) return // its end is still to come
+        val back = s.pendingSteer?.trim() ?: return; val key = app.talaria.data.chatKey(s.agentId, s.sessionId ?: return)
+        scope.launch {
+            drafts.loaded()
+            drafts.maybeAdded(key).filter { it.task == s.localId && it.words.trim() == back }.singleOrNull()?.let { drafts.dropAddition(key, it.id) }
         }
     }
 

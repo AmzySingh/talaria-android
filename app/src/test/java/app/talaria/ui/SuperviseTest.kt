@@ -139,6 +139,7 @@ class SuperviseTest : UiTest() {
     /** "Notes", read from its start, with a task in "Web server" that asks for approval meanwhile. */
     private fun readingNotes(): FakeHermes.Session {
         val notes = local.newSession("Notes").also { s -> with(local) { (1..12).forEach { i -> s.addMessage(msg("user", "question $i.")); s.addMessage(msg("assistant", "reply $i.\n\n" + "A line of the reply.\n\n".repeat(6))) } } }
+        notes.lastActive += 3600 // stays the latest, also once the list has heard of the other one's task
         val web = local.newSession("Web server")
         show()
         until { has("Notes") }; compose.onNodeWithText("Notes").performClick(); until { has("reply 12.") }; settle()
@@ -258,8 +259,8 @@ class SuperviseTest : UiTest() {
         val notes = readingNotes(); val reading = nav.current
         jumpToTheOneThatWaits()
         compose.onNodeWithTag("composer").performTextInput("/new"); compose.onNodeWithTag("send").performClick()
-        until { (nav.current as? Screen.Chat)?.session == null && has("Notes") }
-        compose.onNodeWithText("Notes").performClick() // among the recent chats of the new chat
+        until { (nav.current as? Screen.Chat)?.session == null && hasTag("recent-${notes.id}") }
+        compose.onNodeWithTag("recent-${notes.id}").performClick() // the latest chat, offered in the new one
         until { nav.stack.size == 2 }
         assertTrue("the very screen it was read in", nav.current === reading); assertEquals(notes.id, (nav.current as Screen.Chat).session?.id)
     }

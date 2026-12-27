@@ -12,8 +12,9 @@ import kotlinx.serialization.json.jsonObject
  * #109: one file as a task's `patch` steps recorded it (Hermes v1.0.0 `tools/file_operations_common.py` `PatchResult`, and
  * `tools/patch_parser.py` for V4A). [added]/[removed] are null when the diff can't be counted line by line: nothing is
  * guessed. [lint]: the linter's own words about a problem (agent text, shown as plain text), null when it found none.
+ * [movedFrom]: the names it had before.
  */
-data class FileChange(val path: String, val kind: Kind, val added: Int?, val removed: Int?, val diff: String, val lint: String?) {
+data class FileChange(val path: String, val kind: Kind, val added: Int?, val removed: Int?, val diff: String, val lint: String?, val movedFrom: List<String> = emptyList()) {
     enum class Kind { Edited, Created, Deleted, Moved }
 }
 
@@ -60,22 +61,32 @@ object RecordedChanges {
         return rows.map { it.change() }
     }
 
-    /** A task's changes, one per file in the order first changed: counts and diffs added up, its last state and lint kept. */
+    /** A task's changes, one per file in the order first changed, under its last name: counts and diffs added up, its last state and lint kept. */
     fun merge(all: List<FileChange>): List<FileChange> {
         // Decided over all the names first, so the order they came in changes nothing: an absolute name goes with the longest
         // relative one it ends with; a second absolute name that fits the same one is another file.
-        val names = all.map { it.path.removePrefix("./") }.distinct(); val relative = names.filterNot { it.startsWith("/") }
+        val names = all.flatMap { it.movedFrom + it.path }.map { it.removePrefix("./") }.distinct(); val relative = names.filterNot { it.startsWith("/") }
         val taken = HashSet<String>()
         val file = names.associateWith { n -> if (n.startsWith("/")) closest(relative, n) { it }?.takeIf(taken::add) ?: n else n }
-        return all.groupBy { file.getValue(it.path.removePrefix("./")) }.values.map { cs ->
+        // In order: a move takes the file's earlier steps along, and what gets its old name after that is another file.
+        val rows = ArrayList<ArrayList<FileChange>>(); val now = HashMap<String, Int>()
+        for (c in all) {
+            val at = (c.movedFrom + c.path).mapNotNull { now.remove(file.getValue(it.removePrefix("./"))) }.distinct().sorted()
+            val i = at.firstOrNull() ?: rows.size.also { rows.add(ArrayList()) }
+            at.drop(1).forEach { rows[i].addAll(rows[it]); rows[it].clear() }
+            rows[i].add(c); now[file.getValue(c.path.removePrefix("./"))] = i
+        }
+        return rows.filter { it.isNotEmpty() }.map { cs ->
             val kind = when {
                 cs.last().kind == FileChange.Kind.Deleted -> FileChange.Kind.Deleted
                 cs.first().kind == FileChange.Kind.Created -> FileChange.Kind.Created
                 cs.any { it.kind == FileChange.Kind.Moved } -> FileChange.Kind.Moved
                 else -> FileChange.Kind.Edited
             }
+            // A step that only moved it says nothing about a problem found before.
+            val lint = cs.fold(null as String?) { had, c -> c.lint ?: had.takeIf { c.kind == FileChange.Kind.Moved && c.added == 0 && c.removed == 0 } }
             fun sum(f: (FileChange) -> Int?) = cs.map(f).takeIf { n -> n.all { it != null } }?.sumOf { it!! }
-            FileChange(cs.last().path, kind, sum { it.added }, sum { it.removed }, cs.joinToString("\n") { it.diff }.trim('\n'), cs.last().lint)
+            FileChange(cs.last().path, kind, sum { it.added }, sum { it.removed }, cs.joinToString("\n") { it.diff }.trim('\n'), lint, cs.flatMap { it.movedFrom }.distinct())
         }
     }
 
@@ -98,14 +109,14 @@ object RecordedChanges {
         val text = StringBuilder(); var added = 0; var removed = 0; var counted = true; var lint: String? = null
         val movedFrom = ArrayList<String>()
         fun add(s: Seg) { if (text.isNotEmpty()) text.append('\n'); text.append(s.text); added += s.added; removed += s.removed; counted = counted && s.counted }
-        fun take(r: Row) { if (r.text.isNotEmpty()) text.insert(0, r.text.toString() + "\n"); added += r.added; removed += r.removed; counted = counted && r.counted; lint = lint ?: r.lint; movedFrom += r.path }
-        fun change() = FileChange(path, kind, added.takeIf { counted }, removed.takeIf { counted }, capped(text.toString().trimEnd('\n')).let { if (it.isEmpty()) it else it + "\n" }, lint)
+        fun take(r: Row) { if (r.text.isNotEmpty()) text.insert(0, r.text.toString() + "\n"); added += r.added; removed += r.removed; counted = counted && r.counted; lint = lint ?: r.lint; movedFrom += r.movedFrom + r.path }
+        fun change() = FileChange(path, kind, added.takeIf { counted }, removed.takeIf { counted }, capped(text.toString().trimEnd('\n')).let { if (it.isEmpty()) it else it + "\n" }, lint, movedFrom.distinct())
     }
 
     /** The longest line kept, in characters: a minified file's one line can be megabytes, and a phone lays out every character of a line. */
     const val MAX_LINE = 2_000
     private fun capped(diff: String) = if (diff.length <= MAX_LINE || diff.split('\n').none { it.length > MAX_LINE }) diff
-        else diff.split('\n').joinToString("\n") { if (it.length > MAX_LINE) it.take(MAX_LINE) + " …" else it }
+        else diff.split('\n').joinToString("\n") { if (it.length > MAX_LINE) StepOutput.clip(it, MAX_LINE) + " …" else it }
 
     private class Seg(val old: String?, val new: String?) { val text = StringBuilder(); var added = 0; var removed = 0; var counted = true }
     private class Parsed(val files: List<Seg>, val moves: List<Pair<String, String>>)

@@ -991,16 +991,13 @@ class ChatModel(
         return if (idx >= 0) rows.subList(0, idx) else rows
     }
 
-    /** The agent says that these words didn't reach the task. If they are the one addition we weren't sure of, now we are. */
-    private fun settleAddition(key: String, text: String) { graph.drafts.maybeAdded(key).filter { it.words.trim() == text.trim() }.singleOrNull()?.let { one -> graph.scope.launch { graph.drafts.dropAddition(key, one.id) } } }
-
     /** Counts reads and what the owner does with the notice: a read that comes back after a newer one, or after Dismiss or Send now, is old. */
     private var undeliveredAsked = 0
     /** The chat's own record, saved with the end of its task (docs/SENDING.md): this screen only reads it. */
     private fun readUndelivered() {
         val key = sessionId?.let { chatKey(agentId, it) } ?: return
         val asked = ++undeliveredAsked
-        scope.launch { runCatching { graph.store.undelivered(key) to graph.store.held(key) }.onSuccess { (s, h) -> if (asked == undeliveredAsked) { undelivered = s; heldBack = h; s?.let { t -> settleAddition(key, t) } } } }
+        scope.launch { runCatching { graph.store.undelivered(key) to graph.store.held(key) }.onSuccess { (s, h) -> if (asked == undeliveredAsked) { undelivered = s; heldBack = h } } }
     }
 
     /** "Didn't reach the agent in time": send it now, or dismiss it. Either way it's cleared everywhere. */
@@ -1043,7 +1040,7 @@ class ChatModel(
     private enum class From { Box, Undelivered, Held, Nowhere, /** A button of an answer card ([sendCard]): its words belong to no box, and go as a message of their own or not at all. */ Card }
 
     /** Where the words wait in storage until they are sent: none for the box (it is saved as the box). */
-    private fun waiting(from: From, key: String, words: String): Waiting? = when (from) { From.Undelivered -> Waiting.Undelivered(key); From.Held -> Waiting.Held(key, words); else -> null }
+    private fun waiting(from: From, key: String, words: String): Waiting? = when (from) { From.Undelivered -> Waiting.Undelivered(key, words); From.Held -> Waiting.Held(key, words); else -> null }
     /**
      * The chat's task for a new message. What was queued goes on as the next task, which this screen may not have taken in yet: the chat has
      * one all the same, and never two side by side. One that is over counts while what waits behind it is still to go out, not if that will be kept back.
@@ -1265,7 +1262,8 @@ class ChatModel(
             when (r) {
                 Drafts.Added.Yes -> { toaster.show("Added to the current task"); settleAdded() }
                 Drafts.Added.No -> toaster.show("Not added. Your text is back in the box.")
-                else -> Unit // it says so itself, in the chat
+                Drafts.Added.Back -> Unit // the card says it
+                else -> graph.settleAddition(live.state.value) // it says so itself, in the chat; unless the task ended while this waited for its answer, and named the words
             }
         }
     }
