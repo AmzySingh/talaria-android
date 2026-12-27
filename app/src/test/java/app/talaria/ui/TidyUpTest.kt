@@ -186,7 +186,7 @@ class TidyUpTest : UiTest() {
         chatWithHistory()
         val act = (compose as androidx.compose.ui.test.junit4.AndroidComposeTestRule<*, *>).activity
         compose.runOnUiThread { act.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
-        compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Find in chat") }
+        compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Rename") }
         val d = org.robolectric.shadows.ShadowDialog.getLatestDialog()!!
         assertTrue("the sheet's window is secure", d.window!!.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0)
     }
@@ -225,12 +225,10 @@ class TidyUpTest : UiTest() {
         until { !kotlinx.coroutines.runBlocking { h.graph.store.settings.first().appLock } }
     }
 
-    /** "Find in chat" marks the words where they're shown, in replies and in your own messages. */
+    /** Find marks the words where they're shown, in replies and in your own messages. */
     @Test fun findMarksTheWords() {
         chatWithHistory()
-        compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Find in chat") }
-        compose.onNodeWithText("Find in chat").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); until { hasTag("findText") }
-        compose.onNodeWithTag("findText").performTextInput("is"); compose.mainClock.advanceTimeBy(600)
+        compose.openFindBar("is"); compose.mainClock.advanceTimeBy(600)
         until {
             compose.onAllNodes(hasText("is", substring = true, ignoreCase = true), useUnmergedTree = true).fetchSemanticsNodes().count { n ->
                 n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.any { t -> t.spanStyles.any { it.item.background != androidx.compose.ui.graphics.Color.Unspecified && t.text.substring(it.start, it.end).equals("is", ignoreCase = true) } } == true

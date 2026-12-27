@@ -284,19 +284,45 @@ class RestoreTest {
         assertEquals(2, card.facts.size); assertEquals(2, card.buttons.size)
     }
 
+    /** 0.0.5: two switches, four fixed texts. Off, both are as they were; the example of the suggestion's line is one the app reads, and what is said of it holds. */
+    @Test fun theNoteForASuggestionIsAddedOnlyWhileItIsOn() {
+        assertEquals(FormattingNote.TEXT, FormattingNote.text(false, false)); assertEquals("a card's text is not touched by it", FormattingNote.text(true), FormattingNote.text(true, false))
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(FormattingNote.text(true).toByteArray()).joinToString("") { "%02x".format(it) }
+        assertEquals("the text for cards is 0.0.4's, byte for byte", "993d83de85662b554e0b909db3ce22a693ae7ca3a5b782e20405e0bdedfaeb4e", sha)
+        val texts = listOf(false, true).flatMap { c -> listOf(false, true).map { FormattingNote.text(c, it) } }; assertEquals(4, texts.toSet().size)
+        for (cards in listOf(false, true)) {
+            val all = FormattingNote.text(cards, true); assertTrue(all.startsWith(FormattingNote.text(cards))); val more = all.removePrefix(FormattingNote.text(cards))
+            assertTrue("${more.length}", more.length in 100..1100); assertTrue(more.all { it.code < 0x7f }); assertTrue(!Regex("20\\d\\d|\\d{1,2}:\\d\\d").containsMatchIn(more))
+            for (part in listOf("very last thing", "at most 80 characters", "nothing is sent until the reader sends it", "web page", "allow or deny")) assertTrue(part, part in more)
+            val block = more.substring(more.indexOf("```talaria-card"), more.lastIndexOf("```") + 3)
+            assertEquals(app.talaria.history.CardedReply("It is full.", null, "Remove the old images"), app.talaria.history.AnswerCards.read("It is full.\n\n$block"))
+        }
+    }
+
     /** What is sent has the note of the moment, and keeps it: a retry after the switch was turned is the same request. */
     @Test fun aPendingSendKeepsItsNoteWhenTheSwitchIsTurned() = runBlocking {
         val s = fake.newSession(); var on = true
         val ds = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { File(tmp.root, "c.preferences_pb") }
         val client = HermesClient(fake.baseUrl.toHttpUrl(), { fake.apiKey }, HermesClient.defaultHttp()); val agent = app.talaria.data.AgentConfig("a", "Local", fake.baseUrl, 0)
-        val reg = RunRegistry(scope, AppStore(ds, SoftCipher()), { client }, MutableStateFlow(true), Timing(sendBackoffMs = listOf(300, 50, 50), reconnectBackoffMs = listOf(50, 100)), agents = { listOf(agent) }, cards = { on })
+        val reg = RunRegistry(scope, AppStore(ds, SoftCipher()), { client }, MutableStateFlow(true), Timing(sendBackoffMs = listOf(300, 50, 50), reconnectBackoffMs = listOf(50, 100)), agents = { listOf(agent) }, cards = { on }, suggests = { on })
         fake.dropRunPostAfterAdmit.set(1)
         val a = reg.send(agent, s.id, "one", ModelChoice(null, null, null)); on = false
         withTimeout(8000) { a.state.first { it.runId != null } }
-        assertEquals(2, bodies().size); assertEquals(setOf(FormattingNote.text(true)), bodies().map { (it["instructions"] as kotlinx.serialization.json.JsonPrimitive).content }.toSet())
+        assertEquals(2, bodies().size); assertEquals(setOf(FormattingNote.text(true, true)), bodies().map { (it["instructions"] as kotlinx.serialization.json.JsonPrimitive).content }.toSet())
         fake.runs.values.single().finish(output = "ok"); withTimeout(8000) { a.state.first { it.synced } }
         reg.send(agent, s.id, "two", ModelChoice(null, null, null)); withTimeout(8000) { while (fake.runs.size < 2) kotlinx.coroutines.delay(50) }
         assertEquals(FormattingNote.TEXT, (bodies().last()["instructions"] as kotlinx.serialization.json.JsonPrimitive).content)
+    }
+
+    /** The app was updated, or killed, with a send on its way: it is sent again with the words it had, whatever the switches say now. */
+    @Test fun aRestoredSendKeepsItsNote() = runBlocking {
+        val s = fake.newSession(); val key = "idem-note"
+        val ds = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { File(tmp.root, "k.preferences_pb") }
+        val client = HermesClient(fake.baseUrl.toHttpUrl(), { fake.apiKey }, HermesClient.defaultHttp()); val agent = app.talaria.data.AgentConfig("a", "Local", fake.baseUrl, 0); val store = AppStore(ds, SoftCipher())
+        store.putRun(ActiveRun(runId = null, sessionId = s.id, agentId = "a", userText = "hello", localId = "L1", idempotencyKey = key, instructions = "The note of 0.0.4.", address = fake.baseUrl.trimEnd('/')))
+        val reg = RunRegistry(scope, store, { client }, MutableStateFlow(true), Timing(sendBackoffMs = listOf(50, 50, 50), reconnectBackoffMs = listOf(50, 100)), agents = { listOf(agent) }, cards = { true }, suggests = { true })
+        reg.restore(); withTimeout(8000) { while (bodies().isEmpty()) kotlinx.coroutines.delay(20) }
+        assertEquals(setOf("The note of 0.0.4."), bodies().map { (it["instructions"] as kotlinx.serialization.json.JsonPrimitive).content }.toSet())
     }
 
     /** #108: "Only if successful" survives a restart, and the restored task's end still decides: interrupted, it is kept back. */

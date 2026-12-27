@@ -155,6 +155,22 @@ class LongLogTest : UiTest() {
         assertEquals(0, built.get())
     }
 
+    /** 0.0.5: the same with suggestions on, and one in the chat's last reply. */
+    @Test fun norWithASuggestionInIt() {
+        val s = local.newSession("Builds"); val asks = "Hi there.\n\n```talaria-card\nnext: Show me the list\n```"
+        with(local) { s.addMessage(msg("user", "Hello")); s.addMessage(msg("assistant", asks)) }
+        val h = open("Builds", "Hi there."); h.write { updateSettings { it.copy(suggestNext = true) } }; until { tag("suggestion") }
+        fun send(text: String): FakeHermes.Run { val n = local.runs.size; compose.onNodeWithTag("composer").performTextInput(text); compose.onNodeWithTag("send").performClick(); until { local.runs.size > n }; return local.latestRun() }
+        send("Build it").finish(status = "failed", error = "Invalid input")
+        until { h.graph.runs.trackers.value.all { it.state.value.synced } && tag("errorCard") }; settle(); assertTrue("not after one that failed", !tag("suggestion"))
+        val run = send("Again, please")
+        run.delta("Word"); until { has("Word") }; settle()
+        val built = java.util.concurrent.atomic.AtomicInteger()
+        Transcript.onTurns = { rows -> if (rows.any { it.text == asks || it.text == "Show me the list" }) built.incrementAndGet() }
+        try { repeat(20) { run.delta(" w$it"); until { has(" w$it") }; settle(50) } } finally { Transcript.onTurns = null }
+        assertEquals(0, built.get())
+    }
+
     /** CHAT-3: a step's label is read from its arguments once (they can hold a whole file). */
     @Test fun aStepsLabelIsReadOncePerRow() {
         val rows = with(local) { listOf(toolCallMsg("c1", "write_file", "{\"path\": \"/srv/a.kt\", \"content\": \"x\"}")) }.map { app.talaria.api.HermesJson.decodeFromJsonElement(app.talaria.api.MessageDto.serializer(), it) }

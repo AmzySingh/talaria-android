@@ -91,7 +91,7 @@ class BetweenScreensTest : UiTest() {
         apart { h.graph.pins.save("agent-0", app.talaria.data.BoardPin(board = "Home", sessionId = pinned.id, turn = "t", text = "A saved answer", savedAtMs = System.currentTimeMillis())) }
         compose.onNodeWithText("Other").performClick(); until { has("Something else.") }; settle()
         assertTrue(pickerShows("claude-sonnet-5-5"))
-        compose.onNodeWithContentDescription("Saved answers").performClick(); until { has("Open its chat") }; settle()
+        compose.openSavedAnswers(); until { has("Open its chat") }; settle()
         compose.onNodeWithText("Open its chat").performScrollTo().performClick()
         until { has("The blue drive.") }; settle()
         assertTrue("its own model", pickerShows("claude-haiku-5-5"))
@@ -107,7 +107,7 @@ class BetweenScreensTest : UiTest() {
         show(); until { has("Chat 39") }
         apart { h.graph.pins.save("agent-0", app.talaria.data.BoardPin(board = "Home", sessionId = pinned.id, turn = "t", text = "A saved answer", savedAtMs = System.currentTimeMillis())) }
         compose.onNodeWithText("Chat 39").performClick(); until { has("Reply 39.") }; settle()
-        compose.onNodeWithContentDescription("Saved answers").performClick(); until { has("Open its chat") }; settle()
+        compose.openSavedAnswers(); until { has("Open its chat") }; settle()
         compose.onNodeWithText("Open its chat").performScrollTo().performClick()
         until { has("The blue drive.") }; settle()
         assertTrue("its own model", pickerShows("claude-haiku-5-5"))

@@ -49,7 +49,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toSize
 import app.talaria.ui.common.reduceMotion
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -168,6 +172,47 @@ internal class Standing {
     }
     private companion object { const val ENOUGH_MS = 3_000L }
 }
+
+/**
+ * READ-7: a prompt closed the screen of Find while its keyboard was up. The fingers are still typing, the keyboard slides away under them and the
+ * card comes down to where the keys were. Until the keyboard has gone and the card has stood still for a moment, no finger on it does anything,
+ * Deny neither. Only then: Deny has no pause otherwise. About fingers alone, as [Standing] is: a screen reader or a real keyboard answers at once.
+ */
+class AfterTyping {
+    var on by mutableStateOf(false); private set
+    private var times by mutableIntStateOf(0)
+    private val at = HashMap<Any, Rect>()
+    private var moves by mutableIntStateOf(0)
+
+    fun begin() { on = true; times++ }
+    fun put(part: Any, place: Rect) { if (at.put(part, place) != place) moves++ }
+
+    /** [typing]: the keyboard is still there. Neither wait is for ever: a keyboard may never say that it has gone, a card may never stand still. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    suspend fun watch(typing: () -> Boolean) = snapshotFlow { times }.collectLatest {
+        if (it == 0) return@collectLatest
+        withTimeoutOrNull(ENOUGH_MS) { snapshotFlow(typing).first { up -> !up } }
+        withTimeoutOrNull(ENOUGH_MS) { snapshotFlow { moves }.mapLatest { delay(NEXT_PROMPT_MS) }.first() }
+        on = false
+    }
+    /** A finger that came down before the end does nothing until it is lifted, as on a card that comes ([arrives]). */
+    suspend fun PointerInputScope.fingers() = awaitPointerEventScope {
+        var early = false
+        while (true) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            if (on) early = true
+            if (early) e.changes.forEach { it.consume() }
+            if (e.changes.none { it.pressed }) early = false
+        }
+    }
+    private companion object { const val ENOUGH_MS = 3_000L }
+}
+
+/** The place whose fingers [on] looks after. */
+internal fun Modifier.afterTyping(on: AfterTyping): Modifier = pointerInput(on) { with(on) { fingers() } }.standsIn(on, "room")
+
+/** What has to stand still for it. */
+internal fun Modifier.standsIn(on: AfterTyping, part: Any): Modifier = onGloballyPositioned { on.put(part, Rect(it.positionInWindow(), it.size.toSize())) }
 
 @Composable
 internal fun rememberStanding(): Standing = remember { Standing() }.also { s -> LaunchedEffect(s) { s.watch() } }

@@ -61,6 +61,12 @@ def ask(t):
     hide_keyboard()
 
 
+def find_words(words):
+    """Find and Outline are one screen (0.0.5): the words there, then the first match, over which the bar stands."""
+    tap(rid="openFind"); wait(rid="chatFind", timeout=10); tap(rid="chatFind"); type_text(words); wait(rid="foundMatch", timeout=15)
+    hide_keyboard(); tap(rid="foundMatch"); wait(rid="findText", timeout=10); time.sleep(2)
+
+
 adb("uninstall", PKG, check=False)
 adb("install", "-r", OLD)
 shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
@@ -163,7 +169,7 @@ fake("settle"); fake("finish All good here."); time.sleep(6); tap(contains="hell
 tap(contains="Ask again"); time.sleep(2); hide_keyboard()
 check("edit_puts_it_in_the_box", (find(rid="composer").get("text") or "") == "hello row" and runs() == n, find(rid="composer").get("text"))
 check("no_send_again", not has(contains="Send again"))
-tap(contains="Chat options"); time.sleep(1); tap(text="Find in chat"); wait(rid="findText", timeout=10); type_text("good"); time.sleep(2)
+find_words("good")
 check("find", has(contains="1 of 1 in all 2 messages.")); screenshot(f"{OUT}/e15-find.png")
 back(); back() if has(rid="findText") else None; to_list()
 check("row_draft", has(text="Draft")); screenshot(f"{OUT}/e15-draft.png")
@@ -178,7 +184,7 @@ check("no_network_is_not_tailscale", has(contains="Local is unreachable") and no
 # ---- small screen, huge text ----
 shell("settings put system font_scale 2.0"); shell("wm density 540"); time.sleep(3); launch(); time.sleep(4); to_list(); screenshot(f"{OUT}/e15-large-list.png")
 share("A long text that somebody shared with Talaria, over several lines"); screenshot(f"{OUT}/e15-large-share.png"); check("large_sheet", has(text="Share with")); back()
-to_list(); tap(contains="hello row"); wait(rid="composer", timeout=20); hide_keyboard(); tap(contains="Chat options"); time.sleep(1); tap(text="Find in chat"); wait(rid="findText", timeout=10); type_text("good"); time.sleep(2)
+to_list(); tap(contains="hello row"); wait(rid="composer", timeout=20); hide_keyboard(); find_words("good")
 screenshot(f"{OUT}/e15-large-find.png"); check("large_find", has(rid="findNext") and has(rid="findClose"))
 shell("settings put system font_scale 1.0"); shell("wm density reset")
 check("no_crash", app_crashes() == 0)

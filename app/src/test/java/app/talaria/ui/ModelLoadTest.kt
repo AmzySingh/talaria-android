@@ -175,8 +175,7 @@ class ModelLoadTest : UiTest() {
         open()
         until { has("Loading Glimmer 1.5…") }
         // Covered by the outline.
-        compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Outline") }
-        compose.onNodeWithText("Outline").performClick(); until { compose.onAllNodes(hasTestTag("outline")).fetchSemanticsNodes().isNotEmpty() }
+        compose.openFindScreen(); until { compose.onAllNodes(hasTestTag("outline")).fetchSemanticsNodes().isNotEmpty() }
         pass(500)
         val covered = polls()
         pass(5_000)

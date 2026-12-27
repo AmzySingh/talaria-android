@@ -71,7 +71,7 @@ class TopLineTest {
     }
     /** All of the bar is on screen, nothing over anything else, and no line cut through. */
     private fun whole(named: Boolean = true) {
-        val bar = box("picker"); val back = icon("Back to chats"); val saved = icon("Saved answers"); val dots = icon("Chat options")
+        val bar = box("picker"); val back = icon("Back to chats"); val saved = icon("Find in this chat"); val dots = icon("Chat options")
         assertTrue("$back $bar $saved $dots", back.left >= 0 && back.right <= bar.left && bar.right <= saved.left && saved.right <= dots.left && dots.right <= compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot.right)
         assertTrue("at least 48 dp: $bar", bar.height >= 96 && bar.width >= 96)
         assertEquals("the name is shown", named, hasTag("chatTitle"))

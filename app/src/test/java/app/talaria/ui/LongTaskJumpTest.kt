@@ -84,8 +84,7 @@ class LongTaskJumpTest : UiTest() {
     }
     @Test fun findHasPriorityOverJump() {
         open(); start(); away()
-        compose.onNodeWithContentDescription("Chat options").performClick(); idle()
-        compose.onNodeWithText("Find in chat").performClick(); until { tag("findText") }; idle()
+        compose.openFindBar("Backup question"); idle()
         compose.onNodeWithTag("jumpLatest").assertDoesNotExist()
         compose.onNodeWithTag("findClose").performClick(); idle()
         jumpWords("Working…").assertExists()
@@ -110,8 +109,7 @@ class LongTaskJumpTest : UiTest() {
         val tracker = harness.graph.runs.trackers.value.last()
         run.finish(status = "failed", error = "Invalid input", output = "A partial result.")
         until { tracker.state.value.synced }; idle()
-        compose.onNodeWithContentDescription("Chat options").performClick(); idle()
-        compose.onNodeWithText("Outline").performClick(); until { tag("outline") }; idle()
+        compose.openFindScreen(); until { tag("outline") }; idle()
         compose.onNode(hasTestTag("outlineQuestion") and hasText("Check again") and hasText("Failure")).assertExists()
     }
     @Test fun finishedChatHasOnlyTheJumpLabel() {

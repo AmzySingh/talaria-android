@@ -6,7 +6,9 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -22,6 +24,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import app.talaria.Share
@@ -195,11 +199,11 @@ class OneFiveTest : UiTest() {
     // ---- 3: find in chat ----
 
     private fun find(t: String) { compose.onNodeWithTag("findText").performTextClearance(); compose.onNodeWithTag("findText").performTextInput(t); idle() }
-    private fun openFind() { compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Find in chat") }; tap("Find in chat"); until { hasTag("findText") } }
+    private fun openFind(words: String) { compose.openFindBar(words); idle() }
     @Test fun findStepsThroughTheTurns() {
         val long = (1..60).joinToString("\n\n") { "Paragraph $it about something else." }
         val s = chat("Web server", "About the router" to long, "Second" to "Nothing here.", "Third" to "The ROUTER is fine.", "Fourth" to long); list(); open(s); until { has("Fourth") }
-        val before = local.requests.size; openFind(); assertFalse("the box makes room", hasTag("composer"))
+        val before = local.requests.size; openFind("router"); assertFalse("the box makes room", hasTag("composer"))
         find("router"); until { has("1 of 2 in all 8 messages.") }; compose.onNodeWithText("The ROUTER is fine.", substring = true).assertIsDisplayed()
         tapTag("findNext"); until { has("2 of 2") }; compose.onNodeWithText("About the router").assertIsDisplayed()
         tapTag("findNext"); assertTrue(has("2 of 2")); tapTag("findPrevious"); until { has("1 of 2") }; compose.onNodeWithText("Third").assertIsDisplayed()
@@ -210,7 +214,7 @@ class OneFiveTest : UiTest() {
     @Test fun findNeverClaimsMoreThanWasLoaded() {
         // What was asked of the agent, not counting #56's look at whether a compaction summarised earlier messages (one at the start).
         fun asked() = local.requests.count { it.query["include_compacted"] == null }
-        val s = chat("Long", *(1..40).map { "question $it." to "reply $it." }.toTypedArray()); list(); open(s); until { has("reply 40.") }; openFind(); idle()
+        val s = chat("Long", *(1..40).map { "question $it." to "reply $it." }.toTypedArray()); list(); open(s); until { has("reply 40.") }; openFind("reply 40."); idle()
         val quiet = asked(); find("question 27."); until { has("1 of 1 in the newest ") }; repeat(5) { ShadowLooper.idleMainLooper(); idle(); Thread.sleep(50) }; assertEquals("at the top of what is loaded, and still nothing loads by itself", quiet, asked())
         find("question 2."); until { has("No match in the newest ") }; assertFalse(has("in all")); val n = asked(); idle(); assertEquals(n, asked())
         var taps = 0; while (hasTag("findOlder") && taps < 9) { val was = asked(); tapTag("findOlder"); taps++; until { asked() == was + 1 }; until { !has("No match") || hasTag("findOlder") || !has("newest") }; idle(); assertEquals("one page per tap", was + 1, asked()) }
@@ -218,7 +222,10 @@ class OneFiveTest : UiTest() {
     }
     @Test fun aChatThatCouldNotBeReadIsNotSearched() {
         val s = chat("Web server", "Hi" to "Hello"); list(); until { hasTag("row-${s.id}") }; local.reachable = false; local.dropAllConnections(); open(s); until(15_000) { has("Can't") }
-        openFind(); find("hello"); until { has("This chat couldn't be loaded, so nothing was searched.") }; assertFalse(has("in all"))
+        // 0.0.5: nothing to find, so the button is off; the pinch still opens the screen, which is honest about it.
+        compose.onNodeWithTag("openFind").assertIsNotEnabled()
+        compose.onNodeWithTag("conversation").performTouchInput { pinch(Offset(centerX, centerY - 300f), Offset(centerX, centerY - 40f), Offset(centerX, centerY + 300f), Offset(centerX, centerY + 40f), 300) }; until { hasTag("chatFind") }
+        compose.onNodeWithTag("chatFind").performTextInput("hello"); until { has("This chat couldn't be loaded, so nothing was searched.") }; assertFalse(has("in all"))
     }
     @Test fun findWordsAreHonest() {
         assertEquals("Loading this chat…", findWords(0, 0, 0, hasOlder = false, saved = false, loading = true))
@@ -227,9 +234,14 @@ class OneFiveTest : UiTest() {
         assertEquals("No match in all 1 message.", findWords(0, 0, 1, hasOlder = false, saved = false))
         assertEquals("No match in the 12 messages saved on this phone.", findWords(0, 0, 12, hasOlder = false, saved = true))
         assertEquals("2 of 3 in the newest 12 messages.", findWords(3, 1, 12, hasOlder = true, saved = false))
+        // 0.0.5: the list has them all, none of them "the one shown".
+        assertEquals("3 found in the newest 12 messages.", findWords(3, null, 12, hasOlder = true, saved = false))
+        assertEquals("1 found in the 4 messages saved on this phone.", findWords(1, null, 4, hasOlder = true, saved = true))
+        assertEquals("1 found in the 4 messages loaded so far.", findWords(1, null, 4, hasOlder = false, saved = false, failed = true))
+        assertEquals("No match in all 1 message.", findWords(0, null, 1, hasOlder = false, saved = false))
     }
     @Test fun aPromptStaysInReachWhileFinding() {
-        val s = chat("Web server", "Hi" to "Hello"); list(); open(s); val r = ask("go"); openFind(); r.approval("a1", "ls", "List"); until { hasTag("approvalCard") }; compose.onNodeWithTag("choice-deny").assertIsDisplayed()
+        val s = chat("Web server", "Hi" to "Hello"); list(); open(s); val r = ask("go"); openFind("Hello"); r.approval("a1", "ls", "List"); until { hasTag("approvalCard") }; compose.onNodeWithTag("choice-deny").assertIsDisplayed()
     }
 
     // ---- 2: share ----
@@ -474,7 +486,7 @@ class OneFiveTest : UiTest() {
     // ---- small screens ----
 
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun findFitsASmallScreenWithHugeText() {
-        val s = chat("Web server", *(1..40).map { "question $it." to "reply $it." }.toTypedArray()); list(fontScale = 2f); open(s); until { has("reply 40.") }; openFind(); find("question")
+        val s = chat("Web server", *(1..40).map { "question $it." to "reply $it." }.toTypedArray()); list(fontScale = 2f); open(s); until { has("reply 40.") }; openFind("reply"); find("question")
         until { hasTag("findWords") }; for (t in listOf("findNext", "findPrevious", "findClose", "findText", "findWords", "findOlder")) compose.onNodeWithTag(t).assertIsDisplayed()
         assertTrue(compose.onNodeWithTag("findText").fetchSemanticsNode().boundsInRoot.width >= 80)
     }

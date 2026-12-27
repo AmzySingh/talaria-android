@@ -220,8 +220,9 @@ class AnswerCardSendTest : UiTest() {
     @Test fun theLockTakesItBack() { open(); tap(); onMain { h.graph.lock.known.value = true; h.graph.locked.value = true }; nothingWent() }
     @Test fun aSheetTakesItBack() { open(); tap(); compose.onNodeWithContentDescription("Chat options").performClick(); compose.waitForIdle(); nothingWent() }
     @Test fun findTakesItBack() {
-        open(undoMs = 4000); tap(); onMain { model.undoSend() }; compose.onNodeWithContentDescription("Chat options").performClick(); compose.waitForIdle()
-        until { has("Find in chat") }; compose.onNodeWithText("Find in chat").performClick(); compose.waitForIdle(); assertFalse("nor can it be tapped there", live); nothingWent()
+        open(undoMs = 4000); tap(); compose.openFindScreen(); assertEquals("taken back as the screen opens", null, model.cardWait)
+        compose.onNodeWithTag("outlineBack").performClick(); compose.waitForIdle()
+        compose.openFindBar("build images"); assertFalse("nor can it be tapped there", live); nothingWent()
     }
     @Test fun theAppPutAwayTakesItBack() {
         val owner = object : androidx.lifecycle.LifecycleOwner { override val lifecycle = androidx.lifecycle.LifecycleRegistry(this) }

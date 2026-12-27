@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -29,7 +30,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +46,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -222,18 +227,24 @@ internal fun Modifier.pinch(onIn: (() -> Unit)? = null, onOut: (() -> Unit)? = n
     }
 }
 
-/** The outline, over the whole chat. [here]: the turn the reader was on. A tap on a part goes there ([onGo]); Back, the arrow or a pinch out goes back as it was. */
+/**
+ * The outline, over the whole chat, with Find's box on top (READ-7). [here]: the turn the reader was on. A tap on a part goes there ([onGo]);
+ * Back, the arrow or a pinch out goes back as it was. With words in the box, [found] is there in the outline's place. The keyboard comes
+ * only when the box is tapped.
+ */
 @Composable
-internal fun OutlineView(entries: List<Outline.Entry>, here: String?, olderNotLoaded: Boolean, onClose: () -> Unit, onGo: (key: String, down: Float) -> Unit) {
+internal fun OutlineView(entries: List<Outline.Entry>, here: String?, olderNotLoaded: Boolean, onClose: () -> Unit, onGo: (key: String, down: Float) -> Unit,
+    words: MutableState<String> = remember { mutableStateOf("") }, found: @Composable (words: String) -> Unit = {}) {
     BackHandler(enabled = !LocalLocked.current, onBack = onClose)
     val start = entries.indexOfFirst { it.key == here }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (start - 1).coerceAtLeast(0))
-    Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding().pinch(onOut = onClose)
-        .semantics { paneTitle = "Outline" }.testTag("outline")) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding().imePadding().pinch(onOut = onClose)
+        .semantics { paneTitle = FIND_HERE }.testTag("outline")) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 8.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTap(onClick = onClose, label = "Back to the chat", modifier = Modifier.testTag("outlineBack")) { StrokeIcon(Ico.back, T.text, 22.dp) }
-            Text("Outline", color = T.text, fontFamily = Inter, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp).semantics { heading() })
+            FindField(words.value, { words.value = it }, FIND_HERE, FIND_HERE, "chatFind", "clearChatFind", Modifier.weight(1f))
         }
+        if (words.value.isNotBlank()) return@Column found(words.value)
         if (olderNotLoaded) Text("Older messages aren't loaded yet, so they aren't here.", color = T.text3, fontFamily = Inter, fontSize = 13.sp,
             modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 6.dp).testTag("outlineOlder"))
         if (entries.isEmpty()) Text("Nothing to outline yet.", color = T.text3, fontFamily = Inter, fontSize = 15.sp, modifier = Modifier.padding(24.dp))
@@ -246,6 +257,16 @@ internal fun OutlineView(entries: List<Outline.Entry>, here: String?, olderNotLo
     }
 }
 
+/** What the screen, its box and the button in the chat's top line are called. */
+internal const val FIND_HERE = "Find in this chat"
+
+/** A turn's question, in the outline and in the list of matches. */
+@Composable
+internal fun OutlineQuestion(question: AnnotatedString?, helper: Boolean, modifier: Modifier = Modifier) = Text(question ?: AnnotatedString(if (helper) "A helper's result" else "The agent went on"),
+    color = if (question != null) T.text else T.text3, fontFamily = Inter, fontSize = 16.sp, lineHeight = 22.sp,
+    fontWeight = if (question != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 3, overflow = TextOverflow.Ellipsis,
+    modifier = modifier.semantics { heading() })
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OutlineEntry(e: Outline.Entry, here: Boolean, onGo: (String, Float) -> Unit) {
@@ -256,10 +277,7 @@ private fun OutlineEntry(e: Outline.Entry, here: Boolean, onGo: (String, Float) 
         ) {
             Row(verticalAlignment = Alignment.Top) {
                 if (here) Box(Modifier.padding(top = 3.dp, end = 10.dp).width(3.dp).height(16.dp).background(T.gold, T.chip).testTag("outlineHere"))
-                Text(e.question ?: if (e.helper) "A helper's result" else "The agent went on",
-                    color = if (e.question != null) T.text else T.text3, fontFamily = Inter, fontSize = 16.sp, lineHeight = 22.sp,
-                    fontWeight = if (e.question != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).semantics { heading() })
+                OutlineQuestion(e.question?.let(::AnnotatedString), e.helper, Modifier.weight(1f))
                 if (e.steps > 0) Text("${e.steps} ${if (e.steps == 1) "step" else "steps"}", color = T.text3, fontFamily = Inter, fontSize = 13.sp,
                     modifier = Modifier.padding(start = 12.dp, top = 2.dp).testTag("outlineSteps"))
             }

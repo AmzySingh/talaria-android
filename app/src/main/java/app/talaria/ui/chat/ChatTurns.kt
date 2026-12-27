@@ -40,7 +40,6 @@ import app.talaria.run.Conn
 import app.talaria.run.RunError
 import app.talaria.history.AnswerCard
 import app.talaria.history.AnswerCards
-import app.talaria.history.CardedReply
 import app.talaria.run.RunPhase
 import app.talaria.run.RunTracker
 import app.talaria.run.RunUi
@@ -112,7 +111,7 @@ internal fun HistoryTurn(
             // A finished reply: its trailing sources become a button. Copy and Share keep the full original text.
             // An answer card is taken off first: it isn't part of the words, and Copy and Share have it as words.
             val cards = LocalAnswerCards.current
-            val carded = remember(turn.answer, cards) { if (cards) AnswerCards.read(turn.answer) else CardedReply(turn.answer, null) }
+            val carded = remember(turn.answer, cards) { AnswerCards.read(turn.answer, cards) }
             val cited = remember(carded, turn.pages) { app.talaria.links.Sources.read(carded.words, turn.pages) }
             // #117 (7): words chosen in the reply can be looked for in this reply's own step results (the steps only the stream gave are previews).
             val steps = remember(log) { log.filterIsInstance<app.talaria.run.LogItem.Tool>() }
@@ -315,7 +314,7 @@ internal fun LiveTurn(
                     failedOnly = model.failedOnly[k] == true, onFailedOnly = { if (!running) onLog(); model.failedOnly[k] = it })
             }
             if (p.said.isNotBlank()) {
-                val carded = remember(p.said, cards) { if (cards) AnswerCards.read(p.said) else CardedReply(p.said, null) }
+                val carded = remember(p.said, cards) { AnswerCards.read(p.said, cards) }
                 Reply(carded.words, 0, onCopied, complete = true, card = cardOf(model, carded.card, CardState(chosen = p.then.firstOrNull()?.words?.trim()), p.said))
             }
             AddedBubbles(p.then, onCopied)
@@ -369,7 +368,7 @@ internal fun LiveTurn(
         }) {
             val text = s.finalText
             // While it comes in, a block that isn't whole yet isn't shown; the card is there once it is.
-            val carded = remember(text, cards, running) { if (cards) AnswerCards.read(text, arriving = running) else CardedReply(text, null) }
+            val carded = remember(text, cards, running) { AnswerCards.read(text, cards, arriving = running) }
             // Wrap is kept by the chat under the task's key: it follows the reply into the history (finishMerge).
             if (text.isNotBlank()) androidx.compose.runtime.CompositionLocalProvider(app.talaria.markdown.LocalCodeWraps provides remember(model, s.localId) { app.talaria.markdown.CodeWraps(model.wrapped, s.localId) }) {
                 Reply(carded.words, 0, onCopied, complete = !running, card = cardOf(model, carded.card, card, text))

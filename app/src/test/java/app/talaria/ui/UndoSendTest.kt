@@ -128,8 +128,7 @@ class UndoSendTest : UiTest() {
     /** Find hides the box and Undo with it. */
     @Test fun findTakesItBack() {
         open(undo = true); send("restart nginx")
-        compose.onNodeWithContentDescription("Chat options").performClick(); compose.waitForIdle()
-        until { has("Find in chat") }; compose.onNodeWithText("Find in chat").performClick(); compose.waitForIdle()
+        compose.openFindScreen(); assertEquals("taken back as the screen opens, by nothing else", null, h.graph.runs.shownBy(chatKey("agent-0", sid)).filterIsInstance<app.talaria.chat.ChatModel>().first().holding)
         passes(4500) // well past the wait, and the send it would have started
         assertTrue("never sent", local.runs.isEmpty()); assertEquals("restart nginx", box())
     }
