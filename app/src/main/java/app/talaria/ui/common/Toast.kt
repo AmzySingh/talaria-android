@@ -55,7 +55,9 @@ import kotlinx.coroutines.delay
 
 data class ToastMsg(val text: String, val action: String? = null, val onAction: (() -> Unit)? = null, val id: Long = System.nanoTime(),
                     /** Archived chats: how to bring back each of those this one message is about. */
-                    val undos: List<() -> Unit> = emptyList())
+                    val undos: List<() -> Unit> = emptyList(),
+                    /** WRITE-9: the removed words this one message is about. */
+                    val removed: List<app.talaria.chat.Removed> = emptyList())
 
 /** Short messages. One with an action (Undo) has its own place, so a plain one can't take it away. */
 class Toaster : app.talaria.chat.Messages {
@@ -69,15 +71,23 @@ class Toaster : app.talaria.chat.Messages {
     /** Top edges (px in the window) of what toasts must stay above: New chat, the cards, chips and box of a chat. */
     internal val floors = mutableStateMapOf<Any, Float>()
 
+    /** WRITE-9: removed words exist nowhere but behind their Undo. Until its time is over nothing takes its place: another message with a button is said without it. */
+    private val wordsWait get() = !pending?.removed.isNullOrEmpty()
+
     override fun show(text: String, action: String?, onAction: (() -> Unit)?) {
-        val m = ToastMsg(text, action, onAction)
-        if (action == null) plain = m else { pending = m; plain = null }
+        if (action == null || wordsWait) plain = ToastMsg(text) else { pending = ToastMsg(text, action, onAction); plain = null }
     }
 
     /** "Chat archived" with Undo. While one still shows, the next joins it instead of taking its place, and Undo brings them all back. */
     fun archived(undo: () -> Unit) {
+        if (wordsWait) return show("Chat archived")
         val all = pending?.undos.orEmpty() + undo
         pending = ToastMsg(if (all.size == 1) "Chat archived" else "${all.size} chats archived", "Undo", { all.forEach { it() } }, undos = all); plain = null
+    }
+
+    override fun removed(what: List<app.talaria.chat.Removed>, undo: (List<app.talaria.chat.Removed>) -> Unit) {
+        val all = (pending?.removed.orEmpty() + what).distinct().sortedBy { it.nr } // an Undo that fails at once comes back while its toast is still up
+        pending = ToastMsg(if (all.size == 1) "Removed" else "${all.size} messages removed", "Undo", { undo(all) }, removed = all); plain = null
     }
 
     override fun explain(text: String) { plain = null; notice = text }

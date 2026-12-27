@@ -17,6 +17,7 @@ How to install Talaria and connect an agent is in the [README](../README.md). Pi
 - Talaria shows a quiet notification with the agent, the chat, the current step and a Stop button. It keeps the connection open, even with the screen off.
 - You get a notice when the task is done, needs your approval or has a question. Allow notifications when Android asks, or in ⋮ → **App settings**.
 - To write to a task that is still running, choose when your message goes: **Add now**, **When it's done** or **If it succeeds**.
+- Removed a waiting message by mistake? Tap **Undo** within 8 seconds: the words go back in the message box, and nothing is sent until you send it.
 - When the phone has been locked for a long time, Android may pause Talaria. A task that finished meanwhile shows when you open the app.
 
 ## Work that goes on after the reply
