@@ -34,7 +34,8 @@ class LinksTest {
     @Test fun veryLongHostileTextIsStillQuick() {
         val n = 40_000
         listOf("https://a.com/" + ")".repeat(n), "https://a.com/" + "(".repeat(n) + ")".repeat(n), "a.com/" + "]".repeat(n), "https://a.com/" + ".".repeat(n), "[".repeat(n), "`a".repeat(n), "*a ".repeat(n), "_a ".repeat(n), "**a".repeat(n), "~~a".repeat(n),
-            "[x](".repeat(n / 4), "https://".repeat(n / 4), "a.b.".repeat(n / 4) + "com/x", "<https://a.com/" + "x".repeat(n), "[a](https://a.com/" + "(".repeat(n)).forEach { s ->
+            "[x](".repeat(n / 4), "https://".repeat(n / 4), "a.b.".repeat(n / 4) + "com/x", "<https://a.com/" + "x".repeat(n), "[a](https://a.com/" + "(".repeat(n),
+            "https://a.com/" + "\\_a".repeat(n), "https://a.com/" + "\\_".repeat(n), "**a " + (90 downTo 1).joinToString(" *b ") { "`".repeat(it) }.repeat(8)).forEach { s ->
             val t = System.nanoTime(); InlineParser.parse(s); Sources.read("text\n\nSources: $s", Pages.None)
             val ms = (System.nanoTime() - t) / 1_000_000
             assertTrue("${s.take(12)}… took $ms ms", ms < 1500)
@@ -83,6 +84,27 @@ class LinksTest {
             "<https://a.com/x>" to "https://a.com/x", "[t](https://a.com/w_(b))" to "https://a.com/w_(b)", "[t](https://a.com/x \"title\")" to "https://a.com/x", "[t](<https://a.com/x>)" to "https://a.com/x",
             "https://a.com/x_y_z" to "https://a.com/x_y_z").forEach { (t, u) -> assertEquals(t, listOf(u), links(t)) }
         listOf("https://a.com/x…", "https://a.com/long...", "https://a.com/x…more").forEach { assertEquals(it, emptyList<String>(), links(it)) }
+    }
+
+    /** "my\_page" is how some agents write my_page: the "\" is not the address's, and a browser would read it as "/". */
+    @Test fun anEscapedMarkInAnAddressOpensThePageItNames() {
+        assertEquals(listOf("https://e.com/my_page"), links("[docs](https://e.com/my\\_page)"))
+        assertEquals(listOf("https://e.com/my_page"), links("see https://e.com/my\\_page."))
+        assertEquals(listOf("https://e.com/my_page"), links("see <https://e.com/my\\_page>"))
+        assertEquals(listOf("https://example.com/my_page"), links("see example.com/my\\_page ok"))
+        assertEquals(listOf("https://e.com/__init__.html"), links("https://e.com/\\_\\_init\\_\\_.html"))
+        assertEquals(listOf("https://e.com/a_(b)"), links("(https://e.com/a\\_\\(b\\))"))
+        // Escaped marks around an address stay the text's.
+        val n = InlineParser.parse("\\*\\*https://e.com/a\\*\\* b")
+        assertEquals(listOf("https://e.com/a"), n.filterIsInstance<Inline.Link>().map { it.address.url }); assertEquals("**https://e.com/a** b", InlineParser.plain(n))
+        // Still coming in: not yet the page before the mark.
+        for (s in listOf("https://e.com/my\\", "https://e.com/my\\_", "example.com/my\\", "example.com/my\\_")) assertEquals(s, emptyList<String>(), links("see $s", complete = false))
+    }
+
+    @Test fun aBackslashLeftInAnAddressOpensNothing() {
+        assertNull(WebAddress.parse("https://e.com/a\\b")); assertNull(WebAddress.parse("https://e.com\\evil.test/"))
+        assertEquals("no address with a name in it", emptyList<String>(), links("https://bank.com\\@evil.test/ [x](https://bank.com\\@evil.test/)"))
+        assertTrue("after the ? it is no slash", WebAddress.parse("https://e.com/?q=a\\d") != null)
     }
 
     @Test fun whileStreamingAnAddressAtTheEndWaits() {
