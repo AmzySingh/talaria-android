@@ -402,6 +402,49 @@ class PickerTest : UiTest() {
         assertTrue("Done dismissed the landscape picker", dismissed)
     }
 
+    /** The picker of a new chat with the first of these agents, by itself. */
+    private fun newChatPicker(vararg agents: Pair<String, FakeHermes>): UiHarness {
+        val h = UiHarness(*agents); val m = app.talaria.chat.ChatModel(h.graph, h.graph.scope, app.talaria.ui.common.Toaster(), "agent-0", null)
+        compose.setContent {
+            val all by h.graph.agents.collectAsState(); val health by h.graph.health.status.collectAsState()
+            TalariaTheme { app.talaria.ui.chat.PickerSheet(h.graph, m, all, health, onDismiss = {}, onAskOther = {}) }
+        }
+        return h
+    }
+    private fun search(words: String) = compose.onNodeWithTag("modelSearch").performScrollTo().performTextInput(words)
+
+    /** The search was for the other agent's models: with fewer of them there is no box to clear it in. */
+    @Test fun aModelSearchGoesWithTheAgentItWasFor() {
+        val cloud = FakeHermes()
+        try {
+            local.modelLists = listOf((1..20).map { "vendor/model-$it" }); cloud.modelLists = listOf(listOf("other/a", "other/b", "other/c"))
+            val h = newChatPicker("Local" to local, "Cloud" to cloud); until { tag("modelSearch") }
+            search("model-7"); until { !tag("model-vendor/model-12") }
+            compose.onNodeWithTag("agent-agent-1").performScrollTo().performClick(); until { h.graph.models.options.value["agent-1"] != null }; compose.waitForIdle()
+            assertFalse(tag("modelSearch")); assertFalse(has("No model matches"))
+            for (m in listOf("a", "b", "c")) assertTrue(m, tag("model-other/$m"))
+            compose.onNodeWithTag("agent-agent-0").performScrollTo().performClick(); until { tag("modelSearch") }
+            assertTrue("nor is it there on the way back", tag("model-vendor/model-12"))
+        } finally { cloud.close() }
+    }
+
+    @Test fun aListThatBecameShortIsShownWhole() {
+        local.modelLists = listOf((1..20).map { "vendor/model-$it" }); newChatPicker("Local" to local); until { tag("modelSearch") }
+        search("model-7"); until { !tag("model-vendor/model-12") }
+        local.modelLists = listOf(listOf("vendor/model-1", "vendor/model-2")); compose.onNodeWithText("Refresh").performScrollTo().performClick()
+        until { !tag("modelSearch") }; compose.waitForIdle()
+        assertTrue(tag("model-vendor/model-1") && tag("model-vendor/model-2")); assertFalse(has("No model matches"))
+    }
+
+    /** The old list stays, and it is said that it is the old one. */
+    @Test fun aRefreshThatFailedSaysSo() {
+        newChatPicker("Local" to local); until { tag("model-anthropic/claude-haiku-5-5") }; assertFalse(has("Couldn't refresh"))
+        local.modelsFail = true; compose.onNodeWithText("Refresh").performScrollTo().performClick()
+        until { has("Couldn't refresh. This is the last list.") }; assertTrue(tag("model-anthropic/claude-haiku-5-5"))
+        local.modelsFail = false; until { has("Refresh") && !has("Refreshing") }; compose.onNodeWithText("Refresh").performScrollTo().performClick()
+        until { !has("Refreshing") && !has("Couldn't refresh") }; assertTrue(tag("model-anthropic/claude-haiku-5-5"))
+    }
+
     /** #151 B3: default model offered by two providers with null top-level provider checks only the is_current provider. */
     @Test fun defaultModelSharedAcrossProvidersChecksOnlyCurrentProvider() {
         local.customModelOptions = buildJsonObject {

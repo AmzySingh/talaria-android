@@ -148,6 +148,8 @@ fun ChatScreen(
     LaunchedEffect(Unit) { if (model.loadError != null) model.refreshLatest() }
     val focus = remember { FocusRequester() }
     val archiver = app.talaria.ui.rememberArchiver(graph)
+    /** The owner's Stop, wherever it was tapped or typed: it says so when the task goes on, also once this screen was left. */
+    fun stopTask(t: RunTracker) { val name = agent?.name ?: "the agent"; graph.scope.launch { if (t.stop() == RunTracker.Result.Failed) toaster.show("Couldn't reach $name. Try again.") } }
 
     val here = remember { mutableStateOf(true) } // stopping can take a while: don't go back from another screen
     // The model is closed when its screen leaves the stack (Navigator). Covered by another screen, a send waiting for
@@ -458,7 +460,7 @@ fun ChatScreen(
                                     androidx.compose.runtime.CompositionLocalProvider(LocalPin provides pinFor(s.localId).takeIf { s.outcome != null }, LocalRowMarks provides rowMarks.takeIf { s.localId == newest }, LocalUnfolded provides unfolded("live-${s.localId}"), LocalStand provides held.stand(s.localId), LocalFollows provides follows) {
                                     LiveTurn(model, t, s, agent?.name ?: "The agent",
                                         onCopied = { toaster.show("Copied") }, onRetry = { model.retrySend(t) },
-                                        limit = model.limitOf(s, modelOptions[model.agentId]), onFix = fix(s.userText, s.files.isNotEmpty()) { model.resend(s.userText, s.localId) }, onStop = { model.activeRun(graph.runs.trackers.value)?.let { a -> scope.launch { a.stop() } } }, onEdit = editAgain,
+                                        limit = model.limitOf(s, modelOptions[model.agentId]), onFix = fix(s.userText, s.files.isNotEmpty()) { model.resend(s.userText, s.localId) }, onStop = { stopTask(t) }, onEdit = editAgain,
                                         onDetails = { overlay = ChatOverlay.Details(it) }, onSecondOpinion = if (s.outcome == null) null else asks().let { all -> Opinions.on(all, turns.size + live.indexOfFirst { it.second === s }) }?.let { a -> { overlay = ChatOverlay.Opinion(a) } }, onReusable = { q, a -> overlay = ChatOverlay.Reusable(q, a) }, askOther = askOther, onSteps = { a, f -> overlay = ChatOverlay.Steps(a, f) },
                                         onLog = { scope.holdTop(held, "live-${s.localId}") }, card = cardAt("live-${s.localId}", s.localId == newest))
                                     }
@@ -533,7 +535,7 @@ fun ChatScreen(
                 } else when (cmd) {
                     "/new" -> agent?.let { onNewChat(it.id, null) }
                     "/model" -> overlay = ChatOverlay.Picker
-                    "/stop" -> if (activeTracker != null) scope.launch { activeTracker.stop() } else toaster.show("Nothing is running")
+                    "/stop" -> if (activeTracker != null) stopTask(activeTracker) else toaster.show("Nothing is running")
                     "/retry" -> model.lastUserText()?.let { if (model.lastHadFiles()) model.resendWithout(it) else model.resend(it, model.lastTurn()) } ?: toaster.show("Nothing to send again")
                     "/title" -> if (model.sessionId != null) overlay = ChatOverlay.Rename else toaster.show("Send a message first")
                     "/branch" -> branch(graph, model, toaster, here, onOpenSession)
@@ -582,17 +584,13 @@ fun ChatScreen(
                     runCatching { focus.requestFocus() }
                     keyboard?.show()
                 }
-                val voice = rememberVoiceTyping(onText = { target, text -> model.addSpoken(target, text) }, onMissing = { toaster.show("No voice typing app. Try your keyboard's mic.") })
+                val voice = rememberVoiceTyping(onText = { target, text -> spoken(graph, model, target, text) }, onMissing = { toaster.show("No voice typing app. Try your keyboard's mic.") })
                 if (!find.open && !onDesk && model.answering == null && (model.files.isNotEmpty() || model.attaching > 0)) AttachBar(model, busy = active != null && active.error !is app.talaria.run.RunError.Compressing)
                 val sharing = graph.shared.collectAsState().value != null // the root's own sheet, over the chat: only the box's light is told, nothing waits or is taken back for it
                 if (!find.open && !onDesk) Composer(
                     model = model, agentName = agent?.name ?: "your agent", busy = active != null && active.phase.active && !active.lost && active.error !is app.talaria.run.RunError.Compressing,
                     stopping = active?.stopping == true, focus = focus,
-                    onStop = {
-                        activeTracker?.let { t ->
-                            scope.launch { if (t.stop() == RunTracker.Result.Failed) toaster.show("Couldn't reach ${agent?.name}. Try again.") }
-                        }
-                    },
+                    onStop = { activeTracker?.let(::stopTask) },
                     onAttach = { overlay = ChatOverlay.Attach },
                     onMic = voice,
                     onCommand = runCommand,
@@ -734,7 +732,7 @@ fun ChatScreen(
             SheetItem("Archive") {
                 overlay = null
                 if (s != null && agent != null) ChatRow(agent, s).let { row ->
-                    archiver.archive(agent, s, hide = { list?.hideLocal(row, it) }, done = { if (here.value) onBack() }, undone = { list?.hideLocal(row, false); list?.upsertLocal(agent.id, it) })
+                    archiver.archive(agent, s, hide = { list?.hideLocal(row, it) }, done = { list?.archived(row); if (here.value) onBack() }, undone = { list?.hideLocal(row, false); list?.upsertLocal(agent.id, it) })
                 }
             }
             SheetItem("Delete…", color = T.fail) {

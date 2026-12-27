@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -91,11 +92,8 @@ class FindState {
 /** A turn that matches: where it is in the list (newest first), and how far down in its text. */
 data class FindSpot(val key: String, val index: Int, val down: Float)
 
-/** Newest first, like the list. Looks at what was asked and what was replied, in the words shown, not at the steps in between. */
-fun findSpots(live: List<RunUi>, turns: List<Turn>, text: String, above: Int = 0): List<FindSpot> = FindMatches().spots(live, turns, text, above)
-
 /**
- * Find's matches, newest first. [above]: rows the list shows before the live turns (#64's "new steps" lines), so a spot's
+ * Find's matches, newest first, like the list: in what was asked and what was replied, in the words shown, not in the steps in between. [above]: rows the list shows before the live turns (#64's "new steps" lines), so a spot's
  * index is its row's. What matched in the history is kept while the history and the words stay the same: a word streamed
  * into a live turn looks through the live turns again, not every turn before them.
  */
@@ -174,7 +172,12 @@ fun findWords(found: Int, at: Int?, messages: Int, hasOlder: Boolean, saved: Boo
 @Composable
 fun FindBar(find: FindState, spots: List<FindSpot>, list: LazyListState, model: ChatModel, messages: Int, onSummarised: (() -> Unit)? = null, onPlaced: () -> Unit = {}) {
     val scope = rememberCoroutineScope(); val now by rememberUpdatedState(spots)
-    val at = spots.indexOfFirst { it.key == find.at }
+    // Its turn can take another name (its question is loaded, or a live one joins the history): a history turn that wasn't among the
+    // matches before, where it stood from the newest. Any other one there is another match: then none is the one shown.
+    val before = remember { arrayOf<List<FindSpot>>(emptyList()) }
+    val named = spots.indexOfFirst { it.key == find.at }
+    val at = if (named >= 0) named else before[0].let { was -> was.indexOfFirst { it.key == find.at }.takeIf { i -> spots.getOrNull(i)?.key.let { k -> k != null && k.startsWith("turn-") && was.none { it.key == k } } } ?: -1 }
+    SideEffect { before[0] = spots; if (named < 0 && at >= 0) find.at = spots[at].key }
     val keyboard = WindowInsets.ime; val density = LocalDensity.current
     // READ-7: to the match chosen from the list. Else the newest one for new words, until the owner steps on; one that is shown already stays.
     LaunchedEffect(find.text, spots.isEmpty(), find.chosen) {

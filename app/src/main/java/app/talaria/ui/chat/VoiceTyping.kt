@@ -11,7 +11,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import app.talaria.AppGraph
 import app.talaria.api.Prompt
+import app.talaria.chat.ChatModel
+import kotlinx.coroutines.launch
 
 /**
  * Voice typing with the phone's own speech screen, which holds the microphone permission (Talaria has none).
@@ -19,14 +24,17 @@ import app.talaria.api.Prompt
  */
 @Composable
 fun rememberVoiceTyping(onText: (target: Prompt?, text: String) -> Unit, onMissing: () -> Unit): (Prompt?) -> Unit {
-    val target = remember { mutableStateOf<Prompt?>(null) }
+    var target by remember { mutableStateOf<Prompt?>(null) }
+    // The app can be closed while the speech screen is open: an answer belongs to its question by these two alone.
+    var id by rememberSaveable { mutableStateOf<String?>(null) }
+    var generation by rememberSaveable { mutableStateOf<Int?>(null) }
     val give by rememberUpdatedState(onText)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val said = r.data?.takeIf { r.resultCode == Activity.RESULT_OK }?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (!said.isNullOrBlank()) give(target.value, said)
+        if (!said.isNullOrBlank()) give(target ?: id?.let { Prompt(Prompt.Kind.Clarify, it, generation) }, said)
     }
     return { t ->
-        target.value = t
+        target = t; id = t?.id; generation = t?.generation
         try {
             launcher.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM))
         } catch (_: ActivityNotFoundException) {
@@ -36,3 +44,6 @@ fun rememberVoiceTyping(onText: (target: Prompt?, text: String) -> Unit, onMissi
         }
     }
 }
+
+/** The words, added to what is in that box. After a restart they can come before what was saved of it is read: then they wait for that. */
+internal fun spoken(graph: AppGraph, model: ChatModel, target: Prompt?, text: String) { graph.scope.launch { graph.drafts.loaded(); model.addSpoken(target, text) } }
