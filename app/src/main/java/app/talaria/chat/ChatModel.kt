@@ -1673,6 +1673,9 @@ class ChatModel(
         if (!asks) pickedBefore = picked
         picked = true; if (withLevel) { levelKnown = true; p.levelPicked = true }
         choice = choice.at(model, provider).let { if (withLevel) it.copy(effort = level) else it }; choiceKnown = true
+        // The same one as before, picked again: whatever is refused now, Fast stays as the switch shows it.
+        if (p.taken.sameModel(choice)) p.taken = p.taken.copy(fast = choice.fast)
+        p.waiting.forEach { if (it.model == model && it.provider == provider) it.fast = choice.fast }
         choosing(); carryChoice(); keepChoice()
         if (sessionId == null) return
         val client = graph.client(agentId) ?: return

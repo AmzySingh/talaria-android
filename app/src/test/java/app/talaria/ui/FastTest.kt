@@ -211,6 +211,12 @@ class FastTest : UiTest() {
         harness(); val m = model(chat()); ui { m.pickFast(true) }; until { locked().size == 1 }; local.onLock = { false }
         ui { m.pickModel(haiku, "openrouter"); m.pickModel(claude, "openrouter") }; assertFalse(m.choice.fast); settle(800); assertEquals(ModelChoice(claude, "openrouter", null), m.choice)
     }
+    /** The same with the switch itself still on its way: the newer pick is refused first then, and Fast doesn't come back with the older one. */
+    @Test fun norDoesItComeBackWhenTheNewerIsRefusedFirst() {
+        harness(); val m = model(chat()); val gate = CountDownLatch(1).also { gates += it }; val n = java.util.concurrent.atomic.AtomicInteger(); local.onLock = { if (n.incrementAndGet() == 1) { gate.await(10, TimeUnit.SECONDS); true } else false }
+        ui { m.pickFast(true) }; until { n.get() == 1 }; ui { m.pickModel(haiku, "openrouter"); m.pickModel(claude, "openrouter") }; assertFalse(m.choice.fast); gate.countDown(); until { n.get() == 3 }; settle(800)
+        assertEquals(listOf(claude, claude, haiku), local.requests.filter { it.method == "POST" && it.path.endsWith("/model") }.map { it.json().str("model") }); assertEquals(ModelChoice(claude, "openrouter", null), m.choice)
+    }
     @Test fun aRefusalGoesBackToItAsItWasLeft() {
         harness(); val m = model(chat()); ui { m.pickFast(true) }; until { locked().size == 1 }; local.onLock = { false }
         ui { m.pickModel(haiku, "openrouter"); m.pickModel(claude, "openrouter"); m.pickModel(haiku, "openrouter") }; until { m.choice.model == claude }; settle(); assertFalse(m.choice.fast)
