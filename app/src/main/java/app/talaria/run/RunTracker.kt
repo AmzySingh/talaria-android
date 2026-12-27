@@ -1373,6 +1373,8 @@ class RunTracker(
     }
 
     private var closing: Job? = null
+    /** [closeRestarted] is at it; it gives up after some tries. */
+    val closes: Boolean get() = closing?.isActive == true
     /** DEC-8: words were sent after a restart stopped this task. It is closed as soon as the agent answers again, so that they go: nobody has to tap for it. */
     fun closeRestarted() {
         if (closing?.isActive == true) return

@@ -29,7 +29,7 @@ And only if no earlier attempt of the same message may have arrived.
 
 ## Undo send (1.8.22)
 
-Per agent, off by default (the agent's screen). Send waits 5 s first, showing "Sending in N s · Undo". It isn't a state of a message: the words stay the box's (on screen, read-only, and in storage) until the wait is over, then the ordinary send runs, as if Send had been tapped then. Undo, leaving the chat, or the app being killed leave them in the box, unsent. If the box changed meanwhile (something shared into it), nothing is sent and it says so. The wait is timed in real time.
+Per agent, off by default (the agent's screen). Send waits 5 s first, showing "Sending in N s · Undo". It isn't a state of a message: the words stay the box's (on screen, read-only, and in storage) until the wait is over, then the ordinary send runs, as if Send had been tapped then. Undo, leaving the chat, or the app being killed leave them in the box, unsent. If the box changed meanwhile (words shared into it; files aren't taken meanwhile, SPEC 7.16), nothing is sent and it says so. The wait is timed in real time.
 
 ## Removed, and Undo (0.0.6)
 
