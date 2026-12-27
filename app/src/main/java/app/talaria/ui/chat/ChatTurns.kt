@@ -30,6 +30,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -293,12 +295,16 @@ internal fun LiveTurn(
     val running = s.outcome == null && !s.sendFailed && !s.lost
     val now = rememberNow(running)
     val elapsed = ((s.endedAtMs ?: now) - s.startedAtMs).coerceAtLeast(0)
+    val stand = LocalStand.current
+    fun Modifier.said(key: String) = onPlaced { at -> at.positionInParent().y.toInt().let { y -> stand?.said?.set(key, y..y + at.size.height) } }
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        UserBubble(
-            s.userText, app.talaria.attach.Parts.line(s.files),
-            status = if (!s.sendFailed) null else if (!s.maybe) "Not sent" else "May have arrived",
-            onCopied = onCopied, sentAtMs = s.sentAtMs,
-        )
+        Box(Modifier.said(ASKED)) {
+            UserBubble(
+                s.userText, app.talaria.attach.Parts.line(s.files),
+                status = if (!s.sendFailed) null else if (!s.maybe) "Not sent" else "May have arrived",
+                onCopied = onCopied, sentAtMs = s.sentAtMs,
+            )
+        }
         if (s.sendFailed) {
             // DEC-13: one card says what became of it, with one button for each thing to do.
             ErrorCard(s.error ?: RunError.NotSent, agentName, limit, accepted = false, maybe = s.maybe, again = onRetry.takeIf { !s.tooOld }, putBack = { model.takeBack(t) }, onFix = onFix)
@@ -318,7 +324,7 @@ internal fun LiveTurn(
                 val carded = remember(p.said, cards) { AnswerCards.read(p.said, cards) }
                 Reply(carded.words, 0, onCopied, complete = true, card = cardOf(model, carded.card, CardState(chosen = p.then.firstOrNull()?.words?.trim()), p.said))
             }
-            AddedBubbles(p.then, onCopied)
+            Box(Modifier.said("turn-${p.then.first().row}")) { AddedBubbles(p.then, onCopied) }
         }
         val logKey = model.logKey(s.localId, parts.key); val logOpen = model.logOpen[logKey] ?: model.logOpen[s.localId]
         val steps = parts.log.filterIsInstance<app.talaria.run.LogItem.Tool>()
@@ -334,7 +340,6 @@ internal fun LiveTurn(
             loading = null
             if (thinking && switchable && !unseen) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { model.watchLoad(s.requestedProvider) { loading = it } }
         }
-        val stand = LocalStand.current
         val waiting = running && app.talaria.run.waitsForOwner(s) // no clock: the card has the one that matters
         val log = if (s.lost) parts.log.map { if (it is app.talaria.run.LogItem.Tool && (it.status == app.talaria.run.StepStatus.Running || it.status == app.talaria.run.StepStatus.Waiting)) it.copy(status = app.talaria.run.StepStatus.Fail) else it } else parts.log
         // READ-2: from the moment it ends, as it stays in the history: nothing moves when it goes there.
