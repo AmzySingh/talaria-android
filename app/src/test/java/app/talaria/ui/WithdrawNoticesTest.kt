@@ -46,6 +46,26 @@ class WithdrawNoticesTest {
         assertEquals(setOf("stays: done"), shown(h))
     }
 
+    /** Deleted just after its task ended, while the phone still reads the last of its history: that end doesn't mark it unread again. */
+    @Test fun aChatDeletedAsItsTaskEndsStaysGone() {
+        val h = harness(); val gone = local.newSession("gone"); val stays = local.newSession("stays"); val agent = h.graph.agents.value[0]
+        var unread = emptySet<String>(); h.scope.launch { h.graph.store.unread.collect { unread = it } }
+        fun ends(id: String): java.util.concurrent.CountDownLatch {
+            val t = h.graph.runs.prepare(agent, id, "check disks", app.talaria.run.ModelChoice(null, null, null)).also { h.graph.runs.begin(it) }
+            until { t.state.value.runId != null }
+            val held = java.util.concurrent.CountDownLatch(1); local.messagesHeld.set(held); local.latestRun().finish()
+            until { t.state.value.outcome != null && local.messagesHeld.get() == null }
+            return held
+        }
+        val held = ends(gone.id); var deleted: Boolean? = null
+        compose.runOnUiThread { h.scope.launch { deleted = ChatActions(h.graph, Toaster()).delete(agent, SessionDto(gone.id)) } }
+        until { deleted != null }; assertEquals(true, deleted)
+        held.countDown(); compose.quiet(3_000)
+        assertEquals(emptySet<String>(), unread); assertEquals(0, h.graph.runs.trackers.value.size)
+        // Another chat's end is said as ever.
+        ends(stays.id).countDown(); until { unread == setOf(app.talaria.data.chatKey("agent-0", stays.id)) }
+    }
+
     /** Also what was posted before the app was last started: nothing in memory knows of those. */
     @Test fun removingAnAgentTakesBackAllOfItsNotices() {
         val first = harness()

@@ -367,11 +367,11 @@ class AppGraph(
     }
 
     fun chatTitle(agentId: String, sessionId: String?, fallback: String): String =
-        knownName(agentId, sessionId) ?: fallback.lineSequence().firstOrNull().orEmpty().take(40).ifBlank { "Your chat" }
+        knownName(agentId, sessionId) ?: app.talaria.ui.common.firstWords(fallback).ifBlank { "Your chat" }
 
     private fun knownName(agentId: String, sessionId: String?): String? = sessionId?.let { nameIn(cache.knownSessions(agentId), it) }
     private fun nameIn(chats: List<app.talaria.api.SessionDto>?, id: String): String? =
-        chats?.firstOrNull { it.id == id }?.let { it.title?.takeIf { t -> t.isNotBlank() } ?: it.preview?.take(40)?.takeIf { p -> p.isNotBlank() } }
+        chats?.firstOrNull { it.id == id }?.let { it.title?.takeIf { t -> t.isNotBlank() } ?: it.preview?.let { p -> app.talaria.ui.common.firstWords(p) }?.ifBlank { null } }
 
     /** #222: the name a chat has now; without a title, and not in the saved list either, its first words, which Hermes gives only in its listing. Null: it didn't say. */
     private suspend fun nameNow(agentId: String, sessionId: String): String? = kotlinx.coroutines.withTimeoutOrNull(10_000) {
@@ -784,4 +784,4 @@ internal fun startsService(states: List<app.talaria.run.RunUi>, keepAlive: Boole
     !refused && !keepAlive && states.any(::pending)
 
 /** Something the service runs for: being sent, at work, or its reply being fetched. */
-private fun pending(s: app.talaria.run.RunUi) = !s.synced && !s.sendFailed && !s.parked && s.phase != app.talaria.run.RunPhase.Unknown
+internal fun pending(s: app.talaria.run.RunUi) = !s.synced && !s.sendFailed && !s.parked && s.phase != app.talaria.run.RunPhase.Unknown

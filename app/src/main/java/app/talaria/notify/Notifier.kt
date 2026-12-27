@@ -167,7 +167,6 @@ object Notifier {
         return PendingIntent.getBroadcast(ctx, 0, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    /** One notice per chat; a newer one replaces the older (same id). */
     /** With app lock on, or not known yet to be off, notices say only their [Plain] words, not chat titles or text. */
     @Volatile var private = false
 
@@ -236,6 +235,7 @@ object Notifier {
     private fun closedLine(ctx: Context, text: String, a: Answer) = if (lines(ctx, text) <= 1 && (a.choices.isNotEmpty() || a.detail.isEmpty())) text else "Pull down to read it all · $text"
 
     /**
+     * One notice per chat (and [tag]); a newer one replaces the older (same id).
      * [answer] is offered only with the phone unlocked and the app lock off, for a question that can be read whole, and never beside a Deny. [over]: takes the place of the notice about that, but of nothing newer.
      * [plain]: what may be read of it on a locked phone. [goneAfterMs]: goes by itself (only under a tag of its own).
      */

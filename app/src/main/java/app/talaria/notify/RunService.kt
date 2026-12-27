@@ -8,6 +8,7 @@ import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.talaria.TalariaApp
+import app.talaria.pending
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,8 +34,6 @@ class RunService : Service() {
     @android.annotation.SuppressLint("MissingPermission")
     private val poster = OngoingPoster { w -> runCatching { androidx.core.app.NotificationManagerCompat.from(this).notify(Notifier.ONGOING_ID, Notifier.ongoing(this, w)) } }
 
-    // The ongoing notice belongs to the running foreground service; without permission Android just doesn't show it (and runCatching takes any refusal).
-    @android.annotation.SuppressLint("MissingPermission")
     override fun onCreate() {
         super.onCreate()
         val graph = (application as TalariaApp).graph
@@ -43,10 +42,9 @@ class RunService : Service() {
                 // Pending work includes a run that is finishing (history reload) and one being sent (a queued
                 // follow-up): stopping in between could leave the next task without the service.
                 // Parked (gave up for now) and "agent restarted" runs need the user, not a service.
-                val pending = states.filter { !it.synced && !it.sendFailed && !it.parked && it.phase != app.talaria.run.RunPhase.Unknown }
-                if (pending.isEmpty()) {
+                if (states.none(::pending)) {
                     delay(STOP_GRACE_MS) // a queued run is registered right after the previous one settles
-                    if (graph.runs.states.value.none { !it.synced && !it.sendFailed && !it.parked && it.phase != app.talaria.run.RunPhase.Unknown }) {
+                    if (graph.runs.states.value.none(::pending)) {
                         // Only stop if no newer start arrived meanwhile (a new task re-started us).
                         if (stopSelfResult(lastStartId)) graph.keepAlive.value = false
                     }
@@ -82,6 +80,8 @@ class RunService : Service() {
     override fun onDestroy() {
         (application as TalariaApp).graph.keepAlive.value = false
         scope.cancel()
+        // Android takes the notice away only if the service went foreground: refused that, or timed out, one posted here would stay, its clock running.
+        runCatching { androidx.core.app.NotificationManagerCompat.from(this).cancel(Notifier.ONGOING_ID) }
         super.onDestroy()
     }
 

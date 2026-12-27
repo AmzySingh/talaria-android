@@ -107,6 +107,18 @@ class ErrorsTest : UiTest() {
         assertEquals("The model's limit is reached.", errorWords(RunError.Failed("HTTP 429: The usage limit has been reached", Why.Limit), "Homelab").first)
     }
 
+    /** Looked at again once that time has passed: it says so, and the message can go again. */
+    @Test fun anAllowanceThatShouldBeBackSaysSoAndOffersToSendAgain() {
+        val past = System.currentTimeMillis() - 1
+        val e = RunError.Failed("Codex provider quota exhausted (429); retry after 60s.", Why.Limit, untilMs = past, otherModel = true)
+        assertEquals("ChatGPT's allowance was used up." to "It should have reset ${app.talaria.run.Failure.moment(past)}.", errorWords(e, "Homelab"))
+        assertEquals(Fix.SendAgain, fixFor(e)); assertEquals(Fix.SendAgain, fixFor(e.copy(otherModel = false)))
+        // The agent reports a later time for that service: that one counts. Another service's says nothing about it.
+        val later = ModelLimit("ChatGPT", soon.toEpochMilli(), "x")
+        assertTrue(errorWords(e, "Homelab", later).second!!.startsWith("It resets ")); assertEquals(Fix.None, fixFor(e, later))
+        assertEquals(Fix.SendAgain, fixFor(e, later.copy(provider = "DeepSeek")))
+    }
+
     @Test fun everyCaseHasItsWordsAndOneFix() {
         val want = mapOf(
             Why.Limit to ("The model's limit is reached." to Fix.ChooseModel), Why.PerMinute to ("Too many requests to the model just now." to Fix.SendAgain),

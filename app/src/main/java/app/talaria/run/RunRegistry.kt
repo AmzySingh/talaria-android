@@ -383,7 +383,6 @@ class RunRegistry(
         )
     }
 
-    /** The follow-up created when a run with queued text ends; started by [settled]. */
     /** Follow-ups whose finished task is still in storage because the swap failed, by follow-up id: that task, and the words that didn't reach it. */
     private class Unreplaced(val old: String, val undelivered: Pair<String, String>?)
     private val unreplaced = java.util.concurrent.ConcurrentHashMap<String, Unreplaced>()
@@ -391,6 +390,7 @@ class RunRegistry(
     /** A queued message on its way from a finished task to the one that will carry it, by the finished task's id. */
     private class Handoff(val agentId: String, val sessionId: String, val from: RunTracker)
     private val handoffs = java.util.concurrent.ConcurrentHashMap<String, Handoff>()
+    /** The follow-up created when a run with queued text ends, by the finished task's id; started by [settled]. */
     private val nextRun = java.util.concurrent.ConcurrentHashMap<String, RunTracker>()
 
 

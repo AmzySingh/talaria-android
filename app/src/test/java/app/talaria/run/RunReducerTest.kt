@@ -23,6 +23,29 @@ class RunReducerTest {
         assertEquals(1, s.lastSeq)
     }
 
+    private fun RunUi.helpers() = log.filterIsInstance<LogItem.Tool>().map { Triple(it.label, it.status, it.output) }
+
+    /** Hermes's own words for a helper that didn't make it: only "completed", or no word at all, is a good end. */
+    @Test fun aHelperThatTimedOutOrCrashedIsntDone() {
+        val at = base.ev("""{"event":"subagent.start","preview":"count","seq":0}""")
+        fun end(status: String) = at.ev("""{"event":"subagent.complete","preview":"x"$status,"seq":1}""").helpers().single().second
+        for (bad in listOf("failed", "error", "timeout", "interrupted")) assertEquals(bad, StepStatus.Fail, end(""","status":"$bad""""))
+        assertEquals(StepStatus.Ok, end(""","status":"completed"""")); assertEquals("an older Hermes doesn't say", StepStatus.Ok, end("")); assertEquals(StepStatus.Ok, end(""","status":null"""))
+    }
+
+    /** Several at once: each end goes to its own helper, whichever ends first. */
+    @Test fun eachHelpersEndIsItsOwn() {
+        fun start(id: String, seq: Int) = """{"event":"subagent.start","preview":"task $id","subagent_id":"$id","seq":$seq}"""
+        fun end(id: String, status: String, seq: Int) = """{"event":"subagent.complete","preview":"end of $id","subagent_id":"$id","status":"$status","seq":$seq}"""
+        val two = base.ev(start("s1", 0)).ev(start("s2", 1)).ev(end("s1", "failed", 2))
+        assertEquals(listOf(Triple("task s1", StepStatus.Fail, "end of s1"), Triple("task s2", StepStatus.Running, "")), two.helpers())
+        assertEquals("one whose start was missed ends no other", two.helpers(), two.ev(end("s9", "completed", 3)).helpers())
+        // Sent on with more to do, it keeps its id: a row of its own, and its end goes there.
+        val again = two.ev(end("s2", "completed", 3)).ev(start("s1", 4)).ev(end("s1", "completed", 5))
+        assertEquals(listOf(StepStatus.Fail, StepStatus.Ok, StepStatus.Ok), again.helpers().map { it.second })
+        assertEquals("each row has its own key", 3, again.log.map { it.id }.toSet().size)
+    }
+
     /** #113: each native progress note takes the place of the last under the pill, and every one stays in the log. */
     @Test fun progressNotesUpdateInPlaceAndAllStayInTheLog() {
         val s = base
