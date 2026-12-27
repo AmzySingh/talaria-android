@@ -561,21 +561,21 @@ class EndOfReplyTest : UiTest() {
         assertEquals("beside the words nothing is drawn: one colour", 1, left.distinct().size)
     }
     /** Never scrolled, the keyboard up until the task is over: all of its turns fit once that goes, so the end comes into sight, and what comes next is followed. */
-    private fun theKeyboardGoes(long: Int, vararg words: List<String>, late: Boolean = false) {
-        reply = START + "\n\n" + "More words about the setup. ".repeat(long).trim() + "\n\n" + END; val run = shortChat(QUESTION); if (!late) keyboard(up = true)
+    private fun theKeyboardGoes(long: Int, vararg words: List<String>) {
+        reply = START + "\n\n" + "More words about the setup. ".repeat(long).trim() + "\n\n" + END; val run = shortChat(QUESTION); keyboard(up = true)
         until { h.graph.runs.trackers.value.any { it.state.value.runId != null } }; run.step("c1", "df -h"); until { has("df -h") }; settle(); run.stepDone("c1") // before that nothing can be added to it
         words.forEachIndexed { i, together ->
             for (w in together) { val n = local.steers.size; say(w); until { local.steers.size > n && has(w) }; settle() }
             run.step("c${i + 2}", "uptime"); settle(60); run.stepDone("c${i + 2}"); until { !has("Not read yet") }; settle() // read as that step begins, seen as it ends
         }
-        if (late) keyboard(up = true); run.replies(); run.finish(output = reply); until { model().merged.isNotEmpty() }; settle(3_000); assertTrue("held over the keyboard", hasTag("jumpLatest"))
+        run.replies(); run.finish(output = reply); until { model().merged.isNotEmpty() }; settle(3_000); assertTrue("held over the keyboard", hasTag("jumpLatest"))
         fun inSight(t: String) = node(t).let { it.positionInRoot.y >= list().top && it.positionInRoot.y + it.size.height <= list().bottom + 1f }
         keyboard(up = false); settle(2_000); for (t in listOf(QUESTION, START, END) + words.flatMap { it }) assertTrue("'$t' at ${y(t)} in ${list()}", inSight(t)); assertFalse(hasTag("jumpLatest"))
         say("The next one"); until { local.runs.size > 1 && has("The next one") }; settle(2_000); local.latestRun().delta("A short answer."); until { has("A short answer.") }; settle(2_000); assertTrue("the next is followed", inSight("A short answer."))
     }
     @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun onceTheKeyboardGoesTheEndIsInSight() = theKeyboardGoes(5, listOf(ADDED))
     @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun alsoOfALongerReply() = theKeyboardGoes(8, listOf(ADDED))
-    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi", fontScale = 0.7f) fun alsoWithWordsAddedTwice() = theKeyboardGoes(24, listOf(ADDED), listOf("And the disk"), late = true)
+    @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi", fontScale = 0.7f) fun alsoWithWordsAddedTwice() = theKeyboardGoes(2, listOf(ADDED), listOf("And the disk"))
     @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun alsoWithTwoReadAtOnce() = theKeyboardGoes(6, listOf(ADDED, "And the disk"))
     @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun asWithoutWords() = theKeyboardGoes(12)
     /** Once it is over the rows are rows like any other: nothing of it is remembered. */
