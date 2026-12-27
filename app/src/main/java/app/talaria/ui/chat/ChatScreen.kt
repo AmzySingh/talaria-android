@@ -764,7 +764,8 @@ fun ChatScreen(
     // READ-2: kept while one of its steps is open in full, as the list of changes is.
     val stepsAt = remember(overlay is ChatOverlay.Steps || (overlay as? ChatOverlay.FullStep)?.from is ChatOverlay.Steps) { androidx.compose.foundation.lazy.LazyListState() }
     (overlay as? ChatOverlay.Steps)?.let { o ->
-        StepsSheet(stepsNow(model, turns, o.ask, last = live.isEmpty()), o.failedOnly, onFailedOnly = { overlay = o.copy(failedOnly = it) }, isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { model.stepOpen[it] = model.stepOpen[it] != true },
+        val now = stepsNow(model, turns, o.ask, last = live.isEmpty())
+        StepsSheet(now, o.failedOnly, onFailedOnly = { overlay = o.copy(failedOnly = it) }, isStepOpen = { model.stepIsOpen(now.turn, it) }, onToggleStep = { model.toggleStep(now.turn, it) },
             onShowAll = { overlay = ChatOverlay.FullStep(it, o) }, onDismiss = { overlay = null }, state = stepsAt)
     }
     // #117 (7): the matching lines of that task's step results, from what the phone has; a step opens in full as from the log.
