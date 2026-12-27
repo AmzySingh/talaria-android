@@ -172,11 +172,12 @@ fun findWords(found: Int, at: Int?, messages: Int, hasOlder: Boolean, saved: Boo
 @Composable
 fun FindBar(find: FindState, spots: List<FindSpot>, list: LazyListState, model: ChatModel, messages: Int, onSummarised: (() -> Unit)? = null, onPlaced: () -> Unit = {}) {
     val scope = rememberCoroutineScope(); val now by rememberUpdatedState(spots)
-    // Its turn can take another name (its question is loaded, or a live one joins the history). What comes meanwhile is older: it is still as many from the newest.
-    val stood = remember { arrayOf<Pair<String, Int>?>(null) }
+    // Its turn can take another name (its question is loaded, or a live one joins the history): a history turn that wasn't among the
+    // matches before, where it stood from the newest. Any other one there is another match: then none is the one shown.
+    val before = remember { arrayOf<List<FindSpot>>(emptyList()) }
     val named = spots.indexOfFirst { it.key == find.at }
-    val at = if (named >= 0) named else stood[0]?.takeIf { (key, i) -> key == find.at && i < spots.size }?.second ?: -1
-    SideEffect { spots.getOrNull(at)?.let { stood[0] = it.key to at; if (named < 0) find.at = it.key } }
+    val at = if (named >= 0) named else before[0].let { was -> was.indexOfFirst { it.key == find.at }.takeIf { i -> spots.getOrNull(i)?.key.let { k -> k != null && k.startsWith("turn-") && was.none { it.key == k } } } ?: -1 }
+    SideEffect { before[0] = spots; if (named < 0 && at >= 0) find.at = spots[at].key }
     val keyboard = WindowInsets.ime; val density = LocalDensity.current
     // READ-7: to the match chosen from the list. Else the newest one for new words, until the owner steps on; one that is shown already stays.
     LaunchedEffect(find.text, spots.isEmpty(), find.chosen) {

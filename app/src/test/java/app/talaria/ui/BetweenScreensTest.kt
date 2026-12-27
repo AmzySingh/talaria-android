@@ -261,6 +261,21 @@ class BetweenScreensTest : UiTest() {
         speak(null, "for the message"); assertEquals(null to "for the message", heard.last())
     }
 
+    /** The words can be there before what was saved of the same answer is read: they are added to it, not kept beside it. */
+    @Test fun wordsSpokenBeforeTheSavedAnswerIsReadAreAddedToIt() {
+        val s = local.newSession("Web server"); val key = chatKey("agent-0", s.id); val read = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val before = UiHarness("Local" to local); before.write { setDrafts(mapOf(key to app.talaria.data.ChatDraft(answers = listOf(app.talaria.data.SavedAnswer("q", 2, "Port"))))) }
+        h = UiHarness("Local" to local, restartOf = before, wrap = { ds -> object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> by ds {
+            override val data = kotlinx.coroutines.flow.flow { if (Throwable().stackTrace.any { it.methodName == "drafts" }) read.await(); ds.data.collect { emit(it) } } // only the drafts are slow to be read
+        } })
+        until { h.graph.agents.value.isNotEmpty() }; assertFalse(h.graph.drafts.loaded)
+        val question = app.talaria.api.Prompt(app.talaria.api.Prompt.Kind.Clarify, "q", 2, question = "Which port?")
+        val m = app.talaria.chat.ChatModel(h.graph, h.scope, app.talaria.ui.common.Toaster(), "agent-0", app.talaria.api.SessionDto(s.id))
+        compose.runOnUiThread { app.talaria.ui.chat.spoken(h.graph, m, question, "twenty two") }; assertFalse(h.graph.drafts.loaded)
+        read.complete(Unit); until { h.graph.drafts.loaded && h.graph.drafts[key].answers.any { "twenty two" in it.text } }
+        assertEquals(listOf("Port twenty two"), h.graph.drafts[key].answers.map { it.text })
+    }
+
     /** AND-6 */
     @Test fun theOpenChatOpensAgain() {
         val s = chat(local, "Web server", "Hello from the web server."); chat(local, "Other", "Something else.")

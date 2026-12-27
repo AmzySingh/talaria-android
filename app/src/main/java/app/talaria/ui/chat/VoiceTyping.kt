@@ -13,7 +13,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import app.talaria.AppGraph
 import app.talaria.api.Prompt
+import app.talaria.chat.ChatModel
+import kotlinx.coroutines.launch
 
 /**
  * Voice typing with the phone's own speech screen, which holds the microphone permission (Talaria has none).
@@ -41,3 +44,6 @@ fun rememberVoiceTyping(onText: (target: Prompt?, text: String) -> Unit, onMissi
         }
     }
 }
+
+/** The words, added to what is in that box. After a restart they can come before what was saved of it is read: then they wait for that. */
+internal fun spoken(graph: AppGraph, model: ChatModel, target: Prompt?, text: String) { graph.scope.launch { graph.drafts.loaded(); model.addSpoken(target, text) } }

@@ -148,8 +148,8 @@ fun ChatScreen(
     LaunchedEffect(Unit) { if (model.loadError != null) model.refreshLatest() }
     val focus = remember { FocusRequester() }
     val archiver = app.talaria.ui.rememberArchiver(graph)
-    /** The owner's Stop, wherever it was tapped or typed: it says so when the task goes on. */
-    fun stopTask(t: RunTracker) { scope.launch { if (t.stop() == RunTracker.Result.Failed) toaster.show("Couldn't reach ${agent?.name}. Try again.") } }
+    /** The owner's Stop, wherever it was tapped or typed: it says so when the task goes on, also once this screen was left. */
+    fun stopTask(t: RunTracker) { val name = agent?.name ?: "the agent"; graph.scope.launch { if (t.stop() == RunTracker.Result.Failed) toaster.show("Couldn't reach $name. Try again.") } }
 
     val here = remember { mutableStateOf(true) } // stopping can take a while: don't go back from another screen
     // The model is closed when its screen leaves the stack (Navigator). Covered by another screen, a send waiting for
@@ -434,9 +434,7 @@ fun ChatScreen(
                         val ask: ((String) -> Unit)? = remember(model, model.answering, find.open, waiting) {
                             if (model.answering == null && !find.open && !waiting) { q -> model.askAbout(q); runCatching { focus.requestFocus() } } else null // Find hides the box
                         }
-                        val explored = app.talaria.markdown.rememberOpenTable() // the chat's, not its row's: the row goes when its reply joins the history
-                        androidx.compose.runtime.CompositionLocalProvider(app.talaria.markdown.LocalOpenTable provides explored, app.talaria.markdown.LocalFindWords provides (if (find.open) find.text else ""), app.talaria.ui.common.LocalAsk provides ask, app.talaria.ui.common.LocalCovering provides covering, app.talaria.ui.common.LocalWaiting provides waitingOver, LocalClockFace provides rememberClockFace(), LocalHelperActions provides helperActs) { // #56: matches marked
-                        app.talaria.markdown.ExploredTable(explored)
+                        androidx.compose.runtime.CompositionLocalProvider(app.talaria.markdown.LocalFindWords provides (if (find.open) find.text else ""), app.talaria.ui.common.LocalAsk provides ask, app.talaria.ui.common.LocalCovering provides covering, app.talaria.ui.common.LocalWaiting provides waitingOver, LocalClockFace provides rememberClockFace(), LocalHelperActions provides helperActs) { // #56: matches marked
                         val askOther = askWords(agents.filter { it.id != model.agentId }) // READ-6, KEEP-3
                         LazyColumn(
                             state = listState, reverseLayout = true,
@@ -462,7 +460,7 @@ fun ChatScreen(
                                     androidx.compose.runtime.CompositionLocalProvider(LocalPin provides pinFor(s.localId).takeIf { s.outcome != null }, LocalRowMarks provides rowMarks.takeIf { s.localId == newest }, LocalUnfolded provides unfolded("live-${s.localId}"), LocalStand provides held.stand(s.localId), LocalFollows provides follows) {
                                     LiveTurn(model, t, s, agent?.name ?: "The agent",
                                         onCopied = { toaster.show("Copied") }, onRetry = { model.retrySend(t) },
-                                        limit = model.limitOf(s, modelOptions[model.agentId]), onFix = fix(s.userText, s.files.isNotEmpty()) { model.resend(s.userText, s.localId) }, onStop = { model.activeRun(graph.runs.trackers.value)?.let(::stopTask) }, onEdit = editAgain,
+                                        limit = model.limitOf(s, modelOptions[model.agentId]), onFix = fix(s.userText, s.files.isNotEmpty()) { model.resend(s.userText, s.localId) }, onStop = { stopTask(t) }, onEdit = editAgain,
                                         onDetails = { overlay = ChatOverlay.Details(it) }, onSecondOpinion = if (s.outcome == null) null else asks().let { all -> Opinions.on(all, turns.size + live.indexOfFirst { it.second === s }) }?.let { a -> { overlay = ChatOverlay.Opinion(a) } }, onReusable = { q, a -> overlay = ChatOverlay.Reusable(q, a) }, askOther = askOther, onSteps = { a, f -> overlay = ChatOverlay.Steps(a, f) },
                                         onLog = { scope.holdTop(held, "live-${s.localId}") }, card = cardAt("live-${s.localId}", s.localId == newest))
                                     }
@@ -586,7 +584,7 @@ fun ChatScreen(
                     runCatching { focus.requestFocus() }
                     keyboard?.show()
                 }
-                val voice = rememberVoiceTyping(onText = { target, text -> graph.scope.launch { graph.drafts.loaded(); model.addSpoken(target, text) } /* after a restart: to what was written before it */ }, onMissing = { toaster.show("No voice typing app. Try your keyboard's mic.") })
+                val voice = rememberVoiceTyping(onText = { target, text -> spoken(graph, model, target, text) }, onMissing = { toaster.show("No voice typing app. Try your keyboard's mic.") })
                 if (!find.open && !onDesk && model.answering == null && (model.files.isNotEmpty() || model.attaching > 0)) AttachBar(model, busy = active != null && active.error !is app.talaria.run.RunError.Compressing)
                 val sharing = graph.shared.collectAsState().value != null // the root's own sheet, over the chat: only the box's light is told, nothing waits or is taken back for it
                 if (!find.open && !onDesk) Composer(
