@@ -68,7 +68,7 @@ internal fun HelperReport(turn: Turn, agent: String, isOpen: (String) -> Boolean
     }
     val text = app.talaria.history.AnswerCards.plain(turn.result, LocalAnswerCards.current)
     // By its step, not its row: opened, it stays so when the chat's own row takes the place of the one fetched from the helper.
-    val key = "report-$id"; val long = text.length > 400; val start = text.take(300).trimEnd(); val find = app.talaria.markdown.LocalFindWords.current
+    val key = "report-$id"; val long = text.length > 400; val start = app.talaria.history.StepOutput.clip(text, 300).trimEnd(); val find = app.talaria.markdown.LocalFindWords.current
     // Find's match in the part that isn't shown: open while it is looked for, as a long question is.
     val found = long && remember(text, find) { app.talaria.markdown.findPattern(find)?.let { p -> p.findAll(app.talaria.markdown.drawnWords(text)).count() > p.findAll(app.talaria.markdown.drawnWords(start)).count() } == true }
     val open = !long || found || isOpen(key)

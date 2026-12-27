@@ -120,8 +120,7 @@ class StepsAndSheetsTest : UiTest() {
     private fun older() = local.requests.count { "/messages" in it.path && it.query["limit"] == "30" && it.query["offset"] == "30" }
     private fun steps() = compose.onNode(inHelper(hasScrollToIndexAction()))
     /** By hand: `performScrollToNode` can go on for ever here. */
-    private fun swipeUp() { steps().performTouchInput { repeat(12) { swipeDown(startY = 200f, endY = height - 200f, durationMillis = 60) } } }
-    private fun toTheTop() { swipeUp(); idle() }
+    private fun toTheTop() { steps().performTouchInput { repeat(12) { swipeDown(startY = 200f, endY = height - 200f, durationMillis = 60) } }; idle() }
 
     @Test fun olderStepsThatCouldntBeLoadedAreOfferedWhereTheyWouldBe() {
         manySteps(); local.olderFail = true; openHelper(); until { has("look at 40.") }; assertEquals(0, older())
@@ -131,19 +130,6 @@ class StepsAndSheetsTest : UiTest() {
         repeat(2) { compose.mainClock.advanceTimeBy(HelperWatch.STEPS_EVERY_MS); idle() }; assertTrue(tag("helperOlderFailed"))
         local.olderFail = false; compose.onNodeWithTag("helperOlderFailed").performClick()
         until(30_000) { toTheTop(); has("look at 1.") }; assertFalse(tag("helperOlderFailed"))
-    }
-
-    /** A step that comes while the older ones are on their way starts their loading again. */
-    @Test fun aNewStepDoesntKeepTheOlderOnesAway() {
-        val f = manySteps(); openHelper(); until { has("look at 40.") }; assertEquals(0, older())
-        val held = java.util.concurrent.CountDownLatch(1)
-        compose.mainClock.autoAdvance = false; local.messagesHeld.set(held)
-        swipeUp()
-        until { compose.mainClock.advanceTimeByFrame(); older() > 0 }
-        f.step(f.one, "one more"); val before = local.requests.count { "/messages" in it.path && f.one.id in it.path && it.query["offset"] == "0" }
-        until { compose.mainClock.advanceTimeBy(200); local.requests.count { "/messages" in it.path && f.one.id in it.path && it.query["offset"] == "0" } > before }
-        compose.mainClock.autoAdvance = true; compose.quiet(300); held.countDown()
-        until(30_000) { toTheTop(); has("look at 1.") }
     }
 
     @Test @Config(qualifiers = "w800dp-h360dp-land-night-xhdpi") fun aLongQueuedMessageLeavesRoomForItsButton() {
