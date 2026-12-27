@@ -69,7 +69,7 @@ fun MatchingResultsSheet(ask: ResultsAsk, output: (LogItem.Tool) -> Pair<String,
                 var last: LogItem.Tool? = null
                 f.hits.forEach { h ->
                     // One heading per step, over its lines.
-                    if (h.step.id != last?.id) StepHeading(h.step) { onOpen(h.step) }
+                    if (h.step !== last) StepHeading(h.step) { onOpen(h.step) }
                     last = h.step
                     Match(h, f.words.length)
                 }

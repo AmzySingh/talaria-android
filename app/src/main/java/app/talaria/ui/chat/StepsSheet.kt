@@ -45,11 +45,14 @@ internal fun failedIn(log: List<LogItem>) = log.count { it is LogItem.Tool && it
 /** READ-2: " · plan 6 of 7", at the end of the line above the answer. */
 internal fun planWords(plan: Plan?) = if (plan == null) "" else " · plan ${plan.done} of ${plan.of}"
 
-/** READ-2: a finished task's steps, with its line above the answer as their [title]. [folds]: they are the saved history's own, as in [WorkLog]. */
-data class StepsAsk(val title: String, val items: List<LogItem>, val plan: Plan? = null, val endedBadly: Boolean = false, val folds: Boolean = false)
+/** READ-2: a finished task's steps, with its line above the answer as their [title]. [folds]: they are the saved history's own, as in [WorkLog]. [turn]: the turn (or task) they are of. */
+data class StepsAsk(val title: String, val items: List<LogItem>, val plan: Plan? = null, val endedBadly: Boolean = false, val folds: Boolean = false, val turn: String = "")
 
 /** Names for the rows of a lazy list, counted from the end: a step that is there twice has two, and older ones coming in above change none. */
 private fun names(ids: List<String>): List<String> { val seen = HashMap<String, Int>(); return ids.asReversed().map { id -> "$id#${seen.merge(id, 1, Int::plus)}" }.asReversed() }
+
+/** Some models count their steps from 0 again within an answer: in the history each has the name of its row too, which no other step that comes changes. */
+internal fun eachNamed(log: List<LogItem>): List<LogItem> = log.map { if (it is LogItem.Tool && it.row != null) it.copy(id = "${it.id}@${it.row}") else it }
 
 /** READ-2: the plan, then every step, in a sheet of full height: the chat behind it stays as it is. Which steps are open is the chat's to keep. */
 @OptIn(ExperimentalLayoutApi::class)

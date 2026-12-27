@@ -99,7 +99,7 @@ internal fun HistoryTurn(
                     title = doneLine(turn, meta, log, if (underReply) 0 else failedIn(log)) + planWords(asked.plan),
                     liveLine = null, elapsed = null,
                     open = model.logOpen[turn.key] == true, onToggle = { onLog(); model.logOpen[turn.key] = model.logOpen[turn.key] != true },
-                    isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { if (model.stepOpen[it] == true) onLog() /* closed: its room goes with it */; model.stepOpen[it] = model.stepOpen[it] != true },
+                    isStepOpen = { model.stepIsOpen(turn.key, it) }, onToggleStep = { if (model.stepIsOpen(turn.key, it)) onLog() /* closed: its room goes with it */; model.toggleStep(turn.key, it) },
                     onShowAll = onShowAll,
                     failedOnly = model.failedOnly[turn.key] == true, onFailedOnly = { onLog(); model.failedOnly[turn.key] = it },
                     endedBadly = endedBadly,
@@ -148,7 +148,7 @@ internal fun HistoryTurn(
 private fun endedBadly(turn: Turn, meta: app.talaria.chat.TurnMeta?, last: Boolean) = turn.notice.isNotBlank() || if (meta != null) meta.stopped || meta.error != null || meta.restartedAfter != null else turn.cut || (!turn.endsWithAnswer && last)
 
 /** READ-9: with the times this phone saw. */
-private fun logOf(turn: Turn, meta: app.talaria.chat.TurnMeta?, details: app.talaria.chat.ReplyDetails?) = (details?.timed(turn.log) ?: turn.log).ifEmpty { meta?.takeIf { !it.part }?.liveLog.orEmpty() }
+private fun logOf(turn: Turn, meta: app.talaria.chat.TurnMeta?, details: app.talaria.chat.ReplyDetails?) = eachNamed(details?.timed(turn.log) ?: turn.log).ifEmpty { meta?.takeIf { !it.part }?.liveLog.orEmpty() }
 
 /** "Worked for 10m 4s · 40 steps", and what [failed] unless that is said elsewhere (0). */
 private fun doneLine(turn: Turn, meta: app.talaria.chat.TurnMeta?, log: List<app.talaria.run.LogItem>, failed: Int): String {
@@ -157,12 +157,13 @@ private fun doneLine(turn: Turn, meta: app.talaria.chat.TurnMeta?, log: List<app
 }
 
 private fun stepsOf(turn: Turn, meta: app.talaria.chat.TurnMeta?, log: List<app.talaria.run.LogItem>, last: Boolean) =
-    StepsAsk(doneLine(turn, meta, log, 0), log, turn.plan?.takeIf { stepsIn(log) > 0 }, endedBadly(turn, meta, last), folds = turn.log.isNotEmpty())
+    StepsAsk(doneLine(turn, meta, log, 0), log, turn.plan?.takeIf { stepsIn(log) > 0 }, endedBadly(turn, meta, last), folds = turn.log.isNotEmpty(), turn = turn.key)
 
 /** READ-2: what [ask] is by now: older steps may have come in since it was opened. One from a task that just ended stays as it is: nothing changes under the reader. */
 internal fun stepsNow(model: ChatModel, turns: List<Turn>, ask: StepsAsk, last: Boolean): StepsAsk {
     val id = ask.items.lastOrNull()?.id
-    val turn = turns.lastOrNull { ask.folds && it.log.lastOrNull()?.id == id } ?: return ask // a turn's name can change while its question loads
+    if (!ask.folds) return ask
+    val turn = turns.lastOrNull { it.key == ask.turn } ?: turns.lastOrNull { t -> eachNamed(t.log).any { it.id == id } } ?: return ask // a turn's name can change while its question loads; a step's in the history doesn't
     val meta = model.meta[turn.key]
     return stepsOf(turn, meta, logOf(turn, meta, model.details[turn.key]), last && turn === turns.last())
 }
@@ -308,9 +309,9 @@ internal fun LiveTurn(
         for (p in parts.done) androidx.compose.runtime.key(p.key) {
             if (p.log.isNotEmpty()) model.logKey(s.localId, p.key).let { k ->
                 WorkLog(items = p.log, running = false, title = doneTitle(null, stepsIn(p.log), failedIn(p.log), false), liveLine = null, elapsed = null,
-                    onSteps = if (running) null else ({ f -> onSteps(StepsAsk(doneTitle(null, stepsIn(p.log), 0, false), p.log), f) }),
+                    onSteps = if (running) null else ({ f -> onSteps(StepsAsk(doneTitle(null, stepsIn(p.log), 0, false), p.log, turn = s.localId), f) }),
                     open = model.logOpen[k] ?: model.logOpen[s.localId] == true, onToggle = { if (!running) onLog(); model.logOpen[k] = (model.logOpen[k] ?: model.logOpen[s.localId]) != true },
-                    isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { if (!running) onLog(); model.stepOpen[it] = model.stepOpen[it] != true },
+                    isStepOpen = { model.stepIsOpen(s.localId, it) }, onToggleStep = { if (!running) onLog(); model.toggleStep(s.localId, it) },
                     failedOnly = model.failedOnly[k] == true, onFailedOnly = { if (!running) onLog(); model.failedOnly[k] = it })
             }
             if (p.said.isNotBlank()) {
@@ -340,7 +341,7 @@ internal fun LiveTurn(
         val endedBadly = s.outcome != RunPhase.Done || s.error != null || s.cutShort
         val underReply = !running && !s.lost && s.finalText.isNotBlank() && steps.isNotEmpty()
         fun ended(failed: Int) = if (s.cutShort) restartTitle(s.finishedSteps) else doneTitle(elapsed, steps.size, failed, s.outcome == RunPhase.Cancelled)
-        val stepsAsk: (Boolean) -> Unit = { f -> onSteps(StepsAsk(ended(0), log, endedBadly = endedBadly), f) }
+        val stepsAsk: (Boolean) -> Unit = { f -> onSteps(StepsAsk(ended(0), log, endedBadly = endedBadly, turn = s.localId), f) }
         StepsAndReply(over = !running, steps = {
             // #56: while it's only thinking, a word of ours in place of "Working"; a real step, a question or a lost connection shows as before.
             val lead = leadWord(s, elapsed, app.talaria.ui.common.reduceMotion())
@@ -353,7 +354,7 @@ internal fun LiveTurn(
                 liveLine = liveLineText(s, loading.takeIf { thinking }), elapsed = stepClock(s, now),
                 liveLineEnd = s.currentStep?.takeIf { liveLineText(s) == "${it.verb} ${it.label}" }?.let(::nameLength) ?: 0,
                 open = logOpen == true, onToggle = { if (!running) { stand?.gone = true; onLog() }; model.logOpen[logKey] = logOpen != true },
-                isStepOpen = { model.stepOpen[it] == true }, onToggleStep = { if (!running) { if (model.stepOpen[it] == true) stand?.gone = true; onLog() }; model.stepOpen[it] = model.stepOpen[it] != true },
+                isStepOpen = { model.stepIsOpen(s.localId, it) }, onToggleStep = { if (!running) { if (model.stepIsOpen(s.localId, it)) stand?.gone = true; onLog() }; model.toggleStep(s.localId, it) },
                 lead = lead,
                 failedOnly = model.failedOnly[logKey] == true, onFailedOnly = { if (!running) { stand?.gone = true; onLog() }; model.failedOnly[logKey] = it },
                 quiet = if (running) lastUpdateText(s, now) else null, waiting = waiting,

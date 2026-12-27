@@ -58,6 +58,8 @@ sealed interface LogItem {
         /** READ-8, live only: the approval this command waited for, and the log's words for a no to it. */
         val asked: String? = null,
         val refused: String? = null,
+        /** History only: the row of its call, and which of that row's calls it is: some models use one [id] for several steps. */
+        val row: String? = null,
         /** Live only: Hermes's id of the helper (`subagent_id`), to tell several at once apart. One sent on again keeps it. */
         val helperId: String? = null,
     ) : LogItem {
