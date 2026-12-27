@@ -153,7 +153,7 @@ class ChatModel(
     /** WRITE-13: into the message, never an answer. [letGo]: see [app.talaria.attach.Importer.addPasted]. */
     fun attachPasted(uris: List<android.net.Uri>, letGo: () -> Unit) = graph.importer.addPasted(draftKey, uris, letGo)
     /** WRITE-13: why the box takes no picture at this moment; empty: it is locked. Null: it does. Asked as it is pasted, the box may not be drawn anew yet. */
-    fun noPicture(): String? = when { graph.locked.value -> ""; answering != null -> "A picture can't go with an answer."; holding != null || placing -> "Wait until your message has gone, or tap Undo."; else -> null }
+    fun noPicture(): String? = when { graph.locked.value -> ""; answering != null -> "A picture can't go with an answer."; holding != null || placing || graph.drafts.isLeaving(draftKey) -> "Wait until your message has gone, or tap Undo."; else -> null }
     /** 1.12.1 (KEEP-6): a photo kept in Saved, by its note's id. */
     fun attachKept(id: String) = graph.importer.addKept(draftKey) { graph.collected.photoBytes(id) }
     fun detach(a: Attached) = graph.importer.remove(draftKey, a)

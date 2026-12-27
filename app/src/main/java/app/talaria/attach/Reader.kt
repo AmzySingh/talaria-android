@@ -52,7 +52,7 @@ object Reader {
     }
     const val ONLY_PICTURES = "Only pictures can be pasted. Use + for files."
 
-    private fun notOurs(ctx: Context, uri: Uri) { if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.orEmpty().substringAfter('@').startsWith(ctx.packageName)) throw Refused("That can't be read.") }
+    private fun notOurs(ctx: Context, uri: Uri) { if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.orEmpty().substringAfterLast('@').startsWith(ctx.packageName)) throw Refused("That can't be read.") }
     private fun nameOf(ctx: Context, uri: Uri): String? = runCatching {
         ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }.getOrNull()

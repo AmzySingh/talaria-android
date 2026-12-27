@@ -169,7 +169,7 @@ class PasteTest : UiTest() {
     }
     @Test fun ourOwnFilesStayRefused() {
         open(); val own = h.context.packageName
-        for (at in listOf("content://$own.camera/camera/x.jpg", "content://0@$own.files/secret")) { keyboard(uri(at) { png.inputStream() }); until { has("That can't be read.") }; compose.onNodeWithText("OK").performClick(); nothing() }
+        for (at in listOf("content://$own.camera/camera/x.jpg", "content://0@$own.files/secret", "content://a@0@$own.camera/camera/x.jpg")) { keyboard(uri(at) { png.inputStream() }); until { has("That can't be read.") }; compose.onNodeWithText("OK").performClick(); nothing() }
         copied(uri("file:///data/data/$own/files/x.png") { png.inputStream() }); paste(); still(); assertTrue(files().isEmpty()); assertEquals("none was opened", 0, opened.get())
     }
     @Test fun whatCannotBeReadIsGivenBackToo() { open(); keyboard(uri { throw java.io.IOException("gone") }); until { has("That couldn't be read.") }; compose.onNodeWithText("OK").performClick(); nothing() }
