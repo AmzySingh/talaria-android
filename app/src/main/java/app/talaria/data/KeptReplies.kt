@@ -28,7 +28,7 @@ class KeptReplies(private val store: AppStore, private val scope: CoroutineScope
     private val writing = Mutex()
     private fun isGone(key: String) = gone.any { key.startsWith(it) }
 
-    init { scope.launch { writing.withLock { store.keptReplies().forEach { (k, v) -> synchronized(gone) { if (k !in touched && !isGone(k)) map[k] = v } } } } }
+    init { scope.launch { AppStore.untilRead { store.keptReplies() }.forEach { (k, v) -> synchronized(gone) { if (k !in touched && !isGone(k)) map[k] = v } } } } // nothing waits for it meanwhile
 
     /** By task. */
     fun of(chat: String): Map<String, KeptReply> = map.filterKeys { it.startsWith("$chat|") }.mapKeys { it.key.removePrefix("$chat|") }

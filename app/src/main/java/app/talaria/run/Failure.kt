@@ -77,7 +77,7 @@ object Failure {
             .replace(Regex("[*_`#<>{}\\[\\]]"), "")
             .replace(Regex("(?i)^(error code:?|http) ?\\d{3}:? ?-? ?"), "").replace(Regex("\\s*\\(\\d{3}\\)"), "").replace(Regex("\\s+"), " ").trim()
         if (s.count(Char::isLetter) < 4) return null
-        return if (s.length > 140) s.take(139).trimEnd() + "…" else s
+        return if (s.length > 140) app.talaria.history.StepOutput.clip(s, 139).trimEnd() + "…" else s
     }
 
 

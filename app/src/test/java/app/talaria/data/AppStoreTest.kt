@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -68,6 +69,25 @@ class AppStoreTest {
         assertEquals(setOf("a1/s1"), kotlinx.coroutines.withTimeout(15_000) { AppStore(flaky, SoftCipher()).unread.first() })
     }
 
+    /** The same for what is read once, at the start: the replies only the phone holds, and the repeated questions it hides. */
+    @Test fun whatAStartCouldNotReadIsReadAgain() = runBlocking {
+        val ds = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { File(tmp.root, "start.preferences_pb") }
+        val saved = AppStore(ds, SoftCipher()); val reply = KeptReply("go", 1, "The disk is fine."); saved.setKeptReply("a1/s1|t", reply); saved.setDeferredRows("a1/s1", setOf("7"))
+        fun flaky(): AppStore {
+            val fails = java.util.concurrent.atomic.AtomicInteger(1)
+            return AppStore(object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
+                override val data = kotlinx.coroutines.flow.flow<androidx.datastore.preferences.core.Preferences> { if (fails.getAndDecrement() > 0) throw java.io.IOException("busy") else emitAll(ds.data) }
+                override suspend fun updateData(transform: suspend (androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) = ds.updateData(transform)
+            }, SoftCipher())
+        }
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob() + kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> })
+        try {
+            val kept = KeptReplies(flaky(), scope); val rows = DeferredRows(flaky(), scope)
+            kotlinx.coroutines.withTimeoutOrNull(20_000) { while (kept.of("a1/s1").isEmpty() || rows.of("a1/s1").isEmpty()) kotlinx.coroutines.delay(20) }
+            assertEquals(mapOf("t" to reply), kept.of("a1/s1")); assertEquals(setOf("7"), rows.of("a1/s1"))
+        } finally { scope.cancel() }
+    }
+
     /** The parked push is gone (1.8.26): what an older version saved for it, secrets included, is forgotten. */
     @Test fun oldPushStateIsForgotten() = runBlocking {
         val file = File(tmp.root, "push.preferences_pb")
@@ -93,6 +113,19 @@ class AppStoreTest {
         val raw = file.readBytes().toString(Charsets.ISO_8859_1)
         assertFalse("nothing of a1's chats in storage", raw.contains("a1/"))
         assertTrue(raw.contains("a2/s1"))
+    }
+
+    /** Words that didn't reach a task wait until they are sent or dismissed: those of a later task join them, however that task ends. */
+    @Test fun laterUndeliveredWordsJoinThoseThatWait() = runBlocking {
+        val (s, _) = store(); val chat = chatKey("a1", "s1")
+        s.removeRun("r1", undelivered = chat to "first"); s.removeRun("r2", undelivered = chat to "second")
+        assertEquals("first\n\nsecond", s.undelivered(chat))
+        s.replaceRun("r3", ActiveRun(null, "s1", "a1", localId = "r4"), undelivered = chat to "third")
+        assertEquals("first\n\nsecond\n\nthird", s.undelivered(chat))
+        s.setAdded(chat, emptyList(), undelivered = "fourth")
+        assertEquals("each of them once", "first\n\nsecond\n\nthird\n\nfourth", s.undelivered(chat))
+        s.removeRun("r4", undelivered = chatKey("a1", "s2") to "elsewhere"); s.removeRun("r5")
+        assertEquals("another chat's stay apart", "first\n\nsecond\n\nthird\n\nfourth", s.undelivered(chat))
     }
 
     @Test fun keyIsOnlyReleasedForTheAddressItWasSavedWith() = runBlocking {

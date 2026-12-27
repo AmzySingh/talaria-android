@@ -144,7 +144,7 @@ private fun PinHeading(text: String) {
     Text(text, color = T.text, fontFamily = Inter, fontSize = 20.sp, modifier = Modifier.padding(bottom = 12.dp).semantics { heading() })
 }
 
-private fun pinPreview(text: String): String {
+internal fun pinPreview(text: String): String {
     val flat = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty().replace(Regex("\\s+"), " ")
-    return if (flat.length <= 40) flat else flat.take(40).trimEnd() + "…"
+    return if (flat.length <= 40) flat else app.talaria.history.StepOutput.clip(flat, 40).trimEnd() + "…"
 }

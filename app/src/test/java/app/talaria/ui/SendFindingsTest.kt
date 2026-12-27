@@ -251,6 +251,17 @@ class SendFindingsTest : UiTest() {
         assertEquals(null, m.undelivered)
     }
     @Test fun theAgentSaysItDidNotGetThere() { val s = running(); local.dropSteerAfterAccept.set(1); add(); until { maybe(s).size == 1 }; local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered == "and this" }; until { maybe(s).isEmpty() } }
+    /** As above, with words from an earlier task still waiting for "Send now?": both are kept, and what is now sure isn't told as unsure too. */
+    @Test fun theAgentsWordCountsBehindWordsThatWaited() { val s = running(); apart { h.rawStore.setUndelivered(k(s), "an earlier one") }; local.dropSteerAfterAccept.set(1); add(); until { maybe(s).size == 1 }; local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered == "an earlier one\n\nand this" }; until { maybe(s).isEmpty() } }
+    /** Send now sends what its card shows. More came since: nothing goes, the card shows it all, and the next tap sends it all. */
+    @Test fun sendNowNeverLeavesOutWordsThatCameSince() {
+        harness(); val s = local.newSession("x"); apart { h.rawStore.setUndelivered(k(s), "late words") }; val m = model(s); until { m.undelivered == "late words" && m.choiceKnown }
+        apart { h.rawStore.setUndelivered(k(s), "late words\n\nand more") }
+        compose.runOnUiThread { m.sendUndelivered() }; until(15_000) { m.undelivered != "late words" }; settle(800)
+        assertEquals("late words\n\nand more", m.undelivered); assertEquals("late words\n\nand more", apart { h.rawStore.undelivered(k(s)) }); assertEquals(0, local.runs.size)
+        compose.runOnUiThread { m.sendUndelivered() }; until(15_000) { local.runs.size == 1 }; settle()
+        assertEquals("late words\n\nand more", local.latestRun().input); assertEquals(null, m.undelivered); assertEquals(null, apart { h.rawStore.undelivered(k(s)) })
+    }
     @Test fun stopAtTheSameMoment() { val s = running(); local.steerDelayMs = 200; add(); h.scope.launch { trackers().single().stop() }; until(15_000) { local.latestRun().status == "cancelled" }; settle(900); assertEquals(1, steerPosts()); val all = maybe(s).size + (if ("and this" in h.graph.drafts[k(s)].text) 1 else 0) + local.steers.size; assertEquals(1, all); assertEquals(1, local.runs.size) }
     @Test fun theTaskEndsMeanwhile() { val s = running(); local.steerDelayMs = 400; add(); settle(100); local.latestRun().finish(output = "Done."); settle(1200); assertEquals(1, steerPosts()); assertEquals("never a new message by itself", 1, local.runs.size); assertEquals(1, maybe(s).size + (if ("and this" in h.graph.drafts[k(s)].text) 1 else 0)) }
     @Test fun anEditedAddressGetsNoAddition() { val s = running(); apart { h.graph.store.updateAgent("agent-0") { it.copy(baseUrl = other.baseUrl) } }; until { agent().baseUrl == other.baseUrl }; add(); until { h.graph.drafts[k(s)].text == "and this" }; assertEquals(0, other.requests.count { "run_" in it.path }); assertEquals(0, steerPosts()) }

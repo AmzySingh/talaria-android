@@ -196,11 +196,11 @@ object Transcript {
         flush()
         // #109: the whole task's changes go with its reply. A turn with no reply, no notice from Hermes and not cut short, followed
         // by the owner's next words, is most likely the same task steered: what it changed is counted with the reply after it.
-        // One that failed (Hermes's notice), was cut short or answered keeps its own: the next question may be another matter.
+        // One that failed (Hermes's notice), was cut short or answered (also with nothing to say, or only a picture) keeps its own: the next question may be another matter.
         var task = emptyList<FileChange>()
         val whole = out.mapIndexed { i, t ->
             val before = out.getOrNull(i - 1)
-            val steered = before != null && before.answer.isBlank() && before.notice.isBlank() && !before.cut && !t.startsTask && !t.machine
+            val steered = before != null && before.answer.isBlank() && !before.endsWithAnswer && before.notice.isBlank() && !before.cut && !t.startsTask && !t.machine
             val carried = if (steered) task else emptyList()
             task = carried + t.changes
             if (carried.isEmpty()) t else t.copy(changes = RecordedChanges.merge(task))
@@ -278,7 +278,7 @@ object Transcript {
         }
     }
 
-    private fun oneLine(s: String) = s.replace(Regex("\\s+"), " ").trim().let { if (it.length > 200) it.take(197) + "..." else it }
+    private fun oneLine(s: String) = s.replace(Regex("\\s+"), " ").trim().let { if (it.length > 200) StepOutput.clip(it, 197) + "..." else it }
 
     /**
      * #221: a question Hermes wrote itself, about a card on its board (`locales/`, `[kanban] …`) or work in the background

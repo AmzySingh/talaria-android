@@ -72,7 +72,7 @@ object Evidence {
         return lead + line.substring(from, to) + (if (to < line.length) "…" else "") to at - from + lead.length
     }
 
-    private fun start(line: String) = if (line.length <= LINE_MAX) line else line.take(LINE_MAX) + "…"
+    private fun start(line: String) = if (line.length <= LINE_MAX) line else app.talaria.history.StepOutput.clip(line, LINE_MAX) + "…"
 
     /** What the panel says above the lines: nothing found, the first N of more, and that some results aren't (all) here. */
     fun notes(f: Found): List<String> = buildList {

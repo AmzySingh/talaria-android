@@ -75,6 +75,7 @@ Only with "Suggest what to type next" on in App settings, which has nothing to d
 |---|---|---|---|---|
 | Send again, other screen | nothing: that box is gone | – | – | steers or queues |
 | Send of the next words, same screen | they stay in the box until the write is done, then go after this message, in the same chat (queued behind its task); if it couldn't be saved, neither goes and both are in the box. Tapped again, the box goes as it is then; changed since the last tap, it stays and says so | queued behind its task | the same | steers or queues |
+| another message doesn't reach its task while one still waits under "Didn't reach the agent in time" | – | – | – | both wait there, the older first. Send now takes them only if they are still exactly what the card shows: if more came since, nothing goes and the card shows it all |
 | typing, Put back meanwhile | the box isn't the one that was sent: nothing is sent, nothing lost | – | – | – |
 | Stop | – (there is nothing to stop yet) | failed, certain | repeated with the key until there is a run, then stopped; no answer: failed, uncertain | stopped |
 | answer lost, time out, 408, 502, 504, any other 5xx, unknown 4xx, unreadable answer | – | becomes posted | repeated with the key; gives up: failed, uncertain | – |
@@ -135,7 +136,7 @@ No key and nothing to ask afterwards, so: **posted at most once**, never retried
 | the task ends between tap and post | what the agent answers decides; unclear: may have been added |
 | Stop at the same moment | the two don't know of each other; the rules above hold |
 | agent's address changed | not posted: back in the box |
-| the agent reports `pending_steer` with exactly these words, and there is only one such addition | it didn't get there: the notice goes, the words are in "Didn't reach the agent in time" |
+| the agent reports `pending_steer` with exactly these words (also behind words that waited there already), and there is only one such addition | it didn't get there: the notice goes, the words are in "Didn't reach the agent in time" |
 | the chat's history has these words, as whole lines, in a row Hermes marked as added, newer than the send (1.12.4) | it did get there: the notice goes, it is that message in the chat |
 | the same words twice, or anything less clear | the notice stays |
 | chat deleted, agent removed | goes |

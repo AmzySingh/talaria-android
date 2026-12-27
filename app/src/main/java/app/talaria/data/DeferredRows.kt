@@ -34,14 +34,14 @@ class DeferredRows(private val store: AppStore, private val scope: CoroutineScop
 
     init {
         scope.launch {
-            writing.withLock { ensureLoaded() }
+            AppStore.untilRead { writing.withLock { ensureLoaded() } } // nothing waits for it between two tries
         }
     }
 
-    /** Called under [writing]: unions any persisted keys into [map] without ever discarding newer in-memory additions. */
+    /** Called under [writing]: unions any persisted keys into [map] without ever discarding newer in-memory additions. Throws if they can't be read. */
     private suspend fun ensureLoaded() {
         if (loaded) return
-        val saved = runCatching { store.deferredRows() }.getOrNull() ?: return
+        val saved = store.deferredRows()
         synchronized(gone) {
             saved.forEach { (k, v) ->
                 if (!isGone(k) && v.isNotEmpty()) {
@@ -70,7 +70,7 @@ class DeferredRows(private val store: AppStore, private val scope: CoroutineScop
         if (!accepted) return
         beforeWrite?.invoke()
         writing.withLock {
-            ensureLoaded()
+            runCatching { ensureLoaded() }
             val current = synchronized(gone) { if (isGone(chat)) null else map[chat].orEmpty() }
             if (!current.isNullOrEmpty()) {
                 runCatching { store.setDeferredRows(chat, current) }

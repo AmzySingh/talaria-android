@@ -981,8 +981,8 @@ class ChatModel(
         return if (idx >= 0) rows.subList(0, idx) else rows
     }
 
-    /** The agent says that these words didn't reach the task. If they are the one addition we weren't sure of, now we are. */
-    private fun settleAddition(key: String, text: String) { graph.drafts.maybeAdded(key).filter { it.words.trim() == text.trim() }.singleOrNull()?.let { one -> graph.scope.launch { graph.drafts.dropAddition(key, one.id) } } }
+    /** The agent says that these words didn't reach the task (the last of them, if others waited already). If they are the one addition we weren't sure of, now we are. */
+    private fun settleAddition(key: String, text: String) { graph.drafts.maybeAdded(key).filter { a -> val w = a.words.trim(); text.trim().let { it == w || it.endsWith("\n\n$w") } }.singleOrNull()?.let { one -> graph.scope.launch { graph.drafts.dropAddition(key, one.id) } } }
 
     /** Counts reads and what the owner does with the notice: a read that comes back after a newer one, or after Dismiss or Send now, is old. */
     private var undeliveredAsked = 0
@@ -1033,7 +1033,7 @@ class ChatModel(
     private enum class From { Box, Undelivered, Held, Nowhere, /** A button of an answer card ([sendCard]): its words belong to no box, and go as a message of their own or not at all. */ Card }
 
     /** Where the words wait in storage until they are sent: none for the box (it is saved as the box). */
-    private fun waiting(from: From, key: String, words: String): Waiting? = when (from) { From.Undelivered -> Waiting.Undelivered(key); From.Held -> Waiting.Held(key, words); else -> null }
+    private fun waiting(from: From, key: String, words: String): Waiting? = when (from) { From.Undelivered -> Waiting.Undelivered(key, words); From.Held -> Waiting.Held(key, words); else -> null }
     /**
      * The chat's task for a new message. What was queued goes on as the next task, which this screen may not have taken in yet: the chat has
      * one all the same, and never two side by side. One that is over counts while what waits behind it is still to go out, not if that will be kept back.

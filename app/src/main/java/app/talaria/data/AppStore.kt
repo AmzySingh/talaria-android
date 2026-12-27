@@ -265,7 +265,7 @@ class AppStore(private val ds: DataStore<Preferences>, private val cipher: Secre
 
     /**
      * Words leave the box or come back into it, in one write: they always belong to exactly one place. [from]: where they waited
-     * outside the box; false if they have gone from there meanwhile (or, held, changed), and then nothing was written. [hold]:
+     * outside the box; false if they have gone from there or changed meanwhile, and then nothing was written. [hold]:
      * (chat, words) kept back from the box (#108), after any kept back before.
      */
     suspend fun moveSend(put: ActiveRun?, remove: Set<String>, drafts: Map<String, ChatDraft>, from: Waiting? = null, hold: Pair<String, String>? = null): Boolean {
@@ -273,7 +273,7 @@ class AppStore(private val ds: DataStore<Preferences>, private val cipher: Secre
         ds.edit { p ->
             val waiting = decode(p[undeliveredKey], stringMap) ?: emptyMap()
             val held = decode(p[heldKey], stringMap) ?: emptyMap()
-            still = when (from) { null -> true; is Waiting.Undelivered -> from.chat in waiting; is Waiting.Held -> held[from.chat] == from.text }
+            still = when (from) { null -> true; is Waiting.Undelivered -> waiting[from.chat] == from.text; is Waiting.Held -> held[from.chat] == from.text }
             if (!still) return@edit // another tap has had those words, or more were kept back since they were read
             putRuns(p, runsIn(p).filterNot { it.localId == put?.localId || it.localId in remove } + listOfNotNull(put))
             putDrafts(p, drafts)
@@ -290,7 +290,7 @@ class AppStore(private val ds: DataStore<Preferences>, private val cipher: Secre
     /** Swap a finished run for its follow-up in a single write. [undelivered]: (chat, words) that didn't reach it, saved in that write. */
     suspend fun replaceRun(oldLocalId: String, next: ActiveRun, undelivered: Pair<String, String>? = null, added: Pair<String, List<app.talaria.history.AddedWords>>? = null) = ds.edit { p ->
         putRuns(p, runsIn(p).filterNot { it.localId == oldLocalId || it.localId == next.localId } + next)
-        putUndelivered(p, undelivered)
+        addUndelivered(p, undelivered)
         added?.let { (chat, l) -> putAdded(p, chat, l) }
     }
 
@@ -298,8 +298,13 @@ class AppStore(private val ds: DataStore<Preferences>, private val cipher: Secre
     suspend fun removeRun(localId: String, undelivered: Pair<String, String>? = null, held: Pair<String, String>? = null, added: Pair<String, List<app.talaria.history.AddedWords>>? = null) = ds.edit { p ->
         added?.let { (chat, l) -> putAdded(p, chat, l) }
         if (p[runsKey] != null) putRuns(p, runsIn(p).filterNot { it.localId == localId })
-        putUndelivered(p, undelivered)
+        addUndelivered(p, undelivered)
         addHeld(p, held)
+    }
+    /** After any still waiting for "Send now?": those are the owner's until sent or dismissed. */
+    private fun addUndelivered(p: MutablePreferences, u: Pair<String, String>?) {
+        val (chat, words) = u ?: return
+        putUndelivered(p, chat to Drafts.joined(decode(p[undeliveredKey], stringMap)?.get(chat).orEmpty(), words))
     }
     private fun addHeld(p: MutablePreferences, h: Pair<String, String>?) {
         val (chat, words) = h ?: return
@@ -427,7 +432,7 @@ class AppStore(private val ds: DataStore<Preferences>, private val cipher: Secre
     suspend fun added(): Map<String, List<app.talaria.history.AddedWords>> = decode(ds.data.first()[addedKey], addedMap) ?: emptyMap()
     suspend fun setAdded(chat: String, all: List<app.talaria.history.AddedWords>, undelivered: String? = null) = ds.edit { p ->
         putAdded(p, chat, all)
-        undelivered?.let { w -> putUndelivered(p, chat to Drafts.joined(decode(p[undeliveredKey], stringMap)?.get(chat).orEmpty(), w)) }
+        addUndelivered(p, undelivered?.let { chat to it })
     }
     private fun putAdded(p: MutablePreferences, chat: String, all: List<app.talaria.history.AddedWords>) {
         val rest = (decode(p[addedKey], addedMap) ?: emptyMap()) - chat
@@ -635,9 +640,9 @@ data class AppSettings(
 
 fun chatKey(agentId: String, sessionId: String) = "$agentId/$sessionId"
 
-/** Where words a send takes wait outside the box, as they were read: taken only if still there (held: still exactly these). */
+/** Where words a send takes wait outside the box, as they were read: taken only if they are still exactly these. More that came since (joined to them) means they were read before that. */
 sealed interface Waiting {
-    data class Undelivered(val chat: String) : Waiting
-    /** #108: a follow-up kept back. More kept back since (joined to it) means it was read before that: it isn't taken. */
+    data class Undelivered(val chat: String, val text: String) : Waiting
+    /** #108: a follow-up kept back. */
     data class Held(val chat: String, val text: String) : Waiting
 }

@@ -166,6 +166,35 @@ class RecordedChangesTest {
         assertTrue("a later task starts afresh", turns[2].changes.isEmpty())
     }
 
+    /** Edited in one step, moved in a later one: one file, under its new name. What gets the old name after that is another. */
+    @Test fun aFileEditedAndLaterMovedIsOneRow() {
+        fun moved(from: String, to: String) = RecordedChanges.of("""{"success": true, "diff": ${j("# Moved: $from -> $to")}, "files_modified": ["/work/$from", "/work/$to"]}""")
+        fun edited(path: String) = RecordedChanges.of(patch(path))
+        val new = RecordedChanges.of("""{"success": true, "diff": ${j("--- /dev/null\n+++ b/a.py\n+one")}, "files_created": ["a.py"]}""")
+        fun rows(vararg steps: List<FileChange>) = RecordedChanges.merge(steps.toList().flatten()).map { it.path to it.kind }
+
+        val one = RecordedChanges.merge(edited("a.py") + edited("c.py") + moved("a.py", "b.py"))
+        assertEquals(listOf("b.py" to FileChange.Kind.Moved, "c.py" to FileChange.Kind.Edited), one.map { it.path to it.kind })
+        assertEquals("with the edit's counts", 1 to 1, one[0].added to one[0].removed); assertTrue(one[0].diff, "+new" in one[0].diff && "# Moved: a.py -> b.py" in one[0].diff)
+        assertEquals("named whole in the step before", listOf("b.py" to FileChange.Kind.Moved), rows(edited("/work/a.py"), moved("a.py", "b.py")))
+        assertEquals("made, then moved: a new file", listOf("b.py" to FileChange.Kind.Created), rows(new, moved("a.py", "b.py")))
+        assertEquals("moved twice", listOf("d.py" to FileChange.Kind.Moved), rows(edited("a.py"), moved("a.py", "b.py"), moved("b.py", "d.py")))
+        assertEquals("a new one under the old name", listOf("b.py" to FileChange.Kind.Moved, "a.py" to FileChange.Kind.Created), rows(edited("a.py"), moved("a.py", "b.py"), new))
+        val turns = Transcript.turns(listOf(row(1, "user", "Fix it"), row(2, "tool", patch("a.py"), "patch"), row(3, "user", "And move it"),
+            row(4, "tool", """{"success": true, "diff": ${j("# Moved: a.py -> b.py")}}""", "patch"), row(5, "assistant", "Done.")))
+        assertEquals("steered in between", listOf("b.py"), turns[1].changes.map { it.path })
+    }
+
+    /** A task that ended with nothing to say, or only a picture, has ended: the next question is another matter. */
+    @Test fun aSilentEndKeepsItsOwnChanges() {
+        val picture = app.talaria.api.HermesJson.decodeFromString(MessageDto.serializer(), """{"id": 4, "role": "assistant", "content": [{"type": "image_url"}]}""")
+        for (end in listOf(row(4, "assistant", "[SILENT]"), picture)) {
+            val turns = Transcript.turns(listOf(row(1, "user", "Fix it"), row(2, "assistant", "", calls = "c1"), row(3, "tool", patch("a.py"), "patch", "c1"), end,
+                row(5, "user", "What's the weather?"), row(6, "assistant", "Sunny.")))
+            assertEquals(listOf("a.py"), turns[0].changes.map { it.path }); assertTrue(turns[1].changes.isEmpty())
+        }
+    }
+
     /** Review round 1: a task that failed (Hermes's notice) keeps its changes; the next, unrelated question doesn't get them. */
     @Test fun anUnrelatedQuestionAfterAFailedTaskHasNoneOfItsChanges() {
         val failed = app.talaria.api.HermesJson.decodeFromString(MessageDto.serializer(), """{"id": 4, "role": "assistant", "content": "Your request was not processed.", "display_kind": "failed_turn"}""")
