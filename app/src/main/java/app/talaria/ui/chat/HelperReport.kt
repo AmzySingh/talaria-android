@@ -47,7 +47,7 @@ internal val LocalHelperActions = compositionLocalOf { HelperActions() }
 /** What is put in the message box to ask after it: the task in the agent's own words, on one line, with nothing in it that would attach a file. */
 internal fun howIsItGoing(step: SentOff?): String {
     val goals = step?.goals.orEmpty().map { app.talaria.chat.Hidden.removed(it).replace(Regex("\\s+"), " ").trim() }.filter { it.isNotEmpty() }
-    val what = if (goals.isEmpty()) "the work the helper was doing" else goals.joinToString("; ") { "\"" + (if (it.length > 200) it.take(200).trimEnd() + "…" else it) + "\"" }
+    val what = if (goals.isEmpty()) "the work the helper was doing" else goals.joinToString("; ") { "\"" + (if (it.length > 200) app.talaria.history.StepOutput.clip(it, 200).trimEnd() + "…" else it) + "\"" }
     return app.talaria.Share.defuse("How is this going: $what? Check, and tell me what was done.")
 }
 

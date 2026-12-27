@@ -277,7 +277,7 @@ class DeferredRowsTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun startupAddBeforeInitialLoadUnionsWithPersistedKeys() = runTest {
         val chat = "agent-0/chat-startup"
-        store.setDeferredRows(chat, setOf("old-key"))
+        store.addDeferredRows(chat, setOf("old-key"))
 
         val dispatcher = StandardTestDispatcher(testScheduler)
         val startupScope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -293,5 +293,17 @@ class DeferredRowsTest {
         } finally {
             startupScope.cancel()
         }
+    }
+
+    /** What was saved can't be read just then: a new key joins it, and doesn't take its place. */
+    @Test fun aKeyAddedWhileTheSavedOnesCannotBeReadJoinsThem() = runBlocking {
+        val chat = "agent-0/chat-unread"; store.addDeferredRows(chat, setOf("old-key"))
+        @Suppress("UNCHECKED_CAST") val ds = AppStore::class.java.getDeclaredField("ds").apply { isAccessible = true }.get(store) as androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
+        val unreadable = AppStore(object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
+            override val data = kotlinx.coroutines.flow.flow<androidx.datastore.preferences.core.Preferences> { throw java.io.IOException("busy") }
+            override suspend fun updateData(transform: suspend (androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) = ds.updateData(transform)
+        }, SoftCipher())
+        DeferredRows(unreadable, scope).add(chat, setOf("new-key"))
+        assertEquals(setOf("old-key", "new-key"), store.deferredRows()[chat])
     }
 }
