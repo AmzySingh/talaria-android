@@ -189,8 +189,9 @@ class AppGraph(
         synchronized(endedLeaving) { leaving = now; if (!now) endedLeaving.clear() }
         if (!now) { runs.states.value.let { stopNotices(it); unsentNotices(it) } } // seen: not said when they leave later
     }
-    /** The screen (by its token) that chose a chat's model or Fast last: what an older one still had waiting to go is out of date. */
-    val lastChooser = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    /** By chat: what its screens share while its name, pin or model is being changed. */
+    private val picks = java.util.concurrent.ConcurrentHashMap<String, app.talaria.chat.ChatPicks>()
+    fun picksOf(agentId: String, sessionId: String): app.talaria.chat.ChatPicks = picks.getOrPut(app.talaria.data.chatKey(agentId, sessionId)) { app.talaria.chat.ChatPicks() }
     private val promptNoticed = HashSet<String>()
     /** The tasks from before Android closed the app are followed again: before that, one that isn't there may still be running. */
     internal val restored = kotlinx.coroutines.CompletableDeferred<Unit>()

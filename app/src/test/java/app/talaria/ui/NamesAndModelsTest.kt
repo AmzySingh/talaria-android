@@ -20,8 +20,10 @@ import app.talaria.api.str
 import app.talaria.chat.ChatModel
 import app.talaria.chat.ComposeMode
 import app.talaria.chat.Messages
+import app.talaria.chat.ModelCatalog
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
+import app.talaria.run.ModelChoice
 import app.talaria.run.Timing
 import app.talaria.ui.common.Toaster
 import app.talaria.ui.theme.TalariaTheme
@@ -30,6 +32,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,9 +66,14 @@ class NamesAndModelsTest : UiTest() {
     /** Changes of a chat wait here, before they leave the phone: one that is cancelled meanwhile never leaves it. */
     @Volatile private var line: CountDownLatch? = null
     private val inLine = AtomicInteger()
+    /** So do the questions for a chat's messages (its record has been answered by then), and for the list of chats. */
+    @Volatile private var rows: CountDownLatch? = null
+    @Volatile private var lists: CountDownLatch? = null
+    private val asked = AtomicInteger()
     private fun gate() = CountDownLatch(1).also { gates += it }
     private val http = HermesClient.defaultHttp().newBuilder().addInterceptor { c ->
         val r = c.request(); if (r.method == "PATCH" || r.url.encodedPath.endsWith("/model")) line?.let { inLine.incrementAndGet(); it.await(20, TimeUnit.SECONDS) }
+        if (r.method == "GET") (if (r.url.encodedPath.endsWith("/messages")) rows else if (r.url.encodedPath == "/api/sessions") lists else null)?.let { asked.incrementAndGet(); it.await(20, TimeUnit.SECONDS) }
         c.proceed(r)
     }.build()
 
@@ -95,6 +105,12 @@ class NamesAndModelsTest : UiTest() {
     private fun leave(m: Shown) = ui { m.model.close(); m.scope.cancel() }
     private fun recordIn(m: Shown) { until { !m.model.refreshing && m.model.savedRead }; assertEquals(null, m.model.loadError) }
     private fun say(m: Shown, text: String) = ui { m.model.draft = text; m.model.send() }
+    /** What the bar says is what the next message goes with: the model, its provider and the level. */
+    private fun shows(m: Shown, model: String, provider: String? = "openrouter", level: String? = null) {
+        assertEquals("the bar", ModelChoice(model, provider, level), m.model.choice); val n = bodies().size; say(m, "message $n"); until { bodies().size == n + 1 }
+        bodies().last().let { assertEquals(model, it.str("model")); assertEquals(provider, it.str("provider")); assertEquals(level != null, "\"$level\"" in it["model_options"].toString()) }
+    }
+    private fun picks() = local.requests.filter { it.method == "POST" && it.path.endsWith("/model") }.map { it.json().str("model") }
 
     @Test fun aModelChangedElsewhereIsWhatTheNextMessageGoesWith() {
         harness(); val m = screen(chat("x", model = haiku)); recordIn(m)
@@ -114,9 +130,53 @@ class NamesAndModelsTest : UiTest() {
 
     @Test fun aModelPickedJustBeforeLeavingStillArrives() {
         harness(); val s = chat("x"); line = gate(); val m = screen(s); ui { m.model.pickModel(haiku, "openrouter") }; until { inLine.get() == 1 }; leave(m)
-        val b = screen(s); recordIn(b); assertEquals("the agent hasn't taken it yet", claude, b.model.choice.model)
-        line!!.countDown(); until { s.model == haiku }; until { agent().lastModel == haiku }
-        until { b.model.choice.model == haiku }; say(b, "go"); until { bodies().size == 1 }; assertEquals(haiku, bodies().single().str("model"))
+        val b = screen(s); assertEquals("picked is picked, on any screen of the chat", haiku, b.model.choice.model); recordIn(b); assertEquals("its record is older", haiku, b.model.choice.model)
+        line!!.countDown(); until { s.model == haiku }; until { agent().lastModel == haiku }; shows(b, haiku)
+    }
+    /** Opened again, the agent answers with the chat as it was, takes the pick, and only then gives the messages. */
+    @Test fun anOlderRecordDoesntUndoAPick() {
+        harness(); val s = chat("x"); val a = screen(s); recordIn(a); line = gate(); ui { a.model.pickModel(haiku, "openrouter") }; until { inLine.get() == 1 }; leave(a)
+        rows = gate(); val b = screen(s); until { asked.get() == 1 }; line!!.countDown(); until { agent().lastModel == haiku }; rows!!.countDown(); recordIn(b); shows(b, haiku)
+    }
+    /** The same model, at another provider: that can cost money, so it is a pick like any other. */
+    @Test fun anotherProviderPickedJustBeforeLeavingIsTheChatsToo() {
+        local.customModelOptions = buildJsonObject { put("model", JsonPrimitive(claude)); put("provider", JsonPrimitive("openrouter")); put("providers", buildJsonArray { listOf("openrouter", "anthropic").forEach { p -> add(buildJsonObject { put("slug", JsonPrimitive(p)); put("name", JsonPrimitive(p)); put("models", buildJsonArray { add(JsonPrimitive(claude)) }) }) } }) }
+        harness(); val s = chat("x"); val a = screen(s); recordIn(a); line = gate(); ui { a.model.pickModel(claude, "anthropic") }; until { inLine.get() == 1 }; leave(a)
+        val b = screen(s); recordIn(b); line!!.countDown(); until { agent().lastProvider == "anthropic" }; shows(b, claude, "anthropic")
+    }
+    /** What waits, what the bar says and what goes next: all as before the pick, its level too. */
+    @Test fun aRefusalAfterLeavingReachesTheChatOpenedAgain() {
+        harness(); local.onLock = { it != haiku }; val s = chat("x"); val a = screen(s); recordIn(a); say(a, "go"); until { trackers().singleOrNull()?.state?.value?.runId != null }
+        ui { a.model.mode = ComposeMode.Queue }; say(a, "then"); until { trackers().single().state.value.queued == "then" }
+        line = gate(); ui { a.model.pickRecent(ModelChoice(haiku, "openrouter", "high")) }; until { inLine.get() == 1 }; leave(a)
+        val b = screen(s); recordIn(b); assertEquals(ModelChoice(haiku, "openrouter", "high"), b.model.choice)
+        line!!.countDown(); until { said.isNotEmpty() }; assertEquals(ModelChoice(claude, "openrouter", null), b.model.choice)
+        local.latestRun().finish(output = "Done."); until(15_000) { bodies().size == 2 }; assertEquals(claude, bodies()[1].str("model")); assertFalse("high" in bodies()[1]["model_options"].toString())
+        local.latestRun().finish(output = "Done."); until(15_000) { trackers().isEmpty() }; shows(b, claude)
+    }
+    /** Only the level is picked on the new screen: the model picked before it stands. */
+    @Test fun aLevelPickedMeanwhileGoesWithThatModel() {
+        harness(); val s = chat("x"); val a = screen(s); recordIn(a); line = gate(); ui { a.model.pickModel(haiku, "openrouter") }; until { inLine.get() == 1 }; leave(a)
+        val b = screen(s); recordIn(b); ui { b.model.pickEffort("high") }; line!!.countDown(); until { agent().lastModel == haiku }; until { picks().size == 2 }; assertEquals(listOf(haiku, haiku), picks()); shows(b, haiku, level = "high")
+    }
+    /** The list's row was out of date, and the model picked is refused: the chat's own, not the row's. */
+    @Test fun aRefusedPickGoesBackToWhatTheAgentSays() {
+        harness(); local.onLock = { false }; val m = screen(chat("x", model = haiku)); ui { m.model.pickModel("vendor/c", "openrouter") }
+        until { said.isNotEmpty() }; until { m.model.choice.model == haiku }; recordIn(m); assertEquals(haiku, m.model.choice.model); say(m, "go"); until { bodies().size == 1 }; assertEquals(haiku, bodies().single().str("model"))
+    }
+    /** The phone closed the app under the chat: only what was picked in it counts more than what the agent says. */
+    @Test fun openedAgainByThePhoneItHasTheModelChangedElsewhere() {
+        harness(); fun again(s: FakeHermes.Session, picked: Boolean): Shown { lateinit var out: Shown
+            ui { val own = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate); out = Shown(ChatModel(h.graph, own, messages, "agent-0", SessionDto(s.id, model = claude), chosen = ModelChoice(claude, "openrouter", null), chosenPicked = picked), own) }; return out }
+        val a = again(chat("x", model = haiku), false); recordIn(a); assertEquals(haiku, a.model.choice.model); val b = again(chat("y", model = haiku), true); recordIn(b); assertEquals(claude, b.model.choice.model)
+    }
+    /** The agent moves to another machine under an open chat: what the bar and the picker say is from that one's list. */
+    @Test fun anOpenChatReadsTheListOfTheNewAddress() {
+        val moved = FakeHermes().also { it.modelLists = listOf(listOf("only/there")) }
+        try {
+            harness(); val m = screen(chat("x")); recordIn(m); fun offered() = ModelCatalog.entries(h.graph.models.options.value["agent-0"]).map { it.model }
+            until { haiku in offered() }; h.write { upsertAgent(agent().copy(baseUrl = moved.baseUrl), moved.apiKey) }; until { offered() == listOf("only/there") }
+        } finally { moved.close() }
     }
     @Test fun oneThatIsRefusedAfterLeavingIsSaid() {
         harness(); local.onLock = { false }; line = gate(); val m = screen(chat("x")); recordIn(m); ui { m.model.pickModel(haiku, "openrouter") }; until { inLine.get() == 1 }; leave(m)
@@ -127,7 +187,8 @@ class NamesAndModelsTest : UiTest() {
         harness(); val s = chat("x"); val g = gate(); local.onLock = { if (it == haiku) g.await(20, TimeUnit.SECONDS); true }
         val a = screen(s); var told = 0; ui { a.model.onModel = { _, _, _ -> told++ }; a.model.pickModel(haiku, "openrouter") }; until { local.requests.any { it.path.endsWith("/model") } }; leave(a)
         val b = screen(s); ui { b.model.pickModel("vendor/c", "openrouter") }; until { agent().lastModel == "vendor/c" }
-        g.countDown(); until { s.model == haiku }; Quiet.pass(400); assertEquals("vendor/c", agent().lastModel); assertEquals("vendor/c", b.model.choice.model); assertEquals(0, told)
+        g.countDown(); until { picks().size == 3 }; until { s.model == "vendor/c" }; assertEquals("the agent took the older one last, and is told again", listOf(haiku, "vendor/c", "vendor/c"), picks())
+        Quiet.pass(400); assertEquals("vendor/c", agent().lastModel); assertEquals("vendor/c", b.model.choice.model); assertEquals(0, told)
     }
     @Test fun leftRightAfterSendTheModelIsRemembered() {
         harness(); val s = chat("x", model = haiku); val m = screen(s, haiku); recordIn(m); assertEquals(claude, agent().lastModel)
@@ -167,6 +228,28 @@ class NamesAndModelsTest : UiTest() {
         val s = chat("Web server"); val o = chat("Backups"); show(); line = gate(); rowMenu(s); tap("Pin"); until { inLine.get() == 1 }
         open(o); chatMenu(); tap("Pin"); until { inLine.get() == 2 }; compose.onNodeWithContentDescription("Back to chats").performClick(); until { !hasTag("composer") }
         line!!.countDown(); until { s.pinned && o.pinned }
+    }
+
+    /** The second is asked for only once the first is answered: they can't pass each other on the way. */
+    @Test fun twoNamesAndAPinArriveInTheOrderTheyWereGiven() {
+        harness(); val s = chat("Web server"); val row = SessionDto(s.id, title = "Web server"); val actions = ChatActions(h.graph, Toaster()); line = gate()
+        ui { h.scope.launch { actions.rename(agent(), row, "First") }; h.scope.launch { actions.rename(agent(), row, "Second") }; h.scope.launch { actions.setPinned(agent(), row, true) } }
+        until { inLine.get() >= 1 }; Quiet.pass(400); assertEquals("one at a time", 1, inLine.get()); line!!.countDown(); until { s.pinned }; assertEquals("Second", s.title)
+        assertEquals(listOf("First", "Second", null), local.requests.filter { it.method == "PATCH" }.map { it.json().str("title") })
+    }
+    /** Some versions of Hermes say when a chat was last used only in the list: named anew, its row stays where it is. */
+    @Test fun aRenamedRowKeepsItsPlace() {
+        val now = System.currentTimeMillis() / 1000.0; local.activityOnlyInLists = true
+        val s = FakeHermes.Session("old", "Web server", model = claude, startedAt = now - 9 * 86_400).also { it.lastActive = now - 60 }; val o = FakeHermes.Session("new", "Backups", model = claude, startedAt = now - 7_200).also { it.lastActive = now - 3_600 }
+        for (c in listOf(s, o)) { local.sessions[c.id] = c; with(local) { c.messages += msg("user", "hi") } }
+        fun first() = listOf(s, o).minByOrNull { compose.onNodeWithTag("row-${it.id}").fetchSemanticsNode().positionInRoot.y }!!.id
+        show(); assertEquals("old", first()); rowMenu(s); typeName("Nginx"); until { has("Nginx") }; settle(); assertEquals("old", first())
+    }
+    /** The chat was given another name elsewhere, and the list that says so is on its way as the agent takes a model picked here: only the model changes. */
+    @Test fun aPickedModelDoesntBringAnOldNameBack() {
+        val s = chat("Web server"); show(); open(s); line = gate(); ui { (h.graph.runs.shownBy(chatKey("agent-0", s.id)).single() as ChatModel).pickModel(haiku, "openrouter") }; until { inLine.get() == 1 }
+        lists = gate(); compose.onNodeWithContentDescription("Back to chats").performClick(); until { asked.get() >= 1 }; line!!.countDown(); until { agent().lastModel == haiku }
+        s.title = "Nginx"; lists!!.countDown(); until { has("Nginx") }; settle(); assertTrue(has("Nginx")); assertFalse(has("Web server"))
     }
 
     @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi")

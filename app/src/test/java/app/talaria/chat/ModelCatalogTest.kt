@@ -94,6 +94,18 @@ class ModelCatalogTest {
         at = clients["b"]; c.load("a"); assertEquals("read again, though the list is fresh", listOf("both"), offered())
         at = clients["a"]; c.load("a"); at = clients["b"]; b.modelsFail = true; c.load("a"); assertEquals("nor when the new one doesn't answer", emptyList<String>(), offered())
     }
+    /** Every save of an agent (a new name) makes a new client: at the same address its list is still its list. */
+    @Test fun aRenamedAgentKeepsItsList() = runBlocking {
+        a.modelLists = listOf(listOf("m1")); var at = clients["a"]; val c = ModelCatalog({ 0L }) { at }; c.load("a")
+        at = HermesClient(a.baseUrl.toHttpUrl(), { a.apiKey }, HermesClient.defaultHttp()); a.modelsFail = true; c.load("a")
+        assertEquals(listOf("m1"), ModelCatalog.entries(c.options.value["a"]).map { it.model }); assertEquals("nor is it asked for again", 1, calls().size)
+    }
+    @Test fun aLateFailureOfTheMachineBeforeSaysNothing() = runBlocking {
+        val gate = java.util.concurrent.CountDownLatch(1); val asked = java.util.concurrent.CountDownLatch(1)
+        val old = HermesClient(a.baseUrl.toHttpUrl(), { a.apiKey }, HermesClient.defaultHttp().newBuilder().addInterceptor { asked.countDown(); gate.await(10, java.util.concurrent.TimeUnit.SECONDS); throw java.io.IOException("gone") }.build())
+        var at: HermesClient? = old; val c = ModelCatalog({ 0L }) { at }; val load = scope.launch { c.load("a") }; until { asked.count == 0L }
+        at = clients["b"]; gate.countDown(); load.join(); assertFalse("a" in c.failed.value)
+    }
     @Test fun aLateAnswerOfTheMachineBeforeIsDropped() = runBlocking {
         var at = clients["a"]; val c = ModelCatalog({ 0L }) { at }
         a.modelsDelayMs = 500; val look = scope.launch { c.look("a") }; val load = scope.launch { c.load("a") }; until { calls().size == 2 }

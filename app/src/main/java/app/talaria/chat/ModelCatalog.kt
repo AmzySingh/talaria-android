@@ -25,11 +25,13 @@ class ModelCatalog(private val now: () -> Long = { System.nanoTime() / 1_000_000
 
     /** When each list was last read: the agent's own model can have been changed on its machine since. */
     private val readAt = ConcurrentHashMap<String, Long>()
-    /** Whose list it is. A changed address makes a new client, and that one starts afresh. */
-    private val readFrom = ConcurrentHashMap<String, HermesClient>()
+    /** The address each list is from: at another one the agent starts afresh. */
+    private val readFrom = ConcurrentHashMap<String, okhttp3.HttpUrl>()
     private fun clientOf(agentId: String): HermesClient? = clients(agentId)?.also { c ->
-        if (readFrom[agentId].let { it != null && it !== c }) { readFrom.remove(agentId); readAt.remove(agentId); _options.update { it - agentId } } // another machine's models
+        if (readFrom[agentId].let { it != null && it != c.baseUrl }) { readFrom.remove(agentId); readAt.remove(agentId); _options.update { it - agentId } } // another machine's models
     }
+    /** The agent is still where [client] asks: an answer, or none, from the machine before says nothing. */
+    private fun stillAt(agentId: String, client: HermesClient) = clients(agentId)?.baseUrl == client.baseUrl
 
     /** The list we have, or the agent's if we have none or ours is old. `refresh` makes the agent re-probe its providers. */
     suspend fun load(agentId: String, refresh: Boolean = false): ModelOptions? = lock(agentId).withLock {
@@ -58,11 +60,12 @@ class ModelCatalog(private val now: () -> Long = { System.nanoTime() / 1_000_000
         } catch (e: CancellationException) {
             throw e // the picker was closed: not a failure
         } catch (e: Exception) {
+            if (!stillAt(agentId, client)) return null
             _failed.update { it + agentId }
             return old
         }
-        if (clients(agentId) !== client) return null // a late answer of the machine before
-        _failed.update { it - agentId }; readAt[agentId] = now(); readFrom[agentId] = client
+        if (!stillAt(agentId, client)) return null
+        _failed.update { it - agentId }; readAt[agentId] = now(); readFrom[agentId] = client.baseUrl
         if (!mayShrink && old != null && !ids(new).containsAll(ids(old))) return withNews(old, new).also { kept -> _options.update { it + (agentId to kept) } }
         _options.update { it + (agentId to new) }
         return new
@@ -72,8 +75,8 @@ class ModelCatalog(private val now: () -> Long = { System.nanoTime() / 1_000_000
     suspend fun look(agentId: String): ModelOptions? {
         val client = clientOf(agentId) ?: return null
         val new = try { client.modelOptions() } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
-        if (clients(agentId) !== client) return null
-        readAt[agentId] = now(); readFrom[agentId] = client
+        if (!stillAt(agentId, client)) return null
+        readAt[agentId] = now(); readFrom[agentId] = client.baseUrl
         _options.update { all -> val old = all[agentId]; all + (agentId to if (old != null && !ids(new).containsAll(ids(old))) withNews(old, new) else new) }
         return new
     }

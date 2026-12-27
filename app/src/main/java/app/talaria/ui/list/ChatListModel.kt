@@ -195,7 +195,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
             val shown = page.data.filter { it.id in ids || it.pinned }
             pages[a.id] = shown
             reach[a.id] = rows.filter { !it.archived }.map { it.id }
-            meanwhile.remove(a.id)?.forEach { upsertLocal(a.id, it) }
+            meanwhile.remove(a.id)?.forEach { change(a.id, it) }
             // Hermes (v1.0.0) counts only rows that aren't pinned, though pinned ones take up places in the page: a full page may have more after it.
             hasMore[a.id] = spare || page.has_more || (page.data.size >= limit && page.data.any { it.pinned })
             copies(a.id, client, askedAt, shown, before)
@@ -282,13 +282,14 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
     fun listed(agentId: String) = agentId in reach
 
     /** Chats changed here (Undo, a rename, a pin, a new chat) while the agent's list was on its way: that list can be older. */
-    private val meanwhile = HashMap<String, MutableList<SessionDto>>()
+    private val meanwhile = HashMap<String, MutableList<(List<SessionDto>) -> List<SessionDto>>>()
+    private fun change(agentId: String, how: (List<SessionDto>) -> List<SessionDto>) { meanwhile[agentId]?.add(how); pages[agentId] = how(pages[agentId].orEmpty()) }
 
-    fun upsertLocal(agentId: String, session: SessionDto) {
-        meanwhile[agentId]?.add(session)
-        val have = pages[agentId] ?: emptyList()
-        pages[agentId] = if (have.any { it.id == session.id }) have.map { if (it.id == session.id) session.editing(it) else it } else listOf(session) + have
+    fun upsertLocal(agentId: String, session: SessionDto) = change(agentId) { have ->
+        if (have.any { it.id == session.id }) have.map { if (it.id == session.id) session.editing(it) else it } else listOf(session) + have
     }
+    /** The agent took another model for a chat: only that changes, on its row as it is by then. */
+    fun modelChanged(agentId: String, id: String, model: String) { if (agentId in pages) change(agentId) { have -> have.map { if (it.id == id) it.copy(model = model) else it } } }
 
     fun hideLocal(row: ChatRow, hide: Boolean) { hidden[row.key] = hide }
 
