@@ -60,6 +60,8 @@ sealed interface LogItem {
         val refused: String? = null,
         /** History only: the row of its call, and which of that row's calls it is: some models use one [id] for several steps. */
         val row: String? = null,
+        /** Live only: Hermes's id of the helper (`subagent_id`), to tell several at once apart. One sent on again keeps it. */
+        val helperId: String? = null,
     ) : LogItem {
         /** "Running" while it does it, "Ran" once it's done (READ-10). */
         val verb: String get() = if (helper) "Helper" else if (status == StepStatus.Running || status == StepStatus.Waiting) doingFor(tool) else verbFor(tool)
@@ -245,7 +247,6 @@ data class RunUi(
     val admissionId: String? = null,
     /** The last text that was moved to the log when a step began: it stays readable until something newer is there. */
     val commentary: String = "",
-    /** Events applied since the stream was last lost, for "caught up N steps". */
     /** Stream gave up (404 / truncated): status polling drives the run now. */
     val polling: Boolean = false,
     /** From the last status poll: the agent's own time of its last progress (`progress_at`), and the tool it named (null = between tools). */

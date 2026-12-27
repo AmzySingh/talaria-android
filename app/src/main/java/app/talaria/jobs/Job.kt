@@ -267,11 +267,11 @@ object ScheduleWords {
         if (anyDay && hour == "*") {
             if (min == "*" || min == "*/1") return "Every minute"
             step(min, 60)?.let { return "Every $it minutes" }
-            number(min, 0..59)?.let { return if (it == 0) "Every hour, on the hour" else "Every hour, $it minutes past" }
+            number(min, 0..59)?.let { return if (it == 0) "Every hour, on the hour" else "Every hour, ${past(it)}" }
             return null
         }
         val m = number(min, 0..59) ?: return null
-        if (anyDay) step(hour, 24)?.let { return "Every $it hours, " + (if (m == 0) "on the hour" else "$m minutes past") + where }
+        if (anyDay) step(hour, 24)?.let { return "Every $it hours, " + (if (m == 0) "on the hour" else past(m)) + where }
         val times = hour.split(',').map { number(it, 0..23) ?: return null }.distinct().sorted()
             .joinToString(", ") { "%02d:%02d".format(Locale.ROOT, it, m) }.replaceLastComma()
         val days = when {
@@ -284,6 +284,8 @@ object ScheduleWords {
         return "${days.replaceFirstChar { it.uppercase() }} at $times$where"
     }
 
+    private fun past(m: Int) = if (m == 1) "1 minute past" else "$m minutes past"
+
     private val names = listOf("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday")
     private fun day(s: String): Int? = number(s, 0..7)?.let { it % 7 } ?: names.indexOfFirst { it.take(3) == s.lowercase() }.takeIf { it >= 0 }
 
@@ -295,8 +297,8 @@ object ScheduleWords {
             if (ends.size == 1) { set += a; continue }
             if (ends.size != 2) return null
             val last = day(ends[1]) ?: return null
-            val b = if (last == 0 && a > 0) 7 else last // "1-7" and "fri-sun" run on to Sunday
-            if (b < a) return null
+            val b = if (last == 0 && (a > 0 || ends[1] == "7")) 7 else last // "0-7", "1-7" and "fri-sun" run on to Sunday
+            if (b <= a || ends[0] == ends[1]) return null // Hermes takes "3-3" for every day: too easy to misread
             (a..b).forEach { set += it % 7 }
         }
         return when (set.toList()) {
