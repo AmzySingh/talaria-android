@@ -2,6 +2,7 @@ package app.talaria.ui.chat
 
 // The words in the message box, and the draft (or answer) they belong to.
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -19,6 +20,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draganddrop.DragAndDropEvent
 import androidx.compose.ui.draganddrop.DragAndDropTarget
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -52,13 +54,21 @@ internal class BoxText(words: String) {
     }
     private fun put(edit: TextFieldBuffer, words: String) { edit.replace(0, edit.length, words); edit.placeCursorAtEnd(); both = words; afresh = true }
 
-    /** Makes the two the same again. [restart]: the keyboard is told to start afresh. */
+    /**
+     * Makes the two the same again. [restart]: the keyboard is told to start afresh. What the app wrote is no step of the owner's typing: Ctrl+Z goes back to
+     * it and no further, or it would bring back a message that was sent, or the words of another agent's box.
+     */
+    @OptIn(ExperimentalFoundationApi::class)
     fun settle(draft: () -> String, write: (String) -> Unit, restart: () -> Unit) {
         val here = field.text.toString()
-        // Changed in the field alone: Ctrl+Z, which asks nobody.
-        if (here != both && draft() == both) { both = here; write(here) }
-        val now = draft(); both = now
-        if (field.text.toString() != now) { field.setTextAndPlaceCursorAtEnd(now); scroll = ScrollState(Int.MAX_VALUE); afresh = true }
+        // Changed in the field alone: Ctrl+Z, which asks nobody. Not over words of the app's that have only just come in.
+        if (here != both && draft() == both && !afresh) { both = here; write(here) }
+        val now = draft(); both = now; var wrote = afresh
+        if (field.text.toString() != now) {
+            if (field.composition == null) afresh = true // with a word underlined Compose tells the keyboard itself
+            field.setTextAndPlaceCursorAtEnd(now); scroll = ScrollState(Int.MAX_VALUE); wrote = true
+        }
+        if (wrote) field.undoState.clearHistory()
         if (afresh) { afresh = false; restart() }
     }
 }
@@ -69,15 +79,18 @@ private object NoDrops : DragAndDropTarget { override fun onDrop(event: DragAndD
 
 /**
  * A slide that begins on the words pulls the box as one beside them does ([pullSteps]), while there is nothing to scroll in it. The field would take
- * the slide for itself, so this one looks first. A finger held still is the field's: it selects.
+ * the slide for itself, so this one looks first. A finger held still is the field's: it selects. So is one that was tapped just before.
  */
 internal fun Modifier.pullsFromWords(scroll: ScrollState, now: Writing, enabled: Boolean, then: (Writing) -> Unit): Modifier = composed {
     val at by rememberUpdatedState(now); val go by rememberUpdatedState(then); val words by rememberUpdatedState(scroll)
     if (!enabled) return@composed this
     pointerInput(Unit) {
+        var last: PointerInputChange? = null
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            if (down.type != PointerType.Touch || words.maxValue > 0) return@awaitEachGesture
+            val second = last?.let { down.uptimeMillis - it.uptimeMillis < viewConfiguration.doubleTapTimeoutMillis && (down.position - it.position).getDistance() < viewConfiguration.touchSlop } == true // as the field counts them
+            last = down
+            if (second || down.type != PointerType.Touch || words.maxValue > 0) return@awaitEachGesture
             var moved = 0f
             val pulls = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                 while (true) {
@@ -92,6 +105,7 @@ internal fun Modifier.pullsFromWords(scroll: ScrollState, now: Writing, enabled:
             moved -= viewConfiguration.touchSlop * kotlin.math.sign(moved)
             while (true) {
                 val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                if (!c.pressed && c.isConsumed) return@awaitEachGesture // the phone took the finger away: the home swipe, the notifications
                 moved += c.positionChange().y; c.consume()
                 if (!c.pressed) break
             }

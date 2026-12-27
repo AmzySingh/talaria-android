@@ -4,17 +4,25 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -31,6 +39,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
 import app.talaria.chat.ChatModel
 import app.talaria.data.SavedAnswer
 import app.talaria.data.chatKey
@@ -54,11 +63,12 @@ import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowInputMethodManager
 import org.robolectric.shadows.ShadowLooper
 
-/** Android's own part: how often the keyboard was told to start afresh, because the words changed without it. */
+/** Android's own part: how often the keyboard was told to start afresh, because the words changed without it, and how often to go. */
 @Implements(InputMethodManager::class)
 class ToldAfresh : ShadowInputMethodManager() {
     @Implementation public override fun restartInput(view: View) { times++ }
-    companion object { var times = 0 }
+    @Implementation public override fun hideSoftInputFromWindow(token: android.os.IBinder?, flags: Int): Boolean { gone++; return super.hideSoftInputFromWindow(token, flags) }
+    companion object { var times = 0; var gone = 0 }
 }
 
 /**
@@ -68,7 +78,7 @@ class ToldAfresh : ShadowInputMethodManager() {
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class, shadows = [ToldAfresh::class])
+@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class, shadows = [ToldAfresh::class, NoMagnifier::class])
 class MessageBoxTest : UiTest() {
     @get:Rule override val compose = mainThreadComposeRule()
     private val local = FakeHermes()
@@ -76,8 +86,11 @@ class MessageBoxTest : UiTest() {
     private lateinit var sid: String
     private val nav = Navigator(Screen.List)
     private val shown = mutableStateOf<UiHarness?>(null)
+    /** The phone lies on its side. */
+    private var turned by mutableStateOf(false)
+    private val restore by lazy { StateRestorationTester(compose) }
     private val says = "Remove the old images"
-    @Before fun setUp() { ToldAfresh.times = 0 }
+    @Before fun setUp() { ToldAfresh.times = 0; ToldAfresh.gone = 0 }
     @After fun tearDown() { local.close() }
 
     override fun until(ms: Long, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
@@ -104,8 +117,14 @@ class MessageBoxTest : UiTest() {
         h = UiHarness("Local" to local, timing = Timing(undoMs = 1500, answerGapsMs = listOf(100, 200, 400), endedGapsMs = listOf(100)))
         if (suggest) { h.write { updateSettings { it.copy(suggestNext = true) } }; until { h.graph.suggestNext.value } }
         if (undo) { h.write { updateAgent("agent-0") { it.copy(undoSend = true) } }; until { h.graph.agents.value.single().undoSend } }
-        shown.value = h; compose.setContent { shown.value?.let { now -> key(now) { TalariaTheme { TalariaRoot(now.graph, nav = nav) } } } }
-        enter(tap)
+        show(); enter(tap)
+    }
+    private fun show() {
+        shown.value = h
+        restore.setContent {
+            val conf = android.content.res.Configuration(LocalConfiguration.current).apply { if (turned) { screenWidthDp = 844; screenHeightDp = 390; orientation = android.content.res.Configuration.ORIENTATION_LANDSCAPE } }
+            CompositionLocalProvider(LocalConfiguration provides conf) { Box(if (turned) Modifier.height(390.dp) else Modifier) { shown.value?.let { now -> key(now) { TalariaTheme { TalariaRoot(now.graph, nav = nav) } } } } }
+        }
     }
     private fun enter(tap: Boolean = true) { until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") && has("old build images") }; still(); if (tap) touch() }
     private fun touch() { compose.onNodeWithTag("composer").performClick(); compose.waitForIdle(); assertEquals(true, focused()) }
@@ -167,12 +186,16 @@ class MessageBoxTest : UiTest() {
     @Test fun sentTheBoxStaysEmptyThoughTheKeyboardSaysTheWordsAgain() {
         open(); keyboard { commitText("restart ", 1); setComposingText("nginx", 1) }; val send = send(); val before = ToldAfresh.times
         val old = line!!; compose.runOnUiThread { send(); old.setComposingText("nginx", 1); old.finishComposingText() }; compose.waitForIdle()
-        until { inputs().isNotEmpty() }; holds(""); assertTrue("the keyboard starts afresh", ToldAfresh.times > before); still(); holds("", why = "a moment later"); assertEquals(listOf("restart nginx"), inputs())
+        until { inputs().isNotEmpty() }; holds(""); assertEquals("the keyboard starts afresh", before + 1, ToldAfresh.times); still(); holds("", why = "a moment later"); assertEquals(listOf("restart nginx"), inputs())
         writes("ok"); holds("ok"); assertEquals(1, inputs().size)
     }
     /** No word underlined: it still has to forget them. */
     @Test fun alsoWithAWordThatIsDone() {
         open(); keyboard { commitText("restart nginx ", 1) }; val before = ToldAfresh.times; tap("send"); until { inputs().isNotEmpty() }; holds(""); assertTrue("the keyboard starts afresh", ToldAfresh.times > before); assertEquals(listOf("restart nginx"), inputs())
+    }
+    /** Compose tells the keyboard itself then: not a second time. */
+    @Test fun withAWordStillUnderlinedItIsToldOnce() {
+        open(); keyboard { commitText("restart ", 1); setComposingText("nginx", 1) }; val before = ToldAfresh.times; tap("send"); until { inputs().isNotEmpty() }; still(); holds(""); assertEquals(before + 1, ToldAfresh.times); writes("ok"); holds("ok"); assertEquals("typing never does", before + 1, ToldAfresh.times)
     }
     @Test fun whileItWaitsForUndoNothingChangesIt() {
         open(undo = true); writes("restart nginx"); keyboard { setSelection(7, 7) }; assertEquals(true, field()[SemanticsProperties.IsEditable]); tap("send"); assertTrue(hasTag("undoSend"))
@@ -189,8 +212,53 @@ class MessageBoxTest : UiTest() {
     }
     /** Ctrl+Z, whatever it brings back: it is the draft too, and never sent by itself. */
     @Test fun whatIsTakenBackByKeyIsTheDraftToo() {
-        open(); writes("restart", " nginx"); fun z() { ctrl(android.view.KeyEvent.KEYCODE_Z); still(); assertEquals(box(), draft()) }
+        open(); writes("restart", " nginx"); fun z() { this.z(); assertEquals(box(), draft()) }
         z(); assertTrue("it does take back: ${box()}", box().length < 13); repeat(2) { z() }; put("other words"); z(); writes("!"); assertEquals(box(), draft()); z(); assertTrue(inputs().isEmpty())
+    }
+
+    private fun z() { ctrl(android.view.KeyEvent.KEYCODE_Z); still() }
+    private fun again() { ctrl(android.view.KeyEvent.KEYCODE_Z, android.view.KeyEvent.META_SHIFT_ON or android.view.KeyEvent.META_SHIFT_LEFT_ON); ctrl(android.view.KeyEvent.KEYCODE_Y); still() }
+    /** What was sent, or put there by the app, is no step of the owner's typing: it can't bring back a message that went, or words of another box. */
+    @Test fun ctrlZNeverReachesOverWhatTheAppWrote() {
+        open(); writes("restart", " nginx"); tap("send"); until { inputs().isNotEmpty() }; still(); holds(""); repeat(2) { z(); holds("") }; again(); holds("", why = "nor forwards")
+        writes("/dep"); onMain { model.draft = "/deploy " }; z(); holds("/deploy "); writes("web"); holds("/deploy web"); repeat(3) { z() }; holds("/deploy ", why = "only the owner's own")
+        onMain { model.addSpoken(null, "now") }; val spoken = draft(); z(); holds(spoken); put("other words"); z(); again(); holds("other words"); assertEquals(1, inputs().size)
+    }
+    @Test fun norOverTheSuggestion() { open(reply, suggest = true); until { hasTag("suggestion") }; writes("no"); keyboard { deleteSurroundingText(2, 0) }; until { hasTag("suggestion") }; keyboard { commitText(" ", 1) }; holds(says); repeat(3) { z() }; holds(says) }
+    /** The key comes in the same moment, before the box is drawn again. */
+    @Test fun norBeforeTheBoxIsDrawnAgain() { open(); writes("hello"); val v = view(); compose.runOnUiThread { h.graph.drafts.setText(key, "picked "); line!!.commitText("x", 1); v.dispatchKeyEvent(held(android.view.KeyEvent.KEYCODE_Z)) }; still(); holds("picked "); z(); holds("picked ") }
+    @Test fun ctrlZStillTakesBackTheOwnersOwn() {
+        open(); writes("restart nginx"); keyboard { deleteSurroundingText(6, 0) }; holds("restart"); z(); holds("restart nginx", field()[SemanticsProperties.TextSelectionRange])
+        again(); assertEquals("and does it again", "restart", box()); assertEquals("restart", draft())
+    }
+
+    // ---- another agent, another chat, words that come late ----
+
+    @Test fun anotherAgentsBoxHasItsOwnWords() {
+        val cloud = FakeHermes(); try {
+            local.newSession("Web server").also { with(local) { it.addMessage(msg("user", "Why?")); it.addMessage(msg("assistant", "Because.")) } }
+            h = UiHarness("Local" to local, "Cloud" to cloud); show(); until { hasTag("newChat") && h.graph.agents.value.size == 2 }
+            val one = app.talaria.data.Drafts.newChat("agent-0"); val two = app.talaria.data.Drafts.newChat("agent-1"); onMain { h.graph.drafts.setText(two, "for Cloud") }
+            compose.onNodeWithTag("newChat").performClick(); until { hasTag("composer") }; still(); touch(); val m = h.graph.runs.shownBy(one).filterIsInstance<ChatModel>().first(); if (m.agentId != "agent-0") { onMain { m.pickAgent("agent-0") }; still() }
+            fun both(a: String, b: String) { assertEquals(a, h.graph.drafts[one].text); assertEquals(b, h.graph.drafts[two].text) }
+            keyboard { commitText("for ", 1); setComposingText("Local", 1) }; both("for Local", "for Cloud"); onMain { m.pickAgent("agent-1") }; assertEquals("for Cloud", box()); assertEquals(TextRange(9), cursor()); still(); z(); assertEquals("for Cloud", box()); both("for Local", "for Cloud")
+            writes("!"); both("for Local", "for Cloud!"); onMain { m.pickAgent("agent-0") }; still(); z(); assertEquals("for Local", box()); both("for Local", "for Cloud!")
+        } finally { cloud.close() }
+    }
+    @Test fun anotherChatsBoxHasItsOwnWords() {
+        val other = with(local) { newSession("Backups").also { it.addMessage(msg("user", "Why?")); it.addMessage(msg("assistant", "Because of old build images.")) } }.id
+        open(); keyboard { commitText("for the ", 1); setComposingText("server", 1) }; onMain { nav.reset(Screen.List) }; line = null; until { has("Backups") }; compose.onNodeWithText("Backups").performClick(); until { hasTag("composer") && has("Because of") }; still(); touch()
+        assertEquals("", box()); z(); assertEquals("", box()); writes("for these"); assertEquals("for these", h.graph.drafts[chatKey("agent-0", other)].text); assertEquals("for the server", draft())
+        onMain { nav.reset(Screen.List) }; line = null; enter(); holds("for the server"); z(); holds("for the server"); assertEquals("for these", h.graph.drafts[chatKey("agent-0", other)].text)
+    }
+    /** Storage that takes its time with the drafts, and with nothing else. */
+    private class Late(val inner: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>, val gate: kotlinx.coroutines.CompletableDeferred<Unit>) : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> by inner {
+        override val data = kotlinx.coroutines.flow.flow { if (Thread.currentThread().stackTrace.any { it.methodName == "drafts" }) gate.await(); inner.data.collect { emit(it) } }
+    }
+    @Test fun aDraftThatComesLateFromStorage() {
+        open(); writes("saved before"); passes(1000); val gate = kotlinx.coroutines.CompletableDeferred<Unit>(); h = UiHarness("Local" to local, restartOf = h, wrap = { Late(it, gate) }); line = null; compose.runOnUiThread { nav.reset(Screen.List); shown.value = h }; compose.waitForIdle(); enter()
+        assertFalse("not here yet", h.graph.drafts.loaded); assertEquals("", box()); keyboard { commitText("and ", 1); setComposingText("now", 1) }; holds("and now"); gate.complete(Unit); until { h.graph.drafts.loaded }; compose.waitForIdle()
+        holds("saved before\n\nand now"); writes(" too"); holds("saved before\n\nand now too"); repeat(3) { z() }; holds("saved before\n\nand now"); assertTrue(inputs().isEmpty())
     }
 
     // ---- a key in the very moment the app writes, before the box is drawn again ----
@@ -208,10 +276,10 @@ class MessageBoxTest : UiTest() {
     }
 
     /** A letter held with Ctrl, which on a phone writes nothing (Robolectric's keyboard gives it the letter). */
-    private fun ctrl(code: Int) { press(code); compose.waitForIdle() }
-    private fun press(code: Int) {
-        val down = object : android.view.KeyEvent(0, 0, ACTION_DOWN, code, 0, META_CTRL_ON or META_CTRL_LEFT_ON) { override fun getUnicodeChar() = 0 }
-        compose.onNodeWithTag("composer").performKeyPress(androidx.compose.ui.input.key.KeyEvent(down))
+    private fun ctrl(code: Int, with: Int = 0) { press(code, with); compose.waitForIdle() }
+    private fun held(code: Int, with: Int = 0) = object : android.view.KeyEvent(0, 0, ACTION_DOWN, code, 0, META_CTRL_ON or META_CTRL_LEFT_ON or with) { override fun getUnicodeChar() = 0 }
+    private fun press(code: Int, with: Int = 0) {
+        compose.onNodeWithTag("composer").performKeyPress(androidx.compose.ui.input.key.KeyEvent(held(code, with)))
     }
 
     // ---- Space ----
@@ -281,9 +349,10 @@ class MessageBoxTest : UiTest() {
     // ---- the box, small and large ----
 
     @Test fun smallAndLargeAreOneBox() {
-        open(); writes("Hello world"); keyboard { setSelection(2, 5) }
+        open(); writes("Hello world"); keyboard { setSelection(2, 5) }; val first = line; val told = ToldAfresh.times; ToldAfresh.gone = 0
         for (size in listOf("deskGrip", "deskGrip", "writingHalf", "writingClosed")) { tap(size); still(); holds("Hello world", TextRange(2, 5), size); assertEquals(size, true, focused()) }
         tap("deskGrip"); keyboard { commitText("y", 1) }; holds("Hey world", TextRange(3)); tap("writingClosed"); still(); holds("Hey world", TextRange(3)); keyboard { commitText(",", 1) }; holds("Hey, world", TextRange(4))
+        assertTrue("one keyboard all along, never told to go", first === line && ToldAfresh.times == told && ToldAfresh.gone == 0)
     }
     private val density get() = compose.density.density
     @Test fun sixLinesAtMostAndAllOfTheRoomWhenOpen() {
@@ -316,6 +385,17 @@ class MessageBoxTest : UiTest() {
     @Test fun aSlideOnShortWordsPullsTheBox() { open(); writes("Hello"); drag(-80f); assertTrue("up", hasTag("writingDesk")); drag(80f); assertFalse("and down", hasTag("writingDesk")); holds("Hello"); put(""); drag(-80f); assertTrue("also on the empty box", hasTag("writingDesk")) }
     /** With more words than room it moves them. */
     @Test fun aSlideOnLongWordsScrollsThem() { open(); put(endsLow); assertTrue(endInSight()); drag(100f); assertFalse("scrolled", endInSight()); assertFalse(hasTag("writingDesk")); holds(endsLow) }
+    /** The home swipe, the notifications: the phone takes the finger away, and it pulled nothing. */
+    @Test fun aSlideThePhoneTakesAwayPullsNothing() {
+        open(); writes("Hello"); compose.onNodeWithTag("composer").performTouchInput { down(Offset(40f, center.y)); repeat(10) { moveBy(Offset(0f, -10 * density)); advanceEventTime(16) }; cancel() }; still(); assertFalse(hasTag("writingDesk")); holds("Hello")
+        drag(-80f); assertTrue("the next one does", hasTag("writingDesk"))
+    }
+    /** Tapped twice and held, the slide selects, over several lines too. */
+    @Test fun aSecondTapThatSlidesSelects() {
+        open(); put("one\ntwo\nthree\nfour\nfive"); still(); val line = 22 * density
+        compose.onNodeWithTag("composerTextContent", useUnmergedTree = true).performTouchInput { val at = Offset(12f, line / 2); down(at); advanceEventTime(40); up(); advanceEventTime(80); down(at); advanceEventTime(40); repeat(12) { moveBy(Offset(0f, 3.5f * line / 12)); advanceEventTime(16) }; up() }
+        still(); assertFalse("not pulled", hasTag("writingDesk")); assertTrue("${cursor()}", cursor().min == 0 && cursor().max >= 13); passes(600); drag(-80f); assertTrue("a slide of its own pulls", hasTag("writingDesk"))
+    }
     @Test fun aWaitingSendIsNotPulled() { open(undo = true); writes("Hello"); val send = send(); compose.runOnUiThread { send() }; compose.waitForIdle(); assertTrue(hasTag("undoSend")); drag(-80f); assertFalse(hasTag("writingDesk")); if (hasTag("undoSend")) tap("undoSend") }
 
     // ---- away and back ----
@@ -324,8 +404,19 @@ class MessageBoxTest : UiTest() {
         open(); writes("half a"); keyboard { setComposingText(" thought", 1) }; passes(1500); h = UiHarness("Local" to local, restartOf = h); line = null; compose.runOnUiThread { nav.reset(Screen.List); shown.value = h }; compose.waitForIdle(); enter()
         assertEquals("half a thought", box()); assertEquals("half a thought", draft()); keyboard { setSelection(14, 14) }; writes("!"); holds("half a thought!"); assertTrue(inputs().isEmpty())
     }
+    @Test fun theScreenTurned() {
+        open(); keyboard { commitText("Hello wide ", 1); setComposingText("world", 1); setSelection(2, 5) }
+        for (side in listOf(true, false)) { compose.runOnUiThread { turned = side }; still(); holds("Hello wide world", TextRange(2, 5)); assertEquals(true, focused()) }
+        keyboard { commitText("y", 1) }; holds("Hey wide world", TextRange(3))
+    }
+    /** Android makes the screen anew (another text size, say). */
+    @Test fun theScreenMadeAnew() {
+        open(); keyboard { commitText("Hello wide ", 1); setComposingText("world", 1) }; restore.emulateSavedInstanceStateRestore(); line = null; until { hasTag("composer") }; still(); holds("Hello wide world"); touch(); keyboard { setSelection(16, 16) }; writes("!"); holds("Hello wide world!"); assertTrue(inputs().isEmpty())
+    }
     @Test fun twentyThousandLetters() {
         open(); val long = "The quick brown fox jumps over it. ".repeat(572).take(20_000); put(long); holds(long); keyboard { setSelection(10_000, 10_000) }; writes("abc"); holds(long.take(10_000) + "abc" + long.drop(10_000), TextRange(10_003))
+        // About 10 ms on a desk machine. Half of them have to be 20 times as slow before this fails.
+        val took = List(21) { val t = System.nanoTime(); keyboard { commitText("d", 1) }; (System.nanoTime() - t) / 1_000_000 }.sorted(); assertTrue("ms for a letter: $took", took[10] < 200); keyboard { deleteSurroundingText(21, 0) }
         tap("send"); until { inputs().isNotEmpty() }; holds(""); assertEquals(20_003, inputs().single().length)
     }
 }
