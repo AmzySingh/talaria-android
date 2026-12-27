@@ -222,6 +222,14 @@ class PasteTest : UiTest() {
     @Test fun calledOffItIsGivenBack() { open(); keyboard(slowly()); until { hasTag("attachStop") }; tap("attachStop"); until { h.graph.importer.idle && Lent.out == 0 }; slow.countDown(); nothing() }
     @Test fun twoThatWaitForEachOtherAreBothGivenBack() { open(); keyboard(slowly()); keyboard(uri(png)); until { h.graph.importer.busy(key) == 2 }; assertEquals(2, Lent.out); tap("attachStop"); until { h.graph.importer.idle && Lent.out == 0 }; slow.countDown(); nothing() }
 
+    /** An app that sends a byte now and then, always soon enough: it holds up nothing for ever, and the next one is read. */
+    @Test fun aTrickleHoldsNothingUp() {
+        open(); h.graph.importer.wholeMs = 1_000; var left = 1_500
+        keyboard(uri { object : InputStream() { override fun read() = throw UnsupportedOperationException(); override fun read(b: ByteArray, off: Int, len: Int): Int { if (left-- <= 0) return -1; Thread.sleep(5); b[off] = if (left >= 1_500 - png.size) png[1_499 - left] else 0; return 1 } } })
+        until { h.graph.importer.busy(key) == 1 }; copied(uri(png)); paste(); attached()
+        assertTrue(has("The other app didn't finish sending it.")); still(); assertEquals("only the second", 1, files().size); assertEquals(1, Lent.asked.get()); assertEquals("given back, once", 1, Lent.given.get())
+    }
+
     /** As with one from +: it stays in the box until the task has finished, and that is said. */
     @Test fun whileATaskRunsItWaits() {
         open(); put("go"); tap("send"); until { hasTag("liveLine") && h.graph.runs.trackers.value.any { it.state.value.runId != null } }; still(); touch(); keyboard(uri(png)); attached(); until { has("Attachments can be sent when this task finishes.") }
