@@ -236,19 +236,30 @@ class SendFindingsTest : UiTest() {
         assertEquals(2, posts()); assertEquals("and this", local.latestRun().input); assertEquals(null, apart { h.rawStore.undelivered(k(s)) })
     }
     private class SlowReads(val inner: DataStore<Preferences>) : DataStore<Preferences> { @Volatile var ms = 0L; override val data = kotlinx.coroutines.flow.flow { inner.data.collect { if (ms > 0) kotlinx.coroutines.delay(ms); emit(it) } }; override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = inner.updateData(transform) }
-    /** A read of the notice that is still on its way when the owner dismisses it doesn't put it back on screen. */
-    @Test fun aReadOnItsWayDoesntBringBackADismissedNotice() {
-        var slow: SlowReads? = null
-        h = UiHarness("Homelab" to local, timing = timing, boot = ::boot, wrap = { SlowReads(it).also { x -> slow = x } }); until { h.graph.agents.value.isNotEmpty() }; flushed()
+    /** A chat whose first task gave "and this" back, with a second one at work. */
+    private fun secondTask(): FakeHermes.Session {
+        h = UiHarness("Homelab" to local, timing = timing, boot = ::boot, wrap = { SlowReads(it).also { x -> reads = x } }); until { h.graph.agents.value.isNotEmpty() }; flushed()
         val s = local.newSession("x"); local.messagesFail = true; m = model(s)
         compose.runOnUiThread { m.draft = "go"; m.send() }; until { trackers().singleOrNull()?.state?.value?.runId != null }
         local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered == "and this" }
-        // A second task ends with the same words: the notice is read again, slowly, and meanwhile the owner dismisses it.
         compose.runOnUiThread { m.draft = "again"; m.send() }; until { local.runs.size == 2 && trackers().any { it.state.value.outcome == null && it.state.value.runId != null } }
-        slow!!.ms = 1500; local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done.")
+        return s
+    }
+    private var reads: SlowReads? = null
+    /** A read of the notice that is still on its way when the owner dismisses it doesn't put it back on screen. */
+    @Test fun aReadOnItsWayDoesntBringBackADismissedNotice() {
+        val s = secondTask(); val t = trackers().single { it.state.value.outcome == null }; var ok = false; h.scope.launch { ok = h.graph.runs.queue(t, "then this", true) }; until { ok }
+        // What was queued "if it succeeds" goes out: the notice is read again, slowly, and meanwhile the owner dismisses it.
+        reads!!.ms = 1500; local.latestRun().finish(output = "Done."); until { local.runs.size == 3 }; settle(200)
+        compose.runOnUiThread { m.dismissUndelivered() }; assertEquals(null, m.undelivered); val end = System.currentTimeMillis() + 2500; while (System.currentTimeMillis() < end) { settle(50); assertEquals(null, m.undelivered) }
+        reads!!.ms = 0; assertEquals(null, apart { h.rawStore.undelivered(k(s)) })
+    }
+    /** The second task gives the same words back, and the card doesn't show it yet as the owner dismisses it: nothing goes unseen, and the card says both. */
+    @Test fun theSameWordsAgainAreNotDismissedUnseen() {
+        val s = secondTask(); reads!!.ms = 1500; local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done.")
         until { trackers().all { it.state.value.synced } }; settle(200)
-        compose.runOnUiThread { m.dismissUndelivered() }; settle(2500); slow!!.ms = 0
-        assertEquals(null, m.undelivered)
+        compose.runOnUiThread { m.dismissUndelivered() }; until(15_000) { m.undelivered == "and this\n\nand this" }; reads!!.ms = 0
+        compose.runOnUiThread { m.dismissUndelivered() }; settle(); assertEquals(null, m.undelivered); assertEquals(null, apart { h.rawStore.undelivered(k(s)) })
     }
     @Test fun theAgentSaysItDidNotGetThere() { val s = running(); local.dropSteerAfterAccept.set(1); add(); until { maybe(s).size == 1 }; local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered == "and this" }; until { maybe(s).isEmpty() } }
     /** As above, with words from an earlier task still waiting for "Send now?": both are kept, and what is now sure isn't told as unsure too. */
