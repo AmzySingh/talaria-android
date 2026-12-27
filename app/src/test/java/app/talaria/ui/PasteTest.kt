@@ -162,6 +162,12 @@ class PasteTest : UiTest() {
         }
         copied(clip(ClipData.Item(Uri.parse("https://example.org/a.png")), type = "text/uri-list")); paste(); until { has("Only pictures can be pasted. Use + for files.") }; compose.onNodeWithText("OK").performClick(); nothing()
     }
+    /** A picture to its owner, though not one that is taken: never told that it is none. */
+    @Test fun aBmpOrATiffIsCalledAPicture() {
+        open(); val bmp = "BM".toByteArray() + byteArrayOf(70, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0) + ByteArray(60) { 1 }
+        for (b in listOf(bmp, bmp.copyOf(20), "II*\u0000".toByteArray() + ByteArray(60) { 8 }, "MM\u0000*".toByteArray() + ByteArray(60) { 8 })) { keyboard(uri(b), "image/bmp"); until { has("pictures can be pasted") || has("kind of picture") }; assertTrue(has("This kind of picture can't be attached. Try JPEG or PNG.")); compose.onNodeWithText("OK").performClick(); nothing() }
+        keyboard(uri("BMW and Mini, all of the prices of this year".toByteArray())); until { has("Only pictures can be pasted. Use + for files.") }; compose.onNodeWithText("OK").performClick(); nothing()
+    }
     /** Its start says what it is: a long film isn't read to its end first. */
     @Test fun aBigFileIsRefusedAtItsStart() {
         open(); var read = 0L; val film = object : InputStream() { override fun read() = 7; override fun read(b: ByteArray, off: Int, len: Int): Int { b.fill(7, off, off + len); read += len; return len } }

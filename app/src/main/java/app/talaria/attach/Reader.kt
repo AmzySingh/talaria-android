@@ -40,16 +40,23 @@ object Reader {
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw Refused(ONLY_PICTURES) // a link, say
         notOurs(ctx, uri)
         val b = bytes(ctx, uri, wholeMs, beat, ::OnlyAPicture)
-        return if (type(b) == Type.Picture) RawFile("Pasted picture", b) else throw Refused(ONLY_PICTURES)
+        return if (type(b) == Type.Picture) RawFile("Pasted picture", b) else throw notTaken(b)
     }
     private class OnlyAPicture(s: InputStream) : java.io.FilterInputStream(s) {
         private val start = ByteArray(32); private var n = 0
         override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { got ->
             val more = minOf(got, start.size - n); if (more <= 0) return@also
             b.copyInto(start, n, off, off + more); n += more
-            if (n == start.size && type(start) != Type.Picture) throw Refused(ONLY_PICTURES)
+            if (n == start.size && type(start) != Type.Picture) throw notTaken(start)
         }
     }
+    /** By its start alone. A BMP or a TIFF is a picture too, only none that is taken. */
+    private fun notTaken(b: ByteArray): Refused {
+        val bmp = starts(b, 'B'.code, 'M'.code) && b.size >= 18 && b[14] in listOf<Byte>(12, 16, 40, 52, 56, 64, 108, 124) && (15..17).all { b[it] == 0.toByte() } // "BM" can begin a text: the size of its second header can't
+        val tiff = listOf(42, 43).any { starts(b, 'I'.code, 'I'.code, it, 0) || starts(b, 'M'.code, 'M'.code, 0, it) }
+        return Refused(if (bmp || tiff) OTHER_PICTURE else ONLY_PICTURES)
+    }
+    const val OTHER_PICTURE = "This kind of picture can't be attached. Try JPEG or PNG."
     const val ONLY_PICTURES = "Only pictures can be pasted. Use + for files."
 
     private fun notOurs(ctx: Context, uri: Uri) { if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.orEmpty().substringAfterLast('@').startsWith(ctx.packageName)) throw Refused("That can't be read.") }
