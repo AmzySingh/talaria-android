@@ -236,6 +236,38 @@ class NamesAndModelsTest : UiTest() {
     @Test fun bothRefusedTheOlderFirst() = bothRefused(held = false)
     @Test fun bothRefusedTheNewerFirst() = bothRefused(held = true)
 
+    // ---- the phone closes the app before the agent has answered a pick ----
+
+    /** What the phone keeps of the chat, saved and read again, in an app that knows nothing of before. */
+    private fun closedAndBack(s: FakeHermes.Session, back: OpenChat?, pick: ChatModel.() -> Unit = {}): Pair<ChatModel, () -> OpenChat> {
+        lateinit var m: ChatModel; val n = Navigator(Screen.List); val row = SessionDto(s.id, model = claude)
+        ui { val chat = Screen.Chat("agent-0", row, back = back); n.push(chat); m = n.modelFor(chat) { ChatModel(h.graph, it, messages, "agent-0", row, chosen = back?.choice, chosenPicked = back?.picked != false, unanswered = back?.unanswered) } }
+        until { !m.refreshing && m.savedRead }; ui { m.pick() }
+        return m to {
+            lateinit var kept: OpenChat; ui { val saved = with(Reopen.Saver) { androidx.compose.runtime.saveable.SaverScope { true }.save(Reopen().also { it.nav = n }) }!!; kept = Reopen.Saver.restore(saved)!!.waiting!! }
+            val old = h; h = UiHarness("Homelab" to local, restartOf = old, timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50)), http = http); until { h.graph.agents.value.size == 1 }
+            old.graph.runScope.cancel(); old.scope.cancel(); kept
+        }
+    }
+    private fun ChatModel.shown() = Shown(this, h.scope)
+    /** Refused while the app was closed, or never heard of: the chat has its own model and level, and it is said. */
+    @Test fun aPickRefusedAfterThePhoneClosedTheAppIsNotTheChats() {
+        harness(); val s = chat("x"); slow(haiku, haiku); val (_, close) = closedAndBack(s, null) { pickRecent(ModelChoice(haiku, "openrouter", "high")) }; until { picks().size == 1 }; val back = close()
+        assertEquals(haiku, back.choice?.model); assertEquals(true, back.unanswered?.withLevel); local.onLock = { it != haiku }
+        val (m, _) = closedAndBack(s, back); until { said.isNotEmpty() }; until { m.unanswered == null }; assertEquals(ModelChoice(claude, "openrouter", null), m.choice); assertFalse(m.keepsModel); shows(m.shown(), claude)
+    }
+    /** It never arrived: it still does, also when the phone closes the app twice before that. */
+    @Test fun aPickThatNeverArrivedIsMadeAgain() {
+        harness(); val s = chat("x"); slow(haiku); val (_, close) = closedAndBack(s, null) { pickModel(haiku, "openrouter") }; until { picks().size == 1 }; val once = close()
+        val (a, again) = closedAndBack(s, once); assertEquals("shown at once", haiku, a.choice.model); until { picks().size == 2 }; val twice = again(); assertEquals(haiku, twice.choice?.model); assertTrue(twice.unanswered != null)
+        local.onLock = { true }; val (m, _) = closedAndBack(s, twice); until { s.model == haiku }; until { m.unanswered == null }; assertEquals(emptyList<String>(), said); shows(m.shown(), haiku)
+    }
+    /** Answered while the app still ran, after its state was saved: that answer stands, and nothing is asked twice. */
+    @Test fun aPickRefusedWhileTheAppStillRanIsntAskedForAgain() {
+        harness(); val s = chat("x"); val g = slow(haiku, haiku); val a = screen(s); recordIn(a); ui { a.model.pickModel(haiku, "openrouter") }; until { picks().size == 1 }; val waits = a.model.unanswered!!; val c = a.model.choice; leave(a); g.countDown(); until { said.size == 1 }
+        lateinit var m: ChatModel; ui { m = ChatModel(h.graph, h.scope, messages, "agent-0", SessionDto(s.id, model = claude), chosen = c, unanswered = waits) }; assertEquals(claude, m.choice.model); recordIn(m.shown()); assertEquals(1, picks().size); shows(m.shown(), claude)
+    }
+
     @Test fun leftRightAfterSendTheModelIsRemembered() {
         harness(); val s = chat("x", model = haiku); val m = screen(s, haiku); recordIn(m); assertEquals(claude, agent().lastModel)
         ui { m.model.draft = "go"; m.model.send(); m.model.close(); m.scope.cancel() }

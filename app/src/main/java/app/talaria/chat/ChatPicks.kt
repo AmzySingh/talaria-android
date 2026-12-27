@@ -10,6 +10,9 @@ class Pick(val by: ChatModel, val client: HermesClient, val model: String, val p
     var fast = false
 }
 
+/** The model a chat shows still waits for the agent's answer. [withLevel]: its level was picked with it, and [before] is the one the chat had. */
+class Unanswered(val withLevel: Boolean, val before: String?)
+
 /**
  * What the screens of one chat have in common while it is being changed, for as long as the app runs: a pick goes on after its
  * screen is left, and the chat can be open twice. So a screen always shows what the next message goes with. Main thread only.
