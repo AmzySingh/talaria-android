@@ -202,9 +202,9 @@ class MessageBoxTest : UiTest() {
         open(undo = true); writes("restart nginx"); val send = send(); compose.runOnUiThread { send(); line!!.commitText("x", 1) }; compose.waitForIdle(); assertTrue(hasTag("undoSend")); tap("undoSend"); holds("restart nginx"); assertTrue(inputs().isEmpty())
     }
     @Test fun whatIsTakenBackAndSentAtOnce() {
-        open(); writes("restart", " nginx"); val send = send(); var seen = ""
+        open(); writes("restart nginx"); keyboard { deleteSurroundingText(6, 0) }; holds("restart"); val send = send(); var seen = ""
         press(android.view.KeyEvent.KEYCODE_Z); compose.runOnUiThread { seen = line!!.getTextBeforeCursor(100, 0).toString() + line!!.getTextAfterCursor(100, 0); send() }; until { inputs().isNotEmpty() }
-        assertTrue("it does take back: $seen", seen.length < 13); assertEquals(listOf(seen.trim()), inputs()); still(); holds("")
+        assertEquals("it does take back", "restart nginx", seen); assertEquals(listOf(seen), inputs()); still(); holds("")
     }
 
     /** A letter held with Ctrl, which on a phone writes nothing (Robolectric's keyboard gives it the letter). */
