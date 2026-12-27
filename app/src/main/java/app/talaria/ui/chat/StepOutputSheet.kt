@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,11 +22,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -45,12 +41,10 @@ import app.talaria.chat.OutputSpot
 import app.talaria.history.Diff
 import app.talaria.history.StepOutput
 import app.talaria.run.LogItem
-import app.talaria.ui.common.Ico
 import app.talaria.ui.common.IconTap
 import app.talaria.ui.common.MatchChevron
 import app.talaria.ui.common.PillButton
 import app.talaria.ui.common.Sheet
-import app.talaria.ui.common.StrokeIcon
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.Mono
 import app.talaria.ui.theme.T
@@ -109,14 +103,7 @@ fun StepOutputSheet(
             above()
             if (note != null) app.talaria.ui.common.Warning(note, Modifier.padding(bottom = 10.dp).testTag("shortened"))
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).heightIn(min = 48.dp).background(T.surface2, T.pill).border(1.dp, T.lineSoft, T.pill).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f).padding(end = if (words.isEmpty()) 14.dp else 0.dp, top = 8.dp, bottom = 8.dp), contentAlignment = Alignment.CenterStart) {
-                        if (words.isEmpty()) Text(findLabel, color = T.placeholder, fontFamily = Inter, fontSize = 15.sp, maxLines = 1)
-                        BasicTextField(words, { words = it }, singleLine = true, textStyle = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = T.text), cursorBrush = SolidColor(T.gold),
-                            modifier = Modifier.fillMaxWidth().testTag("outputFind").semantics { contentDescription = findLabel })
-                    }
-                    if (words.isNotEmpty()) IconTap(onClick = { words = "" }, label = "Clear search", modifier = Modifier.testTag("clearOutputFind")) { StrokeIcon(Ico.cross, T.text3, 14.dp) }
-                }
+                FindField(words, { words = it }, findLabel, findLabel, "outputFind", "clearOutputFind", Modifier.weight(1f), fill = T.surface2)
                 IconTap(onClick = { at++ }, label = "Next match", enabled = found.first == words && at + 1 < spots.size, modifier = Modifier.testTag("outputNext")) { MatchChevron(up = false, enabled = found.first == words && at + 1 < spots.size) }
                 IconTap(onClick = { at-- }, label = "Previous match", enabled = found.first == words && at > 0, modifier = Modifier.testTag("outputPrevious")) { MatchChevron(up = true, enabled = found.first == words && at > 0) }
             }

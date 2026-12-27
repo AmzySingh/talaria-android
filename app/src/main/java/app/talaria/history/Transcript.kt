@@ -158,7 +158,7 @@ object Transcript {
                         calls.forEachIndexed { i, c ->
                             val name = callName(c)
                             val id = (c["id"] as? JsonPrimitive)?.contentOrNull ?: "${m.key}-$i"
-                            b.log += LogItem.Tool(id, name, m.callLabels[i], StepStatus.Ok, helper = name == "delegate_task", noResult = true, call = m.stepCalls[i])
+                            b.log += LogItem.Tool(id, name, m.callLabels[i], StepStatus.Ok, helper = name == "delegate_task", noResult = true, call = m.stepCalls[i], row = "${m.key}-$i")
                         }
                     } else if (text.isNotBlank() || m.imageCount > 0) {
                         if (b.answer.isNotBlank() && text.isNotBlank()) b.answer.append("\n\n")
