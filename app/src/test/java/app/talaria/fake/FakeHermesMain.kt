@@ -132,6 +132,7 @@ private fun serve(port: Int, key: String, log: File): Boolean {
             "loseadded" -> run?.waiting?.let { if (it.isNotEmpty()) it.removeAt(it.size - 1) }
             // #223 (added1124.py): a step as Hermes saves it, with what was added before it; its end; the first answer of two in one task.
             "step" -> { step++; run?.step("e$step", arg.ifBlank { "uptime" }) }
+            "saystep" -> { step++; run?.step("e$step", arg.substringAfter(" | "), say = arg.substringBefore(" | ")) } // 0.0.7: `saystep <words> | <command>`: words of the agent before it, a heading in the saved steps
             "stepok" -> run?.stepDone("e$step")
             "goeson" -> run?.answeredAndGoesOn(arg) // after `delta <answer>`
             "hold" -> local.runRepliesHeld = true
