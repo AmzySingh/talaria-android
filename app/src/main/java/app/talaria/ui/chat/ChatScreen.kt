@@ -1,5 +1,8 @@
 package app.talaria.ui.chat
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import kotlin.math.roundToInt
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -552,8 +555,11 @@ fun ChatScreen(
             }
             fun slashNow() = if (slashOpen()) slashList(model.draft, skills[model.agentId].orEmpty(), hidden) else null
             val slash = slashNow()
-            // A task that starts or ends, or skills just read, move the rows under a finger: for the usual moment no tap counts, nor Enter.
+            // What comes or goes by itself moves the rows under a finger: for the usual moment no tap counts, nor Enter. Another list, or the same one somewhere else.
             val slashHeld by pausedAfter(slash?.items?.map { it.cmd } to slash?.reason, own = model.draft to (slash != null))
+            val slashRows = remember(model) { RowsStand() }
+            slashRows.Follow(slash?.draft)
+            fun slashMoved() = slashHeld || slashRows.moved
             val slashKeys = remember(model) { SlashKeys() }
             slashKeys.onWords(model.draft)
             val pick: (SlashItem, Boolean) -> Unit = { item, byKey ->
@@ -561,13 +567,13 @@ fun ChatScreen(
                 else if (byKey && item.cmd == "/retry") model.draft = item.cmd // it would send at once, on what may be a half-typed word
                 else { model.draft = ""; runCommand(item.cmd) }
             }
-            slashKeys.look = ::slashNow; slashKeys.held = { slashHeld }; slashKeys.onPick = { pick(it, true) }
+            slashKeys.look = ::slashNow; slashKeys.held = ::slashMoved; slashKeys.onPick = { pick(it, true) }
             // Measure the box and its controls first. A wrapped slash menu scrolls in the room left above them.
             // The grip's target reaches above the border. Content above the composer keeps its own taps and scrolls.
             Column(Modifier.zIndex(-1f).then(if (onDesk) Modifier.weight(1f) else Modifier)) {
                 if (slash != null && !slashKeys.isClosed(slash.draft)) {
-                    Box(Modifier.weight(1f, fill = false).padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
-                        SlashMenu(slash.items, slashKeys.marked(slash), slash.reason, slashHeld) { pick(it, false) }
+                    Box(Modifier.weight(1f, fill = false).padding(start = 12.dp, end = 12.dp, bottom = 8.dp).onGloballyPositioned { slashRows.onPlace(it.positionInWindow().y.roundToInt(), it.size.height) }) {
+                        SlashMenu(slash.items, slashKeys.marked(slash), slash.reason, slashMoved(), slashKeys.said(slash)) { if (!slashMoved()) pick(it, false) }
                     }
                 }
                 Column(Modifier.zIndex(-1f).toastFloor().then(if (onDesk) Modifier.weight(1f) else Modifier)) {

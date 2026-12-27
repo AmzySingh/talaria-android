@@ -6,10 +6,13 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import app.talaria.fake.FakeHermes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,7 +37,7 @@ class SlashMenuTest : WriteBoxTest() {
     private fun listed() = rows().map { it.config[SemanticsProperties.TestTag].removePrefix("slash-") }
     /** The history may still be on its way, and until it is here nothing is sure. */
     private fun lists(what: List<String>) { runCatching { until(8_000) { listed() == what } }; assertEquals(what, listed()); idle() }
-    private fun marked() = rows().filter { it.config.getOrNull(SemanticsProperties.Selected) == true }.map { it.config[SemanticsProperties.TestTag].removePrefix("slash-") }.singleOrNull()
+    private fun marked() = rows().filter { it.config.getOrNull(SemanticsProperties.StateDescription) == "Selected" }.map { it.config[SemanticsProperties.TestTag].removePrefix("slash-") }.singleOrNull()
     private fun put(t: String) { compose.onNodeWithTag("composer").performTextClearance(); type(t) }
     private fun menu(t: String = "/") { put(t); until { hasTag("slashMenu") }; if (t == "/") until { "/disk-report" in listed() }; idle() }
 
@@ -89,6 +92,32 @@ class SlashMenuTest : WriteBoxTest() {
         compose.mainClock.autoAdvance = true; idle(); compose.onNodeWithTag("slash-/backup-check").performClick(); idle(); assertEquals("/backup-check ", box())
     }
 
+    // What stands under the menu moves its rows too, with the list as it was.
+    private fun row(c: String) = compose.onNodeWithTag("slash-$c").fetchSemanticsNode().boundsInRoot
+    private fun frames(n: Int = 1) = repeat(n) { ShadowLooper.idleMainLooper(); compose.mainClock.advanceTimeByFrame(); Thread.sleep(3) }
+    /** After [change], a finger on its way to where [aimed] stood comes down in the first frame in which [hit] is there instead: the words stay, and nothing goes. Once all stands still a tap works again. */
+    private fun slides(aimed: String, hit: String?, change: () -> Unit) {
+        val at = row(aimed).center; val words = box(); val stops = posts("/stop"); compose.mainClock.autoAdvance = false; change()
+        val end = System.currentTimeMillis() + 10_000
+        fun there() = if (hit != null) row(hit).contains(at) else !row(aimed).contains(at)
+        while (!there() && System.currentTimeMillis() < end) frames(); assertTrue("the rows moved", there())
+        val finger = hit?.let { at } ?: row(aimed).center
+        compose.onRoot().performTouchInput { down(finger); up() }; down(KeyEvent.KEYCODE_ENTER); frames(3)
+        compose.mainClock.autoAdvance = true; settle(); assertEquals("not that tap, nor that Enter", words, box()); assertEquals(stops, posts("/stop"))
+        idle(); compose.onNodeWithTag("slash-$aimed").performScrollTo().performClick(); idle()
+        if (aimed == "/model") until { has("Model for this chat") } else assertEquals("$aimed ", box())
+    }
+    @Test fun anApprovalThatPushesTheMenuUpPutsNoStopUnderAFinger() { val run = working(); menu(); slides("/model", "/stop") { run.approval("a1", "sudo reboot", "Reboot.") } }
+    @Test fun aTaskThatEndsMovesRowsThatStayTheSame() {
+        local.skills = listOf("release-notes" to "Writes them", "restart-check" to "Looks after a restart"); val run = working(); menu("/re"); until { listed().size == 3 }; idle()
+        slides("/release-notes", null) { run.finish(output = "Moved.") }
+    }
+    /** The owner's own letters move the rows as well, and the choices for a task may come with the first: a tap right after is theirs. */
+    @Test fun theOwnersOwnTypingHoldsNothing() {
+        working(); menu(); put(""); compose.mainClock.autoAdvance = false; compose.onNodeWithTag("composer").performTextInput("/d"); frames(15)
+        compose.onNodeWithTag("slash-/disk-report").performClick(); frames(3); assertEquals("/disk-report ", box())
+    }
+
     // ---- its keys ----
 
     @Test fun enterOnAHalfTypedCommandPicksItAndSendsNothing() {
@@ -129,6 +158,20 @@ class SlashMenuTest : WriteBoxTest() {
     @Test fun theKeysOfAnOnScreenKeyboardAreNotTheMenus() {
         chat(prepare = asked); menu("/mo"); press(KeyEvent.KEYCODE_ENTER, real = false); assertFalse(has("Model for this chat")); assertEquals("/mo\n", box())
         menu("/mo"); press(KeyEvent.KEYCODE_ENTER, meta = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON); assertFalse(has("Model for this chat")); assertTrue(local.runs.isEmpty())
+    }
+
+    /** The focus stays in the box: one spot that is always there says the row Up or Down came to. */
+    @Test fun upAndDownSayTheRow() {
+        fun said() = nodes(androidx.compose.ui.test.hasTestTag("slashSaid")).single().config.also { assertEquals(androidx.compose.ui.semantics.LiveRegionMode.Polite, it[SemanticsProperties.LiveRegion]) }.getOrNull(SemanticsProperties.ContentDescription)?.single()
+        chat(prepare = asked); menu(); assertNull(said())
+        press(KeyEvent.KEYCODE_DPAD_DOWN); assertEquals("/backup-check, Check the backups", said()); press(KeyEvent.KEYCODE_DPAD_DOWN); assertEquals("/disk-report, What fills the disks", said())
+        type("n"); assertNull("typing says nothing", said())
+    }
+
+    /** Held down on /new, Enter is no new line in the new chat's box. */
+    @Test fun aKeyHeldOnNewWritesNothingInTheNewChat() {
+        chat(prepare = asked); menu("/new"); down(KeyEvent.KEYCODE_ENTER); until { box() == "" && !has("Which disk is full?") }; idle()
+        down(KeyEvent.KEYCODE_ENTER, repeat = 1); down(KeyEvent.KEYCODE_ENTER, repeat = 2); idle(); assertEquals("", box())
     }
 
     // ---- how it looks: 320 dp, twice the text ----
