@@ -261,6 +261,7 @@ class AppGraph(
     /** #193: the unread chats and how their tasks ended, read as the app starts. */
     val news: StateFlow<app.talaria.data.News> = store.news.stateIn(scope, SharingStarted.Eagerly, app.talaria.data.News())
     init { runs.whyFailed = { s -> app.talaria.ui.chat.failedReason(s, agents.value.firstOrNull { it.id == s.agentId }?.name ?: "The agent") } }
+    init { runs.isDeleted = { a, s -> cache.gone(a, s) } }
     init { runs.providerOf = { a, m -> app.talaria.chat.ModelCatalog.providerFor(models.options.value[a], m) }; runs.loadModels = { a -> if (models.options.value[a] == null) models.load(a) }; runs.sendable = { a, c -> app.talaria.chat.ModelCatalog.sendable(models.options.value[a], c) } }
     val skills = app.talaria.chat.SkillCatalog(::client)
 
@@ -681,6 +682,7 @@ class AppGraph(
 
     /** [tapped]: it was stopped from its notice, so its end is said there, always, and quietly if it did stop. False: nothing was said. */
     private fun sayEnd(t: app.talaria.run.RunTracker, s: app.talaria.run.RunUi, sid: String, tapped: Boolean): Boolean {
+        if (app.talaria.notify.gone(this, s.agentId, sid)) return false // deleted as it ended
         if (synchronized(endedLeaving) { foreground.value.also { if (it && leaving) endedLeaving += t } }) return false // the chat (or the list) shows it; no need to buzz
         if (t.suppressNotice) return false // #181: user cancelled a pending compression retry
         if (!claimNotice("run|${s.runId ?: s.localId}")) return false
@@ -755,8 +757,8 @@ class AppGraph(
             when (item.status) {
                 // Waiting: an approval came while it worked (the log marks the step under way so): not its end.
                 app.talaria.run.StepStatus.Running, app.talaria.run.StepStatus.Waiting -> helpersWorking.add(key)
-                // A task that ended closes its steps itself: its own notice says how it ended, not each helper's.
-                else -> if (helpersWorking.remove(key) && s.outcome == null) done += s to item
+                // A task that ended closes its steps itself: its own notice says how it ended, not each helper's. So does one the owner is stopping.
+                else -> if (helpersWorking.remove(key) && s.outcome == null && !s.stopping) done += s to item
             }
         }
         if (helpersWorking.isNotEmpty()) { val ids = states.mapTo(HashSet()) { it.localId + "|" }; helpersWorking.retainAll { k -> ids.any { k.startsWith(it) } } }

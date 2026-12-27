@@ -44,6 +44,9 @@ class RunReducerTest {
         val again = two.ev(end("s2", "completed", 3)).ev(start("s1", 4)).ev(end("s1", "completed", 5))
         assertEquals(listOf(StepStatus.Fail, StepStatus.Ok, StepStatus.Ok), again.helpers().map { it.second })
         assertEquals("each row has its own key", 3, again.log.map { it.id }.toSet().size)
+        // Both rows of one id at work: the second end goes to the one still open.
+        val both = base.ev(start("s1", 0)).ev(start("s1", 1)).ev(end("s1", "completed", 2)).ev(end("s1", "failed", 3))
+        assertEquals(listOf(StepStatus.Fail, StepStatus.Ok), both.helpers().map { it.second })
     }
 
     /** #113: each native progress note takes the place of the last under the pill, and every one stays in the log. */

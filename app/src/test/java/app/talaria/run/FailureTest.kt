@@ -168,6 +168,9 @@ class FailureTest {
         fun until(at: Double?) = (RunReducer.applyStatus(s, app.talaria.api.RunStatus(status = "failed", error = "Codex provider quota exhausted (429); retry after 100s.", updated_at = at), 900_000).error as RunError.Failed).also { assertEquals(Why.Limit, it.why) }.untilMs
         assertEquals(600_000L, until(500.0))
         assertNull("the agent doesn't say when it failed: no time is made up", until(null))
+        // The agent's clock is off: it can't have failed before it was sent, nor after it was read.
+        fun off(at: Double) = (RunReducer.applyStatus(s.copy(startedAtMs = 200_000), app.talaria.api.RunStatus(status = "failed", error = "Codex provider quota exhausted (429); retry after 100s.", updated_at = at), 900_000).error as RunError.Failed).untilMs
+        assertEquals(300_000L, off(100.0)); assertEquals(1_000_000L, off(2_000.0))
     }
 
     /** Final check: ordinary words after "key" or "token" stay (only a value after a colon or = is a secret). */

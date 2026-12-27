@@ -68,7 +68,8 @@ object RunReducer {
                 else {
                     // Several can work at once: by Hermes's own id for it. Without one, the last still at work.
                     val id = e.fields.str("subagent_id")
-                    val idx = s.log.indexOfLast { id != null && it is LogItem.Tool && it.helperId == id }.takeIf { it >= 0 }
+                    val his = s.log.indices.filter { i -> id != null && (s.log[i] as? LogItem.Tool)?.helperId == id }
+                    val idx = his.lastOrNull { i -> (s.log[i] as LogItem.Tool).let { it.unsure || it.status == StepStatus.Running || it.status == StepStatus.Waiting } } ?: his.lastOrNull()
                         ?: s.log.indexOfLast { it is LogItem.Tool && it.helper && it.status == StepStatus.Running && (id == null || it.helperId == null) }
                     if (idx < 0) s.copy(observedWork = true) else s.copy(log = s.log.toMutableList().also { l ->
                         val t = l[idx] as LogItem.Tool
@@ -134,7 +135,7 @@ object RunReducer {
                 // Seen by polling, so the stream may have missed text: the status output wins.
                 // #221: when it ended, not when this was read. A run a restart cut off is only marked when the agent is back: that is no end.
                 val ended = st.updated_at?.takeIf { status != "interrupted" }?.let { (it * 1000).toLong() }
-                return terminal(n, status, st.output, st.error, st.pending_steer.steerText(), now, st.turn_exit_reason, st.usage, failedAtMs = ended).copy(repliedAtMs = ended).let {
+                return terminal(n, status, st.output, st.error, st.pending_steer.steerText(), now, st.turn_exit_reason, st.usage, failedAtMs = ended?.coerceAtMost(now)?.coerceAtLeast(s.startedAtMs)).copy(repliedAtMs = ended).let {
                     if (!st.output.isNullOrBlank() && (it.outcome == RunPhase.Done || it.error is RunError.Unfinished)) it.copy(answer = "", streamed = StreamedText()) else it
                 }
             }

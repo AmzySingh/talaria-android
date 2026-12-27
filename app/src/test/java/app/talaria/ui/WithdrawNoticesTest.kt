@@ -17,6 +17,16 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
+private typealias Prefs = androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
+/** Storage whose writes wait, not yet done, until [gate] opens. */
+private class SlowStore(private val inner: Prefs) : Prefs by inner {
+    @Volatile var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    @Volatile var waiting = 0
+    override suspend fun updateData(transform: suspend (t: androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences): androidx.datastore.preferences.core.Preferences {
+        gate?.let { waiting++; it.await() }; return inner.updateData(transform)
+    }
+}
+
 /** SEC-4: a deleted chat or a removed agent takes back what its notices show (reply previews, commands, titles). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = TestApp::class)
@@ -29,8 +39,8 @@ class WithdrawNoticesTest {
     private fun until(cond: () -> Boolean) = compose.waitUntil(10_000) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
     private fun shown(h: UiHarness): Set<String> = Shadows.shadowOf(h.context.getSystemService(NotificationManager::class.java)).allNotifications.map { it.extras.getString(Notification.EXTRA_TITLE).orEmpty() }.toSet()
     private fun post(h: UiHarness, title: String, agent: String, session: String, tag: String? = null) = Notifier.notice(h.context, Notifier.CH_DONE, title, "the reply starts here", agent, session, tag = tag)
-    private fun harness(): UiHarness {
-        val h = UiHarness("Local" to local, "Cloud" to other); until { h.graph.agents.value.size == 2 }
+    private fun harness(wrap: (Prefs) -> Prefs = { it }): UiHarness {
+        val h = UiHarness("Local" to local, "Cloud" to other, wrap = wrap); until { h.graph.agents.value.size == 2 }
         Shadows.shadowOf(h.context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS); Notifier.channels(h.context)
         return h
     }
@@ -64,6 +74,24 @@ class WithdrawNoticesTest {
         assertEquals(emptySet<String>(), unread); assertEquals(0, h.graph.runs.trackers.value.size)
         // Another chat's end is said as ever.
         ends(stays.id).countDown(); until { unread == setOf(app.talaria.data.chatKey("agent-0", stays.id)) }
+    }
+
+    /** Deleted while its ended task is being taken out of storage: it is out all the same, or the next start would follow it again. */
+    @Test fun aChatDeletedAsItsTaskIsForgottenLeavesNothingSaved() {
+        lateinit var slow: SlowStore; val h = harness { SlowStore(it).also { s -> slow = s } }; val gone = local.newSession("gone"); val agent = h.graph.agents.value[0]
+        var unread = emptySet<String>(); h.scope.launch { h.graph.store.unread.collect { unread = it } }
+        var saved = emptyList<String>(); fun look() { h.scope.launch { saved = h.rawStore.activeRuns().map { it.sessionId } } }
+        val t = h.graph.runs.prepare(agent, gone.id, "check disks", app.talaria.run.ModelChoice(null, null, null)).also { h.graph.runs.begin(it) }
+        until { look(); t.state.value.runId != null && saved == listOf(gone.id) }
+        val held = java.util.concurrent.CountDownLatch(1); local.messagesHeld.set(held); local.latestRun().finish()
+        until { t.state.value.outcome != null && local.messagesHeld.get() == null }; compose.quiet(500)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>(); slow.gate = gate; held.countDown(); until { slow.waiting > 0 }
+        assertEquals("its end isn't through yet", null, t.state.value.transcript)
+        var deleted: Boolean? = null
+        compose.runOnUiThread { h.scope.launch { deleted = ChatActions(h.graph, Toaster()).delete(agent, SessionDto(gone.id)) } }
+        until { deleted != null }; assertEquals(true, deleted)
+        slow.gate = null; gate.complete(Unit); compose.quiet(3_000); look(); compose.quiet(500)
+        assertEquals(emptyList<String>(), saved); assertEquals(emptySet<String>(), unread)
     }
 
     /** Also what was posted before the app was last started: nothing in memory knows of those. */
