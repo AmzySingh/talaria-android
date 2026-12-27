@@ -1746,7 +1746,9 @@ class ChatModel(
         choosing(); carryChoice(); keepChoice()
         if (sessionId == null) return
         val client = graph.client(agentId) ?: return
-        asks = true; p.waiting += Pick(this, client, model, provider, withLevel, level); share()
+        // A level picked with the one before it is this one's too, and what the chat has if a later one is refused.
+        val levelToo = withLevel || p.waiting.lastOrNull()?.withLevel == true
+        asks = true; p.waiting += Pick(this, client, model, provider, levelToo, choice.effort.takeIf { levelToo }); share()
         askNext()
     }
 
@@ -1771,6 +1773,7 @@ class ChatModel(
         } catch (e: ApiException) {
             if (p.waiting.last() !== pick) return
             p.now?.let { choice = it }
+            if (e.kind == ApiException.Kind.Network) while (p.waiting.first() !== pick) p.waiting.removeAt(0) // not reached: nor would the older ones be, one after the other
             val before = p.waiting.getOrNull(p.waiting.size - 2)
             if (before != null) choice = ModelChoice(before.model, before.provider, if (before.withLevel) before.level else p.takenLevel, before.fast) // picked before it, and goes next
             else if (p.takenKnown) choice = p.taken.copy(effort = p.takenLevel, fast = if (p.taken.sameModel(choice)) choice.fast else p.taken.fast) // the same one: Fast is as the switch shows it

@@ -238,6 +238,19 @@ class NamesAndModelsTest : UiTest() {
     @Test fun bothRefusedTheOlderFirst() = bothRefused(held = false)
     @Test fun bothRefusedTheNewerFirst() = bothRefused(held = true)
 
+    /** Without a connection the older ones wouldn't get there either: back to the chat's own at once, and said once. */
+    @Test fun withoutAConnectionSeveralPicksGoBackAtOnce() {
+        harness(); val s = chat("x"); val m = screen(s); recordIn(m); local.reachable = false
+        ui { for (p in listOf(haiku, c, d)) m.model.pickModel(p, "openrouter") }; until { said.isNotEmpty() }; until { m.model.unanswered == null }; Quiet.pass(300)
+        assertEquals("said once", 1, said.size); assertEquals(claude, m.model.choice.model); assertFalse(m.model.picked); local.reachable = true; shows(m, claude)
+    }
+    /** The second came with a level, the third kept it, the fourth has its own and is refused: the third again, with the level it showed. */
+    @Test fun afterFourPicksTheLevelIsTheOneThatModelHad() {
+        harness(); val s = chat("x"); val g = slow(haiku, "vendor/e"); val m = screen(s); recordIn(m)
+        ui { m.model.pickModel(haiku, "openrouter"); m.model.pickRecent(ModelChoice(c, "openrouter", "high")); m.model.pickModel(d, "openrouter"); assertEquals("high", m.model.choice.effort); m.model.pickRecent(ModelChoice("vendor/e", "openrouter", "low")) }
+        until { haiku in picks() }; g.countDown(); until { said.isNotEmpty() }; until { s.model == d }; until { m.model.unanswered == null }; shows(m, d, level = "high")
+    }
+
     // ---- a new chat's first model ----
 
     /** The first task ends, so that what is said next is a message of its own. */
