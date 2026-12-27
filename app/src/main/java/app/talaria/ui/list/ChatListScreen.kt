@@ -87,6 +87,7 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import app.talaria.ui.chat.ClockFace
 import app.talaria.ui.chat.rememberClockFace
 import kotlinx.coroutines.delay
@@ -463,9 +464,11 @@ private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: 
 @Composable
 internal fun rememberTimeLabel(epoch: Double, face: ClockFace): String {
     var now by remember(epoch, face) { mutableStateOf(Instant.ofEpochMilli(ClockFace.now())) }
-    LaunchedEffect(epoch, face, now) {
-        val left = 60 - (now.epochSecond - epoch.toLong())
-        if (left in 1..60) { delay(left * 1000); now = Instant.ofEpochMilli(ClockFace.now()) }
+    val ago = now.epochSecond - epoch.toLong()
+    if (ago in 0..59) {
+        LaunchedEffect(epoch, face, now) { delay((60 - ago) * 1000); now = Instant.ofEpochMilli(ClockFace.now()) }
+        // That wait stands still while the phone sleeps.
+        LifecycleStartEffect(epoch, face) { now = Instant.ofEpochMilli(ClockFace.now()); onStopOrDispose { } }
     }
     return ChatListModel.timeLabel(epoch, now, face.zone, face.hours24)
 }

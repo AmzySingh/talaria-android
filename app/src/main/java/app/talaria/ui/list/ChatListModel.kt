@@ -243,12 +243,12 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
                             val away = HashMap(archived)
                             val rows = client.listSessions((reached(a.id).size - 1).coerceAtLeast(0), PAGE + 1).data
                             if (rows.isNotEmpty() && rows.first().id == reached(a.id).lastOrNull()) {
+                                val known = reached(a.id).toHashSet() // as it was asked for: without those hidden, though one is back now
                                 restored(a.id, rows, away)
-                                val known = reach[a.id].orEmpty().toHashSet()
                                 val next = rows.take(PAGE + 1).filter { it.id !in known && !it.archived }
                                 // On to the rows as they are now: a rename or an Undo may have landed meanwhile.
                                 pages[a.id] = (pages[a.id].orEmpty() + rows).distinctBy { it.id }
-                                reach[a.id] = reach[a.id].orEmpty() + next.map { it.id }
+                                reach[a.id] = (reach[a.id].orEmpty() + next.map { it.id }).distinct()
                                 hasMore[a.id] = next.size >= PAGE // fewer: that was the end (pins from further up, archived ones too, may fill the page)
                                 copies(a.id, client, askedAt, rows, emptyList())
                                 moreFailed[a.id] = false
@@ -296,7 +296,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
         pages[agentId] = if (have.any { it.id == session.id }) have.map { if (it.id == session.id) session.keepingPreview(it) else it } else listOf(session) + have
     }
 
-    fun hideLocal(row: ChatRow, hide: Boolean) { hidden[row.key] = hide; if (!hide) archived.remove(row.key) }
+    fun hideLocal(row: ChatRow, hide: Boolean) { hidden[row.key] = hide; archived.remove(row.key) }
 
     /** The agent has archived it. Until then (and for a deleted one) no list brings the row back. */
     fun archived(row: ChatRow) { archived[row.key] = Any() }

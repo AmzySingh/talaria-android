@@ -248,6 +248,19 @@ class ChatListStateTest : UiTest() {
         compose.mainClock.advanceTimeBy(61_000); until { !saysNow() }
     }
 
+    /** While the phone sleeps no waiting goes on: the time is looked at again when the screen is back. */
+    @Test fun nowIsOverAfterThePhoneSlept() {
+        val t = System.currentTimeMillis(); ClockFace.now = { t }; val face = ClockFace.of(phone)
+        val screen = object : androidx.lifecycle.LifecycleOwner { override val lifecycle = androidx.lifecycle.LifecycleRegistry(this) }
+        fun to(s: androidx.lifecycle.Lifecycle.State) { compose.runOnUiThread { screen.lifecycle.currentState = s }; compose.waitForIdle() }
+        compose.runOnUiThread { screen.lifecycle.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+        compose.setContent { androidx.compose.runtime.CompositionLocalProvider(androidx.lifecycle.compose.LocalLifecycleOwner provides screen) { androidx.compose.material3.Text(app.talaria.ui.list.rememberTimeLabel(t / 1000.0, face)) } }
+        compose.waitForIdle(); assertTrue(saysNow())
+        to(androidx.lifecycle.Lifecycle.State.CREATED); ClockFace.now = { t + 20 * 60_000 }; to(androidx.lifecycle.Lifecycle.State.RESUMED)
+        val from = compose.mainClock.currentTime; until(3_000) { !saysNow() }
+        assertTrue("not by the wait for the minute's end", compose.mainClock.currentTime - from < 30_000)
+    }
+
     @Test fun todayEndsAtMidnightOnAListLeftOpen() {
         val t = usedNow(); ClockFace.now = { t + 86_400_000 }
         phone.sendBroadcast(android.content.Intent(android.content.Intent.ACTION_TIME_TICK)); until { has("Earlier") && !has("Today") }
