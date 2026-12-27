@@ -79,7 +79,7 @@ internal class Ctx(val pages: Pages, val complete: Boolean, val open: (WebAddres
  * 1.10.0: where a chat keeps which of a turn's code blocks are wrapped, by the turn's key and the block's place in its text,
  * so Wrap outlasts the turn moving into the history. Without one (outside a chat's turns) a block keeps its own.
  */
-class CodeWraps(private val wrapped: MutableMap<String, Boolean>, private val turn: String) {
+class CodeWraps(private val wrapped: MutableMap<String, Boolean>, internal val turn: String) {
     operator fun get(place: Int) = wrapped["$turn#$place"] == true
     operator fun set(place: Int, on: Boolean) { wrapped["$turn#$place"] = on }
     /** READ-13: a block that was seen coming in with its header keeps it, so nothing moves as its reply ends. Kept with the others. */
@@ -88,11 +88,14 @@ class CodeWraps(private val wrapped: MutableMap<String, Boolean>, private val tu
 }
 val LocalCodeWraps = androidx.compose.runtime.compositionLocalOf<CodeWraps?> { null }
 
-/** Code blocks in the order they come, quotes included: their places for [CodeWraps]. By identity, as two may be alike. */
-private fun codePlaces(blocks: List<MdBlock>): Map<MdBlock.Code, Int> = java.util.IdentityHashMap<MdBlock.Code, Int>().also { m ->
-    fun walk(l: List<MdBlock>) { l.forEach { b -> if (b is MdBlock.Code) m[b] = m.size else if (b is MdBlock.Quote) walk(b.blocks) } }
+/** Code blocks, and apart from them tables, in the order they come, quotes included: their places for [CodeWraps] and [OpenTable]. By identity, as two may be alike. */
+private fun places(blocks: List<MdBlock>): Map<MdBlock, Int> = java.util.IdentityHashMap<MdBlock, Int>().also { m ->
+    var codes = 0
+    fun walk(l: List<MdBlock>) { l.forEach { b -> if (b is MdBlock.Code) m[b] = codes++ else if (b is MdBlock.Quote) walk(b.blocks) } }
     walk(blocks)
+    tablesOf(blocks).forEachIndexed { i, t -> m[t] = i }
 }
+internal fun tablesOf(blocks: List<MdBlock>): List<MdBlock.Table> = blocks.flatMap { if (it is MdBlock.Table) listOf(it) else if (it is MdBlock.Quote) tablesOf(it.blocks) else emptyList() }
 
 /**
  * Renders an agent's answer. Parsing is memoised on the text, so streaming re-parses only on change. Every link
@@ -105,7 +108,7 @@ fun MarkdownView(text: String, modifier: Modifier = Modifier, pages: Pages = Pag
     val copied by rememberUpdatedState(onCopied)
     // The same one while a reply comes in: a new one would read every finished paragraph again at each word, and end a selection in it.
     val ctx = remember(pages, complete, open) { Ctx(pages, complete, open) { copied() } }
-    val places = remember(blocks) { codePlaces(blocks) }
+    val places = remember(blocks) { places(blocks) }
     app.talaria.ui.common.AskableSelection { // #55: in a chat, selected words can also be asked about
         Column(modifier) {
             blocks.forEachIndexed { i, b ->
@@ -127,7 +130,7 @@ private fun gap(above: MdBlock, below: MdBlock) = when {
 
 /** Opens a link in the phone's browser. A phone with none says so instead of crashing. */
 @Composable
-private fun rememberOpenLink(): (WebAddress) -> Unit {
+internal fun rememberOpenLink(): (WebAddress) -> Unit {
     val uri = LocalUriHandler.current
     val toaster = LocalToaster.current
     return remember(uri, toaster) { { a -> runCatching { uri.openUri(a.url) }.onFailure { toaster.show("This phone has no app to open links.") } } }
@@ -149,7 +152,7 @@ internal fun markers(items: List<ListItem>): List<String> {
 }
 
 @Composable
-private fun Block(b: MdBlock, ctx: Ctx, places: Map<MdBlock.Code, Int>, last: Boolean) {
+private fun Block(b: MdBlock, ctx: Ctx, places: Map<MdBlock, Int>, last: Boolean) {
     when (b) {
         is MdBlock.Paragraph -> Rich(b.text, body, ctx, last = last)
         is MdBlock.Heading -> HeadingBlock(b, ctx)
@@ -172,7 +175,7 @@ private fun Block(b: MdBlock, ctx: Ctx, places: Map<MdBlock.Code, Int>, last: Bo
         }.padding(start = 16.dp)) {
             b.blocks.forEachIndexed { i, inner -> if (i > 0) Spacer(Modifier.height(gap(b.blocks[i - 1], inner))); Block(inner, ctx, places, last && i == b.blocks.lastIndex) }
         }
-        is MdBlock.Table -> TableBlock(b, ctx)
+        is MdBlock.Table -> TableBlock(b, ctx, places[b] ?: -1)
         MdBlock.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(T.line))
     }
 }
@@ -338,13 +341,15 @@ fun CodeBlock(code: String, onCopied: () -> Unit, lang: String? = null, place: I
 }
 
 @Composable
-private fun TableBlock(t: MdBlock.Table, ctx: Ctx) {
+private fun TableBlock(t: MdBlock.Table, ctx: Ctx, place: Int) {
     val cell = body.copy(fontSize = 14.5.sp, lineHeight = 20.sp)
     val headStyle = cell.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = T.text3)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val all = remember(t) { listOf(t.header) + t.rows }
     val ends = remember(t) { t.header.indices.map(t::alignEnd) } // once per table: it looks at every row
+    // In a chat's turn the chat opens it, so it outlasts the turn moving into the history; elsewhere it is the table's own.
+    val chats = LocalOpenTable.current; val turn = LocalCodeWraps.current?.turn
     var exploring by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val room = maxWidth
@@ -388,7 +393,7 @@ private fun TableBlock(t: MdBlock.Table, ctx: Ctx) {
             if (wide) DisableSelection {
                 Text("Explore", color = T.text2, fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Explore the table") { exploring = true }
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Explore the table") { if (chats != null && turn != null && place >= 0) chats.open(turn, place) else exploring = true }
                         .wrapContentHeight().padding(horizontal = 10.dp).testTag("exploreTable"))
             }
         }
