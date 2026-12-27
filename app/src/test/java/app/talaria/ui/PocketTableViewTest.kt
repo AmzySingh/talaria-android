@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
@@ -85,6 +86,13 @@ class PocketTableViewTest : UiTest() {
     private val eight = wide + "\n" + (1..5).joinToString("\n") { "| mail-$it | 1% | 1 GB | 20 GB | 3d | fine |" }
 
     private fun explore(md: String = wide) { view(md); settle(); compose.onNodeWithTag("exploreTable").performClick(); settle() }
+
+    /** The table is a window of its own over a reply whose words can be selected: a long press in it ended the app. */
+    @Test fun aLongPressInARecordDoesNothing() {
+        explore(); compose.onNodeWithTag("ptRow-1").performClick(); settle()
+        compose.onNode(hasText("30.5 GB") and hasAnyAncestor(hasTestTag("record-1")), useUnmergedTree = true).performTouchInput { longClick() }; settle()
+        assertTrue(hasTag("record-1"))
+    }
 
     @Test fun aTableThatFitsOffersNoExplore() {
         view("| When | Price |\n|---|---|\n| 2023 | £95 |\n| Now | £249–310 |"); settle()
