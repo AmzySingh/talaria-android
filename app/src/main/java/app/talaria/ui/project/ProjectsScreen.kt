@@ -37,7 +37,7 @@ import app.talaria.ui.common.Ico
 import app.talaria.ui.common.LocalLocked
 import app.talaria.ui.common.PillButton
 import app.talaria.ui.common.StrokeIcon
-import app.talaria.ui.list.ChatListModel
+import app.talaria.ui.list.rememberTimeLabel
 import app.talaria.ui.list.ChatRow
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
@@ -78,6 +78,7 @@ internal fun ProjectsScreen(graph: AppGraph, rows: List<ChatRow>, onOpen: (Strin
         if (making) {
             ProjectField("Project name", name, { name = it }, limit = PROJECT_NAME_CHARS, fieldTag = "projectName", singleLine = true)
             ProjectText("Choose two chats on different agents. Only chats loaded on this phone are listed.")
+            val face = app.talaria.ui.chat.rememberClockFace()
             val byAgent = rows.distinctBy { it.key }.groupBy { it.agent.id }.values.toList()
             if (byAgent.size < 2) {
                 ProjectText("Load at least one chat on two different saved agents to create a project.")
@@ -93,7 +94,7 @@ internal fun ProjectsScreen(graph: AppGraph, rows: List<ChatRow>, onOpen: (Strin
                     }
                     // The first few of each, so the next agent's are near too; a chosen one is always among them.
                     val shown = if (agent.id in allOf) chats else chats.filterIndexed { i, r -> i < FIRST_CHATS || chosen.any { it.key == r.key } }
-                    items(shown, key = { it.key }) { row -> PickRow(row, chosen.any { it.key == row.key }) {
+                    items(shown, key = { it.key }) { row -> PickRow(row, face, chosen.any { it.key == row.key }) {
                         over = false
                         chosen = when {
                             chosen.any { it.key == row.key } -> chosen.filterNot { it.key == row.key }
@@ -165,7 +166,7 @@ internal fun ProjectsScreen(graph: AppGraph, rows: List<ChatRow>, onOpen: (Strin
 
 /** One chat to choose: whose it is and what it is called on one line, when it was last used below. */
 @Composable
-private fun PickRow(row: ChatRow, on: Boolean, onPick: () -> Unit) {
+private fun PickRow(row: ChatRow, face: app.talaria.ui.chat.ClockFace, on: Boolean, onPick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(T.row).background(if (on) T.goldTint else T.surface, T.row).border(1.dp, if (on) T.gold else T.lineSoft, T.row)
             .toggleable(on, role = Role.Checkbox) { onPick() }.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -173,7 +174,7 @@ private fun PickRow(row: ChatRow, on: Boolean, onPick: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             Text("${row.agent.name} · ${row.title}", color = T.text, fontFamily = Inter, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Text(ChatListModel.timeLabel(row.session.activityEpoch), color = T.text3, fontFamily = Inter, fontSize = 12.5.sp)
+            Text(rememberTimeLabel(row.session.activityEpoch, face), color = T.text3, fontFamily = Inter, fontSize = 12.5.sp)
         }
         if (on) StrokeIcon(Ico.check, T.gold, 18.dp)
     }

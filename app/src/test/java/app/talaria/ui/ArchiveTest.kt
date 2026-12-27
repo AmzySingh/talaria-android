@@ -70,6 +70,14 @@ class ArchiveTest : UiTest() {
     private fun fromChat(item: String) { compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("composer") }; compose.onNodeWithContentDescription("Chat options").performClick(); waitFor("Rename"); compose.onNodeWithText(item).performClick(); settle(300) }
     private fun asked() = hasTag("stopAndArchive") && hasTag("archiveAnyway") && hasTag("archiveCancel") && has("This task is still running")
 
+    /** Its task ended while it was archived, and it is restored on another device: as with Undo, that is still to be read. */
+    @Test fun restoredElsewhereWhatEndedMeanwhileIsUnread() {
+        start(); longPress("Archive"); until { asked() }; compose.onNodeWithTag("archiveAnyway").performClick(); until { s.archived && !hasTag("row-${s.id}") }
+        run().finish(output = "Done."); until { h.graph.runs.running("agent-0", s.id) == null }; compose.quiet(500); assertFalse(key() in h.graph.news.value.unread)
+        s.archived = false; compose.runOnUiThread { h.graph.returns.value += 1 }
+        until { hasTag("row-${s.id}") && key() in h.graph.news.value.unread }
+    }
+
     /** #193: it can't be opened to be read any more, so nothing of how it ended stays. */
     @Test fun deletedElsewhereItsWordsGoToo() {
         start(running = false)

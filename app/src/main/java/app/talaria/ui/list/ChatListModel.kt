@@ -39,6 +39,8 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
     private val failed = mutableStateMapOf<String, ApiException>()
     /** Hidden locally right after Close/Delete, before the server list catches up. */
     private val hidden = mutableStateMapOf<String, Boolean>()
+    /** Archived here, and the agent has said so: a list asked for after that which still has one means it was restored elsewhere. Each time its own mark. */
+    private val archived = HashMap<String, Any>()
     var refreshing by mutableStateOf(false)
         private set
     var loadingMore by mutableStateOf(false)
@@ -181,6 +183,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
         meanwhile[a.id] = mutableListOf()
         try {
             val askedAt = System.currentTimeMillis()
+            val away = HashMap(archived)
             val had = if (fresh) emptyList() else reached(a.id)
             val more = hasMore[a.id] != false
             // Room for a few new ones, so that the oldest loaded are still in it.
@@ -190,6 +193,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
             val last = rows.indexOfFirst { it.id == had.lastOrNull() }
             val spare = more && last >= PAGE && last < rows.lastIndex
             if (spare) rows = rows.take(last + 1)
+            restored(a.id, page.data, away)
             val ids = rows.mapTo(HashSet()) { it.id }
             val before = pages[a.id].orEmpty()
             val shown = page.data.filter { it.id in ids || it.pinned }
@@ -230,14 +234,16 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
         scope.launch {
             todo.map { a ->
                 async {
-                    val client = graph.client(a.id) ?: return@async
+                    val client = graph.client(a.id) ?: run { moreFailed[a.id] = true; return@async } // said, and not asked for over and over
                     try {
                         // The last chat loaded is asked for again: if the page doesn't start with it, the agent's list has moved
                         // since (one archived, deleted or used elsewhere). Then what is loaded is read again first, so none is skipped.
                         repeat(2) {
                             val askedAt = System.currentTimeMillis()
+                            val away = HashMap(archived)
                             val rows = client.listSessions((reached(a.id).size - 1).coerceAtLeast(0), PAGE + 1).data
                             if (rows.isNotEmpty() && rows.first().id == reached(a.id).lastOrNull()) {
+                                restored(a.id, rows, away)
                                 val known = reach[a.id].orEmpty().toHashSet()
                                 val next = rows.take(PAGE + 1).filter { it.id !in known && !it.archived }
                                 // On to the rows as they are now: a rename or an Undo may have landed meanwhile.
@@ -290,7 +296,21 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
         pages[agentId] = if (have.any { it.id == session.id }) have.map { if (it.id == session.id) session.keepingPreview(it) else it } else listOf(session) + have
     }
 
-    fun hideLocal(row: ChatRow, hide: Boolean) { hidden[row.key] = hide }
+    fun hideLocal(row: ChatRow, hide: Boolean) { hidden[row.key] = hide; if (!hide) archived.remove(row.key) }
+
+    /** The agent has archived it. Until then (and for a deleted one) no list brings the row back. */
+    fun archived(row: ChatRow) { archived[row.key] = Any() }
+
+    /** What was restored elsewhere is a row again: [listed] as not archived, by a list asked for when it was already [away]. */
+    private fun restored(agentId: String, listed: List<SessionDto>, away: Map<String, Any>) {
+        for (s in listed) {
+            val key = chatKey(agentId, s.id)
+            if (s.archived || away[key].let { it == null || it !== archived[key] }) continue
+            archived.remove(key); hidden.remove(key)
+            // As with Undo: a task that ended in it meanwhile is still to be read.
+            if (graph.runs.unarchived(key)) graph.scope.launch { runCatching { graph.store.setUnread(key, true) } }
+        }
+    }
 
     /** A loaded chat's record, for naming it elsewhere. */
     fun session(agentId: String, id: String): SessionDto? = pages[agentId]?.firstOrNull { it.id == id }
@@ -307,6 +327,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
         }
 
         private val hm = DateTimeFormatter.ofPattern("HH:mm")
+        private fun hm12() = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
         private val dm = DateTimeFormatter.ofPattern("d MMM")
         private val dmy = DateTimeFormatter.ofPattern("d MMM yyyy") // #56: a date from an earlier year says which
 
@@ -316,7 +337,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
             else -> Section.Earlier
         }
 
-        fun timeLabel(epoch: Double, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+        fun timeLabel(epoch: Double, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), hours24: Boolean = true): String {
             if (epoch <= 0) return ""
             val t = Instant.ofEpochMilli((epoch * 1000).toLong())
             val secs = now.epochSecond - t.epochSecond
@@ -324,7 +345,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
             val d = t.atZone(zone)
             val today = now.atZone(zone).toLocalDate()
             return when {
-                d.toLocalDate() == today -> hm.format(d)
+                d.toLocalDate() == today -> (if (hours24) hm else hm12()).format(d)
                 d.toLocalDate().isAfter(today.minusDays(7)) -> d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault())
                 d.year == today.year -> dm.format(d)
                 else -> dmy.format(d)

@@ -367,6 +367,18 @@ class OtherChatsTest : UiTest() {
         compose.onNodeWithTag("openCopy").performClick(); until { inChat() }; assertEquals(1, forks().size)
     }
 
+    /** On the list and above the open chat, as its messages' own times are. */
+    @Test fun itsTimeIsAsThePhoneIsSet() {
+        val zone = java.util.TimeZone.getDefault()
+        try {
+            val t = anHourAgoInTheAfternoon(); val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+            android.provider.Settings.System.putString(app.contentResolver, android.provider.Settings.System.TIME_12_24, "12")
+            val s = chat("Shell chat", "cli", "cli_close"); s.lastActive = t.toEpochSecond().toDouble()
+            show(); others(); until { hasTag("other-${s.id}") }; assertTrue("on the list", has(t.said("h:mm a")))
+            read(s); assertTrue("above the chat", has(" · " + t.said("h:mm a"))); assertFalse(has(t.said("HH:mm")))
+        } finally { java.util.TimeZone.setDefault(zone) }
+    }
+
     /** Asked for when the job ends: no need to leave and come back. */
     @Test fun aRunAtWorkCanBeLookedAtAgain() {
         val s = chat("Backup run", "cron", null, ago = 40 * 86_400.0); local.activityOnlyInLists = true
