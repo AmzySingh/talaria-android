@@ -111,7 +111,7 @@ internal fun TableExplorer(t: MdBlock.Table, ctx: Ctx, onClose: () -> Unit) {
     }
 }
 
-private val cellStyle @Composable get() = TextStyle(fontFamily = Inter, fontSize = 14.5.sp, lineHeight = 20.sp, color = T.text)
+private val cellStyle @Composable get() = body.copy(fontSize = 14.5.sp, lineHeight = 20.sp) // the chat's own
 private val headStyle @Composable get() = cellStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = T.text3)
 
 /** The cell's words styled as in the chat, its links shown but not tappable: in the table, a tap is the row's. */
