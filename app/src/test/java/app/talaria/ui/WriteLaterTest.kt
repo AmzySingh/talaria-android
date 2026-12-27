@@ -374,4 +374,13 @@ class WriteLaterTest : WriteBoxTest() {
         working(2f); type("Then the logs"); val root = nodes(androidx.compose.ui.test.isRoot()).first().boundsInRoot
         for (c in three) { compose.onNodeWithText(c).assertHeightIsAtLeast(48.dp); val b = compose.onNodeWithText(c).fetchSemanticsNode().boundsInRoot; assertTrue("$c $b", b.left >= 0 && b.right <= root.right && b.bottom <= compose.onNodeWithTag("composerContainer").fetchSemanticsNode().boundsInRoot.top + 1) }
     }
+
+    /** After an ordinary end nothing said to keep the chat open: left meanwhile, the message goes behind the next task as ever. */
+    @Test fun leftAfterAnOrdinaryEndItStillGoes() {
+        val run = working(); type("first"); pick("If it succeeds"); send(); until { live()?.queued == "first" }; idle()
+        local.messagesDelayMs = 4_000; run.finish(output = "Moved."); until { live() == null }; idle(); type("Look at the logs"); send(); idle()
+        assertFalse(has(ChatModel.SENDS_ONCE_CLOSED))
+        compose.onNodeWithContentDescription("Back to chats").performClick(); compose.waitForIdle(); local.messagesDelayMs = 0
+        until(20_000) { live()?.queued == "Look at the logs" }; assertEquals("", draft().text)
+    }
 }

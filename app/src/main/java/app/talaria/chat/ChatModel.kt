@@ -1379,6 +1379,7 @@ class ChatModel(
     private fun queueOrSend(live: RunTracker, a: AgentConfig, body: String, from: From, words: String, ifOk: Boolean = false, again: Again? = null, made: Later? = null) {
         again?.placing = true
         if (choiceKnown) { keepChoice(); val c = sendChoice(); graph.scope.launch { try { graph.store.updateAgent(a.id) { it.used(c) } } catch (_: java.io.IOException) { } } } else keepLevel()
+        val told = live.state.value.lost // SENDS_ONCE_CLOSED is said: "Keep this chat open". (Asked now: once that task has ended it isn't "lost" any more.)
         graph.scope.launch {
             var moved = Drafts.Moved.Yes
             // A new chat that gets its id while this waits for its turn has moved the box: then it is that one. "Changed" has written nothing.
@@ -1391,7 +1392,7 @@ class ChatModel(
             // Over, with something behind it that goes only if it succeeded: that isn't these words' rule. They wait until that has gone on or is kept back.
             val apart = !ifOk && live.state.value.let { (it.outcome != null || it.lost) && it.queued != null && it.queuedIfOk }
             if (apart) {
-                if (live.state.value.lost) toaster.show(SENDS_ONCE_CLOSED) // that can take as long as the agent is out of reach
+                if (told) toaster.show(SENDS_ONCE_CLOSED) // that can take as long as the agent is out of reach
                 if (from == From.Box) closing = words
                 try { live.state.first { it.outcome != null && (!it.clean || it.queued == null) } } finally { if (from == From.Box) closing = null }
             }
@@ -1404,7 +1405,7 @@ class ChatModel(
                 fun following() = sid?.let { graph.runs.forChat(agentId, it) }.orEmpty().lastOrNull { it !== live && it.state.value.outcome == null && !it.state.value.sendFailed }
                 // Its queue is just being handed over: the task that carries it is listed in a moment.
                 // Left while it waited in the box ("Keep this chat open"): it stays there, and doesn't go behind that one either.
-                fun stays() = apart && !scope.isActive
+                fun stays() = apart && told && !scope.isActive
                 val next = if (stays()) null else following() ?: if ((!apart || live.state.value.clean) && graph.runs.handedOn(live)) kotlinx.coroutines.withTimeoutOrNull(5_000) { graph.runs.trackers.first { following() != null }; following() } else null
                 if (next != null && !stays()) { behind = next; q = next.queueWith(body) { w, o -> write(next, w, o) } }
             }
@@ -1416,7 +1417,7 @@ class ChatModel(
             }
         }.also { job ->
             // This can wait as long as the agent is out of reach. It is nobody's message any more once the box is another one or this chat was left.
-            if (from == From.Box) graph.drafts.leaving(job, { draftKey }, why = { if (live.state.value.let { it.lost && it.phase == RunPhase.Unknown } && !live.closes) NOT_GONE else GOES_ONCE_CLOSED }) { scope.isActive && asItWas(from, words)(it) }
+            if (from == From.Box) graph.drafts.leaving(job, { draftKey }, why = { if (live.state.value.let { it.lost && it.phase == RunPhase.Unknown } && !live.closes) NOT_GONE else GOES_ONCE_CLOSED }) { (scope.isActive || !told) && asItWas(from, words)(it) }
         }
     }
 
