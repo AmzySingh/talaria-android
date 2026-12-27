@@ -143,7 +143,7 @@ object MarkdownParser {
             if (trimmed.isNotEmpty()) while (parents.isNotEmpty() && indent(line) < parents.last() + 2) parents.removeAt(parents.lastIndex)
             val b = bullet.matchEntire(line)
             val o = ordered.matchEntire(line)
-            if (trimmed.isNotEmpty() && b == null && o == null) for (d in parents.size until counts.size) counts[d] = 0 // something else: the list is over
+            if (trimmed.isNotEmpty() && (b == null && o == null || isRule(line))) for (d in parents.size until counts.size) counts[d] = 0 // something else: the list is over
             // fenced code
             val f = Fence.open(line)?.takeIf { it.indent <= 3 || parents.isNotEmpty() }
             if (f != null) {
@@ -208,6 +208,7 @@ object MarkdownParser {
                     val bm = bullet.matchEntire(l)
                     val om = ordered.matchEntire(l)
                     val m = if (isOrdered) (om ?: bm) else (bm ?: om)
+                    if (m != null && isRule(l)) break // "* * *" is a line, not an item
                     // At the top level a different list type starts a new list.
                     val otherTop = m != null && m.groupValues[1].length < 2 && (if (isOrdered) om == null else bm == null)
                     if (m != null && !otherTop) {
@@ -233,7 +234,7 @@ object MarkdownParser {
                         // lazy continuation of the previous item; two spaces at a line's end keep the line break
                         words.append(if (lines[i - 1].endsWith("  ")) '\n' else ' ').append(l.trim())
                         i++
-                    } else if (l.isBlank() && i + 1 < lines.size && (bullet.matches(lines[i + 1]) || ordered.matches(lines[i + 1]))) {
+                    } else if (l.isBlank() && i + 1 < lines.size && (bullet.matches(lines[i + 1]) || ordered.matches(lines[i + 1])) && !isRule(lines[i + 1])) {
                         i++ // loose list
                     } else break
                 }
@@ -252,6 +253,7 @@ object MarkdownParser {
     // By hand rather than by pattern: a repeated group on a very long line can overflow the stack.
     private fun isRule(line: String): Boolean {
         if (line.takeWhile { it == ' ' }.length > 3) return false
+        if ("**" in line && line.trim().any { it.isWhitespace() }) return false // "* **" is an item whose bold is still coming in
         val t = line.filterNot { it.isWhitespace() }
         return t.length >= 3 && t[0] in "-*_" && t.all { it == t[0] }
     }
@@ -300,6 +302,7 @@ object InlineParser {
         val starts = bareStarts(s)
         var noStar = 0
         var noUnderscore = 0
+        val codes = HashMap<Int, Int>()
         val buf = StringBuilder()
         fun flush() { if (buf.isNotEmpty()) { out += Inline.Text(buf.toString()); buf.clear() } }
         var i = 0
@@ -318,25 +321,25 @@ object InlineParser {
                     else { buf.append(s, i, i + ticks); i += ticks }
                 }
                 (c == '*' || c == '_') && s.startsWith("$c$c", i) -> {
-                    var end = if (opensPair(s, i, c)) near(s, "$c$c", i + 2) else -1
+                    var end = if (opensPair(s, i, c)) mark(s, "$c$c", i + 2, codes) else -1
                     while (end > 0) {
                         // "**bold *italic***": the closing pair is the last two of the run of markers.
                         while (end + 2 < s.length && s[end + 2] == c) end++
                         // "TALARIA__DB__HOST": within a word they are its own.
                         if (c == '*' || end + 2 >= s.length || !s[end + 2].isLetterOrDigit()) break
-                        end = near(s, "$c$c", end + 2).let { if (it >= i + SPAN) -1 else it }
+                        end = mark(s, "$c$c", end + 2, codes).let { if (it >= i + SPAN) -1 else it }
                     }
                     if (end > i + 2) { flush(); out += Inline.Bold(parse(s.substring(i + 2, end), pages, complete || end + 2 < s.length, depth + 1)); i = end + 2 }
                     else { buf.append("$c$c"); i += 2 }
                 }
                 c == '~' && s.startsWith("~~", i) -> {
-                    val end = near(s, "~~", i + 2)
+                    val end = mark(s, "~~", i + 2, codes)
                     if (end > i + 2) { flush(); out += Inline.Strike(parse(s.substring(i + 2, end), pages, complete || end + 2 < s.length, depth + 1)); i = end + 2 }
                     else { buf.append("~~"); i += 2 }
                 }
                 (c == '*' || c == '_') && i >= (if (c == '*') noStar else noUnderscore) && i + 1 < s.length && !s[i + 1].isWhitespace() &&
                     (c == '*' || i == 0 || !s[i - 1].isLetterOrDigit()) -> {
-                    val end = closing(s, c, i + 1, minOf(s.length, i + SPAN))
+                    val end = closing(s, c, i + 1, minOf(s.length, i + SPAN), codes)
                     if (end > i + 1) { flush(); out += Inline.Italic(parse(s.substring(i + 1, end), pages, complete || end + 1 < s.length, depth + 1)); i = end + 1 }
                     else {
                         // No closing mark in the whole reach: don't look again for the marks just after this one.
@@ -352,7 +355,7 @@ object InlineParser {
                         if (urlEnd > 0) {
                             val target = s.substring(close + 2, urlEnd).trim().removeSurrounding("<", ">").let { if (it.contains(" \"") || it.contains(" '")) it.substringBefore(' ') else it }
                             val label = parse(s.substring(i + 1, close), pages, true, depth + 1).let(::withoutLinks)
-                            val a = WebAddress.parse(target)
+                            val a = WebAddress.parse(unescaped(target))
                             flush()
                             if (a != null) out += Inline.Link(label, pages.find(a)?.address ?: a) else out += label
                             i = urlEnd + 1
@@ -360,26 +363,29 @@ object InlineParser {
                     } else { buf.append(c); i++ }
                 }
                 // <https://…>
-                c == '<' && Addresses.full.matchAt(s, i + 1)?.let { s.getOrNull(it.range.last + 1) == '>' && WebAddress.parse(it.value) != null } == true -> {
-                    val text = Addresses.full.matchAt(s, i + 1)!!.value
+                c == '<' && Addresses.full.matchAt(s, i + 1)?.let { s.getOrNull(it.range.last + 1) == '>' && WebAddress.parse(unescaped(it.value)) != null } == true -> {
+                    val raw = Addresses.full.matchAt(s, i + 1)!!.value
+                    val text = unescaped(raw)
                     val a = WebAddress.parse(text)!!
-                    flush(); out += Inline.Link(listOf(Inline.Text(text)), pages.find(a)?.address ?: a, auto = true); i += text.length + 2
+                    flush(); out += Inline.Link(listOf(Inline.Text(text)), pages.find(a)?.address ?: a, auto = true); i += raw.length + 2
                 }
                 (c == 'h' || c == 'H') && (i == 0 || !s[i - 1].isLetterOrDigit()) && Addresses.full.matchAt(s, i) != null -> {
-                    val text = Addresses.trimEnd(Addresses.full.matchAt(s, i)!!.value)
-                    val growing = !complete && i + text.length >= s.length
-                    val a = if (growing || Addresses.elided(text) || s.startsWith("…", i + text.length) || s.startsWith("...", i + text.length)) null else WebAddress.parse(text)
+                    val raw = Addresses.trimEnd(Addresses.full.matchAt(s, i)!!.value)
+                    val text = unescaped(raw)
+                    val growing = !complete && mayGrow(s, i + raw.length)
+                    val a = if (growing || Addresses.elided(text) || s.startsWith("…", i + raw.length) || s.startsWith("...", i + raw.length)) null else WebAddress.parse(text)
                     if (a != null) { flush(); out += Inline.Link(listOf(Inline.Text(text)), pages.find(a)?.address ?: a, auto = true) } else buf.append(text)
-                    i += maxOf(1, text.length).also { if (text.isEmpty()) buf.append(c) }
+                    i += maxOf(1, raw.length).also { if (raw.isEmpty()) buf.append(c) }
                 }
                 c.isLetterOrDigit() && bareAt(s, i, starts) != null -> {
                     val raw = bareAt(s, i, starts)!!
-                    val text = Addresses.trimEnd(raw)
-                    val growing = !complete && i + raw.length >= s.length
+                    val own = Addresses.trimEnd(raw)
+                    val text = unescaped(own)
+                    val growing = !complete && mayGrow(s, i + raw.length)
                     val cut = Addresses.elided(raw) || s.startsWith("…", i + raw.length)
                     val a = if (growing || cut) null else pages.findBare(text)?.address ?: Addresses.clearlyWeb(text)
                     if (a != null) { flush(); out += Inline.Link(listOf(Inline.Text(text)), a, auto = true) } else buf.append(text)
-                    i += text.length
+                    i += own.length
                 }
                 else -> { buf.append(c); i++ }
             }
@@ -387,6 +393,15 @@ object InlineParser {
         flush()
         return out
     }
+
+    /** "my\_page" in an address is my_page, as it is in text. */
+    private fun unescaped(address: String): String = if ('\\' !in address) address else buildString {
+        var i = 0
+        while (i < address.length) { if (address[i] == '\\' && address.getOrNull(i + 1).let { it != null && it in ESCAPABLE }) i++; append(address[i]); i++ }
+    }
+
+    /** Whether an address up to [end] can still go on: nothing is after it yet, or only an escaped mark ("my\_"). */
+    private fun mayGrow(s: String, end: Int) = end >= s.length || s[end] == '\\' && (end until s.length).all { s[it] in ESCAPABLE }
 
     private fun findClose(s: String, open: Int): Int {
         var depth = 0
@@ -432,17 +447,41 @@ object InlineParser {
         return -1
     }
 
+    /** As [near], but not inside `code`, whose stars are its own. */
+    private fun mark(s: String, mark: String, from: Int, codes: MutableMap<Int, Int>): Int {
+        var j = from
+        while (j <= minOf(s.length - mark.length, from + SPAN)) { val past = pastCode(s, j, codes); if (past > j) j = past else if (s.startsWith(mark, j)) return j else j++ }
+        return -1
+    }
+
+    /**
+     * Past the code that begins at [j], or past marks there that begin none (without a pair, or escaped); [j] itself if there are
+     * none. [codes] keeps what was found: marks without a pair are looked for once, not again for every star before them.
+     */
+    private fun pastCode(s: String, j: Int, codes: MutableMap<Int, Int>): Int = when {
+        s[j] == '\\' && j + 1 < s.length && (s[j + 1] == '`' || s[j + 1] == '\\') -> j + 2
+        s[j] != '`' -> j
+        else -> codes.getOrPut(j) {
+            var ticks = 1
+            while (j + ticks < s.length && s[j + ticks] == '`') ticks++
+            val end = near(s, "`".repeat(ticks), j + ticks)
+            if (end > 0) end + ticks else j + ticks
+        }
+    }
+
     /** Whether the two marks at [i] can open bold: not before a space, and `__` not within a word. */
     private fun opensPair(s: String, i: Int, c: Char) = i + 2 < s.length && !s[i + 2].isWhitespace() && (c == '*' || i == 0 || !s[i - 1].isLetterOrDigit())
 
     /** The single [c] that closes one, before [far]; two of them ("**bold**", or a lone "**") are stepped over. */
-    private fun closing(s: String, c: Char, from: Int, far: Int): Int {
+    private fun closing(s: String, c: Char, from: Int, far: Int, codes: MutableMap<Int, Int>): Int {
         var pairs = true // until one isn't closed: then none after it is
         var j = from
         while (j < far) {
+            val past = pastCode(s, j, codes)
+            if (past > j) { j = past; continue }
             if (s[j] != c) { j++; continue }
             if (j + 1 < s.length && s[j + 1] == c) {
-                val end = if (pairs && opensPair(s, j, c)) near(s, "$c$c", j + 2).also { if (it < 0) pairs = false } else -1
+                val end = if (pairs && opensPair(s, j, c)) mark(s, "$c$c", j + 2, codes).also { if (it < 0) pairs = false } else -1
                 j = if (end > 0) end + 2 else j + 2
                 continue
             }

@@ -70,7 +70,7 @@ import app.talaria.links.WebAddress
 import app.talaria.ui.common.LocalToaster
 import androidx.compose.material3.Text
 
-private val body get() = TextStyle(fontFamily = Inter, fontSize = 15.5.sp, lineHeight = 24.5.sp, color = T.text, textDirection = androidx.compose.ui.text.style.TextDirection.Content) // Arabic or Hebrew runs its own way
+internal val body get() = TextStyle(fontFamily = Inter, fontSize = 15.5.sp, lineHeight = 24.5.sp, color = T.text, textDirection = androidx.compose.ui.text.style.TextDirection.Content) // Arabic or Hebrew runs its own way
 
 /** What the text around it knows: the turn's pages, whether the reply is finished, and how to open a link. */
 internal class Ctx(val pages: Pages, val complete: Boolean, val open: (WebAddress) -> Unit, val onCopied: () -> Unit)
@@ -133,6 +133,21 @@ private fun rememberOpenLink(): (WebAddress) -> Unit {
     return remember(uri, toaster) { { a -> runCatching { uri.openUri(a.url) }.onFailure { toaster.show("This phone has no app to open links.") } } }
 }
 
+/** What stands before each item. Numbers count per nesting level: "1. A / - x / 2. B" stays 1, 2. */
+internal fun markers(items: List<ListItem>): List<String> {
+    val counters = IntArray(4)
+    return items.map { item ->
+        for (d in item.depth + 1 until counters.size) counters[d] = 0
+        if (item.ordered) counters[item.depth] = if (counters[item.depth] == 0) (item.number ?: 1) else counters[item.depth] + 1 // a ticked step counts too
+        when {
+            item.checked == true -> "☑"
+            item.checked == false -> "☐"
+            item.ordered -> "${counters[item.depth]}."
+            else -> "•"
+        }
+    }
+}
+
 @Composable
 private fun Block(b: MdBlock, ctx: Ctx, places: Map<MdBlock.Code, Int>, last: Boolean) {
     when (b) {
@@ -140,19 +155,7 @@ private fun Block(b: MdBlock, ctx: Ctx, places: Map<MdBlock.Code, Int>, last: Bo
         is MdBlock.Heading -> HeadingBlock(b, ctx)
         is MdBlock.Code -> CodeBlock(b.text, ctx.onCopied, b.lang, place = places[b] ?: -1, growing = last && !ctx.complete)
         is MdBlock.ListBlock -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Numbers count per nesting level: "1. A / - x / 2. B" stays 1, 2.
-            val markers = remember(b) {
-                val counters = IntArray(4)
-                b.items.map { item ->
-                    for (d in item.depth + 1 until counters.size) counters[d] = 0
-                    when {
-                        item.checked == true -> "☑"
-                        item.checked == false -> "☐"
-                        item.ordered -> { counters[item.depth] = if (counters[item.depth] == 0) (item.number ?: 1) else counters[item.depth] + 1; "${counters[item.depth]}." }
-                        else -> "•"
-                    }
-                }
-            }
+            val markers = remember(b) { markers(b.items) }
             b.items.forEachIndexed { idx, item ->
                 // The text has its own column, so wrapped lines hang under it at any font size.
                 Row(Modifier.padding(start = (item.depth * 18).dp)) {
@@ -390,7 +393,8 @@ private fun TableBlock(t: MdBlock.Table, ctx: Ctx) {
             }
         }
     }
-    if (exploring) TableExplorer(t, ctx) { exploring = false }
+    // Not part of the reply's selection: it is a window of its own, and a long press in it would end the app.
+    if (exploring) DisableSelection { TableExplorer(t, ctx) { exploring = false } }
 }
 
 private fun cellStyle(s: TextStyle, end: Boolean) = if (end) s.copy(fontFeatureSettings = "tnum") else s
