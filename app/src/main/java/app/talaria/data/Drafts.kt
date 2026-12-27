@@ -131,8 +131,38 @@ class Drafts(
                 r = if (store.moveSend(put?.invoke(), remove, map.filter { (k, d) -> !d.isEmpty && exists(agentOf(k)) }, from, hold)) Moved.Yes else Moved.Changed
             } catch (_: java.io.IOException) { }
             // As it was, with whatever was typed or answered meanwhile.
-            if (r != Moved.Yes) get(key).let { now -> map[key] = now.copy(text = if (now.text == next.text) old.text else joined(old.text, now.text), additions = old.additions, files = old.files - next.files + (now.files - (next.files - old.files))) }
+            if (r != Moved.Yes) get(key).let { now -> map[key] = now.copy(text = asBefore(old.text, next.text, now.text), additions = old.additions, files = old.files - next.files + (now.files - (next.files - old.files))) }
             r
+        }
+    }
+
+    /** The box's text after a write that failed: [old], and what was typed onto [next] meanwhile. Words that were to be added to it aren't in it. */
+    private fun asBefore(old: String, next: String, now: String) =
+        if (next.startsWith(old) && now.startsWith(next)) old + now.removePrefix(next) else joined(old, now)
+
+    // ---- WRITE-9: removed words, back in their box
+
+    /** [box]: the words of this box wait for their own Undo ([takeBack] ends that wait), or are on their way out of it. */
+    private class Leaving(val box: () -> String, val takeBack: (() -> Unit)?)
+    private val leaving = java.util.concurrent.ConcurrentHashMap.newKeySet<Leaving>()
+    /** The words of [box] (asked each time: a new chat can get its id meanwhile) are about to be sent, until [job] is over. */
+    fun leaving(job: Job, box: () -> String, takeBack: (() -> Unit)? = null) { val l = Leaving(box, takeBack); leaving += l; job.invokeOnCompletion { leaving -= l } }
+
+    /**
+     * [words] that waited elsewhere and were removed go into [box], after what is there, in one write. Never into a message on its way: one that
+     * waits for its Undo is taken back first, one that is being placed is waited for, a moment. [Moved.NotSaved]: nothing was written. [Moved.Changed]: the chat or its agent has gone.
+     */
+    suspend fun putBack(box: () -> String, words: String): Moved {
+        ready.await()
+        val end = System.nanoTime() + PLACED_MS * 1_000_000
+        while (true) {
+            val key = box()
+            leaving.forEach { if (it.box() == key) it.takeBack?.invoke() }
+            var wait = false
+            val r = move(key, asItWas = { wait = box() != key || leaving.any { it.box() == key }; !wait }) { it.copy(text = joined(it.text, words)) }
+            if (!wait) return r
+            if (System.nanoTime() > end) return Moved.NotSaved
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(25) }
         }
     }
 
@@ -184,6 +214,9 @@ class Drafts(
     private fun agentOf(key: String) = key.substringBefore('/')
 
     companion object {
+        /** How long [putBack] waits for a message that is being placed. */
+        private const val PLACED_MS = 3_000L
+
         /** Slots for a chat that doesn't exist yet. A prefilled one ("Ask {agent} instead") has its own. */
         fun newChat(agentId: String, prefilled: Boolean = false) = chatKey(agentId, if (prefilled) "/prefill" else "/new")
 
