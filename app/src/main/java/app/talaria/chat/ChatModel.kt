@@ -153,8 +153,14 @@ class ChatModel(
     /** What is attached to the ordinary message, not sent yet. */
     val files: List<Attached> get() = graph.drafts[draftKey].files
     val attaching: Int get() = graph.importer.busy(draftKey)
-    fun attach(uris: List<android.net.Uri>) = graph.importer.add(draftKey, uris)
-    fun attachPhoto(f: java.io.File) = graph.importer.addPhoto(draftKey, f)
+    /** What was picked with +. It can come back after a Send that was tapped as the picker opened: then it is to be picked again. */
+    fun attach(uris: List<android.net.Uri>) { onItsWay()?.let(toaster::show) ?: graph.importer.add(draftKey, uris) }
+    /** The camera's photo is nowhere else, so it isn't refused: it comes into the box once the message has gone, also if this chat is left meanwhile. */
+    fun attachPhoto(f: java.io.File) {
+        val no = onItsWay() ?: return graph.importer.addPhoto(draftKey, f)
+        toaster.show(no)
+        graph.scope.launch { while (graph.drafts.whyNot(draftKey) != null) kotlinx.coroutines.delay(250); graph.importer.addPhoto(draftKey, f) }
+    }
     /** WRITE-13: into the message, never an answer. [letGo]: see [app.talaria.attach.Importer.addPasted]. */
     fun attachPasted(uris: List<android.net.Uri>, letGo: () -> Unit) = graph.importer.addPasted(draftKey, uris, letGo)
     /** WRITE-13: why the box takes no picture at this moment; empty: it is locked. Null: it does. Asked as it is pasted, the box may not be drawn anew yet. */
