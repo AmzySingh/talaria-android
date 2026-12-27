@@ -212,6 +212,21 @@ class ReplyReadingTest {
         assertEquals("2 ** 3 = 8", plain("*2 ** 3* = 8"))
     }
 
+    /** A star or an underscore inside `code` is the code's own: it closes no bold, italic or strike around it. */
+    @Test fun marksInsideCodeCloseNothing() {
+        assertEquals(listOf(Inline.Bold(listOf(Inline.Code("**kwargs")))), InlineParser.parse("**`**kwargs`**"))
+        assertEquals(listOf(Inline.Bold(listOf(Inline.Text("Edited "), Inline.Code("src/**/*.ts")))), InlineParser.parse("**Edited `src/**/*.ts`**"))
+        assertEquals(listOf(Inline.Text("Match *.log and "), Inline.Code("*.txt")), InlineParser.parse("Match *.log and `*.txt`"))
+        assertEquals(listOf(Inline.Italic(listOf(Inline.Text("all "), Inline.Code("*.txt"), Inline.Text(" files")))), InlineParser.parse("*all `*.txt` files*"))
+        assertEquals(listOf(Inline.Strike(listOf(Inline.Code("a ~~ b")))), InlineParser.parse("~~`a ~~ b`~~"))
+        assertEquals(listOf(Inline.Bold(listOf(Inline.Code("a ` ** b")))), InlineParser.parse("**``a ` ** b``**"))
+    }
+
+    @Test fun aCodeMarkWithoutAPairHidesNoClosingMark() {
+        assertEquals(listOf(Inline.Bold(listOf(Inline.Text("a ` b"))), Inline.Text(" c")), InlineParser.parse("**a ` b** c"))
+        assertEquals("an escaped one opens nothing", listOf(Inline.Bold(listOf(Inline.Text("a ` b"))), Inline.Text(" and "), Inline.Code("c")), InlineParser.parse("**a \\` b** and `c`"))
+    }
+
     // ---- FMT-16: small ones ----
 
     @Test fun aHeadingKeepsAHashThatIsPartOfAWord() {
@@ -222,6 +237,20 @@ class ReplyReadingTest {
         assertEquals(listOf(MdBlock.Paragraph("text"), MdBlock.Rule, MdBlock.Paragraph("more")), parse("text\n---\nmore"))
         assertEquals(listOf(MdBlock.Paragraph("Title"), MdBlock.Rule), parse("Title\n===="))
         assertEquals(listOf(MdBlock.Paragraph("====")), parse("===="))
+    }
+
+    @Test fun aSpacedLineAfterAListIsALine() {
+        val list = MdBlock.ListBlock(false, listOf(ListItem("a", 0), ListItem("b", 0)))
+        for (rule in listOf("* * *", "- - -")) for (gap in listOf("\n", "\n\n"))
+            assertEquals("$rule$gap", listOf(list, MdBlock.Rule, MdBlock.Paragraph("Text")), parse("- a\n- b$gap$rule\n\nText"))
+        assertEquals("two are still an item", 3, items(parse("- a\n- b\n- - x").single()).size)
+    }
+
+    @Test fun aTickedStepKeepsItsPlaceInTheNumbers() {
+        fun marks(s: String) = markers(items(parse(s).single()))
+        assertEquals(listOf("1.", "☑", "3.", "☐", "5."), marks("1. a\n2. [x] b\n3. c\n4. [ ] d\n5. e"))
+        assertEquals("a list that starts at a ticked step", listOf("☑", "5."), marks("4. [x] a\n5. b"))
+        assertEquals("ticked bullets under a step count nothing", listOf("1.", "☑", "2."), marks("1. a\n   - [x] b\n2. c"))
     }
 
     @Test fun everyMarkCanBeEscaped() = assertEquals("\$100, <tag>, 50%, a\"b", plain("\\\$100, \\<tag\\>, 50\\%, a\\\"b"))
