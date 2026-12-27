@@ -277,6 +277,10 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
         stand?.waits = give != h
         return layout(p.width, give) {
             p.place(0, 0)
+            // A row came in under a task that is over (its added words, never read), and the list kept to this one: at the bottom that row is followed.
+            if (at.over && at.from == null) Snapshot.withoutReadObservation {
+                if (atBottom.value && !held.landing() && !state.isScrollInProgress && state.firstVisibleItemIndex > 0 && firstRow(state, key)) state.requestScrollToItem(0)
+            }
             if (target != null || ask) Snapshot.withoutReadObservation {
                 val here = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
                 // Rows that came in under it (what was added and not read, the next task) don't push it up either.
@@ -388,9 +392,13 @@ private class HoldsItsTopNode(var at: HoldsItsTop) : Modifier.Node(), LayoutModi
     }
 }
 
-/** Whether [key]'s row is on the screen and not below the row the list's scroll offset is measured from. */
+/**
+ * Whether [key]'s row is on the screen and not below the row the list's scroll offset is measured from: that one is the first not wholly under the
+ * list's lower edge. Told by where it stood in the last layout, not by `firstVisibleItemIndex`: while the rows are measured that already counts
+ * a row that came in under them, and the places in the last layout don't (0.0.7: added words that were never read become a row of their own).
+ */
 private fun fromFirst(state: LazyListState, key: Any) =
-    state.layoutInfo.visibleItemsInfo.any { it.key == key && it.index >= state.firstVisibleItemIndex }
+    state.layoutInfo.let { l -> l.visibleItemsInfo.any { it.key == key && it.offset + it.size + l.mainAxisItemSpacing > 0 } }
 
 /**
  * Whether [key]'s row is the list's first one, the one its scroll offset is measured from (re-check r2). The first row laid out can
