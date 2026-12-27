@@ -360,7 +360,14 @@ internal class LogLayout(val chapters: List<Chapters.Chapter>?, val lines: List<
 @Composable
 internal fun LogLine(line: Typeset.Line, isStepOpen: (String) -> Boolean, onToggleStep: (String) -> Unit, onShowAll: (LogItem.Tool) -> Unit) = when (line) {
     is Typeset.One -> LogRow(line.item, isStepOpen(line.item.id), onShowAll) { onToggleStep(line.item.id) }
-    is Typeset.Fold -> FoldRows(line, isStepOpen(line.id), { onToggleStep(line.id) }) { t -> LogRow(t, isStepOpen(t.id), onShowAll) { onToggleStep(t.id) } }
+    is Typeset.Fold -> {
+        // A step that is open as others join it in a fold stays in sight: the fold opens with it, once. Closed by the owner with
+        // a step still open in it ([shut]), it stays closed.
+        val shut = "${line.id}:shut"; val inside = line.steps.any { isStepOpen(it.id) }
+        val open = isStepOpen(line.id) || inside && !isStepOpen(shut)
+        if (open && !isStepOpen(line.id)) androidx.compose.runtime.SideEffect { if (!isStepOpen(line.id)) onToggleStep(line.id) } // looked at again: the log may be shown twice, in the chat and in its sheet
+        FoldRows(line, open, { if (open && isStepOpen(shut) != inside) onToggleStep(shut); onToggleStep(line.id) }) { t -> LogRow(t, isStepOpen(t.id), onShowAll) { onToggleStep(t.id) } }
+    }
 }
 
 /** The thin line on the left of a log. */
