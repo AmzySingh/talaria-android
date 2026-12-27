@@ -1297,14 +1297,17 @@ class RunTracker(
      */
     suspend fun queueWith(text: String, onlyIfOk: Boolean = false, write: suspend (queued: String, ifOk: Boolean) -> Boolean): Queued = runQueue.queueWith(text, onlyIfOk, write)
 
-    /** What the chip shows, and nothing that is being queued behind it: saved first, then gone. False: it couldn't be saved, and it is still there. */
-    suspend fun clearQueue(shown: String? = state.value.queued): Boolean = runQueue.clearQueue(shown)
+    /** What became of words that were to be taken out of the queue. Only [Removed] ones are the owner's to have back: [Taken] ones went on when the task ended (sent, or kept back), [Gone] ones weren't there any more. */
+    enum class Cleared { Removed, Taken, Gone, NotSaved }
+
+    /** What the chip shows, and nothing that is being queued behind it: saved first, then gone. [Cleared.NotSaved]: it is still there. */
+    suspend fun clearQueue(shown: String? = state.value.queued): Cleared = runQueue.clearQueue(shown)
 
     /** The queued words, taken out in one write with where they go. Null: there are none, or (and then they stay queued) it couldn't be written. */
     suspend fun withdrawQueue(write: suspend (words: String) -> Boolean): String? = runQueue.withdrawQueue(write)
 
-    /** The owner takes it back or throws it away, after any write of it that is already on its way. It has been let go of before: nothing about it is written any more. */
-    suspend fun removed(write: suspend () -> Boolean): Boolean = saveLock.withLock { if (forgotten) true else write() }
+    /** The owner takes it back or throws it away, after any write of it that is already on its way. It has been let go of before: nothing about it is written any more. What was queued went with it, so nothing is left to remove or take back. */
+    suspend fun removed(write: suspend () -> Boolean): Boolean = saveLock.withLock { if (forgotten) true else write().also { if (it) runQueue.drop() } }
 
     enum class Ended { Yes, NotYet, Unreachable, Unknown }
 
@@ -1387,6 +1390,8 @@ class RunTracker(
     private inner class RunQueue {
         private val queueLock = Any()
         private var queueTaken = false
+        /** What was in it then. */
+        private var taken: String? = null
 
         /** See [RunTracker.queueWith]. */
         suspend fun queueWith(text: String, onlyIfOk: Boolean, write: suspend (queued: String, ifOk: Boolean) -> Boolean): Queued = saveLock.withLock {
@@ -1397,15 +1402,23 @@ class RunTracker(
         }
 
         /** See [RunTracker.clearQueue]. */
-        suspend fun clearQueue(shown: String?): Boolean = shown == null || withContext(kotlinx.coroutines.NonCancellable) { // a screen that goes meanwhile doesn't cut it in two
+        suspend fun clearQueue(shown: String?): Cleared = if (shown == null) Cleared.Gone else withContext(kotlinx.coroutines.NonCancellable) { // a screen that goes meanwhile doesn't cut it in two
             saveLock.withLock {
+                fun startsWith(q: String?) = q != null && (q == shown || q.startsWith(shown + "\n\n"))
                 val without = { s: RunUi -> (if (s.queued == shown) null else s.queued?.removePrefix(shown + "\n\n")).let { q -> s.copy(queued = q, queuedIfOk = q != null && s.queuedIfOk) } }
-                val next = synchronized(queueLock) { if (queueTaken) null else without(state.value) } ?: return@withLock true
-                if (!forgotten) try { host.persist(next) } catch (_: java.io.IOException) { return@withLock false }
-                synchronized(queueLock) { if (!queueTaken) set(without) }
-                true
+                val next = synchronized(queueLock) {
+                    if (queueTaken) return@withLock if (startsWith(taken)) Cleared.Taken else Cleared.Gone
+                    if (!startsWith(state.value.queued)) return@withLock Cleared.Gone // a second tap, or taken back into the box meanwhile
+                    without(state.value)
+                }
+                if (!forgotten) try { host.persist(next) } catch (_: java.io.IOException) { return@withLock Cleared.NotSaved }
+                synchronized(queueLock) { set(without) } // not taken meanwhile: that needs the save lock too
+                Cleared.Removed
             }
         }
+
+        /** See [RunTracker.removed]. */
+        fun drop() = synchronized(queueLock) { set { it.copy(queued = null, queuedIfOk = false) } }
 
         /** See [RunTracker.withdrawQueue]. */
         suspend fun withdrawQueue(write: suspend (words: String) -> Boolean): String? = saveLock.withLock {
@@ -1420,6 +1433,7 @@ class RunTracker(
         /** See [RunTracker.takeQueued]. */
         fun takeQueued(onTaken: () -> Unit): String? = synchronized(queueLock) {
             queueTaken = true
+            taken = state.value.queued
             // Marked as on its way before it disappears from the state, so nobody sees a moment with nothing to come.
             state.value.queued.also { if (it != null) onTaken() }.also { set { s -> s.copy(queued = null) } }
         }

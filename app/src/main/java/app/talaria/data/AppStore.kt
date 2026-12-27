@@ -405,16 +405,21 @@ class AppStore(private val ds: DataStore<Preferences>, private val cipher: Secre
         p[undeliveredKey] = HermesJson.encodeToString(stringMap, if (text == null) m - chat else m + (chat to text))
     }
     private fun putUndelivered(p: MutablePreferences, u: Pair<String, String>?) { u ?: return; p[undeliveredKey] = HermesJson.encodeToString(stringMap, (decode(p[undeliveredKey], stringMap) ?: emptyMap()) + u) }
-    /** Dismissed: these words, not newer ones saved for the chat meanwhile. */
-    suspend fun dismissUndelivered(chat: String, text: String) = dismiss(undeliveredKey, chat, text)
-    private suspend fun dismiss(key: Preferences.Key<String>, chat: String, text: String) = ds.edit { p ->
-        val m = decode(p[key], stringMap) ?: return@edit
-        if (m[chat] == text) p[key] = HermesJson.encodeToString(stringMap, m - chat)
+    /** Dismissed: these words, not newer ones saved for the chat meanwhile. False: they weren't there any more (sent or moved by another screen), and nothing was written. */
+    suspend fun dismissUndelivered(chat: String, text: String): Boolean = dismiss(undeliveredKey, chat, text)
+    private suspend fun dismiss(key: Preferences.Key<String>, chat: String, text: String): Boolean {
+        var had = false
+        ds.edit { p ->
+            val m = decode(p[key], stringMap).orEmpty()
+            had = m[chat] == text
+            if (had) p[key] = HermesJson.encodeToString(stringMap, m - chat)
+        }
+        return had
     }
 
     /** #108: a chat's follow-up kept back because its task didn't finish cleanly. */
     suspend fun held(chat: String): String? = decode(ds.data.first()[heldKey], stringMap)?.get(chat)
-    suspend fun dismissHeld(chat: String, text: String) = dismiss(heldKey, chat, text)
+    suspend fun dismissHeld(chat: String, text: String): Boolean = dismiss(heldKey, chat, text)
     suspend fun dropHeld(chat: String) = ds.edit { p -> decode(p[heldKey], stringMap)?.let { m -> if (chat in m) p[heldKey] = HermesJson.encodeToString(stringMap, m - chat) } }
 
     /** See [KeptReplies]: "chat|task", the newest 20. */

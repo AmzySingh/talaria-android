@@ -4,7 +4,9 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.unit.dp
 import app.talaria.api.SessionDto
@@ -108,6 +110,18 @@ class WriteLaterTest : WriteBoxTest() {
         local.messagesDelayMs = 4_000; run.finish(output = "", usage = null, transcript = emptyList()); until { live() == null }; idle()
         type("Look at the logs"); send(); idle(); assertEquals("Look at the logs", box()); assertFalse("an ordinary end is short", has(says)); send(); until { has(says) }; assertFalse(has("Nothing was sent")); local.messagesDelayMs = 0
         until { local.runs.size == 2 && box() == "" }; settle(); assertEquals(listOf("Look at the logs"), local.runs.values.map { it.input } - "Move the photos"); assertEquals("first", runBlocking { h.rawStore.held(chatKey("agent-0", sid)) })
+    }
+    /** WRITE-13: a picture pasted meanwhile would have changed what was sent, and nothing would go. */
+    @Test fun noPictureIsPastedToWhatWaitsForTheLastTaskToClose() {
+        val run = working(); type("first"); pick("If it succeeds"); send(); until { live()?.queued == "first" }; idle()
+        local.messagesDelayMs = 4_000; run.finish(output = "", usage = null, transcript = emptyList()); until { live() == null }; idle(); type("Look at the logs"); send(); idle(); assertEquals("Look at the logs", box())
+        val png = java.io.ByteArrayOutputStream().also { android.graphics.Bitmap.createBitmap(60, 40, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray(); val u = android.net.Uri.parse("content://other.app/1")
+        org.robolectric.Shadows.shadowOf(h.context.contentResolver).registerInputStreamSupplier(u) { png.inputStream() }
+        h.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(u)))
+        fun paste() { compose.onNodeWithTag("composer").performSemanticsAction(SemanticsActions.PasteText); compose.waitForIdle() }
+        paste(); until { has("Wait until your message has gone") || draft().files.isNotEmpty() }; assertTrue("not attached", draft().files.isEmpty() && h.graph.importer.idle); assertEquals("Look at the logs", box()); local.messagesDelayMs = 0
+        until { local.runs.size == 2 && box() == "" }; settle(); assertFalse(has("Nothing was sent")); assertEquals(listOf("Look at the logs"), local.runs.values.map { it.input } - "Move the photos")
+        paste(); until { draft().files.size == 1 }
     }
     /** After a restart that can take as long as the agent is out of reach: said at once. */
     @Test fun afterARestartWhatWaitsSaysSoAtOnce() {

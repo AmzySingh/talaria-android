@@ -137,8 +137,8 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
         scope.launch {
             when (model.takeQueuedBack(t)) {
                 ChatModel.TakenBack.Yes -> { toaster.show("Back in the message box. It won't be sent by itself."); runCatching { focus.requestFocus() } }
-                ChatModel.TakenBack.AlreadySent -> toaster.show("It had already been sent.")
-                ChatModel.TakenBack.Held -> toaster.show("Not sent, kept below: the task didn't succeed.")
+                ChatModel.TakenBack.AlreadySent -> toaster.show(ChatModel.ALREADY_SENT)
+                ChatModel.TakenBack.Held -> toaster.show(ChatModel.KEPT_BELOW)
                 ChatModel.TakenBack.NotSaved -> toaster.show("Couldn't save. Try again.")
             }
         }
@@ -155,6 +155,12 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
         onConfirm = { takeBack(t) }, onDismiss = { combine = null }) }
     // #117: an approval on the decision desk has the whole screen (the screen hides the rest): it scrolls in itself.
     val onDesk = deskPrompt(model, s) != null
+    // WRITE-9: removed words that are back in the box, with the cursor after them. Not while Find or an approval on the full screen hides it.
+    androidx.compose.runtime.DisposableEffect(model, boxHidden, onDesk) {
+        val toBox = { scope.launch { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; if (!locked.value && !model.covered) runCatching { focus.requestFocus() } }; Unit }
+        if (!boxHidden && !onDesk) model.toBox = toBox
+        onDispose { if (model.toBox === toBox) model.toBox = null }
+    }
     // DEC-2: where the approval's command and buttons stand, for the strip that says how much of it is cut off. Whether the command's
     // end has been on screen (SEC-1) is kept from the card to the desk and back. Both are of one exact prompt as it looks.
     val waiting = s?.prompts?.firstOrNull { it.kind == Prompt.Kind.Approval }
@@ -272,7 +278,7 @@ fun AboveComposer(model: ChatModel, tracker: RunTracker?, s: RunUi?, agentName: 
         if (onDesk) return@CardStack
         Comes(s?.queued?.let { q -> tracker?.let { Triple(it, q, s.queuedIfOk) } }) { read ->
             val (t, q, ifOk) = read
-            QueuedChip("${queuedWords(ifOk)}: ${q.replace("\n\n", " · ")}", onOpen = { reading = read }) { scope.launch { if (!t.clearQueue(q)) toaster.show("Couldn't save. Try again.") } }
+            QueuedChip("${queuedWords(ifOk)}: ${q.replace("\n\n", " · ")}", onOpen = { reading = read }) { model.removeQueued(t, q) }
         }
         // #153: only after Hermes confirmed the Deny, and only while nothing else is asked.
         Comes(Unit.takeIf { model.deniedFollowUp != null && s?.prompts.isNullOrEmpty() && model.answering == null }) { DenyFollowUps(

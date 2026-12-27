@@ -17,6 +17,7 @@ How to install Talaria and connect an agent is in the [README](../README.md). Pi
 - Talaria shows a quiet notification with the agent, the chat, the current step and a Stop button. It keeps the connection open, even with the screen off.
 - You get a notice when the task is done, needs your approval or has a question. Allow notifications when Android asks, or in ⋮ → **App settings**.
 - To write to a task that is still running, choose when your message goes: **Add now**, **When it's done** or **If it succeeds**.
+- Removed a waiting message by mistake? Tap **Undo** within 8 seconds: the words go back in the message box, and nothing is sent until you send it.
 - When the phone has been locked for a long time, Android may pause Talaria. A task that finished meanwhile shows when you open the app.
 
 ## Work that goes on after the reply
@@ -29,6 +30,12 @@ How to install Talaria and connect an agent is in the [README](../README.md). Pi
 ## Models and thinking level
 
 A thinking level stays in the chat you picked it in; new chats start at the agent's own level. Your last three models are at the top of the list. To change the agent or the model, tap the chat's name at the top or the line under it.
+
+## Skills, commands and the message box
+
+- Type **/** in the message box for your agent's skills, with Talaria's own commands below them. A command that can't do anything just now isn't listed.
+- With a real keyboard, the arrow keys move in that list, Enter or Tab picks, and Esc closes it. **/retry** is only put in the box: send it with Ctrl+Enter.
+- Pull the box up by the small bar at its top for more room, and again for the whole screen. Pull it down by that bar or its title line to make it smaller.
 
 ## Approvals and questions
 
@@ -48,7 +55,7 @@ A thinking level stays in the chat you picked it in; new chats start at the agen
 
 ## Files
 
-Attach pictures, PDFs, documents (Word, Excel, PowerPoint, LibreOffice, e-books) and text files, or share them into Talaria from another app. Documents go as their words. Shared pictures can also go to **Saved** with **Save for later**.
+Attach pictures, PDFs, documents (Word, Excel, PowerPoint, LibreOffice, e-books) and text files, or share them into Talaria from another app. A picture you copied can also be pasted into the message box. Documents go as their words. Shared pictures can also go to **Saved** with **Save for later**.
 
 ## Saved
 

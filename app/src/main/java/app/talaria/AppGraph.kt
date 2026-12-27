@@ -278,6 +278,8 @@ class AppGraph(
     val failedJobs = app.talaria.jobs.FailedJobs(store, agents, ::client, { foreground.value && !locked.value }, { elapsed() }, bootId)
 
     val drafts = app.talaria.data.Drafts(store, scope, agentExists = { id -> agents.value.any { it.id == id } })
+    /** WRITE-9: words that were removed, and their Undo. */
+    val removals = app.talaria.chat.Removals(drafts, scope, shown = { box -> looking.any { (screen, key) -> key == box && (screen as? app.talaria.chat.ChatModel)?.wordsBack() == true } })
 
     val importer = app.talaria.attach.Importer(context, scope, attached, drafts).also { it.onAttached = ::noteAttached }
 

@@ -155,6 +155,10 @@ class ChatModel(
     val attaching: Int get() = graph.importer.busy(draftKey)
     fun attach(uris: List<android.net.Uri>) = graph.importer.add(draftKey, uris)
     fun attachPhoto(f: java.io.File) = graph.importer.addPhoto(draftKey, f)
+    /** WRITE-13: into the message, never an answer. [letGo]: see [app.talaria.attach.Importer.addPasted]. */
+    fun attachPasted(uris: List<android.net.Uri>, letGo: () -> Unit) = graph.importer.addPasted(draftKey, uris, letGo)
+    /** WRITE-13: why the box takes no picture at this moment; empty: it is locked. Null: it does. Asked as it is pasted, the box may not be drawn anew yet. */
+    fun noPicture(): String? = when { graph.locked.value -> ""; answering != null -> "A picture can't go with an answer."; holding != null || placing || graph.drafts.isLeaving(draftKey) -> "Wait until your message has gone, or tap Undo."; else -> null }
     /** 1.12.1 (KEEP-6): a photo kept in Saved, by its note's id. */
     fun attachKept(id: String) = graph.importer.addKept(draftKey) { graph.collected.photoBytes(id) }
     fun detach(a: Attached) = graph.importer.remove(draftKey, a)
@@ -1023,17 +1027,49 @@ class ChatModel(
         val t = heldBack ?: return
         undeliveredAsked++
         heldBack = null
-        val key = sessionId?.let { chatKey(agentId, it) } ?: return
-        graph.scope.launch { graph.store.dismissHeld(key, t) }
+        dismissed(t) { graph.store.dismissHeld(it, t) }
     }
 
     fun dismissUndelivered() {
         val t = undelivered ?: return
         undeliveredAsked++
         undelivered = null
-        val key = sessionId?.let { chatKey(agentId, it) } ?: return
-        graph.scope.launch { graph.store.dismissUndelivered(key, t) } // outlives this screen; only these words
+        dismissed(t) { graph.store.dismissUndelivered(it, t) }
     }
+
+    // ---- WRITE-9: removed, with Undo (docs/SENDING.md)
+
+    /** Outlives this screen. Undo is offered only for what storage has let go of: sent or moved by another screen meanwhile, or not saved, the card shows what there is now. */
+    private fun dismissed(words: String, letGo: suspend (chat: String) -> Boolean) {
+        val key = sessionId?.let { chatKey(agentId, it) } ?: return
+        val one = Removed(words) { key }
+        graph.scope.launch {
+            try { if (letGo(key)) graph.removals.tell(listOf(one), toaster) } catch (_: java.io.IOException) { toaster.show("Couldn't save. Try again.") }
+            readUndelivered()
+        }
+    }
+
+    /** The × on the queued chip: [shown] is what it showed, behind [t]. */
+    fun removeQueued(t: RunTracker, shown: String) {
+        val one = Removed(shown) { boxOf(t) }
+        graph.scope.launch {
+            when (t.clearQueue(shown)) {
+                RunTracker.Cleared.Removed -> graph.removals.tell(listOf(one), toaster)
+                RunTracker.Cleared.Taken -> toaster.show(if (t.state.value.let { it.queuedIfOk && !it.clean }) KEPT_BELOW else ALREADY_SENT)
+                RunTracker.Cleared.Gone -> Unit
+                RunTracker.Cleared.NotSaved -> toaster.show("Couldn't save. Try again.")
+            }
+        }
+    }
+    /** The box of [t]'s chat. A new chat's, until this screen has taken in its id: what is typed there moves along then. */
+    private fun boxOf(t: RunTracker): String = t.state.value.let { s ->
+        if (scope.isActive && sessionId == null && t.localId in myRuns) draftKey
+        else s.sessionId?.let { chatKey(s.agentId, it) } ?: Drafts.newChat(s.agentId)
+    }
+    /** Set while the box is drawn: puts the cursor in it. */
+    var toBox: (() -> Unit)? = null
+    /** Removed words are back in this chat's box. False: it isn't seen (a sheet is over it, say), or it holds the answer to a question (they are in the message, not in that). */
+    fun wordsBack(): Boolean { if (answering != null || covered) return false; return toBox?.invoke() != null }
 
     // ------------------------------------------------------------ sending (docs/SENDING.md)
 
@@ -1076,7 +1112,7 @@ class ChatModel(
             val goes = sending ?: seen
             holding = null; hold = null; sending = null
             if (Triple(agentId, draft, files) == was) dispatch(draft, From.Box, goes) else toaster.show("Nothing was sent: the box changed meanwhile.")
-        }
+        }.also { graph.drafts.leaving(it, { draftKey }, ::undoSend) }
     }
     /** #57: Send was tapped and it's waiting to go: how long is left (ms). Null: nothing is waiting. */
     var holding by mutableStateOf<Long?>(null)
@@ -1372,7 +1408,7 @@ class ChatModel(
                 RunTracker.Queued.Failed -> notMoved(from, moved)
                 RunTracker.Queued.Ended -> if (scope.isActive && agent != null) startRun(a, body, from, words, again = again, made = made) // else: nobody is here, and the words are where they were
             }
-        }
+        }.also { if (from == From.Box) graph.drafts.leaving(it, { draftKey }) }
     }
 
     fun startRun(a: AgentConfig, body: String) = startRun(a, body, From.Nowhere, body)
@@ -1421,7 +1457,7 @@ class ChatModel(
                 if (with.isEmpty()) { queueOrSend(now, a, body, from, words, again = again, made = made); if (now.state.value.lost) now.closeRestarted() } else toaster.explain(ATTACHED_WAITS)
             }
             next?.invoke()
-        }
+        }.also { graph.drafts.leaving(it, { draftKey }) }
         scope.launch {
             try {
                 graph.store.setLastAgent(a.id)
@@ -1470,7 +1506,7 @@ class ChatModel(
         // In one write: dying in between leaves it in the one or in the other, never in both and never in neither.
         graph.scope.launch {
             var moved = Drafts.Moved.NotSaved
-            t.removed { moved = graph.drafts.move(to, remove = graph.runs.records(t)) { it.copy(text = Drafts.joined(Drafts.joined(if (st.files.isEmpty()) st.userText else Parts.ownWords(st.userText), st.queued.orEmpty()), it.text), files = st.files + it.files) }; moved == Drafts.Moved.Yes }
+            t.removed { moved = graph.drafts.move(to, remove = graph.runs.records(t)) { it.copy(text = Drafts.joined(Drafts.joined(if (st.files.isEmpty()) st.userText else Parts.ownWords(st.userText), t.state.value.queued.orEmpty()), it.text), files = st.files + it.files) }; moved == Drafts.Moved.Yes }
             when (moved) {
                 Drafts.Moved.Yes -> graph.runs.gone(t)
                 Drafts.Moved.Changed -> graph.runs.discard(t) // the chat or the agent has gone, and it with them
@@ -1550,6 +1586,9 @@ class ChatModel(
         (trackers(graph.runs.trackers.value).lastOrNull()?.state?.value?.userText
             ?: turnsNow().lastOrNull { it.userText != null && !it.machine && !it.added }?.userText) // what the owner said, not Hermes's own rows
             ?.let { if (lastHadFiles()) Parts.ownWords(it) else it }
+
+    /** WRITE-12: surely nothing to send again: a new chat, or one whose whole history is in, as the agent has it now, without a message of the owner's. Not sure is no. */
+    fun nothingToRetry(): Boolean = isNew || serverSynced && !refreshing && loadError == null && !showingSaved && !hasOlder && !compactedOffered && lastUserText() == null
 
     // ------------------------------------------------------------ picker
 
@@ -1841,6 +1880,8 @@ class ChatModel(
         /** CMP-1. */
         const val ASK_AGAIN = "A command you asked me to approve timed out while I was away. If it's still needed, ask me again now."
         private const val RESTART_ENDS_MS = 15_000L
+        const val ALREADY_SENT = "It had already been sent."
+        const val KEPT_BELOW = "Not sent, kept below: the task didn't succeed."
         /** One message waits for its Undo at a time: the box's, or a card's button. */
         const val ONE_WAITS = "A message is about to go. Undo it first."
         const val CARD_GONE = "Nothing was sent: the chat has moved on."
