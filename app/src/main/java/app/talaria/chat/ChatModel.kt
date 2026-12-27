@@ -1052,8 +1052,8 @@ class ChatModel(
     }
     /** Set while the box is drawn: puts the cursor in it. */
     var toBox: (() -> Unit)? = null
-    /** Removed words are back in this chat's box. False: it isn't seen, or it holds the answer to a question (they are in the message, not in that). */
-    fun wordsBack(): Boolean { if (answering != null) return false; return toBox?.invoke() != null }
+    /** Removed words are back in this chat's box. False: it isn't seen (a sheet is over it, say), or it holds the answer to a question (they are in the message, not in that). */
+    fun wordsBack(): Boolean { if (answering != null || covered) return false; return toBox?.invoke() != null }
 
     // ------------------------------------------------------------ sending (docs/SENDING.md)
 

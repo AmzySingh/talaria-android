@@ -71,13 +71,16 @@ class Toaster : app.talaria.chat.Messages {
     /** Top edges (px in the window) of what toasts must stay above: New chat, the cards, chips and box of a chat. */
     internal val floors = mutableStateMapOf<Any, Float>()
 
+    /** WRITE-9: removed words exist nowhere but behind their Undo. Until its time is over nothing takes its place: another message with a button is said without it. */
+    private val wordsWait get() = !pending?.removed.isNullOrEmpty()
+
     override fun show(text: String, action: String?, onAction: (() -> Unit)?) {
-        val m = ToastMsg(text, action, onAction)
-        if (action == null) plain = m else { pending = m; plain = null }
+        if (action == null || wordsWait) plain = ToastMsg(text) else { pending = ToastMsg(text, action, onAction); plain = null }
     }
 
     /** "Chat archived" with Undo. While one still shows, the next joins it instead of taking its place, and Undo brings them all back. */
     fun archived(undo: () -> Unit) {
+        if (wordsWait) return show("Chat archived")
         val all = pending?.undos.orEmpty() + undo
         pending = ToastMsg(if (all.size == 1) "Chat archived" else "${all.size} chats archived", "Undo", { all.forEach { it() } }, undos = all); plain = null
     }

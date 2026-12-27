@@ -4,6 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
@@ -12,6 +13,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextRange
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import app.talaria.api.SessionDto
@@ -115,16 +118,22 @@ class RemovedUndoTest : UiTest() {
         apart { h.rawStore.setUndelivered(k(s), late); held?.let { h.rawStore.removeRun("none", held = k(s) to it) } }
         m = model(s); until { m.heldBack == held && m.undelivered == late }; return s
     }
+    /** A message that wasn't sent, with [queued] behind it. */
+    private fun failed(queued: String?): Pair<FakeHermes.Session, RunTracker> {
+        harness(); val s = local.newSession("x"); apart { h.rawStore.putRun(ActiveRun(null, s.id, "agent-0", userText = "first", localId = "l", idempotencyKey = "k", address = local.baseUrl, failed = true, queued = queued)) }
+        kill(); harness(restartOf = h); until { trackers().size == 1 }; m = model(s); settle(); return s to trackers().single()
+    }
     private fun kill() { trackers().forEach { h.graph.runs.release(it) }; h.scope.cancel(); h.graph.runScope.cancel(); settle(60) }
 
     // ---- 1: the three, on screen
 
     private fun show(s: FakeHermes.Session) { compose.setContent { TalariaTheme { TalariaRoot(h.graph, toaster = toaster) } }; until { hasTag("row-${s.id}") }; idle(); compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("composer") }; idle() }
     private fun chat() = with(local) { newSession("Web server").also { it.addMessage(msg("user", "Hi")); it.addMessage(msg("assistant", "Hello")) } }
+    private fun cursorAtTheEnd(words: String) { compose.onNodeWithTag("composer").assertIsFocused(); assertEquals(TextRange(words.length), compose.onNodeWithTag("composer").fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]) }
     private fun removedAndBack(s: FakeHermes.Session, words: String, runs: Int) {
         until { has("Removed") && hasTag("toastButton") }; idle()
         assertEquals("", box(s)); compose.onNodeWithTag("toastButton").performClick()
-        until { box(s) == words }; idle(); compose.onNodeWithTag("composer").assertIsFocused()
+        until { box(s) == words }; idle(); cursorAtTheEnd(words)
         assertFalse("the words are there to see: nothing more is said", has("Back in the message box")); assertFalse(hasTag("toastAction"))
         settle(800); assertEquals("nothing was sent", runs, posts()); assertEquals(words, stored(s))
     }
@@ -164,8 +173,17 @@ class RemovedUndoTest : UiTest() {
         toaster.removed(listOf(b)) { }; toaster.removed(listOf(a)) { all -> got = all.map { it.words } }; toaster.pending!!.onAction!!(); assertEquals(listOf("a", "b"), got)
     }
     @Test fun archivedChatsAndRemovedWordsAreNeverCountedTogether() {
-        toaster.removed(listOf(Removed("a") { "" })) { }; toaster.archived { }; assertEquals("Chat archived", toaster.pending?.text)
+        toaster.archived { }; toaster.archived { }; assertEquals("2 chats archived", toaster.pending?.text)
         toaster.removed(listOf(Removed("b") { "" })) { }; assertEquals("Removed", toaster.pending?.text)
+        toaster.archived { }; assertEquals("Removed", toaster.pending?.text); assertEquals("Chat archived", said())
+    }
+    /** The words exist nowhere else: whatever else has a button is said without it, and Undo still brings them back. */
+    @Test fun nothingTakesTheUndoAway() {
+        val s = cards(late = null); ui { m.dismissHeld() }; until { toaster.pending != null }; var other = 0
+        ui { toaster.archived { other++ } }; assertEquals("Chat archived", said()); ui { toaster.show("Title changed", "Undo") { other++ } }; assertEquals("Title changed", said()); ui { toaster.show("Question deleted", "Undo") { other++ } }
+        assertEquals("Question deleted", said()); assertNull("without its button", toaster.plain?.action); assertEquals("Removed", toaster.pending?.text)
+        undo(); until { box(s) == "held" }; settle(); assertEquals("held", stored(s)); assertEquals(0, other)
+        ui { toaster.archived { other++ } }; assertEquals("Undo", toaster.pending?.action); undo(); assertEquals("as before, once that Undo is over", 1, other)
     }
     @Test fun itStays8Seconds() {
         var locked by mutableStateOf(true)
@@ -176,6 +194,15 @@ class RemovedUndoTest : UiTest() {
     }
 
     // ---- 3: where they go
+
+    @Test fun theCursorIsAfterWhatWasTypedToo() {
+        harness(); val s = chat(); apart { h.rawStore.removeRun("none", held = k(s) to "held") }; show(s); until { hasTag("heldCard") }; compose.onNodeWithTag("composer").performTextInput("typed"); idle(); compose.onNodeWithTag("composer").performTextInputSelection(TextRange(2)); idle()
+        compose.onNodeWithTag("heldDismiss").performClick(); until { hasTag("toastButton") }; idle(); compose.onNodeWithTag("toastButton").performClick(); until { box(s) == "typed\n\nheld" }; idle(); cursorAtTheEnd("typed\n\nheld")
+    }
+    @Test fun twoChatsEachGetTheirOwn() {
+        val s = cards(late = null); val z = local.newSession("z"); apart { h.rawStore.setUndelivered(k(z), "zed") }; val b = model(z); until { b.undelivered == "zed" }
+        ui { m.dismissHeld(); b.dismissUndelivered() }; until { toaster.pending?.removed?.size == 2 }; undo(); until { box(s) == "held" && box(z) == "zed" }; settle(); assertEquals("held", stored(s)); assertEquals("zed", stored(z))
+    }
 
     @Test fun afterWhatIsInTheBox() { val s = cards(late = null); ui { m.draft = "typed" }; ui { m.dismissHeld() }; until { toaster.pending != null }; undo(); until { box(s) == "typed\n\nheld" } }
     @Test fun neverIntoAnAnswer() {
@@ -191,6 +218,12 @@ class RemovedUndoTest : UiTest() {
         local.latestRun().clarify("q1", "Which disk?", emptyList()); until { has("Which disk?") }; idle(); compose.onNodeWithTag("composer").performTextInput("my answer"); idle(); assertEquals("", box(s))
         compose.onNodeWithContentDescription("Remove queued message").performClick(); until { hasTag("toastButton") }; idle(); compose.onNodeWithTag("toastButton").performClick()
         until { box(s) == "then this" }; until { has("Back in the message box") }; idle(); compose.onNodeWithTag("composer").assertTextContains("my answer"); assertEquals(1, posts())
+    }
+
+    /** Under a sheet they aren't seen either. */
+    @Test fun underASheetItSaysWhereTheyWent() {
+        val s = cards(late = null); var there = 0; ui { h.graph.looking[m] = k(s); m.toBox = { there++ }; m.covered = true; m.dismissHeld() }; until { toaster.pending != null }; undo()
+        until { said() == "Back in the message box. It won't be sent by itself." }; assertEquals("held", box(s)); assertEquals(0, there); ui { m.covered = false }; assertTrue(m.wordsBack()); assertEquals(1, there)
     }
 
     // ---- 4: only what was really removed
@@ -217,10 +250,23 @@ class RemovedUndoTest : UiTest() {
     }
     /** Its × and then "Put back" on the message that wasn't sent: what was removed doesn't come along, it is behind Undo. */
     @Test fun removedJustBeforeTheMessageWasPutBack() {
-        harness(); val s = local.newSession("x"); apart { h.rawStore.putRun(ActiveRun(null, s.id, "agent-0", userText = "first", localId = "l", idempotencyKey = "k", address = local.baseUrl, failed = true, queued = "then")) }
-        kill(); harness(restartOf = h); until { trackers().singleOrNull()?.state?.value?.queued == "then" }; val t = trackers().single(); m = model(s); settle()
+        val (s, t) = failed("then")
         early = true; holds = { true }; ui { m.removeQueued(t, "then") }; until { held > 0 }; ui { m.takeBack(t) }; open()
         until { box(s) == "first" && toaster.pending != null }; settle(); assertEquals("first", box(s)); undo(); until { box(s) == "first\n\nthen" }; assertEquals(0, posts())
+    }
+    /** The other way round, here and on another screen that still shows it: put back, its queued words are in the box, and there is nothing left to remove. */
+    @Test fun putBackJustBeforeTheCross() {
+        val (s, t) = failed("then"); ui { m.takeBack(t); m.removeQueued(t, "then") }; until { box(s) == "first\n\nthen" }; settle(); assertNull(toaster.pending); assertNull(said()); assertEquals("first\n\nthen", stored(s))
+    }
+    @Test fun putBackOnAnotherScreenBeforeTheCross() {
+        val (s, t) = failed("then"); val b = model(s); settle(); ui { m.takeBack(t) }; until { box(s) == "first\n\nthen" }; settle(800)
+        assertNull("nothing waits there any more", t.state.value.queued); ui { b.removeQueued(t, "then") }; settle(); assertNull(toaster.pending); assertEquals("first\n\nthen", box(s))
+    }
+    /** Not saved, it isn't put back: what waits behind it still does. */
+    @Test fun putBackOnAFullPhoneKeepsWhatWaits() {
+        val (s, t) = failed("then"); ui { m.draft = "typed" }; flushed(); full = true; ui { m.takeBack(t) }; until { toaster.notice != null }; settle(); full = false
+        assertEquals("typed", box(s)); assertEquals(1, trackers().size); assertEquals("then", t.state.value.queued)
+        ui { m.removeQueued(t, "then") }; until { toaster.pending != null }; undo(); until { box(s) == "typed\n\nthen" }
     }
     @Test fun aSecondTapOnTheCrossRemovesNothingMore() {
         val (s, t) = waiting("then"); ui { m.removeQueued(t, "then"); m.removeQueued(t, "then") }; until { toaster.pending != null }; settle()
@@ -265,6 +311,29 @@ class RemovedUndoTest : UiTest() {
         until { toaster.pending != null }; assertEquals("a b", box(s)); full = false; undo(); until { box(s) == "a b\n\nheld" }
     }
 
+    /** A box begun, an Undo that can't be saved, and [edit] meanwhile: what is there then, with the words behind Undo. */
+    private fun editedMeanwhile(old: String, words: String, edit: (String) -> String, want: String) {
+        val s = cards(held = words, late = null); ui { m.draft = old }; flushed(); ui { m.dismissHeld() }; until { toaster.pending != null }; settle()
+        early = true; holds = { true }; undo(); until { box(s) != old && held > 0 }; ui { m.draft = edit(m.draft) }; full = true; open(); until { toaster.pending != null && said() == "Couldn't save. Try again." }; full = false; assertEquals(want, box(s))
+    }
+    @Test fun editedBeforeThemMeanwhile() = editedMeanwhile("a", "held", { "a2\n\nheld" }, "a2")
+    @Test fun editedInThemMeanwhile() = editedMeanwhile("a", "held", { "a\n\nhel" }, "a\n\nhel")
+    @Test fun aQuoteThatCouldNotGoBack() {
+        val w = ReplyQuote.withQuote("why?", "the disk is full"); val s = cards(held = w, late = null); ui { m.draft = "typed" }; flushed(); ui { m.dismissHeld() }; until { toaster.pending != null }; settle()
+        full = true; undo(); until { said() == "Couldn't save. Try again." }; full = false; assertEquals("typed", box(s)); undo(); until { box(s) == Drafts.joined("typed", w) }; settle(); assertEquals(Drafts.joined("typed", w), stored(s))
+    }
+    /** The same for the ways back there were before. */
+    @Test fun typedWhilePutBackCouldNotBeSaved() {
+        val (s, t) = failed(null); ui { m.draft = "typed" }; flushed(); early = true; holds = { true }; ui { m.takeBack(t) }; until { box(s) == "first\n\ntyped" && held > 0 }; ui { m.draft = "first\n\nty ped" }; full = true; open(); until { toaster.notice != null }; full = false; assertEquals("ty ped", box(s))
+    }
+    @Test fun editOfAKeptBackQuoteOnAFullPhone() {
+        val w = ReplyQuote.withQuote("why?", "the disk is full"); val s = cards(held = w, late = null); ui { m.draft = "typed" }; flushed(); full = true; var d: Drafts.Moved? = null; ui { m.editHeld { d = it } }; until { d != null }; full = false; assertEquals("typed", box(s)); assertEquals(w, m.heldBack)
+    }
+    /** Nothing wrong with the storage: the second tap finds them gone. */
+    @Test fun editOfAKeptBackQuoteTappedTwice() {
+        val w = ReplyQuote.withQuote("why?", "the disk is full"); val s = cards(held = w, late = null); ui { m.draft = "typed" }; flushed(); var d = 0; ui { m.editHeld { d++ }; m.editHeld { d++ } }; until { d == 2 }; settle(); assertEquals(Drafts.joined("typed", w), box(s)); assertEquals(Drafts.joined("typed", w), stored(s))
+    }
+
     // ---- 5: a message on its way
 
     @Test fun aSendThatWaitsIsTakenBackFirst() {
@@ -278,6 +347,13 @@ class RemovedUndoTest : UiTest() {
         val s = cards(held = null); ui { m.dismissUndelivered() }; until { toaster.pending != null }; settle(); ui { m.draft = "next" }; flushed(); settle()
         holds = { true }; ui { m.send() }; undo(); settle(); assertEquals(0, posts()); open()
         until { posts() == 1 && box(s) == "late" }; settle(); assertEquals("next", local.latestRun().input); assertEquals(1, posts()); assertEquals("late", stored(s))
+    }
+    /** Send, and Send again for the next words while the first is being saved: both go as they were, and the words come after them. */
+    @Test fun sendTappedTwiceThenUndo() {
+        val s = cards(held = null); ui { m.dismissUndelivered() }; until { toaster.pending != null }; settle(); ui { m.draft = "one" }; flushed(); settle()
+        holds = { true }; ui { m.send() }; until { held > 0 && box(s) == "" }; ui { m.draft = "two"; m.send() }; undo(); settle(); assertEquals("two", box(s)); assertEquals(0, posts()); open()
+        until { posts() == 1 && trackers().singleOrNull()?.state?.value?.queued == "two" && box(s) == "late" }; settle(); assertEquals("one", local.latestRun().input); assertEquals("late", stored(s))
+        local.latestRun().finish(output = "Done."); until { posts() == 2 }; assertEquals("two", local.latestRun().input); assertEquals("late", box(s))
     }
     /** It waits for its turn behind another send, with its words still in the box: nothing is added to them, and Undo stays. */
     @Test fun notPlacedInTimeUndoStays() {
@@ -332,6 +408,13 @@ class RemovedUndoTest : UiTest() {
     @Test fun aQuoteComesBackAsTakeBackGivesIt() {
         val words = ReplyQuote.withQuote("why?", "the disk is full"); val (s, t) = waiting(words); ui { m.draft = "typed" }
         ui { m.removeQueued(t, words) }; until { toaster.pending != null }; undo(); val want = Drafts.joined("typed", words); until { box(s) == want }; assertEquals("the quote stays at the start", "the disk is full" to "typed\n\nwhy?", ReplyQuote.split(want))
+    }
+    /** Queued with a model picked for it: only the words come back, as with "Take back and edit". The chat keeps what was picked, and they go with that. */
+    @Test fun aModelOfItsOwnStaysTheChats() {
+        val (s, t) = waiting(); ui { m.pickModel("other-model", "openrouter"); m.mode = ComposeMode.Queue; m.draft = "then"; m.send() }; until { t.state.value.queued == "then" }; settle(); val picked = m.choice; assertEquals("other-model", picked.model)
+        ui { m.removeQueued(t, "then") }; until { toaster.pending != null }; undo(); until { box(s) == "then" }; assertEquals(picked, m.choice)
+        local.latestRun().finish(output = "Done."); until { t.state.value.outcome != null }; settle(800); assertEquals(1, posts()); ui { m.send() }; until { posts() == 2 }
+        val sent = local.requests.last { it.method == "POST" && it.path == "/v1/runs" }.body; assertTrue(sent, "\"other-model\"" in sent && "\"then\"" in sent)
     }
     @Test fun killedAfterTheCrossNothingIsSent() {
         val (s, t) = waiting("then"); ui { m.removeQueued(t, "then") }; until { toaster.pending != null }; kill(); harness(restartOf = h); until { trackers().size == 1 }; settle()

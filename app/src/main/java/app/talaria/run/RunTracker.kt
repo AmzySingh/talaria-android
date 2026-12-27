@@ -1303,8 +1303,8 @@ class RunTracker(
     /** The queued words, taken out in one write with where they go. Null: there are none, or (and then they stay queued) it couldn't be written. */
     suspend fun withdrawQueue(write: suspend (words: String) -> Boolean): String? = runQueue.withdrawQueue(write)
 
-    /** The owner takes it back or throws it away, after any write of it that is already on its way. It has been let go of before: nothing about it is written any more. */
-    suspend fun removed(write: suspend () -> Boolean): Boolean = saveLock.withLock { if (forgotten) true else write() }
+    /** The owner takes it back or throws it away, after any write of it that is already on its way. It has been let go of before: nothing about it is written any more. What was queued went with it, so nothing is left to remove or take back. */
+    suspend fun removed(write: suspend () -> Boolean): Boolean = saveLock.withLock { if (forgotten) true else write().also { if (it) runQueue.drop() } }
 
     enum class Ended { Yes, NotYet, Unreachable, Unknown }
 
@@ -1413,6 +1413,9 @@ class RunTracker(
                 Cleared.Removed
             }
         }
+
+        /** See [RunTracker.removed]. */
+        fun drop() = synchronized(queueLock) { set { it.copy(queued = null, queuedIfOk = false) } }
 
         /** See [RunTracker.withdrawQueue]. */
         suspend fun withdrawQueue(write: suspend (words: String) -> Boolean): String? = saveLock.withLock {

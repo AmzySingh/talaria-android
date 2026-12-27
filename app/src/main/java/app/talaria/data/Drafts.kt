@@ -136,9 +136,19 @@ class Drafts(
         }
     }
 
-    /** The box's text after a write that failed: [old], and what was typed onto [next] meanwhile. Words that were to be added to it aren't in it. */
-    private fun asBefore(old: String, next: String, now: String) =
-        if (next.startsWith(old) && now.startsWith(next)) old + now.removePrefix(next) else joined(old, now)
+    /**
+     * The box's text after a write that didn't go through: [old], with what was typed or changed meanwhile, when the box said [next]. Words that
+     * were to come into it, before or after [old], are still where they were, and never in the box as well.
+     */
+    private fun asBefore(old: String, next: String, now: String): String {
+        if (now == next) return old
+        if (next.isEmpty()) return joined(old, now)
+        if (now.startsWith(next)) return old + now.removePrefix(next)
+        if (next.startsWith(old)) next.removePrefix(old).let { after -> if (now.endsWith(after)) return now.removeSuffix(after) }
+        if (next.endsWith(old)) next.removeSuffix(old).let { before -> if (now.startsWith(before)) return now.removePrefix(before) }
+        // Changed inside those words, or they stand around the old text (a quote): only the paragraphs that weren't there.
+        return joined(old, (now.split("\n\n") - next.split("\n\n").toSet()).joinToString("\n\n"))
+    }
 
     // ---- WRITE-9: removed words, back in their box
 
