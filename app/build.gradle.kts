@@ -28,8 +28,8 @@ android {
         applicationId = "app.talaria"
         minSdk = 29
         targetSdk = 36
-        versionCode = 76 // always goes up, also when the name started again at 0.0.1: Android updates by this
-        versionName = "0.0.6"
+        versionCode = 77 // always goes up, also when the name started again at 0.0.1: Android updates by this
+        versionName = "0.0.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
