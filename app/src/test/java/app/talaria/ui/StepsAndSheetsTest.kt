@@ -15,6 +15,8 @@ import app.talaria.ui.chat.tokensText
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,7 +52,7 @@ class StepsAndSheetsTest : UiTest() {
     private fun ran(id: String, command: String) = with(local) { listOf(toolCallMsg(id, "terminal", """{"command": ${JsonPrimitive(command)}}"""), toolResultMsg(id, "terminal", """{"output": "fine", "exit_code": 0, "error": null}""")) }
     private fun chat(rows: List<JsonObject>) = local.newSession("Servers").also { s -> with(local) { rows.forEach { s.addMessage(it) } } }
     private fun open(wrapCipher: (SecretCipher) -> SecretCipher = { it }) {
-        h = UiHarness("Homelab" to local, wrapCipher = wrapCipher); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
+        h = UiHarness("Homelab" to local, wrapCipher = wrapCipher, http = http); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
         until { has("Servers") }; idle(); compose.onNodeWithText("Servers").performClick(); until { tag("composer") }; idle()
     }
     private fun helpersOf(vararg goals: String): FakeHelpers = FakeHelpers(local, chat(listOf(local.msg("user", "Check all three servers"))), goals.toList(), at = 600.0)
@@ -103,6 +105,36 @@ class StepsAndSheetsTest : UiTest() {
         until { has("70 steps") }; idle(); toTheNewest(); assertTrue(tag("stepCommand"))
     }
 
+    /** The live log has one row for a name that comes twice; in the history it is the first of the two. */
+    @Test fun theStepOpenedInTheTaskIsTheOneOpenAfterIt() {
+        chat(listOf(local.msg("user", "Hello"), local.msg("assistant", "Hi there."))); open(); until { has("Hi there.") }
+        compose.onNodeWithTag("composer").performTextInput("Check"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() && tag("liveLine") }
+        val run = local.latestRun(); for (c in listOf("df -h", "uptime")) { run.toolStart("call_0", "terminal", c); run.toolDone("call_0", "terminal", preview = "fine") }; until { has("1 step") }
+        press("logHeader"); until { nodes(hasContentDescription("Ran df -h", substring = true)).isNotEmpty() }; press(hasContentDescription("Ran df -h", substring = true)); assertEquals(listOf("df -h"), opened())
+        run.finish(output = "All fine.", transcript = ran("call_0", "df -h") + ran("call_0", "uptime") + local.msg("assistant", "All fine.")); until(20_000) { has("All fine.") && h.graph.runs.trackers.value.isEmpty() }; idle()
+        assertTrue(has("2 steps")); assertEquals(listOf("df -h"), opened())
+    }
+    private fun opened() = nodes(hasTestTag("stepCommand")).map { n -> n.config[SemanticsProperties.Text].joinToString("") { it.text } }
+
+    @Test fun aNewStepWithTheSameNameOpensNothingAndClosesNothing() {
+        val s = chat(listOf(local.msg("user", "And the load?")) + ran("call_0", "uptime") + ran("call_0", "free -m") + local.msg("assistant", "Low.")); open()
+        press("steps"); press(hasContentDescription("Ran free -m", substring = true)); assertEquals(listOf("free -m"), opened()); closeSteps()
+        with(local) { (ran("call_0", "df -h") + msg("assistant", "The disk is fine too.")).forEach { s.addMessage(it) } }
+        compose.runOnUiThread { h.graph.foreground.value = false }; idle(); compose.runOnUiThread { h.graph.foreground.value = true }
+        until { has("3 steps") }; idle(); press("steps"); assertEquals(listOf("free -m"), opened())
+    }
+
+    /** The oldest answer gets its name once its question is loaded. A later one ends with a step of the same name. */
+    @Test fun theOpenSheetStaysWithItsAnswerWhenThatGetsItsName() {
+        chat(listOf(local.msg("user", "The long question")) + (1..69).flatMap { ran("s$it", "look at $it.") } + ran("call_0", "df -h") + local.msg("assistant", "All built.") +
+            local.msg("user", "And the load?") + ran("call_0", "uptime") + local.msg("assistant", "Low."))
+        local.olderFail = true; open(); until { has("Couldn't load older messages") && nodes(hasTestTag("steps")).size == 2 }
+        local.olderFail = false; val held = java.util.concurrent.CountDownLatch(1); local.messagesHeld.set(held)
+        press(hasText("Couldn't load older messages", substring = true)); until { local.messagesHeld.get() == null }
+        press("steps", if (words("steps") == "1 step") 1 else 0); assertTrue(tag("stepsSheet")); assertFalse("70 steps" in words("stepsTitle")); held.countDown()
+        until { "70 steps" in words("stepsTitle") }; assertTrue(nodes(hasContentDescription("Ran look at 1.", substring = true) and hasAnyAncestor(hasTestTag("stepsSheet"))).isNotEmpty())
+    }
+
     @Test fun findShowsItsMatchAtTheEndOfALongReport() {
         val f = helpersOf("Watch the copy"); f.finishes(f.one, "The copy is done.\n\n" + (1..12).joinToString("\n\n") { "Folder $it has all of its files, each of them read back once." } + "\n\nOnly the zebra is missing."); f.reports()
         open(); until { tag("helperResult") }; assertFalse(has("zebra"))
@@ -130,6 +162,24 @@ class StepsAndSheetsTest : UiTest() {
         repeat(2) { compose.mainClock.advanceTimeBy(HelperWatch.STEPS_EVERY_MS); idle() }; assertTrue(tag("helperOlderFailed"))
         local.olderFail = false; compose.onNodeWithTag("helperOlderFailed").performClick()
         until(30_000) { toTheTop(); has("look at 1.") }; assertFalse(tag("helperOlderFailed"))
+    }
+
+    /** The next older page comes, but its words wait for this. */
+    private val slow = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CountDownLatch?>()
+    private val http = app.talaria.api.HermesClient.defaultHttp().newBuilder().addInterceptor { chain ->
+        val r = chain.proceed(chain.request()); val held = if (chain.request().url.queryParameter("offset") == "30") slow.getAndSet(null) else null; val body = r.body
+        if (held == null || body == null) r else r.newBuilder().body(object : okio.ForwardingSource(body.source()) {
+            override fun read(sink: okio.Buffer, byteCount: Long): Long { held.await(60, java.util.concurrent.TimeUnit.SECONDS); return super.read(sink, byteCount) }
+        }.buffer().asResponseBody(body.contentType(), body.contentLength())).build()
+    }.build()
+
+    /** Scrolled away and back while the older ones are on their way: they are asked for again once that has ended. */
+    @Test fun olderStepsComeAlsoAfterScrollingAwayAndBack() {
+        manySteps(); openHelper(); until { has("look at 40.") }; assertEquals(0, older())
+        val held = java.util.concurrent.CountDownLatch(1); slow.set(held); toTheTop(); until { slow.get() == null }; idle()
+        steps().performTouchInput { repeat(12) { swipeUp(startY = height - 200f, endY = 200f, durationMillis = 60) } }; idle(); assertTrue("away", has("Only to read."))
+        toTheTop(); assertEquals("one at a time", 1, older()); held.countDown()
+        until { toTheTop(); has("look at 1.") }
     }
 
     @Test @Config(qualifiers = "w800dp-h360dp-land-night-xhdpi") fun aLongQueuedMessageLeavesRoomForItsButton() {

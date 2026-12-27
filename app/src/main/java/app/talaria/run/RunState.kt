@@ -58,6 +58,8 @@ sealed interface LogItem {
         /** READ-8, live only: the approval this command waited for, and the log's words for a no to it. */
         val asked: String? = null,
         val refused: String? = null,
+        /** History only: the row of its call, and which of that row's calls it is: some models use one [id] for several steps. */
+        val row: String? = null,
     ) : LogItem {
         /** "Running" while it does it, "Ran" once it's done (READ-10). */
         val verb: String get() = if (helper) "Helper" else if (status == StepStatus.Running || status == StepStatus.Waiting) doingFor(tool) else verbFor(tool)

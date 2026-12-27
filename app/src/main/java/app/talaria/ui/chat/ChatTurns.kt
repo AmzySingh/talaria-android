@@ -163,7 +163,7 @@ private fun stepsOf(turn: Turn, meta: app.talaria.chat.TurnMeta?, log: List<app.
 internal fun stepsNow(model: ChatModel, turns: List<Turn>, ask: StepsAsk, last: Boolean): StepsAsk {
     val id = ask.items.lastOrNull()?.id
     if (!ask.folds) return ask
-    val turn = turns.lastOrNull { it.key == ask.turn } ?: turns.lastOrNull { it.log.lastOrNull()?.id == id } ?: return ask // a turn's name can change while its question loads
+    val turn = turns.lastOrNull { it.key == ask.turn } ?: turns.lastOrNull { t -> eachNamed(t.log).any { it.id == id } } ?: return ask // a turn's name can change while its question loads; a step's in the history doesn't
     val meta = model.meta[turn.key]
     return stepsOf(turn, meta, logOf(turn, meta, model.details[turn.key]), last && turn === turns.last())
 }

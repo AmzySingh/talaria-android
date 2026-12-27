@@ -81,6 +81,8 @@ import app.talaria.ui.common.coversTaps
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * The chat's helpers, looked at while the chat is on screen and unlocked, and only while one of them is open or has just ended.
@@ -254,7 +256,7 @@ private class HelperChat(private val client: HermesClient, private val id: Strin
     var gone by mutableStateOf(false)
     /** The older ones got no answer: said where they would be. */
     var olderFailed by mutableStateOf(false)
-    private var loading = false
+    private val oneAtATime = Mutex()
 
     private suspend fun page(offset: Int) = client.messages(id, PAGE, offset, toolPreviewChars = PREVIEW).data.map { it.markedShort() }
     /** False: no answer. */
@@ -267,11 +269,11 @@ private class HelperChat(private val client: HermesClient, private val id: Strin
             if (rows.isEmpty() || !Transcript.overlaps(rows, page)) { rows = page; hasOlder = page.size >= PAGE } else rows = Transcript.merge(rows, page)
         }
     }
-    suspend fun older() {
-        if (loading || !hasOlder) return
-        loading = true
+    /** One at a time. Begun again (scrolled away and back, a new step), it waits until the one that was cut short has ended. */
+    suspend fun older() = oneAtATime.withLock {
+        if (!hasOlder) return@withLock
         val top = rows.firstOrNull()?.key
-        try { olderFailed = !read { val page = page(rows.size); if (rows.firstOrNull()?.key == top) { hasOlder = page.size >= PAGE; rows = Transcript.merge(page, rows) } } } finally { loading = false }
+        olderFailed = !read { val page = page(rows.size); if (rows.firstOrNull()?.key == top) { hasOlder = page.size >= PAGE; rows = Transcript.merge(page, rows) } }
     }
     /** A step's result, whole. */
     suspend fun whole(row: MessageDto): MessageDto = if (row.talaria_cut == null) row else client.message(id, row.key)
@@ -315,7 +317,7 @@ internal fun HelperStepsView(h: Helper, seen: Helpers, agent: String, client: He
                     else -> LogLine(Typeset.One(i), { open[it] == true }, { open[it] = open[it] != true }) { whole = it }
                 }
             }
-            if (chat != null && (chat.hasOlder || rows.isEmpty() && !chat.failed && !chat.gone)) item("older") { if (chat.olderFailed) TryAgain("helperOlderFailed") { chat.olderFailed = false } else SkeletonRow() }
+            if (chat != null && (chat.hasOlder && !chat.gone || rows.isEmpty() && !chat.failed && !chat.gone)) item("older") { if (chat.olderFailed) TryAgain("helperOlderFailed") { chat.olderFailed = false } else SkeletonRow() }
             else item("asked") {
                 Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionLabel("Asked by $agent", Modifier.padding(top = 14.dp))

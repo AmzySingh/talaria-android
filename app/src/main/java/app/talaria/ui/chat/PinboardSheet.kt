@@ -95,7 +95,7 @@ internal fun PinboardsSheet(pins: PinStore, agent: String, onDismiss: () -> Unit
     fun change(work: suspend () -> Unit) {
         if (busy) return
         busy = true
-        scope.launch { try { work(); if (undone != null) { undone = null; error = null } } catch (e: java.io.IOException) { undone = work; error = e.message } finally { busy = false } }
+        scope.launch { try { work(); if (undone != null) { undone = null; error = null; retry++ } } catch (e: java.io.IOException) { undone = work; error = e.message } finally { busy = false } }
     }
     var removing by remember { mutableStateOf<String?>(null) }
     // The copy may be all that is left of its chat.

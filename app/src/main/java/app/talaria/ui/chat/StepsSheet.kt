@@ -51,11 +51,8 @@ data class StepsAsk(val title: String, val items: List<LogItem>, val plan: Plan?
 /** Names for the rows of a lazy list, counted from the end: a step that is there twice has two, and older ones coming in above change none. */
 private fun names(ids: List<String>): List<String> { val seen = HashMap<String, Int>(); return ids.asReversed().map { id -> "$id#${seen.merge(id, 1, Int::plus)}" }.asReversed() }
 
-/** Some models count their steps from 0 again within an answer: of those with one name the last keeps it, and each before it gets one of its own. */
-internal fun eachNamed(log: List<LogItem>): List<LogItem> {
-    val seen = HashMap<String, Int>()
-    return log.asReversed().map { i -> val n = seen.getOrDefault(i.id, 0) + 1; seen[i.id] = n; if (i is LogItem.Tool && n > 1) i.copy(id = "${i.id}#$n") else i }.asReversed()
-}
+/** Some models count their steps from 0 again within an answer: in the history each has the name of its row too, which no other step that comes changes. */
+internal fun eachNamed(log: List<LogItem>): List<LogItem> = log.map { if (it is LogItem.Tool && it.row != null) it.copy(id = "${it.id}@${it.row}") else it }
 
 /** READ-2: the plan, then every step, in a sheet of full height: the chat behind it stays as it is. Which steps are open is the chat's to keep. */
 @OptIn(ExperimentalLayoutApi::class)

@@ -755,8 +755,11 @@ class ChatModel(
                 (logOpen[k] ?: logOpen[t.localId])?.let { logOpen[o.key] = it }
                 (failedOnly[k] ?: failedOnly[t.localId])?.let { failedOnly[o.key] = it } // the log stays as the owner left it, only the failed steps too
             }
-            // What was opened in the task stays open in the turn that has it now.
-            for ((k, on) in stepOpen.filterKeys { it.startsWith("${t.localId}/") }) { val id = k.removePrefix("${t.localId}/"); stepOpen[(own.firstOrNull { o -> o.log.any { it.id == id } }?.key ?: end) + "/" + id] = on }
+            // What was opened in the task stays open in the turn that has it now. The live log has one row for a name used twice: the first of them.
+            for ((k, on) in stepOpen.filterKeys { it.startsWith("${t.localId}/") }) {
+                val id = k.removePrefix("${t.localId}/")
+                stepOpen[own.firstNotNullOfOrNull { o -> o.log.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { i -> "${o.key}/${app.talaria.ui.chat.eachNamed(o.log)[i].id}" } } ?: "$end/$id"] = on
+            }
             // READ-5: a log being read stays as it is, its chapters open.
             own.filter { logOpen[it.key] == true }.forEach { o -> app.talaria.ui.chat.Chapters.of(app.talaria.ui.chat.eachNamed(o.log))?.forEach { stepOpen["${o.key}/${it.id}"] = true } }
             sentAgain[t.localId]?.let { sentAgain[end] = it }
