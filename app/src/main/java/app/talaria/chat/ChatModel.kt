@@ -981,16 +981,13 @@ class ChatModel(
         return if (idx >= 0) rows.subList(0, idx) else rows
     }
 
-    /** The agent says that these words didn't reach the task (the last of them, if others waited already). If they are the one addition we weren't sure of, now we are. */
-    private fun settleAddition(key: String, text: String) { graph.drafts.maybeAdded(key).filter { a -> val w = a.words.trim(); text.trim().let { it == w || it.endsWith("\n\n$w") } }.singleOrNull()?.let { one -> graph.scope.launch { graph.drafts.dropAddition(key, one.id) } } }
-
     /** Counts reads and what the owner does with the notice: a read that comes back after a newer one, or after Dismiss or Send now, is old. */
     private var undeliveredAsked = 0
     /** The chat's own record, saved with the end of its task (docs/SENDING.md): this screen only reads it. */
     private fun readUndelivered() {
         val key = sessionId?.let { chatKey(agentId, it) } ?: return
         val asked = ++undeliveredAsked
-        scope.launch { runCatching { graph.store.undelivered(key) to graph.store.held(key) }.onSuccess { (s, h) -> if (asked == undeliveredAsked) { undelivered = s; heldBack = h; s?.let { t -> settleAddition(key, t) } } } }
+        scope.launch { runCatching { graph.store.undelivered(key) to graph.store.held(key) }.onSuccess { (s, h) -> if (asked == undeliveredAsked) { undelivered = s; heldBack = h } } }
     }
 
     /** "Didn't reach the agent in time": send it now, or dismiss it. Either way it's cleared everywhere. */

@@ -115,8 +115,9 @@ class HermesClient(
         val body = response.use { r -> runCatching { limited(r.body) }.getOrElse { throw (it as? ApiException) ?: ApiException(ApiException.Kind.Network, cause = it) } }
         // Seconds of difference are nothing; minutes would make a task miss its own rows. Never measured by now: a long answer can take minutes to read.
         response.headers.getDate("Date")?.let { d ->
+            // The phone's own clock can be set back or forward in between.
             val sent = response.sentRequestAtMillis; val came = response.receivedResponseAtMillis
-            aheadMs = if (d.time in sent - 30_000..came + 30_000) 0 else d.time - came
+            aheadMs = if (d.time in minOf(sent, came) - 30_000..maxOf(sent, came) + 30_000) 0 else d.time - came
         }
         if (!response.isSuccessful) throw errorFor(response, body)
         return body to response

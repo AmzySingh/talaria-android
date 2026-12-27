@@ -447,9 +447,10 @@ class AppStore(private val ds: DataStore<Preferences>, private val cipher: Secre
 
     /** #181: superseded duplicate user row keys from automatic compression retries, by chat key. */
     suspend fun deferredRows(): Map<String, Set<String>> = decode(ds.data.first()[deferredRowsKey], stringSetMap) ?: emptyMap()
-    suspend fun setDeferredRows(chat: String, keys: Set<String>) = ds.edit { p ->
-        val rest = (decode(p[deferredRowsKey], stringSetMap) ?: emptyMap()) - chat
-        val trimmed = keys.toList().takeLast(500).toSet()
+    /** With those saved before, which the caller may not have been able to read. */
+    suspend fun addDeferredRows(chat: String, keys: Set<String>) = ds.edit { p ->
+        val all = decode(p[deferredRowsKey], stringSetMap) ?: emptyMap(); val rest = all - chat
+        val trimmed = (all[chat].orEmpty() + keys).toList().takeLast(500).toSet()
         val next = if (trimmed.isEmpty()) rest else rest + (chat to trimmed)
         p[deferredRowsKey] = HermesJson.encodeToString(stringSetMap, next.entries.toList().takeLast(200).associate { it.key to it.value })
     }

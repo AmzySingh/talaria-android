@@ -185,6 +185,26 @@ class RecordedChangesTest {
         assertEquals("steered in between", listOf("b.py"), turns[1].changes.map { it.path })
     }
 
+    /** A name that went to another file stays that file's, also when the task was added to after that. */
+    @Test fun aNameGivenToAnotherFileStaysWithItWhenTheTaskIsAddedTo() {
+        fun moved(from: String, to: String) = """{"success": true, "diff": ${j("# Moved: $from -> $to")}}"""
+        val made = """{"success": true, "diff": ${j("--- /dev/null\n+++ b/app.new\n+one")}, "files_created": ["app.new"]}"""
+        fun addedTo(steps: List<String>, then: String) = Transcript.turns(listOf(row(1, "user", "Fix it")) + steps.mapIndexed { i, r -> row(2L + i, "tool", r, "patch") } +
+            listOf(row(20, "user", "And that"), row(21, "tool", then, "patch"), row(22, "assistant", "Done.")))[1].changes.map { it.path to it.kind }
+        assertEquals("the new one put in the old one's place", listOf("app" to FileChange.Kind.Created, "app.old" to FileChange.Kind.Moved, "notes.md" to FileChange.Kind.Edited),
+            addedTo(listOf(made, moved("app", "app.old"), moved("app.new", "app")), patch("notes.md")))
+        assertEquals("two that swapped names", listOf("b" to FileChange.Kind.Moved, "a" to FileChange.Kind.Moved, "notes.md" to FileChange.Kind.Edited),
+            addedTo(listOf(patch("a"), patch("b"), moved("a", "tmp"), moved("b", "a"), moved("tmp", "b")), patch("notes.md")))
+    }
+
+    /** A step that only moves a file has nothing to say about what the linter found in it; an edit has. */
+    @Test fun aPlainMoveKeepsTheLintersProblem() {
+        val edit = FileChange("a", FileChange.Kind.Edited, 1, 1, "d", "E1"); val move = FileChange("b", FileChange.Kind.Moved, 0, 0, "m", null, listOf("a"))
+        assertEquals("E1", RecordedChanges.merge(listOf(edit, move)).single().lint)
+        assertNull("edited as it was moved, and fine", RecordedChanges.merge(listOf(edit, move.copy(added = 1))).single().lint)
+        assertNull(RecordedChanges.merge(listOf(edit, move, FileChange("b", FileChange.Kind.Edited, 1, 0, "d2", null))).single().lint)
+    }
+
     /** A task that ended with nothing to say, or only a picture, has ended: the next question is another matter. */
     @Test fun aSilentEndKeepsItsOwnChanges() {
         val picture = app.talaria.api.HermesJson.decodeFromString(MessageDto.serializer(), """{"id": 4, "role": "assistant", "content": [{"type": "image_url"}]}""")

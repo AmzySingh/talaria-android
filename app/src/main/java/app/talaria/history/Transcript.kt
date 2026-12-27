@@ -119,7 +119,8 @@ object Transcript {
         var cur: Builder? = null
         var cutOff = false
         val answered = HashSet<String>() // turns with a row of the agent's that isn't Hermes's line about a failure
-        fun flush() { cur?.let { out += it.build(); if (it.answered) answered += it.key }; cur = null }
+        val steps = mutableListOf<List<FileChange>>() // what each turn changed, step by step
+        fun flush() { cur?.let { out += it.build(); steps += it.changes; if (it.answered) answered += it.key }; cur = null }
         // [timed]: words that came after a report in one row have its time, not their own.
         for ((m, timed) in rows.flatMap { r -> HelperRows.apart(r).mapIndexed { i, m -> m to (i == 0) } }) {
             if (m.hidden) continue
@@ -202,7 +203,7 @@ object Transcript {
             val before = out.getOrNull(i - 1)
             val steered = before != null && before.answer.isBlank() && !before.endsWithAnswer && before.notice.isBlank() && !before.cut && !t.startsTask && !t.machine
             val carried = if (steered) task else emptyList()
-            task = carried + t.changes
+            task = carried + steps[i] // not t.changes: once merged, their order is lost, and a name given to another file since can't be told apart
             if (carried.isEmpty()) t else t.copy(changes = RecordedChanges.merge(task))
         }
         // A turn that didn't answer, followed by the owner's next words and a newer plan: most likely the same task, steered. Its older plan isn't shown.

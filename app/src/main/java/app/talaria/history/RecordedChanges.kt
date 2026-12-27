@@ -83,8 +83,10 @@ object RecordedChanges {
                 cs.any { it.kind == FileChange.Kind.Moved } -> FileChange.Kind.Moved
                 else -> FileChange.Kind.Edited
             }
+            // A step that only moved it says nothing about a problem found before.
+            val lint = cs.fold(null as String?) { had, c -> c.lint ?: had.takeIf { c.kind == FileChange.Kind.Moved && c.added == 0 && c.removed == 0 } }
             fun sum(f: (FileChange) -> Int?) = cs.map(f).takeIf { n -> n.all { it != null } }?.sumOf { it!! }
-            FileChange(cs.last().path, kind, sum { it.added }, sum { it.removed }, cs.joinToString("\n") { it.diff }.trim('\n'), cs.last().lint, cs.flatMap { it.movedFrom }.distinct())
+            FileChange(cs.last().path, kind, sum { it.added }, sum { it.removed }, cs.joinToString("\n") { it.diff }.trim('\n'), lint, cs.flatMap { it.movedFrom }.distinct())
         }
     }
 

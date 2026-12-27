@@ -253,6 +253,21 @@ class SendFindingsTest : UiTest() {
     @Test fun theAgentSaysItDidNotGetThere() { val s = running(); local.dropSteerAfterAccept.set(1); add(); until { maybe(s).size == 1 }; local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered == "and this" }; until { maybe(s).isEmpty() } }
     /** As above, with words from an earlier task still waiting for "Send now?": both are kept, and what is now sure isn't told as unsure too. */
     @Test fun theAgentsWordCountsBehindWordsThatWaited() { val s = running(); apart { h.rawStore.setUndelivered(k(s), "an earlier one") }; local.dropSteerAfterAccept.set(1); add(); until { maybe(s).size == 1 }; local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered == "an earlier one\n\nand this" }; until { maybe(s).isEmpty() } }
+    /** The same for a question about a quote: joined to what waits, the quote stands at the start of it all. */
+    @Test fun theAgentsWordCountsForAQuoteBehindWordsThatWaited() { val s = running(); val asked = app.talaria.history.ReplyQuote.withQuote("why?", "the logs"); apart { h.rawStore.setUndelivered(k(s), "an earlier one") }; local.dropSteerAfterAccept.set(1); add(asked); until { maybe(s) == listOf(asked) }; local.latestRun().pendingSteer = asked; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered != null && m.undelivered != "an earlier one" }; until { maybe(s).isEmpty() } }
+    /** What waits there from another task says nothing about this one, whatever its last words are: nobody said that these failed. */
+    @Test fun wordsThatWaitedSettleNothing() {
+        val s = running(); apart { h.rawStore.setUndelivered(k(s), "Please check the logs.\n\nthanks") }; local.dropSteerAfterAccept.set(1); add("thanks"); until { maybe(s) == listOf("thanks") }
+        val again = model(s); until { again.undelivered != null }; settle(800)
+        assertEquals(listOf("thanks"), maybe(s))
+    }
+    /** Nor does the end of another task, with the very same words. */
+    @Test fun anotherTasksEndSettlesNothing() {
+        val s = running(); local.dropSteerAfterAccept.set(1); add(); until { maybe(s).size == 1 }; local.latestRun().waiting.clear(); local.latestRun().finish(output = "Done."); until(15_000) { trackers().all { it.state.value.synced } }
+        compose.runOnUiThread { m.draft = "again"; m.send() }; until { local.runs.size == 2 && trackers().any { it.state.value.outcome == null && it.state.value.runId != null } }
+        local.latestRun().pendingSteer = "and this"; local.latestRun().finish(output = "Done."); until(15_000) { m.undelivered == "and this" }; settle(800)
+        assertEquals(listOf("and this"), maybe(s))
+    }
     /** Send now sends what its card shows. More came since: nothing goes, the card shows it all, and the next tap sends it all. */
     @Test fun sendNowNeverLeavesOutWordsThatCameSince() {
         harness(); val s = local.newSession("x"); apart { h.rawStore.setUndelivered(k(s), "late words") }; val m = model(s); until { m.undelivered == "late words" && m.choiceKnown }

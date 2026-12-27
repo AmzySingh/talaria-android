@@ -103,11 +103,10 @@ class HermesClientTest {
         assertEquals("hi", page.data[0].text); assertEquals(1, page.data[0].imageCount)
     }
 
-    /** #159: what lists messages never keeps a picture's bytes, only that one is there. */
-    /** A row's time (seconds), read from an answer that began [beganAgoS] ago and has only now been read whole, from an agent whose clock is [aheadS] ahead. */
-    private fun timeRead(rowS: Long, beganAgoS: Long, aheadS: Long = 0): Double = runBlocking {
-        val came = System.currentTimeMillis() - beganAgoS * 1000
-        val slow = HermesClient.defaultHttp().newBuilder().addInterceptor { c -> c.proceed(c.request()).newBuilder().sentRequestAtMillis(came - 200).receivedResponseAtMillis(came).build() }.build()
+    /** A row's time (seconds), read from an answer that began [beganAgoS] ago and has only now been read whole ([tookMs] after it was asked for, by the phone's clock), from an agent whose clock is [aheadS] ahead. */
+    private fun timeRead(rowS: Long, beganAgoS: Long, aheadS: Long = 0, tookMs: Long = 200): Double = runBlocking {
+        val came = (System.currentTimeMillis() / 1000 - beganAgoS) * 1000 + 500 // the answer's date has whole seconds only: never quite the same
+        val slow = HermesClient.defaultHttp().newBuilder().addInterceptor { c -> c.proceed(c.request()).newBuilder().sentRequestAtMillis(came - tookMs).receivedResponseAtMillis(came).build() }.build()
         val date = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.Instant.ofEpochMilli(came + aheadS * 1000).atZone(java.time.ZoneOffset.UTC))
         server.enqueue(MockResponse().setHeader("Date", date).setBody("""{"object":"list","data":[{"id":5,"role":"assistant","content":"hi","timestamp":$rowS}]}"""))
         HermesClient(server.url("/"), { "k" }, slow).messages("api_1").data.single().timestamp!!
@@ -117,8 +116,10 @@ class HermesClientTest {
         assertEquals(1_795_950_000.0, timeRead(1_795_950_000, beganAgoS = 90), 0.0)
         assertEquals("a clock three hours ahead, however slow the answer", 1_795_950_000.0 - 10_800, timeRead(1_795_950_000, beganAgoS = 90, aheadS = 10_800), 1.5)
         assertEquals("one two minutes behind", 1_795_950_000.0 + 120, timeRead(1_795_950_000, beganAgoS = 0, aheadS = -120), 1.5)
+        for (set in listOf(-3_600_000L, 3_600_000L)) assertEquals("the phone's own clock was set right meanwhile", 1_795_950_000.0, timeRead(1_795_950_000, beganAgoS = 0, tookMs = set), 0.0)
     }
 
+    /** #159: what lists messages never keeps a picture's bytes, only that one is there. */
     @Test fun aListOfMessagesKeepsNoPicturesBytes() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"object":"list","data":[
             {"id":5,"role":"user","content":[{"type":"text","text":"Look"},{"type":"image_url","image_url":{"url":"data:image/png;base64,$B64"}},{"type":"image_url","image_url":{"url":"https://example.com/a.png"}}],"timestamp":100},

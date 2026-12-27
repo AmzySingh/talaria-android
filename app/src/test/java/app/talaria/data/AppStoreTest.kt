@@ -72,7 +72,7 @@ class AppStoreTest {
     /** The same for what is read once, at the start: the replies only the phone holds, and the repeated questions it hides. */
     @Test fun whatAStartCouldNotReadIsReadAgain() = runBlocking {
         val ds = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { File(tmp.root, "start.preferences_pb") }
-        val saved = AppStore(ds, SoftCipher()); val reply = KeptReply("go", 1, "The disk is fine."); saved.setKeptReply("a1/s1|t", reply); saved.setDeferredRows("a1/s1", setOf("7"))
+        val saved = AppStore(ds, SoftCipher()); val reply = KeptReply("go", 1, "The disk is fine."); saved.setKeptReply("a1/s1|t", reply); saved.addDeferredRows("a1/s1", setOf("7"))
         fun flaky(): AppStore {
             val fails = java.util.concurrent.atomic.AtomicInteger(1)
             return AppStore(object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {

@@ -73,7 +73,7 @@ class DeferredRows(private val store: AppStore, private val scope: CoroutineScop
             runCatching { ensureLoaded() }
             val current = synchronized(gone) { if (isGone(chat)) null else map[chat].orEmpty() }
             if (!current.isNullOrEmpty()) {
-                runCatching { store.setDeferredRows(chat, current) }
+                runCatching { store.addDeferredRows(chat, current) }
             }
         }
     }

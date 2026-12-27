@@ -84,6 +84,8 @@ class RunRegistry(
     private fun read(chatKey: String) = isShown(chatKey) && visible.value
 
     var onSettled: (RunTracker) -> Unit = {}
+    /** A task's own end said that words didn't reach it, once its record has been seen to. Also with its chat closed. */
+    var onUndelivered: (RunUi) -> Unit = {}
     /** How many tasks have ended since the app started. It only grows, so nobody looking now and then misses one (HLT-1). */
     val endedCount = MutableStateFlow(0)
 
@@ -457,6 +459,7 @@ class RunRegistry(
             }
         }
         endedCount.update { it + 1 }
+        if (s.pendingSteer != null) onUndelivered(s)
         onSettled(tracker)
         // A "Send after it finishes" message goes out as a new run in the same chat.
         // Started synchronously, so the next run is registered before anyone looks for the chat's live task.
