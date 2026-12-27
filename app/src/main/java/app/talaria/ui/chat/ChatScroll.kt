@@ -260,7 +260,8 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
         if (row == null) { done = true; if (!at.part) stand?.gone = true }
         else {
             val top = row.offset + row.size; val mine = if (at.asked) 0 else stand!!.said[key]?.first // where its question, or its added words, stood
-            if (!at.part) stand!!.under = stand.top && held.crossed == at.from || top <= stand.reply // its reply is below the edge still
+            // Its reply is below the edge still; and with words added, some of what was said is in sight: else the reply is what stays, as the reader may be just over it.
+            if (!at.part) stand!!.under = stand.top && held.crossed == at.from || top <= stand.reply && (at.asked || stand.said.values.any { top - it.first > 0 && top - it.last < state.layoutInfo.viewportEndOffset })
             byTop = mine != null && stand!!.under
             if (at.part) {
                 val next = stand!!.said.values.map { it.first }.filter { mine != null && it > mine }.minOrNull()
@@ -269,8 +270,15 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
                 return@withoutReadObservation
             }
             begins = true; shown = row.size; reply = if (byTop) mine!! else stand!!.reply; target = top - reply - held.taken(state); held.took = key
-            if (held.crossed == at.from) held.crossed = key
+            if (held.crossed == at.from) held.crossed = if (at.asked) key else null // the last of several turns isn't the whole task: that it fits the list, or where its top is, says nothing
         }
+    }
+
+    /** Of an earlier turn of a task: its question, or its added words, are out of sight above, and its lower edge is in sight. */
+    private fun leftBehind(): Boolean {
+        val l = at.state.layoutInfo; val row = l.visibleItemsInfo.firstOrNull { it.key == at.key } ?: return false
+        val high = at.stand?.said?.get(if (at.asked) ASKED else at.key)?.let { it.last - it.first } ?: return false
+        return row.offset > 0 && row.offset + row.size - high >= l.viewportEndOffset
     }
 
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
@@ -288,6 +296,8 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
             val was = shown
             val stays = at.over && stand != null && was >= 0 && !atBottom.value && !held.landing() // what is read stays, whatever changes
             when {
+                // Kept back until the scroll ended, and by then the reader has gone on to what is under it: it grows upwards, out of sight.
+                at.part && !begins && h != was && !scrolling && leftBehind() -> h
                 stays && fromFirst(state, at.from?.takeIf { begins } ?: key) -> if (held.opening == key) { if (h != was) held.moved = true; ask = h != was && !scrolling; was } else {
                     val inSight = state.layoutInfo.visibleItemsInfo.any { (it.key == key || it.key == at.from) && it.offset + it.size > reply }
                     val top = stand?.top == true && held.crossed == key // its question is what stays: the steps close under it

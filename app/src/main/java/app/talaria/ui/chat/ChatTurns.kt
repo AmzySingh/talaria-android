@@ -312,6 +312,7 @@ internal fun LiveTurn(
         }
         // #223: what the agent had done before it read what was added, the words, and then the rest.
         val parts = remember(s.log, s.added, s.commentary) { app.talaria.run.LiveParts.of(s) }
+        androidx.compose.runtime.SideEffect { stand?.said?.keys?.retainAll(parts.done.mapTo(hashSetOf<Any>(ASKED)) { "turn-${it.then.first().row}" }) } // words that stand elsewhere by now
         for (p in parts.done) androidx.compose.runtime.key(p.key) {
             if (p.log.isNotEmpty()) model.logKey(s.localId, p.key).let { k ->
                 WorkLog(items = p.log, running = false, title = doneTitle(null, stepsIn(p.log), failedIn(p.log), false), liveLine = null, elapsed = null,

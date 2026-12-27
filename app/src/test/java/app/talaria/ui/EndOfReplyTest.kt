@@ -485,13 +485,34 @@ class EndOfReplyTest : UiTest() {
     @Test fun atTheQuestionTheStepsAfterTheWordsMoveNothing() = stepsAfterIt()
     @Test fun norWithTheHistoryThereAtOnceEither() = stepsAfterIt(late = 0)
     @Test fun norWithoutAnimations() { animationsOff(); stepsAfterIt() }
-    @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun norInTwoPanesWithWords() = stepsAfterIt()
-    @Test @Config(qualifiers = "w844dp-h390dp-land-night-xhdpi") fun norSidewaysWithWords() = stepsAfterIt(marks = arrayOf(QUESTION))
+    @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun norInTwoPanesWithWords() = atTheWords()
+    @Test @Config(qualifiers = "w844dp-h390dp-land-night-xhdpi") fun norSidewaysWithWords() = atTheWords()
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f) fun norOnASmallScreenWithLargeText() = stepsAfterIt(marks = arrayOf(QUESTION))
     /** The steps before the words get their headings too: the question stays, and what is under it goes down. */
     @Test fun norTheStepsBeforeThem() { val run = addedTo(14, 2); assertTrue(below(START)); stays(1_000, QUESTION, end = done(run)) }
     @Test fun norBothOfThem() { val run = addedTo(14, 14); assertTrue(below(START)); stays(1_000, QUESTION, end = done(run)) }
-    @Test fun atTheWordsNothingMoves() { val run = addedTo(14, 14, at = ADDED); assertTrue(below(START) && y(QUESTION) < list().top); stays(1_000, ADDED, end = done(run)) }
+    @Test fun atTheWordsNothingMoves() = atTheWords()
+    private fun atTheWords() { val run = addedTo(14, 14, at = ADDED); assertTrue(below(START) && y(QUESTION) < list().top); stays(1_000, ADDED, end = done(run)) }
+    /** At the last steps, with neither the question nor the words in sight and the reply just below: the reply is what stays, as without the words, not words nobody sees. */
+    @Test fun atTheLastStepsTheReplyStays() {
+        val run = addedTo(1, 16, at = END); if (hasTag("jumpLatest")) toTheEnd(); val last = "/srv/s17/x.kt"; upTo(last); var n = 0; while (!below(START) && n++ < 40) drag(40f)
+        assertTrue("the reply is below, the words are above", below(START) && y(last) < list().bottom && y(ADDED) < list().top - 100f); stays(1_000, START, end = done(run))
+    }
+    /** The whole reply comes in one piece, longer than the screen, for a reader at the bottom: the question goes to the top once, and stays there. */
+    @Test fun aReplyInOnePieceAfterAddedWordsStartsUnderItsQuestion() {
+        val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); run.stepDone("c1")
+        for (i in 2..3) { run.step("c$i", "cat /srv/s$i/x.kt", say = "Now the part $i of it, which is looked at with care."); settle(60); run.stepDone("c$i"); settle(60) }
+        reads(run, ADDED, 4); assertFalse(hasTag("jumpLatest")); val at = mutableListOf<Pair<String, Float>>(); watch(1_000, end = done(run)) { w -> y(QUESTION).let { if (at.isEmpty() || abs(at.last().second - it) > 4f) at += w to it } }
+        assertTrue("once: $at", at.size == 2 && "in its place" !in at[1].first && at[1].second >= list().top)
+    }
+    /** Never scrolled, the steps closed: the task just outgrows the screen and is held at its question. The last of its saved turns would fit by itself; that takes nobody to the end. */
+    @Test fun aReaderWhoNeverScrolledStaysAtTheQuestion() {
+        QUESTION = "Explain the whole setup " + "and all of the parts it has ".repeat(9).trim(); val run = working(); run.stepDone("c1"); reads(run, ADDED, 2); run.stepDone("c2")
+        reply = "$START\n\n"; run.delta(reply); settle(60)
+        fun more() { val w = "More words about it all, one part more. "; run.delta(w); reply += w; settle(300) }
+        var n = 0; while (y(QUESTION) > list().top + 40f && n++ < 200) more(); more(); more() // just higher than the screen
+        reply = reply.trim(); settle(); assertTrue("held at its question", n < 200 && y(QUESTION) >= list().top && y(QUESTION) < list().top + 60f); stays(1_000, QUESTION, START, end = done(run))
+    }
     @Test fun norWithTheStepsClosed() { val run = addedTo(14, 14, open = false); stays(1_000, QUESTION, ADDED, START, end = done(run)) }
     @Test fun norWhenThatTaskIsStopped() {
         val run = addedTo(1, 15); stays(1_000, QUESTION, ADDED) { run.finish(status = "cancelled", output = "", transcript = with(local) { listOf(msg("assistant", reply)) } + run.failedTurn()) }
@@ -519,6 +540,14 @@ class EndOfReplyTest : UiTest() {
         }
         chat.performTouchInput { advanceEventTime(300); moveBy(androidx.compose.ui.geometry.Offset.Zero); up() }; settle(2_000)
         (y(QUESTION) - was - finger).let { if (abs(it) > 4f) wrong += "lifted: by $it" }; assertTrue("${wrong.size}: ${wrong.take(3)} ... ${wrong.takeLast(2)}", wrong.isEmpty())
+    }
+    /** The finger is at the question as the saved reply comes, and goes on until that is out of sight: what is in sight then stays as it lifts. */
+    @Test fun aFingerThatWentOnLeavesTheWordsWhereTheyAre() {
+        val run = addedTo(6, 14); val chat = compose.onNodeWithTag("conversation"); fun move(px: Float) = chat.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, px)) }
+        hold(); chat.performTouchInput { down(center) }; repeat(4) { move(20f); frame() }; compose.mainClock.autoAdvance = true; watch(300, end = done(run)) { }; assertTrue("still at the question", y(QUESTION) >= list().top)
+        var n = 0; while (nodes(hasText(QUESTION) and !hasTestTag("announcer")).any { it.positionInRoot.y > list().top - 200f } && n++ < 200) { move(-20f); settle(20) }
+        chat.performTouchInput { advanceEventTime(300); moveBy(androidx.compose.ui.geometry.Offset.Zero) }; settle(500); val was = y(ADDED); assertTrue("the words are in sight", was > list().top && was < list().bottom)
+        chat.performTouchInput { up() }; val moved = mutableListOf<Float>(); hold(); repeat(60) { frame(); moved += y(ADDED) - was }; go(); settle(2_000); moved += y(ADDED) - was; assertTrue("as it lifts: ${moved.distinct().take(5)}", moved.all { abs(it) <= 4f })
     }
     /** Once it is over the rows are rows like any other: nothing of it is remembered. */
     @Test fun afterwardsTheyAreRowsLikeAnyOther() {
