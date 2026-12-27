@@ -321,6 +321,17 @@ class AwayNoticesTest {
         until("followed again") { face.value.working == 1 && face.value.toCheck == 0 }
     }
 
+    /** The chat was deleted in the moment its task ended: nothing is said of it, and nothing waits to be read. */
+    @Test fun theEndOfATaskInADeletedChatIsNotNews() {
+        harness(); val (t, r) = running(); val sid = t.state.value.sessionId!!; val key = app.talaria.data.chatKey("agent-0", sid)
+        var unread = emptySet<String>(); h.scope.launch { h.graph.store.unread.collect { unread = it } }
+        h.graph.cache.markDeleted("agent-0", sid); r.finish(); until("over") { h.graph.runs.trackers.value.isEmpty() }; settle()
+        assertEquals(emptyList<String>(), titles()); val atItsEnd = unread
+        h.scope.launch { h.graph.store.setUnread(key, false) }; until("looked at apart") { unread.isEmpty() }
+        h.graph.runs.show(this, key); h.graph.runs.endedUnseen(t); settle() // it had ended just as the app was left
+        assertEquals("unread at its end, and after the app was left", emptySet<String>() to emptySet<String>(), atItsEnd to unread)
+    }
+
     // ---- notices still up after Android closed the app ----
 
     @Test fun lostTouchGoesWhenTheAppIsOpenedAfterAndroidClosedIt() {

@@ -73,6 +73,15 @@ class DocumentsTest {
         val r = words("book.epub"); assertEquals(Piece.Part, r.piece)
         assertEquals("--- Part 1 ---\n# The gate\nIt was open & wide.\nNobody came.\n\n- one\n- two", r.parts[0]); assertEquals("--- Part 2 ---\n# The road\nA long road — with a bend.\n\nMile | Tree\n1 | Oak", r.parts[1])
     }
+    /** An empty first cell, as a table's corner often is, keeps its row a row; paragraphs in one cell stay apart, as in the other kinds of document. */
+    @Test fun aBooksTableKeepsItsRowsAndItsCellsWords() {
+        fun html(s: String) = Html(s, Budget("x")).words().trimEnd()
+        assertEquals("a | b\n | c", html("<table><tr><td>a</td><td>b</td></tr><tr><td></td><td>c</td></tr></table>"))
+        assertEquals("Intro\n\n | 2023 | 2024\nOak | 1 | 2", html("<p>Intro</p><table><tr><th></th><th>2023</th><th>2024</th></tr><tr><td>Oak</td><td>1</td><td>2</td></tr></table>"))
+        assertEquals("Foo / Bar | c", html("<table><tr><td><p>Foo</p><p>Bar</p></td><td><div><p>c</p></div></td></tr></table>"))
+        assertEquals("a |\n- x\n- y", html("<table><tr><td>a</td><td><ul><li><p>x</p></li><li><p>y</p></li></ul></td></tr></table>"))
+        assertEquals("a raised figure that starts a paragraph", "10 / 1 net | c", html("<table><tr><td><p>10</p><p><sup>1</sup> net</p></td><td>c</td></tr></table>"))
+    }
     @Test fun richTextInOldAndNewLetters() {
         assertEquals("# Letter\nDear Zoë, the café costs €12 — “ok”. 😀\nПривет ří\n1.\tFirst\n2.\tSecond [note 1: A small note]\nSeen\nPart | Price\nPump / two | 120\nour site end.\n\n--- At the top or foot of the pages ---\nKept for you", all("letter.rtf"))
         assertEquals(listOf("Hidden text is left out.", "Text deleted with “track changes” is left out."), words("letter.rtf").left)

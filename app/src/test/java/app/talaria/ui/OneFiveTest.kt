@@ -220,6 +220,19 @@ class OneFiveTest : UiTest() {
         var taps = 0; while (hasTag("findOlder") && taps < 9) { val was = asked(); tapTag("findOlder"); taps++; until { asked() == was + 1 }; until { !has("No match") || hasTag("findOlder") || !has("newest") }; idle(); assertEquals("one page per tap", was + 1, asked()) }
         assertTrue("$taps", taps in 1..3); until { has("1 of 1 in all 80 messages.") }; compose.onNode(hasText("question 2.") and hasTestTag("userBubble")).assertIsDisplayed()
     }
+    /** A page can start in the middle of a long task: with its question loaded, the match in it is still the one shown. */
+    @Test fun olderMessagesDoNotMoveTheMatchShown() {
+        val s = local.newSession("Long"); val short = (1..20).map { "Question $it" to "Line.\n\n".repeat(6) }
+        with(local) {
+            s.addMessage(msg("user", "The first zebra")); s.addMessage(msg("assistant", "Seen."))
+            s.addMessage(msg("user", "A long task")); repeat(75) { s.addMessage(toolCallMsg("c$it", "terminal", "{\"command\": \"ls $it\"}")); s.addMessage(toolResultMsg("c$it", "terminal", "ok")) }; s.addMessage(msg("assistant", "The task's zebra."))
+            for ((q, a) in short + ("Newest" to "The newest zebra.")) { s.addMessage(msg("user", q)); s.addMessage(msg("assistant", a)) }
+        }
+        list(); open(s); until { has("The newest zebra.") }; openFind("zebra"); until { has("1 of 1 in the newest ") }
+        tapTag("findOlder"); until { has("1 of 2 in the newest ") }; tapTag("findNext"); until { has("2 of 2 in the newest ") }
+        tapTag("findOlder"); until { has("of 3 in all ") }; assertTrue(texts(), has("2 of 3 in all "))
+        tapTag("findNext"); until { has("3 of 3 in all ") }; compose.onNodeWithText("The first zebra").assertIsDisplayed()
+    }
     @Test fun aChatThatCouldNotBeReadIsNotSearched() {
         val s = chat("Web server", "Hi" to "Hello"); list(); until { hasTag("row-${s.id}") }; local.reachable = false; local.dropAllConnections(); open(s); until(15_000) { has("Can't") }
         // 0.0.5: nothing to find, so the button is off; the pinch still opens the screen, which is honest about it.

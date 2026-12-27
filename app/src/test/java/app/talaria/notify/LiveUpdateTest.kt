@@ -224,6 +224,31 @@ class LiveUpdateTest {
 
     @Test @Config(sdk = [33]) fun android13GetsStopToo() { started(); assertEquals(listOf("Stop"), built().actions.map { it.title.toString() }) }
 
+    /** Android took the start but won't have the service in front (its hours are used up): nothing goes on saying "Working" with a clock. */
+    @Test @Config(application = app.talaria.TalariaApp::class)
+    fun aServiceRefusedTheForegroundLeavesNoWorkingNotice() {
+        started(); val talaria = androidx.test.core.app.ApplicationProvider.getApplicationContext<app.talaria.TalariaApp>()
+        app.talaria.TalariaApp::class.java.getDeclaredField("graph").apply { isAccessible = true }.set(talaria, h.graph)
+        Shadows.shadowOf(talaria).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS); Notifier.channels(talaria)
+        val svc = org.robolectric.Robolectric.buildService(RunService::class.java).create()
+        until { shownText() != null } // posted before Android was asked
+        Shadows.shadowOf(svc.get()).setThrowInStartForeground(IllegalStateException("refused"))
+        svc.startCommand(0, 1); assertTrue(Shadows.shadowOf(svc.get()).isStoppedBySelf); assertFalse(h.graph.keepAlive.value)
+        svc.destroy(); ShadowLooper.idleMainLooper()
+        assertNull(shownText())
+    }
+
+    /** A chat whose name the phone doesn't know goes by the owner's own first words, not by the quote before them, and no emoji is cut in half. */
+    @Test fun aChatWithoutANameGoesByTheOwnersWords() {
+        harness(); val g = h.graph
+        fun quoting(words: String) = app.talaria.history.ReplyQuote.withQuote(words, "The disk is full.")
+        assertEquals("check disks", g.chatTitle("agent-0", "unknown", quoting("\n  check disks\nand say why")))
+        assertEquals("a".repeat(39), g.chatTitle("agent-0", "unknown", "a".repeat(39) + "\uD83D\uDE80 go"))
+        assertEquals("Your chat", g.chatTitle("agent-0", "unknown", ""))
+        g.cache.putSessions("agent-0", listOf(app.talaria.api.SessionDto("untitled", rawPreview = "b".repeat(39) + "\uD83D\uDE80 go")))
+        assertEquals("b".repeat(39), g.chatTitle("agent-0", "untitled", "later words"))
+    }
+
     // ---- Stop ----
     private fun about(r: FakeHermes.Run, address: String = local.baseUrl) = Notifier.Stop(address, r.id, "Disk space")
     private fun said(s: Notifier.Stop): String { var out: String? = null; h.scope.launch { out = stop(h.graph, "agent-0", s) }; until { out != null }; return out!! }

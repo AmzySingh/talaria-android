@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,7 +47,7 @@ internal val LocalHelperActions = compositionLocalOf { HelperActions() }
 /** What is put in the message box to ask after it: the task in the agent's own words, on one line, with nothing in it that would attach a file. */
 internal fun howIsItGoing(step: SentOff?): String {
     val goals = step?.goals.orEmpty().map { app.talaria.chat.Hidden.removed(it).replace(Regex("\\s+"), " ").trim() }.filter { it.isNotEmpty() }
-    val what = if (goals.isEmpty()) "the work the helper was doing" else goals.joinToString("; ") { "\"" + (if (it.length > 200) it.take(200).trimEnd() + "…" else it) + "\"" }
+    val what = if (goals.isEmpty()) "the work the helper was doing" else goals.joinToString("; ") { "\"" + (if (it.length > 200) app.talaria.history.StepOutput.clip(it, 200).trimEnd() + "…" else it) + "\"" }
     return app.talaria.Share.defuse("How is this going: $what? Check, and tell me what was done.")
 }
 
@@ -67,13 +68,16 @@ internal fun HelperReport(turn: Turn, agent: String, isOpen: (String) -> Boolean
     }
     val text = app.talaria.history.AnswerCards.plain(turn.result, LocalAnswerCards.current)
     // By its step, not its row: opened, it stays so when the chat's own row takes the place of the one fetched from the helper.
-    val key = "report-$id"; val long = text.length > 400; val open = !long || isOpen(key)
+    val key = "report-$id"; val long = text.length > 400; val start = app.talaria.history.StepOutput.clip(text, 300).trimEnd(); val find = app.talaria.markdown.LocalFindWords.current
+    // Find's match in the part that isn't shown: open while it is looked for, as a long question is.
+    val found = long && remember(text, find) { app.talaria.markdown.findPattern(find)?.let { p -> p.findAll(app.talaria.markdown.drawnWords(text)).count() > p.findAll(app.talaria.markdown.drawnWords(start)).count() } == true }
+    val open = !long || found || isOpen(key)
     ReportCard(Ico.lines, T.text2, "Report from a helper", turn, text, "Copy the helper's report", onCopied) {
         if (open) Answer(text, 0, onCopied, complete = true)
-        else Text(app.talaria.markdown.markMatches(AnnotatedString(text.take(300).trimEnd() + "…"), app.talaria.markdown.LocalFindWords.current, app.talaria.markdown.findMark()), color = T.text, fontFamily = Inter, fontSize = 15.sp, lineHeight = 22.sp,
+        else Text(app.talaria.markdown.markMatches(AnnotatedString("$start…"), find, app.talaria.markdown.findMark()), color = T.text, fontFamily = Inter, fontSize = 15.sp, lineHeight = 22.sp,
             modifier = Modifier.clip(T.small).clickable(role = Role.Button, onClickLabel = "Show all") { onOpen(key, true) })
         // #56: a long one can close again.
-        if (long && open) Text("Show less", color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+        if (long && open && !found) Text("Show less", color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium,
             modifier = Modifier.heightIn(min = 44.dp).clip(T.small).clickable(role = Role.Button) { onOpen(key, false) }.padding(vertical = 12.dp).testTag("helperLess"))
         if (turn.fetched) Text("Fetched from the helper itself.", color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.testTag("helperFetched"))
     }

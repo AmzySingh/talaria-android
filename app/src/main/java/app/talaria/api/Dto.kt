@@ -112,6 +112,8 @@ data class SessionDto(
     /** Hermes gives [rawPreview] and [lineageRootId] only in its listing: a record from another reply keeps the ones [old] had. */
     fun keepingPreview(old: SessionDto?): SessionDto =
         if (old?.id != id) this else copy(rawPreview = rawPreview ?: old.rawPreview, lineageRootId = lineageRootId ?: old.lineageRootId)
+    /** The answer to a rename or a pin, for the row [old] in the list. Some versions of Hermes leave [last_active] out of it: the row keeps its place. */
+    fun editing(old: SessionDto): SessionDto = keepingPreview(old).let { if (old.id != id) it else it.copy(last_active = last_active ?: old.last_active) }
     val activityEpoch: Double get() = last_active ?: started_at ?: 0.0
 }
 

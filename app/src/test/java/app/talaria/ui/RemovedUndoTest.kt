@@ -297,6 +297,18 @@ class RemovedUndoTest : UiTest() {
         undo(); until { box(s) == "late" }; settle(); assertEquals("late", stored(s)); assertEquals("another", apart { h.rawStore.undelivered(k(s)) }); assertEquals(0, posts())
         val b = model(s); until { b.undelivered == "another" }
     }
+    /** Two that didn't reach the agent are both kept: Dismiss takes both, a third comes, and Undo brings back those two, once each. */
+    @Test fun twoUndeliveredComeBackOnceEachAndAThirdWaits() {
+        val s = cards(held = null, late = "first"); apart { h.rawStore.removeRun("none", undelivered = k(s) to "second") }; val b = model(s); until { b.undelivered == "first\n\nsecond" }
+        ui { b.dismissUndelivered() }; until { toaster.pending != null }; settle(); assertNull(apart { h.rawStore.undelivered(k(s)) }); apart { h.rawStore.removeRun("none", undelivered = k(s) to "third") }
+        undo(); until { box(s) == "first\n\nsecond" }; settle(800); assertEquals("first\n\nsecond", stored(s)); assertEquals("third", apart { h.rawStore.undelivered(k(s)) }); assertEquals(0, posts())
+    }
+    /** Another screen still shows words that were dismissed here, and a newer one has come: its Send now sends neither, and shows what there is now. */
+    @Test fun sendNowOnAScreenThatIsBehindSendsNothing() {
+        val s = cards(held = null); val b = model(s); until { b.undelivered == "late" }; ui { m.dismissUndelivered() }; until { toaster.pending != null }; settle()
+        apart { h.rawStore.removeRun("none", undelivered = k(s) to "another") }; assertEquals("late", b.undelivered); ui { b.sendUndelivered() }; until { b.undelivered == "another" }; settle(800); assertEquals(0, posts())
+        undo(); until { box(s) == "late" }; assertEquals("another", apart { h.rawStore.undelivered(k(s)) }); ui { b.sendUndelivered() }; until { posts() == 1 }; settle(); assertEquals("another", local.latestRun().input); assertNull(apart { h.rawStore.undelivered(k(s)) }); assertEquals("late", box(s))
+    }
     /** It came just before Dismiss, and the card didn't show it yet: nothing is removed unseen, and the card shows what there is now. */
     @Test fun anotherArrivedJustBeforeDismiss() {
         val s = cards(held = null); apart { h.rawStore.removeRun("none", undelivered = k(s) to "another") }; val now = apart { h.rawStore.undelivered(k(s)) }!!; assertTrue(now.endsWith("another"))

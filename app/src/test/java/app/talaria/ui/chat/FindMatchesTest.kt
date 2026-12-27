@@ -9,6 +9,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** The matches for [text], looked through once. */
+fun findSpots(live: List<RunUi>, turns: List<Turn>, text: String): List<FindSpot> = FindMatches().spots(live, turns, text)
+
 /** 1.9.5: Find with a reply streaming in. */
 class FindMatchesTest {
     private val history = Transcript.turns((1..40).flatMap { i ->

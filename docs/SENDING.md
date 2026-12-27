@@ -75,7 +75,7 @@ Only with "Suggest what to type next" on in App settings, which has nothing to d
 | failed, uncertain, key good | message | "May have arrived · Tap to try again" (done once), Put back (asks to check the chat) | on tap, same key | the same |
 | failed, uncertain, key too old or address changed | message | "May have arrived. Check the chat.", Put back | never with this key | the same |
 | waiting in the queue | the running task's record | chip; its X removes what it shows, not what is being queued behind it, once that is saved (can't be: it stays, "Couldn't save. Try again."), with [Undo](#removed-and-undo-006) | when the task ends, in one write | the same |
-| "Didn't reach the agent in time" (`pending_steer`) | its own record, per chat, saved in the one write that ends the task (1.9.4), or with the hand-over to a queued message if that is written later; screens only read it, so words that couldn't be written (a full phone) aren't shown until they are: the task's record stays then, and the next start brings them back with it, and Dismiss takes away those words, not newer ones | the words, Send now, Dismiss (with [Undo](#removed-and-undo-006)) | only on Send now, and only once: it becomes a message in one write, and whoever comes second finds it gone | the same |
+| "Didn't reach the agent in time" (`pending_steer`) | its own record, per chat, saved in the one write that ends the task (1.9.4), or with the hand-over to a queued message if that is written later; screens only read it, so words that couldn't be written (a full phone) aren't shown until they are: the task's record stays then, and the next start brings them back with it, and Dismiss takes away those words, not newer ones | the words, Send now, Dismiss (with [Undo](#removed-and-undo-006)) | only on Send now, and only once: it becomes a message in one write, and whoever comes second finds it gone or changed since | the same |
 | Kept back: queued "If it succeeds" and the task didn't (1.10.1, #108) | in a map of their own (`held_v1`, by chat), saved in the one write that ends the task (after any kept back before), or, if the task had already ended when Send was tapped (the undo wait), in the one write that empties the box | "Not sent: the task didn't succeed", the words (a tap reads them all), Send now, Edit, Dismiss (with [Undo](#removed-and-undo-006)) | only on Send now, once, as above (after a task running by then, never into it); Send now and Edit take them only if they are still exactly what the card shows (more kept back since: the card shows it all, nothing moves); Edit moves them into the box in one write | the same |
 | put back | box, in one write | box | on Send, as a new message | box or message, never both |
 
@@ -85,6 +85,7 @@ Only with "Suggest what to type next" on in App settings, which has nothing to d
 |---|---|---|---|---|
 | Send again, other screen | nothing: that box is gone | – | – | steers or queues |
 | Send of the next words, same screen | they stay in the box until the write is done, then go after this message, in the same chat (queued behind its task); if it couldn't be saved, neither goes and both are in the box. Tapped again, the box goes as it is then; changed since the last tap, it stays and says so | queued behind its task | the same | steers or queues |
+| another message doesn't reach its task while one still waits under "Didn't reach the agent in time" | – | – | – | both wait there, the older first. Send now takes them only if they are still exactly what the card shows: if more came since, nothing goes and the card shows it all |
 | typing, Put back meanwhile | the box isn't the one that was sent: nothing is sent, nothing lost | – | – | – |
 | Stop | – (there is nothing to stop yet) | failed, certain | repeated with the key until there is a run, then stopped; no answer: failed, uncertain | stopped |
 | answer lost, time out, 408, 502, 504, any other 5xx, unknown 4xx, unreadable answer | – | becomes posted | repeated with the key; gives up: failed, uncertain | – |
@@ -145,9 +146,10 @@ No key and nothing to ask afterwards, so: **posted at most once**, never retried
 | the task ends between tap and post | what the agent answers decides; unclear: may have been added |
 | Stop at the same moment | the two don't know of each other; the rules above hold |
 | agent's address changed | not posted: back in the box |
-| the agent reports `pending_steer` with exactly these words, and there is only one such addition | it didn't get there: the notice goes, the words are in "Didn't reach the agent in time" |
+| that task's own end reports `pending_steer` with exactly these words, and there is only one such addition to it | it didn't get there: the notice goes, the words are in "Didn't reach the agent in time" |
 | the chat's history has these words, as whole lines, in a row Hermes marked as added, newer than the send (1.12.4) | it did get there: the notice goes, it is that message in the chat |
-| the same words twice, or anything less clear | the notice stays |
+| the answer "accepted" comes after that end, which gave these words back, alone or with others | it didn't get there: no notice, the words are in "Didn't reach the agent in time", once |
+| two of them unsure with the same words, the app closed before it had seen that end, or right then, or anything less clear | the notice stays |
 | chat deleted, agent removed | goes |
 
 Certain refusals of `POST …/steer`, only with Hermes's own JSON error: 400 `invalid_steer_input`; 401; 403; 404 `run_not_found`; 409 `run_not_accepting_steer`, `steer_not_accepted`, `permission_denied`; 413; 429 `rate_limit_exceeded`; 503 `runtime_draining`, `gateway_draining`.
