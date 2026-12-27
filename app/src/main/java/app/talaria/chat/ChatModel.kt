@@ -534,7 +534,7 @@ class ChatModel(
         lookAtPrompts()
         for (t in trackers(graph.runs.trackers.value)) {
             val s = t.state.value
-            if (session == null && s.sessionId != null && s.agentId == agentId) adoptSession(s.sessionId)
+            if (session == null && s.sessionId != null && s.agentId == agentId) adoptSession(s.sessionId, t.choice)
             if (!choiceKnown && t.toldModel) choiceFrom(t, learned = true) // #204: the agent has told the task the chat's own model
             limitAsSent(t)
             if (s.synced && merged[t.localId] != true) mergeRun(t, s)
@@ -551,15 +551,20 @@ class ChatModel(
     /** Told when the agent took a model picked here. */
     var onModel: (agentId: String, sessionId: String, model: String) -> Unit = { _, _, _ -> }
 
-    private fun adoptSession(id: String) {
+    /** [sent]: what its first message went with, and the agent has the chat on. */
+    private fun adoptSession(id: String, sent: ModelChoice) {
         // Another message's chat now: one that still has none waits for the next new chat.
         trackers(graph.runs.trackers.value).filter { noChatYet(it) }.forEach { myRuns.remove(it.localId); held.remove(it.localId) }
         val typedMeanwhile = draftKey
+        // Another model was picked since: that is a pick like any other, now that there is a chat to ask it for.
+        val since = choice.takeIf { picked && it.model != null && !sendChoice().sameModel(ModelCatalog.sendable(graph.models.options.value[agentId], sent)) }
+        if (since != null) choice = sent
         session = SessionDto(id = id, model = choice.model, title = null, last_active = graph.runs.now() / 1000.0)
         graph.runs.show(this, chatKey(agentId, id))
         graph.drafts.move(typedMeanwhile, draftKey)
         keepChoice()
         session?.let { onAdopted(agentId, it) }
+        since?.model?.let { pickModel(it, since.provider, withLevel = since.effort != sent.effort, level = since.effort, fast = since.fast) }
     }
 
     // ------------------------------------------------------------ own-words answers
@@ -1722,21 +1727,23 @@ class ChatModel(
         p.waiting.lastOrNull()?.let { it.withLevel = true; it.level = c.effort; p.takenLevel = before }
     }
 
-    /** [withLevel]: and with [level]; else the chat keeps the one it has. */
-    fun pickModel(model: String, provider: String?, withLevel: Boolean = false, level: String? = null) {
+    /** [withLevel]: and with [level]; else the chat keeps the one it has. [fast]: and with Fast, which was turned on for it. */
+    fun pickModel(model: String, provider: String?, withLevel: Boolean = false, level: String? = null, fast: Boolean = false) {
         val p = shared
         if (p.waiting.isEmpty()) { p.taken = choice; p.takenKnown = choiceKnown; p.takenLevel = choice.effort; p.levelPicked = false }
         else { p.waiting.last().fast = choice.fast; if (p.taken.sameModel(choice)) p.taken = p.taken.copy(fast = choice.fast) } // to go back to as it was left
         if (!asks) pickedBefore = picked
         picked = true; if (withLevel) { levelKnown = true; p.levelPicked = true }
-        choice = choice.at(model, provider).let { if (withLevel) it.copy(effort = level) else it }; choiceKnown = true
+        choice = choice.at(model, provider).let { if (withLevel) it.copy(effort = level) else it }.let { if (fast) it.copy(fast = true) else it }; choiceKnown = true
         // The same one as before, picked again: whatever is refused now, Fast stays as the switch shows it.
         if (p.taken.sameModel(choice)) p.taken = p.taken.copy(fast = choice.fast)
         p.waiting.forEach { if (it.model == model && it.provider == provider) it.fast = choice.fast }
         choosing(); carryChoice(); keepChoice()
         if (sessionId == null) return
         val client = graph.client(agentId) ?: return
-        asks = true; p.waiting += Pick(this, client, model, provider, withLevel, level); share()
+        // A level picked with the one before it is this one's too, and what the chat has if a later one is refused.
+        val levelToo = withLevel || p.waiting.lastOrNull()?.withLevel == true
+        asks = true; p.waiting += Pick(this, client, model, provider, levelToo, choice.effort.takeIf { levelToo }); share()
         askNext()
     }
 
@@ -1761,6 +1768,7 @@ class ChatModel(
         } catch (e: ApiException) {
             if (p.waiting.last() !== pick) return
             p.now?.let { choice = it }
+            if (e.kind == ApiException.Kind.Network) while (p.waiting.first() !== pick) p.waiting.removeAt(0) // no answer: nor would the older ones get one, each after its own wait
             val before = p.waiting.getOrNull(p.waiting.size - 2)
             if (before != null) choice = ModelChoice(before.model, before.provider, if (before.withLevel) before.level else p.takenLevel, before.fast) // picked before it, and goes next
             else if (p.takenKnown) choice = p.taken.copy(effort = p.takenLevel, fast = if (p.taken.sameModel(choice)) choice.fast else p.taken.fast) // the same one: Fast is as the switch shows it

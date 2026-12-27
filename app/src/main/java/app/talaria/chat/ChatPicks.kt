@@ -12,7 +12,7 @@ class Pick(val by: ChatModel, val client: HermesClient, val model: String, val p
 
 /**
  * What the screens of one chat have in common while it is being changed, for as long as the app runs: a pick goes on after its
- * screen is left, and the chat can be open twice. So a screen always shows what the next message goes with. Main thread only.
+ * screen is left, and the chat can be open twice. So a screen always shows what the next message goes with. Main thread only, but for [firstTurn].
  */
 class ChatPicks {
     /** Its name and pin: one request at a time, in the order they were asked for. */
@@ -22,6 +22,12 @@ class ChatPicks {
      * put out of date doesn't, unless the agent refuses the newer one. Nothing waits for this: a message names its model itself.
      */
     val asking = Mutex()
+    /**
+     * The turn of a new chat's first message to give the chat its model, before any pick made in it: what to call when that is done.
+     * Null: it was in use already (its first answer was lost) and the agent has, or is being asked for, something newer. Never waits.
+     * On the send's own thread: a chat that was just made has no picks, and [times] is written by who holds [asking].
+     */
+    fun firstTurn(): (() -> Unit)? = if (!asking.tryLock()) null else if (times > 0) { asking.unlock(); null } else ({ asking.unlock() })
     /** The screen that chose its model, level or Fast last: what an older one still had waiting to go is out of date. */
     var chooser: Any? = null
 
