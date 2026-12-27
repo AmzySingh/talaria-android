@@ -64,8 +64,8 @@ class ErrorsTest : UiTest() {
     private fun limit(at: String? = soon.toString()) = buildJsonObject { put("scope", "account"); at?.let { put("resets_at", it) } }
     private fun looks() = local.requests.count { it.path == "/api/model/options" }
 
-    private fun start(text: String = "Do the thing", vararg others: Pair<String, FakeHermes>): FakeHermes.Run {
-        local.newSession("Web server"); h = UiHarness("Local" to local, *others)
+    private fun start(text: String = "Do the thing", vararg others: Pair<String, FakeHermes>, http: okhttp3.OkHttpClient = app.talaria.api.HermesClient.defaultHttp()): FakeHermes.Run {
+        local.newSession("Web server"); h = UiHarness("Local" to local, *others, http = http)
         // the agent's own default model: the picker has no choice of its own
         h.write { updateAgent("agent-0") { it.copy(lastModel = null, lastProvider = null) } }
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
@@ -244,6 +244,45 @@ class ErrorsTest : UiTest() {
         assertTrue(has("ChatGPT's limit is reached until ") && has("Stop to choose another model.")); assertTrue(hasTag("silenceStop"))
         idle(); compose.onRoot().captureRoboImage("../docs/screenshots/37-silent.png")
         compose.onNodeWithTag("silenceStop").performClick(); until { local.requests.any { it.path.endsWith("/stop") } }; assertEquals("stopping sends nothing", 1, local.runs.size)
+    }
+
+    /** Each way to stop says so when the task goes on. */
+    @Test fun aStopThatDidNotArriveIsSaid() {
+        start(); local.stopAlways = 502; local.modelLimit = limit(); pass(11_000); until { hasTag("silenceStop") }; assertFalse(has("Couldn't reach Local. Try again."))
+        compose.onNodeWithTag("silenceStop").performClick(); until { has("Couldn't reach Local. Try again.") }
+        assertEquals("the task goes on", null, h.graph.runs.trackers.value.single().state.value.outcome)
+    }
+    @Test fun aTypedStopThatDidNotArriveIsSaid() {
+        start(); local.stopAlways = 502
+        typeStop(); until { has("Couldn't reach Local. Try again.") }; assertEquals("the task goes on", null, h.graph.runs.trackers.value.single().state.value.outcome)
+    }
+
+    private fun typeStop() { compose.onNodeWithTag("composer").performTextInput("/stop"); until { hasTag("slash-/stop") }; compose.onNodeWithTag("slash-/stop").performClick() }
+
+    /** The answer to Stop can take a while: the owner may be back on the list by then. */
+    @Test fun aStopThatFailsAfterLeavingTheChatIsSaidToo() {
+        val answer = java.util.concurrent.CountDownLatch(1); val asked = java.util.concurrent.CountDownLatch(1)
+        start(http = app.talaria.api.HermesClient.defaultHttp().newBuilder().addInterceptor { c -> if (c.request().url.encodedPath.endsWith("/stop")) { asked.countDown(); answer.await() }; c.proceed(c.request()) }.build())
+        try {
+            local.stopAlways = 502; typeStop(); until { asked.count == 0L }
+            compose.onNodeWithContentDescription("Back to chats").performClick(); until { hasTag("newChat") }; idle(); assertFalse(has("Couldn't reach Local. Try again."))
+        } finally { answer.countDown() }
+        until { has("Couldn't reach Local. Try again.") }; assertTrue(hasTag("newChat"))
+    }
+
+    /** An agent taken off the phone meanwhile has no name here any more. */
+    @Test fun aStopThatFailedNamesNobodyItDoesNotKnow() {
+        start(); local.stopAlways = 502; h.write { removeAgent("agent-0") }; until { h.graph.agents.value.isEmpty() }; idle()
+        compose.onNodeWithTag("stop").performClick(); until { has("Couldn't reach ") }; assertTrue(has("Couldn't reach the agent. Try again."))
+    }
+
+    /** Beside a silent task it stops that one, whatever else began in the chat since. */
+    @Test fun stopBesideASilentTaskStopsThatOne() {
+        val silent = start(); local.modelLimit = limit(); pass(11_000); until { hasTag("silenceStop") }
+        compose.runOnUiThread { h.graph.runs.begin(h.graph.runs.prepare(h.graph.agents.value[0], silent.sessionId, "Another thing", app.talaria.run.ModelChoice(null, null, null))) }
+        until { local.runs.size == 2 && h.graph.runs.trackers.value.count { it.state.value.runId != null } == 2 && has("Another thing") }; idle()
+        compose.onNodeWithTag("silenceStop").performScrollTo().performClick(); until { local.requests.any { it.path.endsWith("/stop") } }
+        assertEquals(listOf("/v1/runs/${silent.id}/stop"), local.requests.filter { it.path.endsWith("/stop") }.map { it.path }.distinct())
     }
 
     @Test fun aLimitThatWasThereBeforeIsOnlyMentioned() {

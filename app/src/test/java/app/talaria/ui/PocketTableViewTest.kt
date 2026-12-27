@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
@@ -86,6 +87,13 @@ class PocketTableViewTest : UiTest() {
 
     private fun explore(md: String = wide) { view(md); settle(); compose.onNodeWithTag("exploreTable").performClick(); settle() }
 
+    /** The table is a window of its own over a reply whose words can be selected: a long press in it ended the app. */
+    @Test fun aLongPressInARecordDoesNothing() {
+        explore(); compose.onNodeWithTag("ptRow-1").performClick(); settle()
+        compose.onNode(hasText("30.5 GB") and hasAnyAncestor(hasTestTag("record-1")), useUnmergedTree = true).performTouchInput { longClick() }; settle()
+        assertTrue(hasTag("record-1"))
+    }
+
     @Test fun aTableThatFitsOffersNoExplore() {
         view("| When | Price |\n|---|---|\n| 2023 | £95 |\n| Now | £249–310 |"); settle()
         assertTrue(has("£249–310"))
@@ -110,6 +118,17 @@ class PocketTableViewTest : UiTest() {
         compose.onNodeWithTag("exploreDone").performClick(); settle()
         assertFalse(hasTag("tableExplorer"))
         assertTrue(hasTag("exploreTable")) // the chat's table is as it was
+    }
+
+    /** Hebrew or Arabic with an English name in it is ordered as in the chat, in the table and in its record. */
+    @Test fun aCellInHebrewRunsItsOwnWayAsInTheChat() {
+        explore(wide.replace("| fine |", "| שלום web-1 |"))
+        fun ways(tag: String) = compose.onAllNodes(hasText("שלום web-1") and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).fetchSemanticsNodes()
+            .map { n -> mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { n.config[SemanticsActions.GetTextLayoutResult].action!!(it) }.single().getParagraphDirection(0) }
+        val own = listOf(androidx.compose.ui.text.style.ResolvedTextDirection.Rtl)
+        assertEquals(own, ways("tableExplorer"))
+        compose.onNodeWithTag("ptRow-0").performClick(); settle()
+        assertEquals(own, ways("record-0"))
     }
 
     @Test fun tappingAHeadingSortsUpThenDownThenBackAsWritten() {
