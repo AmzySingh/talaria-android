@@ -185,6 +185,15 @@ class RemovedUndoTest : UiTest() {
         undo(); until { box(s) == "held" }; settle(); assertEquals("held", stored(s)); assertEquals(0, other)
         ui { toaster.archived { other++ } }; assertEquals("Undo", toaster.pending?.action); undo(); assertEquals("as before, once that Undo is over", 1, other)
     }
+    /** A saved question is deleted without asking: its Undo comes once "Removed" is over, whichever came first. */
+    @Test fun aDeletedQuestionsUndoComesAfterIt() {
+        var back = 0; val words = listOf(Removed("a") { "" })
+        toaster.removed(words) { }; toaster.show("Question deleted", "Undo") { back++ }; assertEquals("Removed", toaster.pending?.text); assertNull(toaster.plain?.action)
+        toaster.dismiss(toaster.pending!!.id); assertEquals("Question deleted", toaster.pending?.text); toaster.pending!!.onAction!!(); assertEquals(1, back); toaster.dismiss(toaster.pending!!.id); assertNull("once", toaster.pending)
+        toaster.show("Question deleted", "Undo") { back++ }; toaster.removed(words) { }; assertEquals("Removed", toaster.pending?.text)
+        toaster.removed(listOf(Removed("b") { "" })) { }; assertEquals("2 messages removed", toaster.pending?.text)
+        toaster.dismiss(toaster.pending!!.id); assertEquals("Question deleted", toaster.pending?.text); toaster.pending!!.onAction!!(); assertEquals(2, back)
+    }
     @Test fun itStays8Seconds() {
         var locked by mutableStateOf(true)
         compose.setContent { TalariaTheme { CompositionLocalProvider(LocalLocked provides locked) { ToastHost(toaster) } } }

@@ -71,10 +71,14 @@ class Toaster : app.talaria.chat.Messages {
     /** Top edges (px in the window) of what toasts must stay above: New chat, the cards, chips and box of a chat. */
     internal val floors = mutableStateMapOf<Any, Float>()
 
-    /** WRITE-9: removed words exist nowhere but behind their Undo. Until its time is over nothing takes its place: another message with a button is said without it. */
+    /** WRITE-9: removed words exist nowhere but behind their Undo. Until its time is over nothing takes its place: another message with a button is said without it, and an Undo comes [after]. */
     private val wordsWait get() = !pending?.removed.isNullOrEmpty()
 
+    /** An Undo that "Removed" stands in the place of: shown once that is over. A saved question is deleted without asking, so nothing else brings it back. */
+    private var after: ToastMsg? = null
+
     override fun show(text: String, action: String?, onAction: (() -> Unit)?) {
+        if (wordsWait && action == "Undo") after = ToastMsg(text, action, onAction)
         if (action == null || wordsWait) plain = ToastMsg(text) else { pending = ToastMsg(text, action, onAction); plain = null }
     }
 
@@ -87,13 +91,14 @@ class Toaster : app.talaria.chat.Messages {
 
     override fun removed(what: List<app.talaria.chat.Removed>, undo: (List<app.talaria.chat.Removed>) -> Unit) {
         val all = (pending?.removed.orEmpty() + what).distinct().sortedBy { it.nr } // an Undo that fails at once comes back while its toast is still up
+        pending?.takeIf { it.action == "Undo" && it.undos.isEmpty() && it.removed.isEmpty() }?.let { after = it }
         pending = ToastMsg(if (all.size == 1) "Removed" else "${all.size} messages removed", "Undo", { undo(all) }, removed = all); plain = null
     }
 
     override fun explain(text: String) { plain = null; notice = text }
     override val actionShown: Boolean get() = pending != null
 
-    fun dismiss(id: Long) { if (plain?.id == id) plain = null; if (pending?.id == id) pending = null }
+    fun dismiss(id: Long) { if (plain?.id == id) plain = null; if (after?.id == id) after = null; if (pending?.id == id) { pending = after; after = null } }
     fun closeNotice() { notice = null }
 
     companion object {
