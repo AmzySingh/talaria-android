@@ -8,6 +8,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.content.TransferableContent
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -104,6 +107,31 @@ fun AttachSheet(onDismiss: () -> Unit, onPhotos: () -> Unit, onCamera: () -> Uni
         SheetItem("File (PDF, document or text)", icon = Ico.file, onClick = onFiles)
         SheetItem("From Saved", icon = Ico.playbook, onClick = onSaved) // 1.12.1 (KEEP-6)
     }
+
+/**
+ * WRITE-13: what is pasted into the box, or put there by the keyboard. Words go in as ever, and with words nothing else does. A picture is attached to the
+ * message, as one from + is; the words stay. [answer]: the box is drawn as a question's. Nothing is taken from the clipboard but on the owner's Paste.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+internal fun Modifier.takesPictures(model: ChatModel, answer: Boolean, say: (String) -> Unit): Modifier = contentReceiver { content ->
+    val letGo = lent(content); val clip = content.clipEntry.clipData; val items = List(clip.itemCount) { clip.getItemAt(it) }
+    val words = items.firstOrNull { !it.text.isNullOrEmpty() }; val uris = items.mapNotNull { it.uri }; val no = model.noPicture()
+    when {
+        no == "" || content.source == TransferableContent.Source.DragAndDrop -> null.also { letGo() } // locked; nothing is dropped into it ([takesNoDrops])
+        words != null -> { letGo(); content.consume { it !== words } }
+        uris.isEmpty() -> null.also { letGo() }
+        answer || no != null -> null.also { letGo(); say(no ?: "A picture can't go with an answer.") }
+        else -> null.also { model.attachPasted(uris, letGo) }
+    }
+}
+
+/** What gives back the keyboard's permission to read what it put in. Compose has asked for it and leaves it in the extras; nobody gives it back before it is forgotten. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Suppress("DEPRECATION") // the typed one is Android 13's
+private fun lent(content: TransferableContent): () -> Unit {
+    val by = runCatching { content.platformTransferableContent?.extras?.getParcelable<android.view.inputmethod.InputContentInfo>("EXTRA_INPUT_CONTENT_INFO") }.getOrNull() ?: return {}
+    return { runCatching { by.releasePermission() } }
+}
 
 /** What will go with the message, each with a way to take it off again. Above the box, before anything is sent. */
 @Composable
