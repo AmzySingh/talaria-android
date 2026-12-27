@@ -81,7 +81,7 @@ class ProjectTest : UiTest() {
     @Test fun aModelPickedInAProjectIsInTheChatsRow() {
         start(); val haiku = "anthropic/claude-haiku-5-5"
         fun model() = h.graph.runs.shownBy(app.talaria.data.chatKey("agent-0", a.id)).single() as app.talaria.chat.ChatModel
-        until { !model().refreshing }; compose.runOnUiThread { model().pickModel(haiku, "openrouter") }; until { a.model == haiku && h.graph.agents.value.first { it.id == "agent-0" }.lastModel == haiku }; until { model().unanswered == null }
+        until { !model().refreshing }; compose.runOnUiThread { model().pickModel(haiku, "openrouter") }; until { a.model == haiku && h.graph.agents.value.first { it.id == "agent-0" }.lastModel == haiku }; until { h.graph.picksOf("agent-0", a.id).waiting.isEmpty() }
         // Another chat had another model since: what the row says counts, not the last one used.
         h.write { updateAgent("agent-0") { it.copy(lastModel = "anthropic/claude-sonnet-5-5") } }; until { h.graph.agents.value.first { it.id == "agent-0" }.lastModel != haiku }
         local.sessionDelayMs = 20_000; local.listDelayMs = 20_000
