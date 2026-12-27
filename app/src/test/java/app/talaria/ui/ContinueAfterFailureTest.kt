@@ -82,6 +82,12 @@ class ContinueAfterFailureTest {
         assertTrue(has("2 steps were finished before this.")); assertTrue(button("Choose another model")); assertFalse(button("Continue from here")); fix(); until { has("claude-haiku-5-5") }; assertEquals(listOf("Move the photos"), sent())
         assertEquals("the sentence, not the request", ChatModel.CONTINUE, h.graph.drafts[app.talaria.data.chatKey("agent-0", run.sessionId)].text)
     }
+    /** A limit that should be over by now: on from there, whichever model was asked for. */
+    @Test fun afterTheResetTimeItGoesOn() {
+        val run = working(); run.steps(2); run.fails("Codex provider quota exhausted (429); retry after 0s.")
+        assertTrue(has("ChatGPT's allowance was used up.")); assertTrue(has("It should have reset today ")); assertTrue(has("2 steps were finished before this."))
+        assertTrue(button("Continue from here")); assertFalse(button("Send again")); fix(); assertEquals(ChatModel.CONTINUE, box()); assertEquals(listOf("Move the photos"), sent())
+    }
     /** "Send it again" would be the whole request. */
     @Test fun itsWordsDontSaySendAgain() { val run = working(); run.steps(2); run.fails("HTTP 429: Rate limit reached for requests per min (RPM): Limit 3, Used 3."); assertTrue(has("Wait a minute, then continue.")); assertFalse(has("send it again")) }
     @Test fun aRefusedRequestStaysAsItWas() { val run = working(); run.steps(2); run.fails("content_policy_blocked: HTTP 400: flagged"); assertTrue(button("Change the text")); assertFalse(has("finished before this")) }

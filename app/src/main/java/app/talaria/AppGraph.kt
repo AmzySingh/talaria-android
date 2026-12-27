@@ -261,6 +261,7 @@ class AppGraph(
     /** #193: the unread chats and how their tasks ended, read as the app starts. */
     val news: StateFlow<app.talaria.data.News> = store.news.stateIn(scope, SharingStarted.Eagerly, app.talaria.data.News())
     init { runs.whyFailed = { s -> app.talaria.ui.chat.failedReason(s, agents.value.firstOrNull { it.id == s.agentId }?.name ?: "The agent") } }
+    init { runs.isDeleted = { a, s -> cache.gone(a, s) } }
     init { runs.providerOf = { a, m -> app.talaria.chat.ModelCatalog.providerFor(models.options.value[a], m) }; runs.loadModels = { a -> if (models.options.value[a] == null) models.load(a) }; runs.sendable = { a, c -> app.talaria.chat.ModelCatalog.sendable(models.options.value[a], c) } }
     val skills = app.talaria.chat.SkillCatalog(::client)
 
@@ -367,11 +368,11 @@ class AppGraph(
     }
 
     fun chatTitle(agentId: String, sessionId: String?, fallback: String): String =
-        knownName(agentId, sessionId) ?: fallback.lineSequence().firstOrNull().orEmpty().take(40).ifBlank { "Your chat" }
+        knownName(agentId, sessionId) ?: app.talaria.ui.common.firstWords(fallback).ifBlank { "Your chat" }
 
     private fun knownName(agentId: String, sessionId: String?): String? = sessionId?.let { nameIn(cache.knownSessions(agentId), it) }
     private fun nameIn(chats: List<app.talaria.api.SessionDto>?, id: String): String? =
-        chats?.firstOrNull { it.id == id }?.let { it.title?.takeIf { t -> t.isNotBlank() } ?: it.preview?.take(40)?.takeIf { p -> p.isNotBlank() } }
+        chats?.firstOrNull { it.id == id }?.let { it.title?.takeIf { t -> t.isNotBlank() } ?: it.preview?.let { p -> app.talaria.ui.common.firstWords(p) }?.ifBlank { null } }
 
     /** #222: the name a chat has now; without a title, and not in the saved list either, its first words, which Hermes gives only in its listing. Null: it didn't say. */
     private suspend fun nameNow(agentId: String, sessionId: String): String? = kotlinx.coroutines.withTimeoutOrNull(10_000) {
@@ -681,6 +682,7 @@ class AppGraph(
 
     /** [tapped]: it was stopped from its notice, so its end is said there, always, and quietly if it did stop. False: nothing was said. */
     private fun sayEnd(t: app.talaria.run.RunTracker, s: app.talaria.run.RunUi, sid: String, tapped: Boolean): Boolean {
+        if (app.talaria.notify.gone(this, s.agentId, sid)) return false // deleted as it ended
         if (synchronized(endedLeaving) { foreground.value.also { if (it && leaving) endedLeaving += t } }) return false // the chat (or the list) shows it; no need to buzz
         if (t.suppressNotice) return false // #181: user cancelled a pending compression retry
         if (!claimNotice("run|${s.runId ?: s.localId}")) return false
@@ -755,8 +757,8 @@ class AppGraph(
             when (item.status) {
                 // Waiting: an approval came while it worked (the log marks the step under way so): not its end.
                 app.talaria.run.StepStatus.Running, app.talaria.run.StepStatus.Waiting -> helpersWorking.add(key)
-                // A task that ended closes its steps itself: its own notice says how it ended, not each helper's.
-                else -> if (helpersWorking.remove(key) && s.outcome == null) done += s to item
+                // A task that ended closes its steps itself: its own notice says how it ended, not each helper's. So does one the owner is stopping.
+                else -> if (helpersWorking.remove(key) && s.outcome == null && !s.stopping) done += s to item
             }
         }
         if (helpersWorking.isNotEmpty()) { val ids = states.mapTo(HashSet()) { it.localId + "|" }; helpersWorking.retainAll { k -> ids.any { k.startsWith(it) } } }
@@ -784,4 +786,4 @@ internal fun startsService(states: List<app.talaria.run.RunUi>, keepAlive: Boole
     !refused && !keepAlive && states.any(::pending)
 
 /** Something the service runs for: being sent, at work, or its reply being fetched. */
-private fun pending(s: app.talaria.run.RunUi) = !s.synced && !s.sendFailed && !s.parked && s.phase != app.talaria.run.RunPhase.Unknown
+internal fun pending(s: app.talaria.run.RunUi) = !s.synced && !s.sendFailed && !s.parked && s.phase != app.talaria.run.RunPhase.Unknown
