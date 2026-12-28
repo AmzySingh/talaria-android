@@ -242,7 +242,10 @@ class SidewaysTest : UiTest() {
     @Test fun atTheEndItStaysAtTheEnd() { open(); type("x"); keyboard(0); repeat(2) { keyboard(200); assertAtEnd(); keyboard(0); assertAtEnd() } }
     private fun assertAtEnd() { val b = nodes("copyAnswer").single().boundsInRoot; val c = rect("conversation"); assertTrue("$b in $c", b.height > 60 && b.bottom <= c.bottom + 1); assertFalse(hasTag("jumpLatest")) }
     /** Opened on a reply not read yet that fits: beside the box it has more lines, and still its end is what shows. */
-    @Test fun aNewReplyThatFitsKeepsItsEnd() { open("Begins here. " + para(1).take(120) + "\n\nShall I go on?", unread = true); assertAtEnd(); type("x"); keyboard(200); assertBeside(190); assertAtEnd(); keyboard(0); assertAtEnd() }
+    @Test @Config(qualifiers = "w800dp-h390dp-land-night-xhdpi") fun aNewReplyThatFitsKeepsItsEnd() {
+        open("Begins here. " + para(1).take(250) + "\n\nShall I go on?", unread = true); assertAtEnd()
+        type("x"); keyboard(200); assertBeside(190, wide = 800); assertAtEnd(); keyboard(0); assertAtEnd()
+    }
 
     /** Opened at the start of a long one: that is where it stays, beside the box and over it. */
     @Test fun aNewReplyThatIsLongKeepsItsStart() {
