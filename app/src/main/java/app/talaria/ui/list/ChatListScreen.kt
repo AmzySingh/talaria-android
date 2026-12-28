@@ -380,6 +380,9 @@ private class Entry(val key: String, val chat: Placed? = null, val header: Secti
 /** Once it is there it stays until the list moves again: the touch that closes the row may be the one on it. */
 private class Calls { private var on = false; fun of(now: Boolean, held: Boolean): Boolean { on = held && (on || now); return on } }
 
+/** From here on "You missed 2 approvals" needs a second line on a narrow phone. */
+private const val LARGE_TEXT = 1.3f
+
 /** How long after a touch or a scroll the rows still keep their places. */
 private const val HOLD_MS = 700L
 
@@ -435,18 +438,19 @@ private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: 
             }
             if (!alone) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (line != null) {
-                    val ink = when (line.kind) { RowLine.Kind.Failed -> T.fail; RowLine.Kind.Finished -> T.ok; RowLine.Kind.Stopped -> T.text2; RowLine.Kind.Works -> if (line.fetching) T.gold else T.text3; RowLine.Kind.Asks -> T.gold }
+                    val ink = when (line.kind) { RowLine.Kind.Failed -> T.fail; RowLine.Kind.Missed -> T.amber; RowLine.Kind.Finished -> T.ok; RowLine.Kind.Stopped -> T.text2; RowLine.Kind.Works -> if (line.fetching) T.gold else T.text3; RowLine.Kind.Asks -> T.gold }
                     when (line.kind) {
                         RowLine.Kind.Works -> if (line.fetching) Spinner(ink, 12.dp) else app.talaria.ui.chat.Wings(14.dp) // VIS-14: a wing is an agent working, a ring the phone fetching
                         RowLine.Kind.Asks -> StrokeIcon(Ico.alert, ink, 13.dp)
                         RowLine.Kind.Failed -> StrokeIcon(Ico.cross, ink, 13.dp)
+                        RowLine.Kind.Missed -> StrokeIcon(Ico.clock, ink, 13.dp)
                         RowLine.Kind.Finished -> StrokeIcon(Ico.check, ink, 13.dp)
                         RowLine.Kind.Stopped -> StrokeIcon(Ico.stop, ink, 13.dp)
                     }
                     Text(buildAnnotatedString {
                         withStyle(SpanStyle(color = if (line.fetching) T.text3 else ink, fontWeight = FontWeight.SemiBold.takeIf { ink != T.text3 })) { append(line.state) }
                         line.detail?.let { append(" · $it") }
-                    }, color = T.text3, fontFamily = Inter, fontSize = 13.5.sp, maxLines = if (line.kind == RowLine.Kind.Asks && line.detail == null) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag("doing-${row.session.id}"))
+                    }, color = T.text3, fontFamily = Inter, fontSize = 13.5.sp, maxLines = if (line.kind == RowLine.Kind.Asks && line.detail == null || line.kind == RowLine.Kind.Missed && LocalDensity.current.fontScale > LARGE_TEXT) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag("doing-${row.session.id}"))
                 } else {
                     Text(preview, color = T.text3, fontFamily = Inter, fontSize = 13.5.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))

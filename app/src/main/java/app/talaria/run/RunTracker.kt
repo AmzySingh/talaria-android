@@ -1007,7 +1007,7 @@ class RunTracker(
         // Its record goes whatever happens here: with rows that can't be read, what was streamed is kept as it is.
         unlessOdd(Unit) { try { host.keepReply(state.value, transcript) } catch (e: CancellationException) { throw e } catch (e: Exception) { host.keepReply(state.value, null) } }
         saveLock.withLock { forgotten = true; set(::endedAdded); host.forget(state.value.copy(transcript = transcript)) } // stop re-attaching before anyone sees it as finished. With its history: what was queued starts after its last row, and hides nothing above it.
-        if (!suppressNotice) unlessOdd(Unit) { host.ending(state.value) }
+        if (!suppressNotice) unlessOdd(Unit) { host.ending(state.value.copy(transcript = transcript)) }
         set { it.copy(phase = it.outcome ?: RunPhase.Done, transcript = transcript, synced = true, conn = Conn.Live) }
         host.settled(this)
     }

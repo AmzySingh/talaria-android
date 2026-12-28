@@ -131,6 +131,12 @@ class AwayNoticesTest {
         assertTrue("nothing to answer with", n.actions.isNullOrEmpty())
         settle(); assertEquals("once", 1, active().size)
     }
+    /** #145: the same for a question that ran out, without the question. */
+    @Test fun aMissedQuestionIsSaidToo() {
+        harness(); val (_, run) = running(); run.finish(output = "I left both.", transcript = home.askedRows("timed_out", "Red or blue?" to "unanswered") + home.msg("assistant", "I left both."))
+        until("said") { active().isNotEmpty() }; val n = active().single().notification
+        assertEquals("Homelab: finished, but missed your question", n.text()); assertFalse("blue" in n.extras.toString()); assertTrue(n.actions.isNullOrEmpty())
+    }
     @Test fun aDeniedOneOrOneThatRanFinishesAsBefore() {
         harness(); held(FakeHermes.Held.Denied); until("said") { said("Done · check disks") }; assertFalse(active().any { "missed" in it.notification.text() })
         nm().cancelAll(); held(FakeHermes.Held.Allowed); until("said") { said("Done · check disks") }; assertFalse(active().any { "missed" in it.notification.text() })

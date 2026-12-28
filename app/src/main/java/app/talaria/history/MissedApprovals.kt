@@ -76,15 +76,23 @@ object MissedApprovals {
      * question (Hermes marks them); whether the task before that one answered says nothing.
      */
     fun ofLast(rows: List<MessageDto>): List<Missed> =
-        if (!any(rows)) emptyList() else of(rows.drop(rows.indexOfLast { it.role == "user" && !it.hidden && it.display_kind != "steer" && !it.text.startsWith("[System: The previous response was cut off") } + 1))
+        if (!any(rows)) emptyList() else of(rows.drop(rows.indexOfLast(::starts) + 1))
 
-    /** The rows of the task that asked [question], if it is the last one here: what a finished task's own history says about it. */
-    fun ofTask(rows: List<MessageDto>, question: String): List<Missed> {
+    /** A row that starts a task: the owner's, or another client's. */
+    private fun starts(m: MessageDto) = m.role == "user" && !m.hidden && m.display_kind != "steer" && !m.text.startsWith("[System: The previous response was cut off")
+
+    /** What a finished task's own history says about it. */
+    fun ofTask(rows: List<MessageDto>, question: String, reply: String = ""): List<Missed> = if (!any(rows)) emptyList() else of(taskRows(rows, question, reply))
+
+    /**
+     * The rows of the task that asked [question], up to the next one's; none if they can't be told for sure. A long task's question
+     * can be above what was read: then all of it is this task's if nobody else's is in between and its own [reply] is the last word.
+     */
+    internal fun taskRows(rows: List<MessageDto>, question: String, reply: String): List<MessageDto> {
         val shown = rows.filterNot { it.hidden }
         val from = shown.indexOfLast { it.role == "user" && app.talaria.attach.Parts.read(JobWords.asked(it.text)).text.trim() == question.trim() }
-        // A long task's question can be above what was read. With nobody else's in between, all of it is this task's.
-        if (from < 0 && shown.any { it.role == "user" }) return emptyList()
-        return of(shown.drop(from + 1))
+        if (from < 0) return if (shown.none(::starts) && reply.isNotBlank() && shown.lastOrNull { it.role == "assistant" }?.text?.trim() == reply.trim()) shown else emptyList()
+        return shown.drop(from + 1).takeWhile { !starts(it) }
     }
 
     /** What was to run, as the approval showed it. */
@@ -96,5 +104,42 @@ object MissedApprovals {
             "execute_code" -> of("code")
             else -> of("path").let { if (it.isEmpty()) "" else "<write to $it>" }
         }
+    }
+}
+
+/**
+ * #145: a question of the agent's that ran out, by Hermes's own word on that step: `outcome` is `timed_out` there, and `submitted` for one
+ * that was answered or skipped, `cancelled` for a stop, `undelivered` for one that never reached anybody. Recorded on v1.0.0 and v1.0.8.
+ */
+object MissedQuestions {
+    /** What the log says of one, live and opened again. */
+    const val WORDS = "Timed out, no answer"
+
+    /** The step's result, if it is one of a question's. */
+    private fun result(m: MessageDto, tool: String?): JsonObject? {
+        if (tool != "clarify" || m.role != "tool" || m.talaria_cut != null) return null
+        return runCatching { HermesJson.parseToJsonElement(m.text) as? JsonObject }.getOrNull()?.takeIf { it["responses"] is JsonArray }
+    }
+    private fun word(o: JsonObject, key: String) = (o[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    private fun JsonObject.ranOut() = word(this, "outcome") == "timed_out" && asked { it == "unanswered" }.isNotEmpty()
+    /** The questions in it by how each of them went. */
+    private fun JsonObject.asked(how: (String?) -> Boolean) = (this["responses"] as JsonArray).filterIsInstance<JsonObject>().filter { how(word(it, "status")) }.map { word(it, "question").orEmpty() }
+
+    fun says(m: MessageDto, tool: String?): Boolean = result(m, tool)?.ranOut() == true
+
+    /**
+     * How many ran out in [rows] (one task's). A step counts as one: Hermes asks its questions one by one, and stops at the first that
+     * nobody answers. The same question asked again counts once, and not at all once it was answered or skipped.
+     */
+    fun count(rows: List<MessageDto>): Int {
+        if (rows.none { it.role == "tool" && "timed_out" in it.text }) return 0
+        val names = rows.flatMap { (it.tool_calls as? JsonArray).orEmpty() }.filterIsInstance<JsonObject>().associate { word(it, "id") to ((it["function"] as? JsonObject)?.let { f -> word(f, "name") } ?: word(it, "name")) }
+        val open = LinkedHashSet<String>()
+        for (m in rows) {
+            val o = result(m, m.tool_name ?: names[m.tool_call_id]) ?: continue
+            open -= o.asked { it == "answered" || it == "skipped" }.toSet()
+            if (o.ranOut()) open += o.asked { it == "unanswered" }.first()
+        }
+        return open.size
     }
 }

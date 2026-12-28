@@ -145,6 +145,8 @@ private fun serve(port: Int, key: String, log: File): Boolean {
             // 1.12.2 (#192): `approvalfor 45 <command>` has that many seconds; `missed <command>` ends the task with Hermes's own row for an approval that ran out
             "approvalfor" -> run?.approval("appr_$step", arg.substringAfter(' '), timeoutS = arg.substringBefore(' ').toInt())
             "missed" -> run?.finish(output = "The rest is done.", transcript = local.heldRows(arg.ifBlank { "rm -rf build" }, local.heldTerminal(FakeHermes.Held.Missed), "The rest is done."))
+            // 0.0.8: the same for a question that ran out.
+            "missedquestion" -> run?.finish(output = "I left both as they were.", transcript = local.askedRows("timed_out", arg.ifBlank { "Which one first?" } to "unanswered") + local.msg("assistant", "I left both as they were."))
             "settle" -> run?.let { r -> r.pending.toList().forEach { p -> p["prompt_id"].str()?.let(r::settle) } }
             "finish" -> run?.finish(output = arg.replace("\\n", "\n").ifBlank { "Done." }) // \n as in `delta` (answer cards)
             // #185: a reply with OpenAI/Codex citation markers, streamed in pieces that split them ("cite 1", "cite 2"), then the rest and the end ("cite").

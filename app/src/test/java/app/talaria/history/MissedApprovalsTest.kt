@@ -77,4 +77,46 @@ class MissedApprovalsTest {
         for (q in listOf(asSent, "clean up\n\n[Image attached at: /srv/x.jpg]\n[screenshot]", "$asSent\n\n[Image attached at: /srv/x.jpg]\n[screenshot]")) assertEquals(q, 1, MissedApprovals.ofTask(this.rows(hermes.msg("user", q), *held("rm -rf build", Held.Missed, "c1"), hermes.msg("assistant", "Skipped.")), "clean up").size)
         assertEquals("another client's task", emptyList<Missed>(), MissedApprovals.ofTask(rows.take(4), "something else"))
     }
+
+    /** #145: another client's task after it, or before what was read, isn't this one's. In doubt it says nothing. */
+    @Test fun whatCantBeTiedToTheTaskIsntSaidOfIt() {
+        val mine = arrayOf(hermes.msg("user", "clean up"), hermes.msg("assistant", "Done.")); val theirs = arrayOf(hermes.msg("user", "and the logs"), *held("rm -rf logs", Held.Missed, "c1"), hermes.msg("assistant", "Skipped."))
+        assertEquals("the next task's", emptyList<Missed>(), MissedApprovals.ofTask(rows(*mine, *theirs), "clean up", "Done."))
+        val long = rows(*held("rm -rf build", Held.Missed, "c1"), hermes.msg("assistant", "Skipped."))
+        assertEquals("its question is further up", 1, MissedApprovals.ofTask(long, "clean up", "Skipped.").size)
+        assertEquals("another one's last word", emptyList<Missed>(), MissedApprovals.ofTask(long, "clean up", "Done.")); assertEquals("nobody saw its reply", emptyList<Missed>(), MissedApprovals.ofTask(long, "clean up"))
+    }
+
+    // ---- #145: questions, as recorded from a real Hermes ----
+
+    private fun asked(outcome: String, vararg q: Pair<String, String>, call: String = "c1") = hermes.askedRows(outcome, *q, call = call).toTypedArray()
+    private fun ranOut(vararg o: JsonObject) = MissedQuestions.count(rows(*o))
+    @Test fun aQuestionThatRanOutIsKnownByTheAgentsOwnWord() {
+        assertEquals(1, ranOut(*asked("timed_out", "Red or blue?" to "unanswered")))
+        assertEquals("one of two answered", 1, ranOut(*asked("timed_out", "Red or blue?" to "answered", "How many?" to "unanswered")))
+        assertEquals("the second was never shown", 1, ranOut(*asked("timed_out", "Red or blue?" to "unanswered", "How many?" to "unanswered")))
+        assertEquals("two steps", 2, ranOut(*asked("timed_out", "a?" to "unanswered"), *asked("timed_out", "b?" to "unanswered", call = "c2")))
+        for ((how, status) in listOf("submitted" to "answered", "submitted" to "skipped", "cancelled" to "unanswered", "undelivered" to "unanswered", "something new" to "unanswered", "timed_out" to "answered"))
+            assertEquals("$how $status", 0, ranOut(*asked(how, "Red or blue?" to status)))
+    }
+    @Test fun aQuestionAskedAgainCountsOnceAndNotOnceItWasAnswered() {
+        val first = asked("timed_out", "Red or blue?" to "unanswered")
+        assertEquals(1, ranOut(*first, *asked("timed_out", "Red or blue?" to "unanswered", call = "c2")))
+        for (status in listOf("answered", "skipped")) assertEquals(status, 0, ranOut(*first, *asked("submitted", "Red or blue?" to status, call = "c2")))
+        assertEquals("another one was answered", 1, ranOut(*first, *asked("submitted", "How many?" to "answered", call = "c2")))
+    }
+    @Test fun theSameWordsInSomethingElseAreNoQuestion() {
+        val whole = hermes.askedResult("timed_out", "Red or blue?" to "unanswered")
+        assertTrue(MissedQuestions.says(result("clarify", whole), "clarify"))
+        for (t in listOf("terminal", "read_file", "execute_code")) assertFalse(t, MissedQuestions.says(result(t, whole), t))
+        assertEquals("printed", 0, ranOut(*hermes.heldRows("cat x", hermes.heldTerminal(Held.Allowed, whole), whole).toTypedArray()))
+        for (odd in listOf("timed_out", whole.dropLast(2), "{\"outcome\":\"timed_out\"}", "{\"error\":\"timed_out\"}", "{\"responses\":[],\"outcome\":\"timed_out\"}", "{\"responses\":\"x\",\"outcome\":\"timed_out\"}")) assertFalse(odd, MissedQuestions.says(result("clarify", odd), "clarify"))
+        assertFalse("shortened on the phone", MissedQuestions.says(row(hermes.toolResultMsg("c", "clarify", whole), "talaria_cut" to JsonPrimitive(9000)), "clarify"))
+    }
+    /** The saved chat says it under the step, in the words the live one has. */
+    @Test fun theSavedChatSaysThatAQuestionRanOut() {
+        fun log(how: String, status: String) = Transcript.turns(rows(hermes.msg("user", "go"), *asked(how, "Red or blue?" to status), hermes.msg("assistant", "Done."))).single().log
+        assertEquals(listOf("Timed out, no answer"), log("timed_out", "unanswered").filterIsInstance<app.talaria.run.LogItem.You>().map { it.text })
+        assertTrue(log("submitted", "answered").none { it is app.talaria.run.LogItem.You }); assertTrue(log("cancelled", "unanswered").none { it is app.talaria.run.LogItem.You })
+    }
 }

@@ -248,6 +248,44 @@ class ChatListNowTest : UiTest() {
         assertTrue(top(done) > top(pinned))
     }
 
+    // ---- #145: what ran out while the owner was away ----
+
+    private fun missed(on: FakeHermes, commands: Int = 1) = (1..commands).flatMap { on.heldRows("rm -rf build$it", on.heldTerminal(FakeHermes.Held.Missed), "", "c$it").take(2) } + on.msg("assistant", "Left as it was.")
+
+    @Test fun whatTheOwnerMissedIsSaidOnTheRowUntilTheChatIsOpened() {
+        val done = chat("Backup check"); val two = chat("Disk space"); val asked = chat("Photo library", cloud); val denied = chat("Old logs", cloud); show()
+        task(two).finish(output = "Left as it was.", transcript = missed(local, 2))
+        task(asked, cloud).finish(output = "I left both.", transcript = cloud.askedRows("timed_out", "Red or blue?" to "unanswered") + cloud.msg("assistant", "I left both."))
+        task(denied, cloud).finish(output = "Skipped.", transcript = cloud.heldRows("rm x", cloud.heldTerminal(FakeHermes.Held.Denied), "Skipped."))
+        task(done).finish(output = "All fine.")
+        until { says(done).startsWith("Finished") && says(denied).startsWith("Finished") && says(two).startsWith("You") && says(asked).startsWith("You") }; settle()
+        assertEquals("You missed 2 approvals · Left as it was.", says(two)); assertEquals("You missed a question · I left both.", says(asked)); assertEquals("Finished · Skipped.", says(denied))
+        assertTrue("above what finished, though that is newer", maxOf(top(two), top(asked)) < minOf(top(done), top(denied)))
+        assertTrue(spoken(two), "Local" in spoken(two) && "Unread" in spoken(two)); assertTrue(spoken(asked), "Cloud" in spoken(asked))
+        val sent = local.requests.count { it.method == "POST" }; row(two).performClick(); until { hasTag("composer") && hasTag("missedCard") }
+        assertEquals("a tap only opens it", sent, local.requests.count { it.method == "POST" })
+        back(); until { hasTag("row-${two.id}") && !says(two).startsWith("You") }; settle(); assertTrue("the other is still to be read", says(asked).startsWith("You"))
+    }
+
+    /** It ran out and ended while the app was closed: known as soon as the app is back, without opening the chat, and still after the next start. */
+    @Test fun whatWasMissedWhileTheAppWasClosedIsSaidAtTheNextStart() {
+        val s = chat("Disk space"); h = UiHarness(*both, timing = quick); val old = h
+        until { old.graph.agents.value.size == 2 }; val run = task(s)
+        run.finish(output = "Left as it was.", transcript = missed(local)); show(restartOf = old)
+        until { says(s) == "You missed an approval · Left as it was." }
+        fun stored() = h.folder.walk().first { it.name == "prefs.preferences_pb" }.readBytes().toString(Charsets.ISO_8859_1)
+        until { "approvals" in stored() }; assertFalse("what was to run isn't kept", "rm -rf" in stored())
+        // The next task says how it went itself.
+        task(s, text = "again").finish(output = "All fine."); until { says(s) == "Finished · All fine." }
+    }
+
+    @Test @Config(qualifiers = NARROW) fun atTwiceTheTextWhatWasMissedIsReadableWhole() {
+        val s = chat("Rotate the API keys of every service"); show(scale = 2f); task(s).finish(output = "Left as it was.", transcript = missed(local, 2)); until { says(s).startsWith("You missed") }; settle()
+        val laid = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithTag("doing-${s.id}", useUnmergedTree = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(laid)
+        val shown = laid.single(); assertTrue("cut after ${shown.getLineEnd(shown.lineCount - 1, visibleEnd = true)}", shown.lineCount == 2 && shown.getLineEnd(1, visibleEnd = true) >= "You missed 2 approvals".length)
+    }
+
     @Test fun aStoppedTaskSaysSoAndOneMarkedByHandStaysInItsPlace() {
         val a = chat("First"); val b = chat("Second", ago = 5.0); val c = chat("Third", ago = 10.0); show()
         row(c).performTouchInput { longClick() }; until { has("Mark as unread") }; compose.onNodeWithText("Mark as unread").performClick(); settle()

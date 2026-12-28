@@ -12,7 +12,7 @@ Checks on real Android, in an emulator, with a fake agent. Each script runs on A
 | `approve1122` | Long approvals, missed ones, a restart |
 | `ask1124` | Failed tasks, questions, and the message box |
 | `signature1110` | The agents' marks, and sliding up from New chat |
-| `chatlist1120` | The chat list: its menu, search, filters, and what waits or works on top |
+| `chatlist1120` | The chat list: its menu, search, filters, and what waits, works or was missed on top |
 | `write1125` | Writing: now or later, the large box, the model and thinking level |
 | `reading1122` | Reading a long reply: where it opens, its steps, the outline, a table |
 | `added1124` | A message added to a running task |

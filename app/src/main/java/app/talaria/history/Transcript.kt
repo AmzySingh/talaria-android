@@ -189,7 +189,7 @@ object Transcript {
                         if (MissedApprovals.says(m, m.tool_name ?: t.tool)) { // CMP-1: in the words the live log has for it
                             b.log[idx] = (b.log[idx] as LogItem.Tool).copy(why = MissedApprovals.WORDS)
                             b.log.add(idx + 1, LogItem.You("missed-${m.key}", MissedApprovals.WORDS))
-                        }
+                        } else if (MissedQuestions.says(m, m.tool_name ?: t.tool)) b.log.add(idx + 1, LogItem.You("missed-${m.key}", MissedQuestions.WORDS)) // #145
                     }
                 }
             }

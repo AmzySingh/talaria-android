@@ -123,4 +123,31 @@ class NowTest {
         val long = firstLine("word ".repeat(200))!!; assertTrue("$long", long.length <= 160)
         assertFalse("nothing that turns the text around", '‮' in firstLine("a ‮b c")!!)
     }
+
+    // ---- #145: what the owner missed ----
+
+    @Test fun whatWasMissedStandsBetweenWhatFailedAndWhatFinished() {
+        fun missed(ago: Long, a: Int, q: Int = 0, how: Ending.How = Ending.How.Finished) = Doing(ending = ended(how, ago, "Left as it was").copy(approvals = a, questions = q))
+        val doing = mapOf("done" to Doing(ending = ended(Ending.How.Finished, 1)), "missedOld" to missed(9 * hour, 1), "missedNew" to missed(2 * hour, 0, 1), "failed" to Doing(ending = ended(Ending.How.Failed, 20 * hour)), "asks" to Doing(asks(9)), "works" to Doing(works(5)))
+        assertEquals(listOf("asks", "failed", "missedNew", "missedOld", "done", "works"), place(doing.keys.map { chat(it) }, { doing.getValue(it.session.id) }, now).map { it.row.session.id })
+        fun says(d: Doing) = rowLine(d, "Cloud")!!.let { it.kind to listOfNotNull(it.state, it.detail).joinToString(" · ") }
+        for ((d, words) in listOf(missed(1, 1) to "You missed an approval", missed(1, 2) to "You missed 2 approvals", missed(1, 0, 1) to "You missed a question", missed(1, 0, 3) to "You missed 3 questions", missed(1, 1, 1) to "You missed 2 requests"))
+            assertEquals(RowLine.Kind.Missed to "$words · Left as it was", says(d))
+        assertEquals("that it failed or was stopped comes first", listOf(RowLine.Kind.Failed, RowLine.Kind.Stopped), listOf(Ending.How.Failed, Ending.How.Stopped).map { says(missed(1, 1, 1, it)).first })
+        assertNull("old news after a day", missed(24 * hour, 1).now(now)); assertEquals("its words stay", "You missed an approval · Left as it was", says(missed(30 * hour, 1)).second)
+    }
+
+    @Test fun onlyTheAgentsOwnRecordSaysThatSomethingWasMissed() = app.talaria.fake.FakeHermes().use { f ->
+        var id = 0
+        fun rows(vararg o: kotlinx.serialization.json.JsonObject) = o.map { app.talaria.api.HermesJson.decodeFromJsonElement(app.talaria.api.MessageDto.serializer(), kotlinx.serialization.json.JsonObject(mapOf("id" to kotlinx.serialization.json.JsonPrimitive(++id)) + it)) }
+        val held = f.heldRows("rm -rf build", f.heldTerminal(app.talaria.fake.FakeHermes.Held.Missed), "Skipped.")
+        val all = rows(f.msg("user", "x"), *f.askedRows("timed_out", "Which?" to "unanswered").toTypedArray(), *held.toTypedArray())
+        val s = works(1).copy(endedAtMs = 42, outcome = RunPhase.Done, output = "Skipped.", transcript = all)
+        fun of(r: RunUi) = endingOf(r, 99) { null }.let { listOf(it.approvals, it.questions) }
+        assertEquals(listOf(1, 1), of(s)); assertEquals("its end wasn't seen, its history was", listOf(1, 1), of(s.copy(expired = true, output = null)))
+        assertEquals("history not read", listOf(0, 0), of(s.copy(transcript = null)))
+        assertEquals("the phone's own guess counts for nothing", listOf(0, 0), of(s.copy(transcript = null, log = listOf(LogItem.You("y", "Timed out, not run")))))
+        assertEquals("stopped", listOf(0, 0), of(s.copy(outcome = RunPhase.Cancelled))); assertEquals("failed", listOf(0, 0), of(s.copy(outcome = RunPhase.Failed, error = RunError.Failed("x"))))
+        assertEquals("its question isn't among them and nobody saw its reply", listOf(0, 0), of(s.copy(expired = true, output = null, transcript = all.drop(1))))
+    }
 }

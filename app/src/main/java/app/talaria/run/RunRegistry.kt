@@ -83,7 +83,9 @@ class RunRegistry(
     var isDeleted: (agentId: String, sessionId: String) -> Boolean = { _, _ -> false }
     override fun ending(state: RunUi) {
         val key = chatKey(state.agentId, state.sessionId ?: return)
-        if (!read(key)) justEnded.update { it + (key to endingOf(state, clock(), whyFailed)) }
+        if (read(key)) return
+        val how = endingOf(state, clock(), whyFailed)
+        justEnded.update { it + (key to how) }
     }
     /** On screen only while the app is: a chat left open when the app was put away hasn't been read. */
     private fun read(chatKey: String) = isShown(chatKey) && visible.value
@@ -490,16 +492,24 @@ fun RunUi.quiet(): RunUi = copy(answer = answer.trimStart().take(1), streamed = 
 /** What storage was told is on every screen by then. */
 private const val STORED_MS = 500L
 
-/** #193: how a task ended, for its chat's row. One whose end nobody saw says only that it finished. */
+/**
+ * #193: how a task ended, for its chat's row. One whose end nobody saw says only that it finished. #145: and how many of its requests
+ * ran out, told from its history as it was read at the end; when in doubt, none.
+ */
 internal fun endingOf(s: RunUi, now: Long, why: (RunUi) -> String?): app.talaria.data.Ending {
     val at = s.endedAtMs ?: now
     return when {
-        s.expired -> app.talaria.data.Ending(app.talaria.data.Ending.How.Finished, at)
+        s.expired -> app.talaria.data.Ending(app.talaria.data.Ending.How.Finished, at).missing(s)
         s.outcome == RunPhase.Cancelled -> app.talaria.data.Ending(app.talaria.data.Ending.How.Stopped, at)
-        s.outcome == RunPhase.Done && s.error !is RunError.Failed -> app.talaria.data.Ending(app.talaria.data.Ending.How.Finished, at, firstLine(app.talaria.history.AnswerCards.plain(s.finalText, on = false)))
+        s.outcome == RunPhase.Done && s.error !is RunError.Failed -> app.talaria.data.Ending(app.talaria.data.Ending.How.Finished, at, firstLine(app.talaria.history.AnswerCards.plain(s.finalText, on = false))).missing(s)
         else -> app.talaria.data.Ending(app.talaria.data.Ending.How.Failed, at, why(s)?.let { app.talaria.links.WebAddress.plain(it, LINE_CHARS) }?.trimEnd('.', '…', ' ')?.ifBlank { null })
     }
 }
+
+private fun app.talaria.data.Ending.missing(s: RunUi): app.talaria.data.Ending = runCatching {
+    val rows = app.talaria.history.MissedApprovals.taskRows(s.transcript.orEmpty(), s.userText, if (s.expired) "" else s.finalText)
+    copy(approvals = app.talaria.history.MissedApprovals.of(rows).size, questions = app.talaria.history.MissedQuestions.count(rows))
+}.getOrDefault(this)
 
 private const val LINE_CHARS = 160
 private val LINE_MARKS = Regex("^\\s*(?:(?:#{1,6}|>|[-*+]|\\d{1,3}[.)])\\s+)+")
