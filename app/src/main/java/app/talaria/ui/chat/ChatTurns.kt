@@ -74,6 +74,8 @@ internal fun HistoryTurn(
     onSteps: (StepsAsk, Boolean) -> Unit = { _, _ -> },
     /** What the card its reply may end with can do. */
     card: CardState = NoCard,
+    /** 0.0.9: its open steps look as they did while the task ran ([Held.asItRan]): no headings and no folds. */
+    asItRan: Boolean = false,
 ) {
     val meta = model.meta[turn.key]
     val details = model.details[turn.key]
@@ -106,7 +108,7 @@ internal fun HistoryTurn(
                     failedOnly = model.failedOnly[turn.key] == true, onFailedOnly = { onLog(); model.failedOnly[turn.key] = it },
                     endedBadly = endedBadly,
                     onSteps = { onSteps(asked, it) },
-                    foldRepeats = turn.log.isNotEmpty(), // 1.11.0 (#117): the saved history's own steps, never the live log kept in its place
+                    foldRepeats = turn.log.isNotEmpty() && !asItRan, // 1.11.0 (#117): the saved history's own steps, never the live log kept in its place
                 )
             }
         }) {
