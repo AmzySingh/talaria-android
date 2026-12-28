@@ -508,7 +508,7 @@ internal fun endingOf(s: RunUi, now: Long, why: (RunUi) -> String?): app.talaria
 
 private fun app.talaria.data.Ending.missing(s: RunUi): app.talaria.data.Ending = runCatching {
     val all = app.talaria.data.DeferredRows.withoutDuplicates(s.transcript.orEmpty(), s)
-    val rows = app.talaria.history.MissedApprovals.taskRows(all, s.userText, if (s.expired) "" else s.finalText, s.startedAtMs, if (s.expired) (s.sentAtMs ?: s.startedAtMs) + CLOCKS_MS else null)
+    val rows = app.talaria.history.MissedApprovals.taskRows(all, s.userText, if (s.expired) "" else s.finalText, s.startedAtMs, (s.sentAtMs ?: s.startedAtMs) + CLOCKS_MS)
     copy(approvals = app.talaria.history.MissedApprovals.of(rows).size, questions = app.talaria.history.MissedQuestions.count(rows))
 }.getOrDefault(this)
 

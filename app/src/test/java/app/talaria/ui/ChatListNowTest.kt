@@ -276,7 +276,18 @@ class ChatListNowTest : UiTest() {
         until { old.graph.agents.value.size == 2 }; val run = task(s, text = "continue"); closed(old); run.finish(output = "All fine.")
         fun later(r: kotlinx.serialization.json.JsonObject, by: Int) = kotlinx.serialization.json.JsonObject(r + ("timestamp" to kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis() / 1000.0 + by)))
         with(local) { s.addMessage(later(msg("user", "continue"), 1800)); missed(local).forEach { s.addMessage(later(it, 1801)) } }
-        show(restartOf = old); until { " · " in says(s) }; assertEquals("Finished · All fine.", says(s))
+        show(restartOf = old); until { says(s).let { " · " in it && !it.startsWith("Working") } }; assertEquals("Finished · All fine.", says(s))
+    }
+
+    /** The same, but mine was so long that its own question is above what is read. */
+    @Test fun norWhenItsOwnQuestionIsFurtherUp() {
+        val s = chat("Disk space"); h = UiHarness(*both, timing = quick); val old = h
+        until { old.graph.agents.value.size == 2 }; val run = task(s, text = "continue"); closed(old)
+        val steps = with(local) { (1..55).flatMap { listOf(toolCallMsg("s$it", "terminal", "{\"command\": \"ls $it\"}"), toolResultMsg("s$it", "terminal", "ok")) } + msg("assistant", "All fine.") }
+        run.finish(output = "All fine.", transcript = steps)
+        fun later(r: kotlinx.serialization.json.JsonObject, by: Int) = kotlinx.serialization.json.JsonObject(r + ("timestamp" to kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis() / 1000.0 + by)))
+        with(local) { s.addMessage(later(msg("user", "continue"), 1800)); missed(local).forEach { s.addMessage(later(it, 1801)) } }
+        show(restartOf = old); until { says(s).let { " · " in it && !it.startsWith("Working") } }; assertEquals("Finished · All fine.", says(s))
     }
 
     /** It ran out and ended while the app was closed: known as soon as the app is back, without opening the chat, and still after the next start. */

@@ -84,19 +84,20 @@ object MissedApprovals {
 
     /**
      * The rows of the task that asked [question], up to the next one's; none if they can't be told for sure. The same words may be asked
-     * more than once ("continue"), by another client too: as in AnswerCheck it is the one nearest to when this task began and none from
-     * before it, and here its own [reply] must be the last word then. [byMs]: nobody saw the end, so a later one isn't believed either.
-     * A long task's question can be above what was read: then all of it is this task's if nobody else's is in between and it ends with its reply.
+     * more than once ("continue"), by another client too. None from before this task began count, and the one from when it was sent (up to
+     * [byMs]) is its own; otherwise only its [reply] tells. A long task's question can be above what was read: then all of it is this
+     * task's if nobody else's is in between and it ends with its reply.
      */
-    internal fun taskRows(rows: List<MessageDto>, question: String, reply: String, startedAtMs: Long = 0, byMs: Long? = null): List<MessageDto> {
+    internal fun taskRows(rows: List<MessageDto>, question: String, reply: String, startedAtMs: Long = 0, byMs: Long = Long.MAX_VALUE): List<MessageDto> {
         val shown = rows.filterNot { it.hidden }
-        fun mine(m: MessageDto) = AnswerCheck.newEnough(m.timestamp, startedAtMs) && (byMs == null || (m.timestamp ?: 0.0) * 1000 <= byMs)
+        fun mine(m: MessageDto) = AnswerCheck.newEnough(m.timestamp, startedAtMs)
         fun replied(own: List<MessageDto>) = AnswerCheck.plain(reply).let { it.isNotEmpty() && it == AnswerCheck.plain(own.lastOrNull { m -> m.role == "assistant" }?.text.orEmpty()) }
         val asked = shown.indices.filter { i -> starts(shown[i]) && mine(shown[i]) && app.talaria.attach.Parts.read(JobWords.asked(shown[i].text)).text.trim() == question.trim() }
         if (asked.isEmpty()) return if (shown.none(::starts) && shown.isNotEmpty() && mine(shown.last()) && replied(shown)) shown else emptyList()
-        val from = asked.filter { shown[it].timestamp != null }.minByOrNull { kotlin.math.abs(shown[it].timestamp!! * 1000 - startedAtMs) } ?: asked.last()
-        val own = shown.drop(from + 1).takeWhile { !starts(it) }
-        return if (asked.size == 1 || replied(own)) own else emptyList()
+        fun own(i: Int) = shown.drop(i + 1).takeWhile { !starts(it) }
+        // One from later may be another client's, with this one's own question above what was read.
+        asked.singleOrNull { i -> shown[i].timestamp.let { it == null || it * 1000 <= byMs } }?.let { return own(it) }
+        return asked.filter { replied(own(it)) }.minByOrNull { kotlin.math.abs((shown[it].timestamp ?: 0.0) * 1000 - startedAtMs) }?.let(::own).orEmpty()
     }
 
     /** What was to run, as the approval showed it. */
