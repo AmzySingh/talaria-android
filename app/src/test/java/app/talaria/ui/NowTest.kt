@@ -23,6 +23,8 @@ import app.talaria.ui.list.RowLine
 import app.talaria.ui.list.Section
 import app.talaria.ui.list.place
 import app.talaria.ui.list.rowLine
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -149,5 +151,24 @@ class NowTest {
         assertEquals("the phone's own guess counts for nothing", listOf(0, 0), of(s.copy(transcript = null, log = listOf(LogItem.You("y", "Timed out, not run")))))
         assertEquals("stopped", listOf(0, 0), of(s.copy(outcome = RunPhase.Cancelled))); assertEquals("failed", listOf(0, 0), of(s.copy(outcome = RunPhase.Failed, error = RunError.Failed("x"))))
         assertEquals("its question isn't among them and nobody saw its reply", listOf(0, 0), of(s.copy(expired = true, output = null, transcript = all.drop(1))))
+    }
+
+    // ---- #145: the same words asked more than once in a chat ("continue") ----
+    private val t0 = 1_800_000_000.0
+    private fun app.talaria.fake.FakeHermes.missedAt(at: Double) = (listOf(msg("user", "continue")) + heldRows("rm -rf build", heldTerminal(app.talaria.fake.FakeHermes.Held.Missed), "Skipped.")).mapIndexed { i, r -> (at + i) to r }.toTypedArray()
+    private fun again(vararg o: Pair<Double, JsonObject>, change: RunUi.() -> RunUi = { this }): Int {
+        val rows = o.mapIndexed { i, (at, r) -> app.talaria.api.HermesJson.decodeFromJsonElement(app.talaria.api.MessageDto.serializer(), JsonObject(mapOf("id" to JsonPrimitive(i + 1), "timestamp" to JsonPrimitive(at)) + r)) }
+        val start = (t0 * 1000).toLong()
+        return endingOf(works(start).copy(userText = "continue", endedAtMs = start + 60_000, outcome = RunPhase.Done, output = "All fine.", transcript = rows).change(), 99) { null }.approvals
+    }
+    @Test fun aMissedRequestIsItsOwnTasksAlsoWhenTheWordsAreTheSame() = app.talaria.fake.FakeHermes().use { f ->
+        val lost: RunUi.() -> RunUi = { copy(expired = true, output = null) }
+        val mine = arrayOf(t0 to f.msg("user", "continue"), t0 + 5 to f.msg("assistant", "All fine."))
+        assertEquals("its own", 1, again(*f.missedAt(t0))); assertEquals("its own, its end not seen", 1, again(*f.missedAt(t0), change = lost))
+        assertEquals("a later one", 0, again(*mine, *f.missedAt(t0 + 1800))); assertEquals("a later one, its end not seen", 0, again(*mine, *f.missedAt(t0 + 1800), change = lost))
+        assertEquals("an earlier one, mine isn't there yet", 0, again(*f.missedAt(t0 - 36_000))); assertEquals("an earlier one, mine was lost", 0, again(*f.missedAt(t0 - 36_000), change = lost))
+        assertEquals("a later one, mine was lost", 0, again(*f.missedAt(t0 + 1800), change = lost))
+        assertEquals("a moment before mine, which isn't told apart", 0, again(*f.missedAt(t0 - 60), t0 + 1 to f.msg("user", "continue"), change = lost))
+        assertEquals("the second of two by its own reply", 1, again(t0 - 60 to f.msg("user", "continue"), t0 - 50 to f.msg("assistant", "Half."), *f.missedAt(t0)) { copy(output = "Skipped.") })
     }
 }

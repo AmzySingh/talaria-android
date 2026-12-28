@@ -124,6 +124,15 @@ class AwayNoticesTest {
     // ---- #192, CMP-1: it finished, but an approval ran out while nobody was there ----
 
     private fun held(how: FakeHermes.Held) { val (_, run) = running(); run.finish(output = "All the rest is done.", transcript = home.heldRows("rm -rf build", home.heldTerminal(how), "All the rest is done.")) }
+    /** Nobody saw its end, but its history says it: as its row does. */
+    @Test fun oneWhoseEndNobodySawSaysTheSameAsItsRow() {
+        harness(); val (t, run) = running(); val sid = t.state.value.sessionId!!
+        home.heldRows("rm -rf build", home.heldTerminal(FakeHermes.Held.Missed), "Skipped.").forEach { r -> with(home) { sessions[sid]!!.addMessage(r) } }
+        run.streamGone = true; run.statusGone = true; home.dropAllConnections()
+        until("said") { active().isNotEmpty() }
+        var row: app.talaria.data.Ending? = null; until("stored") { row = runBlocking { h.graph.store.news.first().endings["agent-0/$sid"] }; row != null }
+        assertEquals("the row", 1, row!!.approvals); assertEquals("Homelab: finished, but missed your approval", active().single().notification.text())
+    }
     @Test fun aMissedApprovalIsSaidWithoutTheCommand() {
         harness(); held(FakeHermes.Held.Missed); until("said") { active().isNotEmpty() }
         val n = active().single().notification

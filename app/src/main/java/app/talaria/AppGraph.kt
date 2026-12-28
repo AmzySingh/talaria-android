@@ -722,7 +722,7 @@ class AppGraph(
         if (tag == null) app.talaria.notify.Notifier.cancelEnded(context, s.agentId, sid)
         // CMP-1: by Hermes's own word on the step. A task that failed, by an empty reply too, says that instead.
         // The same as its row in the list says (#145).
-        val missed = if (failed || s.expired) null else app.talaria.run.endingOf(s, 0) { null }.takeIf { it.missed }?.let { if (it.approvals > 0) "approval" else "question" }
+        val missed = if (failed) null else app.talaria.run.endingOf(s, 0) { null }.takeIf { it.missed }?.let { if (it.approvals > 0) "approval" else "question" }
         if (missed != null) {
             app.talaria.notify.Notifier.notice(context, app.talaria.notify.Notifier.CH_DONE, chatTitle(s.agentId, sid, s.userText), agentSays(s.agentId, "finished, but missed your $missed"), s.agentId, sid, tag = tag, quiet = quiet, plain = app.talaria.notify.Notifier.Plain.Finished)
             return true

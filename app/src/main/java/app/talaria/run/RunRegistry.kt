@@ -507,10 +507,13 @@ internal fun endingOf(s: RunUi, now: Long, why: (RunUi) -> String?): app.talaria
 }
 
 private fun app.talaria.data.Ending.missing(s: RunUi): app.talaria.data.Ending = runCatching {
-    val rows = app.talaria.history.MissedApprovals.taskRows(s.transcript.orEmpty(), s.userText, if (s.expired) "" else s.finalText)
+    val all = app.talaria.data.DeferredRows.withoutDuplicates(s.transcript.orEmpty(), s)
+    val rows = app.talaria.history.MissedApprovals.taskRows(all, s.userText, if (s.expired) "" else s.finalText, s.startedAtMs, if (s.expired) (s.sentAtMs ?: s.startedAtMs) + CLOCKS_MS else null)
     copy(approvals = app.talaria.history.MissedApprovals.of(rows).size, questions = app.talaria.history.MissedQuestions.count(rows))
 }.getOrDefault(this)
 
+/** The phone's clock and the agent's may differ this much (as AnswerCheck has it). */
+private const val CLOCKS_MS = 120_000L
 private const val LINE_CHARS = 160
 private val LINE_MARKS = Regex("^\\s*(?:(?:#{1,6}|>|[-*+]|\\d{1,3}[.)])\\s+)+")
 

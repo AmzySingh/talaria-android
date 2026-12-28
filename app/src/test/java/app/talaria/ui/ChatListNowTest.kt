@@ -30,6 +30,7 @@ import app.talaria.run.Timing
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -267,10 +268,21 @@ class ChatListNowTest : UiTest() {
         back(); until { hasTag("row-${two.id}") && !says(two).startsWith("You") }; settle(); assertTrue("the other is still to be read", says(asked).startsWith("You"))
     }
 
+    private fun closed(old: UiHarness) { old.graph.runs.trackers.value.forEach { it.cancel() }; old.graph.runScope.cancel(); old.scope.cancel() }
+
+    /** Mine ended well with the app closed; then another client asked the same words, and that one missed an approval. */
+    @Test fun whatAnotherTaskInTheSameWordsMissedIsntSaidOfThisOne() {
+        val s = chat("Disk space"); h = UiHarness(*both, timing = quick); val old = h
+        until { old.graph.agents.value.size == 2 }; val run = task(s, text = "continue"); closed(old); run.finish(output = "All fine.")
+        fun later(r: kotlinx.serialization.json.JsonObject, by: Int) = kotlinx.serialization.json.JsonObject(r + ("timestamp" to kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis() / 1000.0 + by)))
+        with(local) { s.addMessage(later(msg("user", "continue"), 1800)); missed(local).forEach { s.addMessage(later(it, 1801)) } }
+        show(restartOf = old); until { " · " in says(s) }; assertEquals("Finished · All fine.", says(s))
+    }
+
     /** It ran out and ended while the app was closed: known as soon as the app is back, without opening the chat, and still after the next start. */
     @Test fun whatWasMissedWhileTheAppWasClosedIsSaidAtTheNextStart() {
         val s = chat("Disk space"); h = UiHarness(*both, timing = quick); val old = h
-        until { old.graph.agents.value.size == 2 }; val run = task(s)
+        until { old.graph.agents.value.size == 2 }; val run = task(s); closed(old)
         run.finish(output = "Left as it was.", transcript = missed(local)); show(restartOf = old)
         until { says(s) == "You missed an approval · Left as it was." }
         fun stored() = h.folder.walk().first { it.name == "prefs.preferences_pb" }.readBytes().toString(Charsets.ISO_8859_1)

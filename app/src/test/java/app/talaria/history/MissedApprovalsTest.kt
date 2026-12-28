@@ -70,21 +70,23 @@ class MissedApprovalsTest {
     /** A notice is about the task that finished: an earlier one's missed request isn't said again. */
     @Test fun onlyTheTasksOwnRowsCount() {
         val rows = rows(hermes.msg("user", "clean up"), *held("rm -rf build", Held.Missed, "c1"), hermes.msg("assistant", "Skipped."), hermes.msg("user", "thanks"), hermes.msg("assistant", "Welcome."))
-        assertEquals(emptyList<Missed>(), MissedApprovals.ofTask(rows, "thanks")); assertEquals(1, MissedApprovals.ofTask(rows.take(4), "clean up").size)
+        assertEquals(emptyList<Missed>(), ofTask(rows, "thanks")); assertEquals(1, ofTask(rows.take(4), "clean up").size)
         // What was attached is part of the row, not of the question as the phone has it.
         val file = app.talaria.attach.Attached("a".repeat(32), "n.txt", app.talaria.attach.Attached.Kind.Text, 5)
         val asSent = (((app.talaria.attach.Parts.input("clean up", listOf(file to "words".toByteArray())) as kotlinx.serialization.json.JsonArray)[0] as JsonObject)["content"] as kotlinx.serialization.json.JsonArray).joinToString("\n") { ((it as JsonObject)["text"] as JsonPrimitive).content }
-        for (q in listOf(asSent, "clean up\n\n[Image attached at: /srv/x.jpg]\n[screenshot]", "$asSent\n\n[Image attached at: /srv/x.jpg]\n[screenshot]")) assertEquals(q, 1, MissedApprovals.ofTask(this.rows(hermes.msg("user", q), *held("rm -rf build", Held.Missed, "c1"), hermes.msg("assistant", "Skipped.")), "clean up").size)
-        assertEquals("another client's task", emptyList<Missed>(), MissedApprovals.ofTask(rows.take(4), "something else"))
+        for (q in listOf(asSent, "clean up\n\n[Image attached at: /srv/x.jpg]\n[screenshot]", "$asSent\n\n[Image attached at: /srv/x.jpg]\n[screenshot]")) assertEquals(q, 1, ofTask(this.rows(hermes.msg("user", q), *held("rm -rf build", Held.Missed, "c1"), hermes.msg("assistant", "Skipped.")), "clean up").size)
+        assertEquals("another client's task", emptyList<Missed>(), ofTask(rows.take(4), "something else"))
     }
+
+    private fun ofTask(rows: List<MessageDto>, question: String, reply: String = "", startedAtMs: Long = 0) = MissedApprovals.of(MissedApprovals.taskRows(rows, question, reply, startedAtMs))
 
     /** #145: another client's task after it, or before what was read, isn't this one's. In doubt it says nothing. */
     @Test fun whatCantBeTiedToTheTaskIsntSaidOfIt() {
         val mine = arrayOf(hermes.msg("user", "clean up"), hermes.msg("assistant", "Done.")); val theirs = arrayOf(hermes.msg("user", "and the logs"), *held("rm -rf logs", Held.Missed, "c1"), hermes.msg("assistant", "Skipped."))
-        assertEquals("the next task's", emptyList<Missed>(), MissedApprovals.ofTask(rows(*mine, *theirs), "clean up", "Done."))
+        assertEquals("the next task's", emptyList<Missed>(), ofTask(rows(*mine, *theirs), "clean up", "Done."))
         val long = rows(*held("rm -rf build", Held.Missed, "c1"), hermes.msg("assistant", "Skipped."))
-        assertEquals("its question is further up", 1, MissedApprovals.ofTask(long, "clean up", "Skipped.").size)
-        assertEquals("another one's last word", emptyList<Missed>(), MissedApprovals.ofTask(long, "clean up", "Done.")); assertEquals("nobody saw its reply", emptyList<Missed>(), MissedApprovals.ofTask(long, "clean up"))
+        assertEquals("its question is further up", 1, ofTask(long, "clean up", "Skipped.").size)
+        assertEquals("another one's last word", emptyList<Missed>(), ofTask(long, "clean up", "Done.")); assertEquals("nobody saw its reply", emptyList<Missed>(), ofTask(long, "clean up"))
     }
 
     // ---- #145: questions, as recorded from a real Hermes ----

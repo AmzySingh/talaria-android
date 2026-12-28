@@ -1,5 +1,6 @@
 package app.talaria.history
 
+import app.talaria.run.AnswerCheck
 import app.talaria.api.HermesJson
 import app.talaria.api.MessageDto
 import kotlinx.serialization.json.JsonArray
@@ -81,18 +82,21 @@ object MissedApprovals {
     /** A row that starts a task: the owner's, or another client's. */
     private fun starts(m: MessageDto) = m.role == "user" && !m.hidden && m.display_kind != "steer" && !m.text.startsWith("[System: The previous response was cut off")
 
-    /** What a finished task's own history says about it. */
-    fun ofTask(rows: List<MessageDto>, question: String, reply: String = ""): List<Missed> = if (!any(rows)) emptyList() else of(taskRows(rows, question, reply))
-
     /**
-     * The rows of the task that asked [question], up to the next one's; none if they can't be told for sure. A long task's question
-     * can be above what was read: then all of it is this task's if nobody else's is in between and its own [reply] is the last word.
+     * The rows of the task that asked [question], up to the next one's; none if they can't be told for sure. The same words may be asked
+     * more than once ("continue"), by another client too: as in AnswerCheck it is the one nearest to when this task began and none from
+     * before it, and here its own [reply] must be the last word then. [byMs]: nobody saw the end, so a later one isn't believed either.
+     * A long task's question can be above what was read: then all of it is this task's if nobody else's is in between and it ends with its reply.
      */
-    internal fun taskRows(rows: List<MessageDto>, question: String, reply: String): List<MessageDto> {
+    internal fun taskRows(rows: List<MessageDto>, question: String, reply: String, startedAtMs: Long = 0, byMs: Long? = null): List<MessageDto> {
         val shown = rows.filterNot { it.hidden }
-        val from = shown.indexOfLast { it.role == "user" && app.talaria.attach.Parts.read(JobWords.asked(it.text)).text.trim() == question.trim() }
-        if (from < 0) return if (shown.none(::starts) && reply.isNotBlank() && shown.lastOrNull { it.role == "assistant" }?.text?.trim() == reply.trim()) shown else emptyList()
-        return shown.drop(from + 1).takeWhile { !starts(it) }
+        fun mine(m: MessageDto) = AnswerCheck.newEnough(m.timestamp, startedAtMs) && (byMs == null || (m.timestamp ?: 0.0) * 1000 <= byMs)
+        fun replied(own: List<MessageDto>) = AnswerCheck.plain(reply).let { it.isNotEmpty() && it == AnswerCheck.plain(own.lastOrNull { m -> m.role == "assistant" }?.text.orEmpty()) }
+        val asked = shown.indices.filter { i -> starts(shown[i]) && mine(shown[i]) && app.talaria.attach.Parts.read(JobWords.asked(shown[i].text)).text.trim() == question.trim() }
+        if (asked.isEmpty()) return if (shown.none(::starts) && shown.isNotEmpty() && mine(shown.last()) && replied(shown)) shown else emptyList()
+        val from = asked.filter { shown[it].timestamp != null }.minByOrNull { kotlin.math.abs(shown[it].timestamp!! * 1000 - startedAtMs) } ?: asked.last()
+        val own = shown.drop(from + 1).takeWhile { !starts(it) }
+        return if (asked.size == 1 || replied(own)) own else emptyList()
     }
 
     /** What was to run, as the approval showed it. */
