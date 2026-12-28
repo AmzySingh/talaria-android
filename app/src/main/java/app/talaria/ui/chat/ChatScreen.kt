@@ -307,6 +307,7 @@ fun ChatScreen(
     // Second review: a table explored full screen from the conversation covers it as a sheet does.
     var tables by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val covering = remember { { open: Boolean -> tables += if (open) 1 else -1 } }
+    val openTable = app.talaria.markdown.rememberOpenTable()
     /** KEEP-9: a saved answer (its agent, the copy) whose group and reminder are being given. */
     var pinning by remember { mutableStateOf<Pair<String, app.talaria.data.BoardPin>?>(null) }
     var boardsOpen by remember { mutableStateOf(false) }
@@ -437,7 +438,8 @@ fun ChatScreen(
                         val ask: ((String) -> Unit)? = remember(model, model.answering, find.open, waiting) {
                             if (model.answering == null && !find.open && !waiting) { q -> model.askAbout(q); runCatching { focus.requestFocus() } } else null // Find hides the box
                         }
-                        androidx.compose.runtime.CompositionLocalProvider(app.talaria.markdown.LocalFindWords provides (if (find.open) find.text else ""), app.talaria.ui.common.LocalAsk provides ask, app.talaria.ui.common.LocalCovering provides covering, app.talaria.ui.common.LocalWaiting provides waitingOver, LocalClockFace provides rememberClockFace(), LocalHelperActions provides helperActs) { // #56: matches marked
+                        androidx.compose.runtime.CompositionLocalProvider(app.talaria.markdown.LocalFindWords provides (if (find.open) find.text else ""), app.talaria.ui.common.LocalAsk provides ask, app.talaria.ui.common.LocalCovering provides covering, app.talaria.ui.common.LocalWaiting provides waitingOver, LocalClockFace provides rememberClockFace(), LocalHelperActions provides helperActs, app.talaria.markdown.LocalOpenTable provides openTable) { // #56: matches marked
+                        ChatTable(openTable, model, live.map { it.second }, turns) { toaster.show("Copied") }
                         val askOther = askWords(agents.filter { it.id != model.agentId }) // READ-6, KEEP-3
                         LazyColumn(
                             state = listState, reverseLayout = true,
@@ -469,11 +471,13 @@ fun ChatScreen(
                                     }
                                 } }
                             }
+                            var whole: String? = null // the task whose last turn, begun by words added to it, is under this one: this is a part of it too
                             for (turn in turns.asReversed()) {
                                 for (a in unsure.filter { placeOf(it) == turn.key }.asReversed()) item(key = "added-${a.id}") { MaybeAdded(a, { toaster.show("Copied") }) { model.dismissAddition(a) } }
                                 loose(turn.key)
                                 val from = model.tookOver[turn.key]
-                                item(key = "turn-${turn.key}") { Box((if (from == null) Modifier else Modifier.growsInPlace(listState, "turn-${turn.key}", atBottom, held, held.stand(from), over = true, from = "live-$from", asked = !turn.added)).holdsItsTop(listState, "turn-${turn.key}", atBottom, held).marksRow(rowMarks.takeIf { turn.key == newest })) {
+                                val task = from ?: whole; whole = task.takeIf { turn.added }
+                                item(key = "turn-${turn.key}") { Box((if (task == null) Modifier else Modifier.growsInPlace(listState, "turn-${turn.key}", atBottom, held, held.stand(task), over = true, from = "live-$task", asked = !turn.added, part = from == null)).holdsItsTop(listState, "turn-${turn.key}", atBottom, held).marksRow(rowMarks.takeIf { turn.key == newest })) {
                                     val pin = remember(turn.key, model.sessionId) { pinFor(turn.key) }
                                     val canEdit = editAgain != null
                                     // #223: a task is asked again with its question, not with what was added to it.

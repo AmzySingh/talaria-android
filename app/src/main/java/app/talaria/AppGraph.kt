@@ -262,6 +262,7 @@ class AppGraph(
     /** #193: the unread chats and how their tasks ended, read as the app starts. */
     val news: StateFlow<app.talaria.data.News> = store.news.stateIn(scope, SharingStarted.Eagerly, app.talaria.data.News())
     init { runs.whyFailed = { s -> app.talaria.ui.chat.failedReason(s, agents.value.firstOrNull { it.id == s.agentId }?.name ?: "The agent") } }
+    init { runs.turnIn = { a, s -> picksOf(a, s).firstTurn() } }
     init { runs.isDeleted = { a, s -> cache.gone(a, s) } }
     init { runs.providerOf = { a, m -> app.talaria.chat.ModelCatalog.providerFor(models.options.value[a], m) }; runs.loadModels = { a -> if (models.options.value[a] == null) models.load(a) }; runs.sendable = { a, c -> app.talaria.chat.ModelCatalog.sendable(models.options.value[a], c) } }
     val skills = app.talaria.chat.SkillCatalog(::client)

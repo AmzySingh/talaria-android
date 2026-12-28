@@ -119,6 +119,7 @@ internal fun FromSavedView(graph: AppGraph, model: ChatModel, ticks: SavedTicks,
     fun add() {
         val ids = ticked()
         if (ids.isEmpty() || !read) return // the second half of a double tap
+        model.onItsWay()?.let { return toaster.show(it) } // as + itself; what is ticked stays
         // Something may have been attached or put back in the box since it was ticked.
         var why: String? = null
         val fit = ids.fold(emptyList<String>()) { ok, id -> whyNot(picks(ok + id), model.files, model.attaching, model.draft).let { if (it == null) ok + id else { why = it; ok } } }

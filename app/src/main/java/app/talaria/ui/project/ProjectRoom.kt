@@ -69,6 +69,8 @@ internal class ProjectBox {
 internal fun ProjectRoom(
     graph: AppGraph, screen: Screen.Project, resolve: suspend (agentId: String, sessionId: String) -> SessionDto?,
     onBack: () -> Unit, onChat: (String, SessionDto?, String?) -> Unit, onAgent: (String) -> Unit, onTasks: () -> Unit,
+    /** The agent took a model picked in one of its chats: for that chat's row. */
+    onModel: (agentId: String, sessionId: String, model: String) -> Unit,
 ) {
     val id = screen.id
     var projects by remember { mutableStateOf<List<LocalProject>?>(null) }
@@ -90,12 +92,12 @@ internal fun ProjectRoom(
         }
         return
     }
-    ProjectChats(graph, project, sessions!!, screen, onBack, onChat, onAgent, onTasks)
+    ProjectChats(graph, project, sessions!!, screen, onBack, onChat, onAgent, onTasks, onModel)
 }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun ProjectChats(graph: AppGraph, project: LocalProject, sessions: List<SessionDto>, screen: Screen.Project, onBack: () -> Unit, onChat: (String, SessionDto?, String?) -> Unit, onAgent: (String) -> Unit, onTasks: () -> Unit) {
+private fun ProjectChats(graph: AppGraph, project: LocalProject, sessions: List<SessionDto>, screen: Screen.Project, onBack: () -> Unit, onChat: (String, SessionDto?, String?) -> Unit, onAgent: (String) -> Unit, onTasks: () -> Unit, onModel: (String, String, String) -> Unit) {
     val agents by graph.agents.collectAsState()
     // The tab in view is kept on the room's screen, so coming back from an agent's settings or another chat returns to it.
     val pager = rememberPagerState(initialPage = screen.page) { 2 }
@@ -127,7 +129,7 @@ private fun ProjectChats(graph: AppGraph, project: LocalProject, sessions: List<
         box.pass = PassPreview(target, a.name, a.baseUrl, SecondOpinion.neutral(text))
     }
     fun nameOf(page: Int) = agents.firstOrNull { it.id == project.chats[page].agentId }?.name ?: "the other agent"
-    fun modelOf(page: Int) = (children.stack[page + 1] as Screen.Chat).let { c -> children.modelFor(c) { ChatModel(graph, it, toaster, c.agentId, c.session) } }
+    fun modelOf(page: Int) = (children.stack[page + 1] as Screen.Chat).let { c -> children.modelFor(c) { ChatModel(graph, it, toaster, c.agentId, c.session).also { m -> m.onModel = onModel } } }
     /** Into the box of the chat at [page], below what is there or behind an answer begun there (then said), and over to it. This only edits a local draft: no run or session is created, steered or queued. */
     fun put(page: Int, text: String) {
         val to = project.chats[page]; val key = chatKey(to.agentId, to.sessionId)

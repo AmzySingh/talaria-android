@@ -114,6 +114,17 @@ class StepsAndSheetsTest : UiTest() {
         run.finish(output = "All fine.", transcript = ran("call_0", "df -h") + ran("call_0", "uptime") + local.msg("assistant", "All fine.")); until(20_000) { has("All fine.") && h.graph.runs.trackers.value.isEmpty() }; idle()
         assertTrue(has("2 steps")); assertEquals(listOf("df -h"), opened())
     }
+    /** The history knows each file's folder, so there the three fold: the one being read stays in sight. */
+    @Test fun aFileStepOpenedInTheTaskIsInSightAfterIt() {
+        chat(listOf(local.msg("user", "Hello"), local.msg("assistant", "Hi there."))); open(); until { has("Hi there.") }
+        compose.onNodeWithTag("composer").performTextInput("Check"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() && tag("liveLine") }
+        val run = local.latestRun(); val files = listOf("a", "b", "c")
+        for (f in files) { run.toolStart(f, "read_file", "$f.kt"); run.toolDone(f, "read_file", preview = "words of $f") }; until { has("3 steps") }
+        press("logHeader"); val b = hasContentDescription("b.kt", substring = true); until { nodes(b).isNotEmpty() }; press(b); assertTrue(has("words of b"))
+        run.finish(output = "All fine.", transcript = with(local) { files.flatMap { f -> listOf(toolCallMsg(f, "read_file", """{"path": "/srv/app/$f.kt"}"""), toolResultMsg(f, "read_file", """{"content": "words of $f"}""")) } } + local.msg("assistant", "All fine."))
+        until(20_000) { has("All fine.") && h.graph.runs.trackers.value.isEmpty() }; idle()
+        assertTrue("they fold", tag("foldHeader")); assertTrue("still in sight", has("words of b")); assertFalse(has("words of a"))
+    }
     private fun opened() = nodes(hasTestTag("stepCommand")).map { n -> n.config[SemanticsProperties.Text].joinToString("") { it.text } }
 
     @Test fun aNewStepWithTheSameNameOpensNothingAndClosesNothing() {

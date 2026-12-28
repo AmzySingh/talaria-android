@@ -69,11 +69,13 @@ class NamesAndModelsTest : UiTest() {
     /** So do the questions for a chat's messages (its record has been answered by then), and for the list of chats. */
     @Volatile private var rows: CountDownLatch? = null
     @Volatile private var lists: CountDownLatch? = null
+    /** ... and those for one chat's record. */
+    @Volatile private var records: CountDownLatch? = null
     private val asked = AtomicInteger()
     private fun gate() = CountDownLatch(1).also { gates += it }
     private val http = HermesClient.defaultHttp().newBuilder().addInterceptor { c ->
         val r = c.request(); if (r.method == "PATCH" || r.url.encodedPath.endsWith("/model")) line?.let { inLine.incrementAndGet(); it.await(20, TimeUnit.SECONDS) }
-        if (r.method == "GET") (if (r.url.encodedPath.endsWith("/messages")) rows else if (r.url.encodedPath == "/api/sessions") lists else null)?.let { asked.incrementAndGet(); it.await(20, TimeUnit.SECONDS) }
+        if (r.method == "GET") (if (r.url.encodedPath.endsWith("/messages")) rows else if (r.url.encodedPath == "/api/sessions") lists else if (r.url.encodedPath.startsWith("/api/sessions/")) records else null)?.let { asked.incrementAndGet(); it.await(20, TimeUnit.SECONDS) }
         c.proceed(r)
     }.build()
 
@@ -235,6 +237,58 @@ class NamesAndModelsTest : UiTest() {
     }
     @Test fun bothRefusedTheOlderFirst() = bothRefused(held = false)
     @Test fun bothRefusedTheNewerFirst() = bothRefused(held = true)
+
+    /** The agent has answered every pick of its chat, or none waits any more. */
+    private fun settled(m: Shown) = h.graph.picksOf("agent-0", m.model.sessionId!!).waiting.isEmpty()
+    /** Without a connection the older ones wouldn't get there either: back to the chat's own at once, and said once. */
+    @Test fun withoutAConnectionSeveralPicksGoBackAtOnce() {
+        harness(); val s = chat("x"); val m = screen(s); recordIn(m); local.reachable = false
+        ui { for (p in listOf(haiku, c, d)) m.model.pickModel(p, "openrouter") }; until { said.isNotEmpty() }; until { settled(m) }; Quiet.pass(300)
+        assertEquals("said once", 1, said.size); assertEquals(claude, m.model.choice.model); assertFalse(m.model.picked); local.reachable = true; shows(m, claude)
+    }
+    /** The second came with a level, the third kept it, the fourth has its own and is refused: the third again, with the level it showed. */
+    @Test fun afterFourPicksTheLevelIsTheOneThatModelHad() {
+        harness(); val s = chat("x"); val g = slow(haiku, "vendor/e"); val m = screen(s); recordIn(m)
+        ui { m.model.pickModel(haiku, "openrouter"); m.model.pickRecent(ModelChoice(c, "openrouter", "high")); m.model.pickModel(d, "openrouter"); assertEquals("high", m.model.choice.effort); m.model.pickRecent(ModelChoice("vendor/e", "openrouter", "low")) }
+        until { haiku in picks() }; g.countDown(); until { said.isNotEmpty() }; until { s.model == d }; until { settled(m) }; shows(m, d, level = "high")
+    }
+
+    // ---- a new chat's first model ----
+
+    /** The first task ends, so that what is said next is a message of its own. */
+    private fun firstOneEnds() { until { trackers().single().state.value.runId != null }; local.latestRun().finish(output = "Done."); until(15_000) { trackers().isEmpty() } }
+    private fun newChat(): Shown { lateinit var out: Shown; ui { val own = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate); out = Shown(ChatModel(h.graph, own, messages, "agent-0", null), own) }; return out }
+    /** The agent is still being told the first message's model: what is picked then comes after it, and is what the agent has the chat on. */
+    @Test fun aModelPickedAsANewChatGetsItsFirstComesAfterIt() {
+        harness(); val g = slow(claude); val m = newChat(); say(m, "go"); until { picks() == listOf(claude) && m.model.sessionId != null }
+        ui { m.model.pickModel(haiku, "openrouter") }; Quiet.pass(400); assertEquals("one at a time", listOf(claude), picks()); assertEquals(haiku, m.model.choice.model)
+        g.countDown(); until { bodies().size == 1 }; assertEquals("as it was sent", claude, bodies().single().str("model"))
+        until { picks().size == 2 }; until { agent().lastModel == haiku }; assertEquals(haiku, local.sessions.values.single().model); firstOneEnds(); shows(m, haiku)
+    }
+    /** The agent doesn't answer the pick: the message is on its way all the same. */
+    @Test fun aPickInANewChatDoesntHoldUpItsFirstMessage() {
+        harness(); val first = gate(); val g = gate(); local.onLock = { (if (it == haiku) g else first).await(20, TimeUnit.SECONDS); true }; val m = newChat(); say(m, "go"); until { picks() == listOf(claude) && m.model.sessionId != null }
+        ui { m.model.pickModel(haiku, "openrouter") }; first.countDown(); until { haiku in picks() && bodies().size == 1 }; until { trackers().single().state.value.runId != null }; assertEquals("the pick still waits", claude, local.sessions.values.single().model)
+    }
+    /** The agent refuses the first message's model for the chat: the message goes, and so does the next pick. */
+    @Test fun aRefusedFirstModelHoldsUpNothing() {
+        harness(); local.onLock = { it != claude }; val m = newChat(); say(m, "go"); until { bodies().size == 1 }; ui { m.model.pickModel(haiku, "openrouter") }; until { local.sessions.values.single().model == haiku }
+    }
+    /** Picked after Send, before there is a chat to pick it for: it is asked for as soon as there is, and goes back if it is refused. */
+    private fun pickedBeforeItsChatIsThere(taken: Boolean) {
+        harness(); local.onLock = { it != haiku || taken }; val g = gate(); local.newSessionGate = g; val m = newChat(); var row: String? = null; ui { m.model.onAdopted = { _, r -> row = r.model }; m.model.onModel = { _, _, n -> row = n } }
+        say(m, "go"); until { local.requests.any { it.method == "POST" && it.path == "/api/sessions" } }; ui { m.model.pickRecent(ModelChoice(haiku, "openrouter", "high")) }; g.countDown()
+        until { picks() == listOf(claude, haiku) }; until { settled(m) && bodies().size == 1 }; assertEquals(claude, bodies().single().str("model")); val now = if (taken) haiku else claude
+        assertEquals("its row", now, row); assertEquals(now, local.sessions.values.single().model); firstOneEnds(); shows(m, now, level = "high".takeIf { taken })
+    }
+    @Test fun aModelPickedBeforeTheNewChatIsThereArrives() = pickedBeforeItsChatIsThere(taken = true)
+    @Test fun oneRefusedThenGoesBackToTheMessages() = pickedBeforeItsChatIsThere(taken = false)
+    /** Its answer was lost, the chat was opened from the list meanwhile, and another model picked there: the first one is out of date. */
+    @Test fun aNewChatsFirstModelDoesntUndoANewerPick() {
+        harness(); local.dropSessionPostAfterCreate.set(1); records = gate(); val m = newChat(); say(m, "go"); until { asked.get() == 1 }
+        val s = local.sessions.values.single(); val b = screen(s); ui { b.model.pickModel(haiku, "openrouter") }; until { agent().lastModel == haiku }; assertEquals(haiku, s.model)
+        records!!.countDown(); until { bodies().size == 1 }; assertEquals(listOf(haiku), picks()); assertEquals(haiku, s.model)
+    }
 
     @Test fun leftRightAfterSendTheModelIsRemembered() {
         harness(); val s = chat("x", model = haiku); val m = screen(s, haiku); recordIn(m); assertEquals(claude, agent().lastModel)

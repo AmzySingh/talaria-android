@@ -268,7 +268,7 @@ internal fun Composer(
                 // A message that waits for Undo was for the task as it ran: stopped, the words stay in the box.
                 if (busy) IconTap(onClick = { if (!stopHold && !leftHold) { model.undoSend(); onStop() } }, label = if (stopping) "Stopping" else "Stop task", background = T.text, enabled = !stopping, saysName = false, modifier = Modifier.testTag("stop")) {
                     if (stopping) Spinner(T.bg, 16.dp) else Box(Modifier.background(T.bg, androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).padding(6.5.dp))
-                } else if (target == null) IconTap(onClick = { if (!leftHold) onAttach() }, label = "Attach", enabled = holding == null) { StrokeIcon(Ico.plus, T.text2, 22.dp) }
+                } else if (target == null) IconTap(onClick = { if (!leftHold) model.onItsWay()?.let { toaster.show(it) } ?: onAttach() }, label = "Attach", enabled = holding == null) { StrokeIcon(Ico.plus, T.text2, 22.dp) }
             }
             val hasLeft = busy || target == null
             val actions: @Composable () -> Unit = {

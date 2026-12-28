@@ -50,6 +50,8 @@ interface RunHost {
     fun delivered(state: RunUi) {}
     /** #204: what a message goes out with in a chat whose own model wasn't known when it was sent; [ask] gets that from the agent (null: it names none). */
     suspend fun ownChoice(state: RunUi, effort: String?, ask: suspend () -> String?): ModelChoice = ModelChoice(ask(), null, effort)
+    /** The chat was just made for a task: its turn to say the chat's model, before any pick made in it ([app.talaria.chat.ChatPicks.firstTurn]). Null: that is out of date. */
+    fun firstTurn(agentId: String, sessionId: String): (() -> Unit)? = {}
     suspend fun persist(state: RunUi)
     suspend fun forget(state: RunUi)
     /** The questions of the other tasks the app knows of in this chat. */
@@ -546,13 +548,16 @@ class RunTracker(
                     if (e.kind == Kind.Conflict && e.code == "session_exists") client.getSession(planned) else throw e
                 }
                 sessionId = session.id
-                set { it.copy(sessionId = session.id) }
-                save()
-                choice.model?.let { m ->
-                    // Lock the chat's model so it sticks (Relay #849). A failed lock never blocks the send.
-                    try { withRetries { client.lockModel(session.id, m, choice.provider, choice.options()) } }
-                    catch (e: ApiException) { if (e.code == "stopped_before_send" || e.code == "address_changed") throw e }
-                }
+                val turn = host.firstTurn(s0.agentId, session.id) // before its screen knows the chat: what is picked there from now on goes after this
+                try {
+                    set { it.copy(sessionId = session.id) }
+                    save()
+                    if (turn != null) choice.model?.let { m ->
+                        // Lock the chat's model so it sticks (Relay #849). A failed lock never blocks the send.
+                        try { withRetries { client.lockModel(session.id, m, choice.provider, choice.options()) } }
+                        catch (e: ApiException) { if (e.code == "stopped_before_send" || e.code == "address_changed") throw e }
+                    }
+                } finally { turn?.invoke() }
             }
             if (asksModel && !posted) {
                 // Only a read: it can be asked again. No answer: nothing has left, and it says so. A chat the agent has no record of goes on as before.
@@ -1368,6 +1373,8 @@ class RunTracker(
     }
 
     private var closing: Job? = null
+    /** [closeRestarted] is at it; it gives up after some tries. */
+    val closes: Boolean get() = closing?.isActive == true
     /** DEC-8: words were sent after a restart stopped this task. It is closed as soon as the agent answers again, so that they go: nobody has to tap for it. */
     fun closeRestarted() {
         if (closing?.isActive == true) return

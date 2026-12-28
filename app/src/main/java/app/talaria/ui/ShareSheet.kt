@@ -93,8 +93,11 @@ fun ShareSheet(graph: AppGraph, recent: List<app.talaria.ui.list.ChatRow>, onOpe
         LaunchedEffect(shared) { done(); toaster.show(if (agents.isEmpty()) "Add an agent first, then share again." else "Only text, pictures and documents can be shared.") }
         return
     }
+    /** Files aren't put into a box that a message is on its way out of, as with + ([Drafts.whyNot]): said, and all that is shared stays here for another try. */
+    fun refused(key: String) = (shared.files.isNotEmpty() || !shared.collected.isNullOrEmpty()) && graph.drafts.whyNot(key)?.also(toaster::explain) != null
     /** Into the box at [key], then [open] it. */
     fun put(key: String, open: () -> Unit) {
+        if (refused(key)) return
         graph.drafts.update(key) { it.copy(text = Drafts.joined(it.text, shared.text)) }
         done()
         if (shared.files.isNotEmpty()) graph.importer.add(key, shared.files.map { android.net.Uri.parse(it) })
@@ -107,7 +110,7 @@ fun ShareSheet(graph: AppGraph, recent: List<app.talaria.ui.list.ChatRow>, onOpe
     val chats = (offered + every).filter { r -> agents.any { it.id == r.agent.id } }.distinctBy { it.key }
     val targets = agents.map { a -> Target(Drafts.newChat(a.id), "Your new chat with ${a.name}") { onOpen(a.id) } } +
         chats.map { r -> Target(r.key, "“${title(r)}”") { onOpenChat(r) } }
-    fun choose(t: Target) { if (!graph.drafts[t.key].unsent) put(t.key, t.open) else addTo = t.key }
+    fun choose(t: Target) { if (refused(t.key)) return; if (!graph.drafts[t.key].unsent) put(t.key, t.open) else addTo = t.key }
     val add = addTo?.let { k -> targets.firstOrNull { it.key == k } }
     if (addTo != null && add == null) LaunchedEffect(addTo) { addTo = null } // its agent was removed meanwhile
     if (add != null) {
