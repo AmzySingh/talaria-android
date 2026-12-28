@@ -253,16 +253,18 @@ class SidewaysTest : UiTest() {
         assertAtStart(); type("x"); keyboard(200); assertBeside(190); assertAtStart(); keyboard(0); assertAtStart()
     }
 
+    /** Typed in the moment after Send, the chat may stay at the question, whichever way the phone is held: that isn't what is looked at here. */
+    private fun toTheEnd() { if (hasTag("jumpLatest")) { compose.onNodeWithTag("jumpLatest").performClick(); idle() } }
     @Test fun aReplyThatIsFollowedGoesOnBeingFollowed() {
         open(); val run = ask("go"); var said = ""; fun say(n: Int) { val w = (if (said.isEmpty()) "" else "\n\n") + para(n); said += w; run.delta(w); until { has("w$n.38") }; idle() }
         type("x"); say(11); say(12); say(13); say(14); val c = { rect("conversation") }
-        compose.onNodeWithTag("composer").performClick(); if (hasTag("jumpLatest")) { compose.onNodeWithTag("jumpLatest").performClick(); idle() }
+        compose.onNodeWithTag("composer").performClick(); toTheEnd()
         fun atEnd(n: Int) { val y = pieces().single { name(it).startsWith("w$n.") }.let { it.positionInRoot.y + it.size.height }; assertTrue("w$n ends at $y in ${c()}", y in c().top..c().bottom) }
         atEnd(14); keyboard(200); assertBeside(190); atEnd(14); say(15); atEnd(15); keyboard(0); atEnd(15); say(16); atEnd(16)
     }
     @Test fun aReplyThatIsReadWhileItGrowsStaysWhereItIsRead() {
         open(); val run = ask("go"); fun say(n: Int) { run.delta("\n\n" + para(n)); until { has("w$n.38") }; idle() }
-        type("x"); (11..18).forEach(::say); up(400f); up(300f); val read = lastLine()
+        type("x"); (11..18).forEach(::say); toTheEnd(); up(400f); up(300f); val read = lastLine()
         keyboard(200); assertBeside(190); assertInSight(read); say(19); assertInSight(read); say(20); assertInSight(read)
         keyboard(0); assertInSight(read); say(21); assertInSight(read)
         keyboard(200); run.finish(output = (11..21).joinToString("\n\n") { para(it) }); until { h.graph.runs.trackers.value.isEmpty() }; idle(); assertInSight(read)
