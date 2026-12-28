@@ -390,6 +390,43 @@ class BetweenScreensTest : UiTest() {
         // 0.0.1: with Fast, without who chose the model; alone and with a chat under it.
         val one = listOf("a", null, 1L, false, haiku, "p", "high", true); val under = listOf("b", "s", 2L, true, null, null, null, false)
         for (l in listOf(one, one + under)) Reopen.Saver.restore(l)!!.waiting!!.let { assertEquals(ModelChoice(haiku, "p", "high", fast = true), it.choice); assertTrue(it.picked); assertEquals(if (l.size == 8) null else "s", it.under?.sessionId) }
+        // 0.0.8: nine, picked is picked, as it was; and a chat whose model it didn't know.
+        val eight = one + true; val below = under + false
+        for (l in listOf(eight, eight + below)) Reopen.Saver.restore(l)!!.waiting!!.let { assertEquals(ModelChoice(haiku, "p", "high", fast = true), it.choice); assertTrue(it.picked); assertFalse(it.unanswered); assertEquals(if (l.size == 9) null else "s", it.under?.sessionId); assertTrue(it.under?.let { u -> !u.unanswered && !u.picked && u.choice == null } != false) }
+    }
+    /** What this version saves comes back as it was, alone and with a chat under it, whichever of the two waits for an answer; and 0.0.8 can read it: nine values a chat, and no model where it isn't known. */
+    @Test fun whatIsSavedComesBackAsItWas() {
+        val c = ModelChoice(haiku, "p", "high", fast = true)
+        for (u in listOf(false, true)) for (under in listOf(null, OpenChat("b", "s", 2L, true, if (u) c else null, picked = false, unanswered = !u))) {
+            val l = with(Reopen.Saver) { androidx.compose.runtime.saveable.SaverScope { true }.save(Reopen(OpenChat("a", "t", 1L, false, if (u) null else c, under, unanswered = u))) } as List<*>; val o = Reopen.Saver.restore(l)!!.waiting!!
+            assertEquals(if (under == null) 9 else 18, l.size); assertEquals(if (u) null else haiku, l[4])
+            fun same(want: OpenChat, got: OpenChat) = assertEquals(listOf(want.agentId, want.sessionId, want.nonce, want.prefilled, want.choice, want.picked, want.unanswered), listOf(got.agentId, got.sessionId, got.nonce, got.prefilled, got.choice, got.picked, got.unanswered))
+            same(OpenChat("a", "t", 1L, false, if (u) null else c, unanswered = u), o); if (under == null) assertEquals(null, o.under) else same(under, o.under!!)
+        }
+    }
+    /** 0.0.8's own reader and writer, both ways, alone and with a chat under it: nothing crashes, and it never gets a model that may have been refused. */
+    @Test fun whatIsSavedAnd008() {
+        fun flat(c: OpenChat): List<Any?> = listOf(c.agentId, c.sessionId, c.nonce, c.prefilled, c.choice?.model, c.choice?.provider, c.choice?.effort, c.choice?.fast == true, c.picked)
+        fun open(l: List<Any?>, under: OpenChat?) = OpenChat(l[0] as String, l[1] as String?, l[2] as Long, l[3] as Boolean, (l[4] as String?)?.let { ModelChoice(it, l[5] as String?, l[6] as String?, l.getOrNull(7) == true) }, under, l.getOrNull(8) != false)
+        fun restore(l: List<Any?>): OpenChat { val kept = if (l.size % 7 == 0) 7 else if (l.size % 8 == 0) 8 else 9; return open(l.take(kept), if (l.size > kept) open(l.drop(kept), null) else null) }
+        val x = ModelChoice(haiku, "p", "high", fast = true); val all = listOf(OpenChat("a", "s", 1, unanswered = true), OpenChat("a", "s", 1, choice = x), OpenChat("a", "s", 1, picked = false), OpenChat("a", null, 1, true, x, picked = false))
+        for (o in all) for (u in all + null) {
+            val c = OpenChat(o.agentId, o.sessionId, o.nonce, o.prefilled, o.choice, u, o.picked, o.unanswered); val r = restore((with(Reopen.Saver) { androidx.compose.runtime.saveable.SaverScope { true }.save(Reopen(c)) } as List<*>))
+            assertEquals(listOf(o.choice, o.picked, u?.choice, u?.picked), listOf(r.choice, r.picked, r.under?.choice, r.under?.picked))
+            val n = Reopen.Saver.restore(flat(c) + u?.let { flat(it) }.orEmpty())!!.waiting!!; assertEquals(listOf(o.choice, o.picked, false, u?.choice, u?.picked, u?.let { false }), listOf(n.choice, n.picked, n.unanswered, n.under?.choice, n.under?.picked, n.under?.unanswered))
+        }
+    }
+    /** The phone closes the app while the agent still thinks about a model just picked, and it is refused: the chat comes back, and goes on, with its own. */
+    @Test fun aModelRefusedWhileTheAppWasClosedIsNotTheChats() {
+        val s = chat(local, "Web server", "Hello from the web server.", model = haiku); val opus = "anthropic/claude-opus-5-5"; val held = java.util.concurrent.CountDownLatch(1)
+        try {
+            val r = restorable(); openWebServer(); local.onLock = { held.await(20, java.util.concurrent.TimeUnit.SECONDS); false }; compose.runOnUiThread { model().pickModel(opus, "openrouter") }
+            fun asked() = local.requests.count { it.method == "POST" && it.path.endsWith("/model") }
+            until { asked() == 1 }
+            val next = UiHarness("Local" to local, restartOf = h); until { next.graph.agents.value.size == 1 }; local.onLock = { it != opus }; h = next
+            r.emulateSavedInstanceStateRestore(); until { hasTag("composer") && has("Hello from the web server.") }; until { model().choiceKnown }; settle()
+            assertEquals("not asked again", 1, asked()); assertTrue(pickerShows("claude-haiku-5-5")); assertEquals(haiku, model().choice.model); assertEquals(haiku, s.model); assertEquals(haiku, sentModel())
+        } finally { held.countDown() }
     }
 
     /** Two first messages failed, each with its own model: after the phone built the app again the one tried again still goes with its own, not with the other's that the bar shows. */

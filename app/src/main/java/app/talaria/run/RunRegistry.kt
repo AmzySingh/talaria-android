@@ -164,9 +164,11 @@ class RunRegistry(
     /** The model and effort a message queued behind a task goes out with, by that task's id: what its chat shows (SPEC 7.2), not what the task was sent with. */
     private val nextChoice = java.util.concurrent.ConcurrentHashMap<String, ModelChoice>()
     /** Set as a message is queued behind [t], and again with every pick in its chat. Saved with what is queued, so a restart keeps it. Without a model: that isn't known in its chat, so it goes with [t]'s and this effort. */
-    fun queueChoice(t: RunTracker, choice: ModelChoice) {
-        if (nextChoice.put(t.localId, choice) != choice && t.state.value.queued != null) scope.launch { try { t.save() } catch (_: java.io.IOException) { } }
+    fun queueChoice(t: RunTracker, choice: ModelChoice, /** What a restart finds instead. */ saved: ModelChoice = choice) {
+        val before = nextChoice.put(t.localId, choice); val was = nextSaved.put(t.localId, saved)
+        if ((before != choice || was != saved) && t.state.value.queued != null) scope.launch { try { t.save() } catch (_: java.io.IOException) { } }
     }
+    private val nextSaved = java.util.concurrent.ConcurrentHashMap<String, ModelChoice>()
     /** What was set for it ([queueChoice]); null: it goes as [t] did. Without a model: the agent is asked for the chat's, as [t] has something picked, which it may have refused. */
     fun queuedChoice(t: RunTracker): ModelChoice? = nextChoice[t.localId]?.behind(t)
     private fun ModelChoice.behind(t: RunTracker) = if (model == null && t.toldModel) t.choice.copy(effort = effort) else this
@@ -174,7 +176,7 @@ class RunRegistry(
     fun handedOn(t: RunTracker): Boolean = handoffs.containsKey(t.localId) || _trackers.value.any { it.after == t.localId && it.state.value.outcome == null && !it.state.value.sendFailed }
     /** What has to go from storage with it: the finished task it was queued behind may still be there. */
     fun records(t: RunTracker): Set<String> = setOfNotNull(t.localId, unreplaced[t.localId]?.old)
-    fun gone(t: RunTracker) { unreplaced.remove(t.localId); nextChoice.remove(t.localId) }
+    fun gone(t: RunTracker) { unreplaced.remove(t.localId); nextChoice.remove(t.localId); nextSaved.remove(t.localId) }
 
     private fun newTracker(
         agent: AgentConfig,
@@ -200,12 +202,12 @@ class RunRegistry(
     }
 
     /** Retry a failed send with the same idempotency key. [now] (WRITE-3): what its chat shows now, for one that surely hasn't left. */
-    fun retry(t: RunTracker, now: ModelChoice? = null) {
+    fun retry(t: RunTracker, now: ModelChoice? = null, /** The chat's model isn't known there: [t] asks the agent for it first. */ asks: Boolean = false) {
         if (!t.state.value.sendFailed) return // it is on its way: a second tap, or another screen
         if (_trackers.value.none { it === t }) return // taken back into the box in the meantime
         // Uncertain, it only ever goes where it may have arrived.
         if (!t.posted) t.address = agents().firstOrNull { it.id == t.state.value.agentId }?.baseUrl ?: t.address // the owner sends it, to this agent as it is now
-        if (now != null) t.goWith(now)
+        if (now != null) t.goWith(now, asks)
         // A Stop counts for one that may have left. One that surely hasn't was stopped by not being sent, and now the owner wants it sent.
         t.startSend(stop = t.stopOrdered && t.posted, retryCancelled = t.cancelRetryOrdered && t.posted)
     }
@@ -288,7 +290,7 @@ class RunRegistry(
         for (r in records) {
             if (_trackers.value.any { it.localId == r.localId || (r.runId != null && it.state.value.runId == r.runId) }) continue
             clients(r.agentId) ?: continue
-            r.queuedChoice?.let { nextChoice[r.localId] = it }
+            r.queuedChoice?.let { nextChoice[r.localId] = it; nextSaved[r.localId] = it }
             val agentId = r.agentId
             // Written by an older version of the app: bound to where the agent is now, so that a later edit can't redirect it.
             val here = agents().firstOrNull { it.id == agentId }?.baseUrl
@@ -386,7 +388,7 @@ class RunRegistry(
             runId = state.runId, sessionId = sessionId, agentId = state.agentId,
             userText = state.userText, startedAtMs = state.startedAtMs, sentAtMs = state.sentAtMs, requestedModel = state.requestedModel,
             localId = state.localId, idempotencyKey = t?.idempotencyKey, sessionCreated = state.sessionId != null,
-            provider = t?.choice?.provider, effort = t?.choice?.effort, fast = t?.choice?.fast == true, queued = state.queued, queuedIfOk = state.queued != null && state.queuedIfOk, queuedChoice = nextChoice[state.localId]?.takeIf { state.queued != null }, failed = state.sendFailed,
+            provider = t?.choice?.provider, effort = t?.choice?.effort, fast = t?.choice?.fast == true, queued = state.queued, queuedIfOk = state.queued != null && state.queuedIfOk, queuedChoice = nextSaved[state.localId]?.takeIf { state.queued != null }, failed = state.sendFailed,
             instructions = t?.instructions, address = t?.address, stop = t?.stopOrdered == true, posted = t?.posted == true, postedBoot = t?.postedBoot, postedAt = t?.postedAt ?: 0, files = state.files,
             retryCancelled = t?.cancelRetryOrdered == true, deferredAttempts = state.deferredAttempts, deferredBoundary = state.deferredBoundary, asksModel = t != null && (t.asksModel || (t.toldModel && state.requestedModel == null)), // told only after [state] was read: it asks again
         )
@@ -415,7 +417,7 @@ class RunRegistry(
         val hold = state.queuedIfOk && !state.clean
         // On its way either way (to the next task, or kept back in the chat): a delete meanwhile finds it.
         val queued = t?.takeQueued { if (sid != null) handoffs[state.localId] = Handoff(state.agentId, sid, t) }
-        val with = nextChoice.remove(state.localId)
+        val with = nextChoice.remove(state.localId); nextSaved.remove(state.localId)
         val held = queued?.takeIf { hold }?.let { q -> sid?.let { chatKey(state.agentId, it) to q } }
         val agent = agents().firstOrNull { it.id == state.agentId }
         // Words that didn't reach it (§6.4) go with its record, in the one write: kept for that chat until sent or dismissed.

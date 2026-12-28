@@ -49,4 +49,6 @@ class ChatPicks {
     /** What the agent has the chat on since it last took something from this phone, and how often it did: a record asked for before that is older. */
     var has: ModelChoice? = null
     var times = 0
+    /** Messages (their tasks' ids) that were asking the agent for the chat's model when it took something from this phone: what they are told is older. */
+    val older = HashSet<String>()
 }
