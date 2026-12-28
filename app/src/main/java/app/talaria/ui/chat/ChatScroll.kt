@@ -107,6 +107,14 @@ internal class Held {
         keys.remove(row.key); letGo(); atBottom.value = true
         if (state.firstVisibleItemScrollOffset > 0) state.requestScrollToItem(0)
     }
+    /**
+     * 0.0.9: a finished turn comes in for the row [from] of its task, in front of a reader who isn't at the end: steps that were left open keep their look, and so
+     * their height, while its row is on the screen. The history's headings and folds would push away what is over or under them. For a reader who never
+     * scrolled, and is held at the question, only with words [added] to the task: those stand under the first of the steps.
+     */
+    fun asItRan(state: LazyListState, atBottom: MutableState<Boolean>, from: Any, added: Boolean) = Snapshot.withoutReadObservation {
+        !atBottom.value && !landing() && (crossed == null || added) && state.layoutInfo.visibleItemsInfo.any { it.key == from }
+    }
     /** ... and as the reader goes to the end, which moves everything: in a short chat it would never be out of sight. */
     fun letGo() { crossed = null; stands.values.forEach { if (it.kept) it.gone = true } }
 }
