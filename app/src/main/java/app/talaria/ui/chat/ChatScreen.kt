@@ -478,6 +478,7 @@ fun ChatScreen(
                                 val from = model.tookOver[turn.key]
                                 val task = from ?: whole; whole = task.takeIf { turn.added }
                                 item(key = "turn-${turn.key}") { Box((if (task == null) Modifier else Modifier.growsInPlace(listState, "turn-${turn.key}", atBottom, held, held.stand(task), over = true, from = "live-$task", asked = !turn.added, part = from == null)).holdsItsTop(listState, "turn-${turn.key}", atBottom, held).marksRow(rowMarks.takeIf { turn.key == newest })) {
+                                    val asItRan = remember { task != null && held.asItRan(listState, atBottom, "live-$task", added = from == null || turn.added) } // 0.0.9: as the row comes in, and until it is off the screen
                                     val pin = remember(turn.key, model.sessionId) { pinFor(turn.key) }
                                     val canEdit = editAgain != null
                                     // #223: a task is asked again with its question, not with what was added to it.
@@ -493,7 +494,7 @@ fun ChatScreen(
                                         onShowAll = { overlay = ChatOverlay.FullStep(it) }, last = live.isEmpty() && turn.key == turns.last().key,
                                         onDetails = { overlay = ChatOverlay.Details(it) }, onSecondOpinion = opinion?.let { a -> { overlay = ChatOverlay.Opinion(a) } }, onChanges = { overlay = ChatOverlay.Changes(it) },
                                         onShowInResults = { overlay = ChatOverlay.Results(it) }, onReusable = { q, a -> overlay = ChatOverlay.Reusable(q, a) },
-                                        onLog = { model.readerMoved(); from?.let { held.stand(it).gone = true }; scope.holdTop(held, "turn-${turn.key}") }, askOther = askOther, question = q, onSteps = { a, f -> overlay = ChatOverlay.Steps(a, f) }, card = cardAt("turn-${turn.key}", live.isEmpty() && turn.key == newest))
+                                        onLog = { model.readerMoved(); from?.let { held.stand(it).gone = true }; scope.holdTop(held, "turn-${turn.key}") }, askOther = askOther, question = q, onSteps = { a, f -> overlay = ChatOverlay.Steps(a, f) }, card = cardAt("turn-${turn.key}", live.isEmpty() && turn.key == newest), asItRan = asItRan)
                                     }
                                 } }
                             }
