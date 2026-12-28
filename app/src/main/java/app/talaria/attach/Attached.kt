@@ -10,10 +10,12 @@ import kotlinx.serialization.json.put
 
 /**
  * Something attached to a message that isn't sent yet. Its bytes are in [AttachStore] under [id]. [words]: only the words of a document;
- * [left]: what else stayed behind, for the owner. Drafts kept by an app before 1.12.4 have neither.
+ * [left]: what else stayed behind, for the owner. Drafts kept by an app before 1.12.4 have neither. [hash]: of a picture, the sha256 of
+ * its bytes, and its size ([SentPictures]); not in what an app before 0.0.9 kept.
  */
 @Serializable
-data class Attached(val id: String, val name: String, val kind: Kind, val bytes: Int, val words: Boolean = false, val left: String? = null) {
+data class Attached(val id: String, val name: String, val kind: Kind, val bytes: Int, val words: Boolean = false, val left: String? = null,
+                    val hash: String? = null, val w: Int = 0, val h: Int = 0) {
     @Serializable enum class Kind { Picture, Text }
 }
 
@@ -87,8 +89,11 @@ object Parts {
     private val picture = Regex("""\n*\[Image attached at: [^\n]*]""")
     private val placeholder = Regex("""\n*\[screenshot(?: detail=\w+)?]\s*$""")
 
-    /** A message as the history has it: the owner's own words, the names of the files in it, and how many pictures. A server's path is never part of it. */
-    class Read(val text: String, val files: List<String>, val pictures: Int)
+    /** Where Hermes keeps a picture it was sent (`gateway/session_api_media.py`): in a folder named after the sha256 of its bytes, its own name beginning like that. */
+    private val kept = Regex("""[/\\]native-inputs[/\\]([0-9a-f]{64})[/\\]api_([0-9a-f]{32})\.(?:png|jpg|gif|webp)]$""")
+
+    /** A message as the history has it: the owner's own words, the names of the files in it, and how many pictures; [hashes]: of those the row names, in its order. A server's path is never part of it. */
+    class Read(val text: String, val files: List<String>, val pictures: Int, val hashes: List<String> = emptyList())
 
     fun read(row: String): Read {
         if ("===== attached file " !in row && "[Image attached at: " !in row && !row.trimEnd().endsWith("]")) return Read(row, emptyList(), 0)
@@ -106,9 +111,9 @@ object Parts {
             out.append(rest, at, m.range.first); names += m.groupValues[2]; at = close + end.length
         }
         out.append(rest, at, rest.length)
-        val hints = picture.findAll(out).count()
-        if (names.isEmpty() && hints == 0) return Read(row, emptyList(), 0) // a "[screenshot]" the owner wrote
-        return Read(picture.replace(out, "").trim(), names, maxOf(n, hints))
+        val hints = picture.findAll(out).map { it.value }.toList()
+        if (names.isEmpty() && hints.isEmpty()) return Read(row, emptyList(), 0) // a "[screenshot]" the owner wrote
+        return Read(picture.replace(out, "").trim(), names, maxOf(n, hints.size), hints.mapNotNull { h -> kept.find(h)?.destructured?.let { (hash, short) -> hash.takeIf { it.startsWith(short) } } })
     }
 
     /** One line about a chat, cut anywhere by the agent: the words before the first mark. */

@@ -1019,7 +1019,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
                 run.waiting += s.left; s.left.clear()
                 runs[id] = run // whole before a test can see it
                 if (key != null) { idem[key] = id; idemBody[key] = r.json() }
-                if (persistRunUserMessage(run)) s.addMessage(msg("user", input + (if (urls.isEmpty()) "" else "\n") + "\n[Image attached at: /srv/hermes/cache/documents/native-inputs/x/api_x.jpg]".repeat(urls.size) + "\n[screenshot]".repeat(urls.size), if (questionsMarked) buildJsonObject { put("display_kind", "internal_notification") } else JsonObject(emptyMap())))
+                if (persistRunUserMessage(run)) s.addMessage(msg("user", input + (if (urls.isEmpty()) "" else "\n") + run.pictures.joinToString("") { "\n" + pictureHint(it) } + "\n[screenshot]".repeat(urls.size), if (questionsMarked) buildJsonObject { put("display_kind", "internal_notification") } else JsonObject(emptyMap())))
                 onRunStarted(run)
                 while (runRepliesHeld && running) Thread.sleep(50)
                 answerAfterAdmit.getAndSet(null)?.let { proxy(out, it); return true }
@@ -1136,3 +1136,6 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
 }
 
 fun JsonElement?.str(): String? = (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+
+/** How a row of Hermes v1.0.0 names a picture it was sent (`gateway/session_api_media.py`): by the sha256 of its bytes. */
+fun pictureHint(bytes: ByteArray): String = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }.let { "[Image attached at: /srv/hermes/cache/documents/native-inputs/$it/api_${it.take(32)}.jpg]" }

@@ -13,7 +13,8 @@ class AttachStore(private val dir: File, private val cipher: SecretCipher) {
     @Synchronized
     fun put(name: String, kind: Attached.Kind, bytes: ByteArray): Attached {
         dir.mkdirs()
-        val a = Attached(UUID.randomUUID().toString().replace("-", ""), name, kind, bytes.size)
+        val size = if (kind == Attached.Kind.Picture) runCatching { SentPictures.sizeOf(bytes) }.getOrNull() else null
+        val a = Attached(UUID.randomUUID().toString().replace("-", ""), name, kind, bytes.size, hash = size?.let { SentPictures.sha256(bytes) }, w = size?.first ?: 0, h = size?.second ?: 0)
         val tmp = File(dir, a.id + ".tmp")
         try {
             java.io.FileOutputStream(tmp).use { it.write(cipher.encrypt(Base64.getEncoder().encodeToString(bytes)).toByteArray()); it.fd.sync() }
@@ -45,6 +46,10 @@ class AttachStore(private val dir: File, private val cipher: SecretCipher) {
             } finally { tmp.delete() }
         }
     }
+
+    /** 0.0.9: its file goes to [to] as it is ([SentPictures]). False: it isn't here, or can't be moved. */
+    @Synchronized
+    fun move(a: Attached, to: File): Boolean = runCatching { to.mkdirs(); file(a.id).renameTo(File(to, a.id)) }.getOrDefault(false)
 
     @Synchronized
     fun drop(items: Collection<Attached>) { items.forEach { runCatching { file(it.id).delete() } } }

@@ -42,6 +42,7 @@ class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
             showError(graph.context, toaster, agent, e)
             val gone = e.kind == ApiException.Kind.NotFound && e.fromAgent // deleted elsewhere: its row doesn't come back, nor can it be read
             if (gone) graph.forks.leftTheList(agent.id, s.id)
+            if (gone) graph.sent.forgetChats(agent.id, s.withItsEarlierParts())
             if (gone) graph.scope.launchSafe { graph.store.forgetCounts { it == app.talaria.data.chatKey(agent.id, s.id) } }
             return gone
         }
@@ -122,6 +123,7 @@ class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
                 graph.scope.launchSafe { saved.forEach { graph.store.removeRun(it) } } // also if its own removal was under way, and is now cut off
             }
             graph.importer.free(theirs)
+            graph.sent.forgetChats(agent.id, s.withItsEarlierParts())
             app.talaria.notify.Notifier.cancel(graph.context, agent.id, s.id) // what it showed of the chat goes with it
             // Each on its own: one that can't be written doesn't keep back the others.
             graph.scope.launchSafe { graph.store.dropChat(key); graph.dropProjectBoxes() }
@@ -142,6 +144,9 @@ class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
         showError(graph.context, toaster, agent, e)
         null
     }
+
+    /** Hermes goes on under another id once it has shortened a chat, and names the first and the last part before it: all one chat. */
+    private fun SessionDto.withItsEarlierParts() = if (lineageRootId.isNullOrBlank() || lineageRootId == id) listOf(id) else listOfNotNull(id, lineageRootId, parent_session_id)
 
     companion object {
         const val STOP_FIRST = "Stop the task first"
