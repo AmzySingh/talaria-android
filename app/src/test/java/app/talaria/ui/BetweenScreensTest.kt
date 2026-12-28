@@ -404,6 +404,18 @@ class BetweenScreensTest : UiTest() {
             same(OpenChat("a", "t", 1L, false, if (u) null else c, unanswered = u), o); if (under == null) assertEquals(null, o.under) else same(under, o.under!!)
         }
     }
+    /** 0.0.8's own reader and writer, both ways, alone and with a chat under it: nothing crashes, and it never gets a model that may have been refused. */
+    @Test fun whatIsSavedAnd008() {
+        fun flat(c: OpenChat): List<Any?> = listOf(c.agentId, c.sessionId, c.nonce, c.prefilled, c.choice?.model, c.choice?.provider, c.choice?.effort, c.choice?.fast == true, c.picked)
+        fun open(l: List<Any?>, under: OpenChat?) = OpenChat(l[0] as String, l[1] as String?, l[2] as Long, l[3] as Boolean, (l[4] as String?)?.let { ModelChoice(it, l[5] as String?, l[6] as String?, l.getOrNull(7) == true) }, under, l.getOrNull(8) != false)
+        fun restore(l: List<Any?>): OpenChat { val kept = if (l.size % 7 == 0) 7 else if (l.size % 8 == 0) 8 else 9; return open(l.take(kept), if (l.size > kept) open(l.drop(kept), null) else null) }
+        val x = ModelChoice(haiku, "p", "high", fast = true); val all = listOf(OpenChat("a", "s", 1, unanswered = true), OpenChat("a", "s", 1, choice = x), OpenChat("a", "s", 1, picked = false), OpenChat("a", null, 1, true, x, picked = false))
+        for (o in all) for (u in all + null) {
+            val c = OpenChat(o.agentId, o.sessionId, o.nonce, o.prefilled, o.choice, u, o.picked, o.unanswered); val r = restore((with(Reopen.Saver) { androidx.compose.runtime.saveable.SaverScope { true }.save(Reopen(c)) } as List<*>))
+            assertEquals(listOf(o.choice, o.picked, u?.choice, u?.picked), listOf(r.choice, r.picked, r.under?.choice, r.under?.picked))
+            val n = Reopen.Saver.restore(flat(c) + u?.let { flat(it) }.orEmpty())!!.waiting!!; assertEquals(listOf(o.choice, o.picked, false, u?.choice, u?.picked, u?.let { false }), listOf(n.choice, n.picked, n.unanswered, n.under?.choice, n.under?.picked, n.under?.unanswered))
+        }
+    }
     /** The phone closes the app while the agent still thinks about a model just picked, and it is refused: the chat comes back, and goes on, with its own. */
     @Test fun aModelRefusedWhileTheAppWasClosedIsNotTheChats() {
         val s = chat(local, "Web server", "Hello from the web server.", model = haiku); val opus = "anthropic/claude-opus-5-5"; val held = java.util.concurrent.CountDownLatch(1)

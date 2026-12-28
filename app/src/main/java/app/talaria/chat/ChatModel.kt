@@ -86,8 +86,10 @@ class ChatModel(
     /** The model it went to before the phone closed the app, and whether the owner had picked that in it ([picked]). */
     chosen: ModelChoice? = null, chosenPicked: Boolean = true,
     /** The agent hadn't answered a pick by then. Whether it took it only its record says: until that is in, the chat's model isn't known, as with one opened by its id. */
-    private val unanswered: Boolean = false,
+    unanswered: Boolean = false,
 ) {
+    /** So it is on a screen where a message, or words that are queued, ask the agent for the chat's model themselves: the row it was opened from can be older. */
+    private var unanswered = unanswered
     /** The history as loaded from the agent, and its paging. */
     private val pages = ChatHistory()
     private val merging = mutableSetOf<String>()
@@ -482,8 +484,8 @@ class ChatModel(
     private fun take(t: RunTracker) {
         if (t.localId !in myRuns) myRuns += t.localId
         if (held.put(t.localId, t) != null) return
-        if (t.asksModel && !choiceKnown) asking += t.localId
         choiceFrom(t); limitAsSent(t)
+        if (t.asksModel && !choiceKnown && t.localId !in shared.older) asking += t.localId
         scope.launch { t.state.first { it.synced }; onRunStates() }
     }
 
@@ -538,7 +540,7 @@ class ChatModel(
         for (t in trackers(graph.runs.trackers.value)) {
             val s = t.state.value
             if (session == null && s.sessionId != null && s.agentId == agentId) adoptSession(s.sessionId, t.choice)
-            if (!choiceKnown && t.toldModel) choiceFrom(t, learned = true) // #204: the agent has told the task the chat's own model
+            if (!choiceKnown && t.toldModel && t.localId !in shared.older) choiceFrom(t, learned = true) // #204: the agent has told the task the chat's own model
             if (t.toldModel && asking.remove(t.localId)) wentWith(t.choice)
             limitAsSent(t)
             if (s.synced && merged[t.localId] != true) mergeRun(t, s)
@@ -1693,8 +1695,12 @@ class ChatModel(
         if (s.synced || s.agentId != agentId) return
         if ((picked || shared.waiting.isNotEmpty()) && choiceKnown) return queueFor(t)
         if (unanswered && !choiceKnown && !learned) return queueFor(t) // it can have the model that was refused
-        if (t.asksModel) return // it doesn't know either, yet
         val waits = graph.runs.queuedChoice(t)
+        if (!learned && waits?.model == null && (waits != null || t.asksModel && t.localId !in shared.older)) { // the agent is asked for its model: this screen goes by the agent too, not by the row or what was picked last
+            if (!choiceKnown || !recordIn && !restored) { unanswered = true; choiceKnown = false; if (waits != null && !picked && !levelGuessed) choice = choice.copy(effort = waits.effort) }
+            return queueFor(t)
+        }
+        if (t.asksModel) return // it doesn't know either, yet
         val c = (waits ?: t.choice.takeIf { s.queued != null || !choiceKnown }?.let { c -> agent?.levels?.get(chat.id)?.let { c.copy(effort = it.ifEmpty { null }) } ?: c }) // picked since that task was sent
             ?.let { c -> lastChosen?.takeIf { !learned }?.copy(effort = c.effort) ?: c }?.let { c -> if (levelGuessed) c.copy(effort = choice.effort) else c } ?: return
         if (!levelGuessed) { levelKnown = true; levelFixed = true }
@@ -1705,8 +1711,8 @@ class ChatModel(
 
     /** Messages that ask the agent for the chat's model, sent while it wasn't known here and with nothing picked since. */
     private val asking = mutableSetOf<String>()
-    /** One of those goes with [c]. If the chat's record was in before that and named another, this is the newer: the chat shows what it goes with. */
-    private fun wentWith(c: ModelChoice) { if (c.model != null && !sendChoice().sameModel(c)) { choice = c.copy(effort = choice.effort); carryChoice() } }
+    /** One of those goes with [c]. A record of the chat asked for before that is older, whether it is in or not: the chat shows what it goes with. */
+    private fun wentWith(c: ModelChoice) { if (c.model == null) return; agentHas(shared, c); if (!sendChoice().sameModel(c)) { choice = c.copy(effort = choice.effort); carryChoice() } }
 
     /** What is queued in this chat goes out with what the chat shows, also when that is picked afterwards, and by whichever screen it was queued. */
     private fun carryChoice() = (trackers(graph.runs.trackers.value) + graph.runs.forChat(agentId, sessionId)).distinct().filter { !it.state.value.synced }.forEach { queueFor(it) }
@@ -1734,7 +1740,8 @@ class ChatModel(
     /** None of those made here waits any more. If the agent took none of them, nothing is picked here: its record of the chat counts again. */
     private fun answered() { if (asks && choiceKnown && shared.waiting.none { it.by === this }) { asks = false; picked = pickedBefore } }
     /** The agent has the chat on [c] now. */
-    private fun agentTook(p: ChatPicks, c: ModelChoice) { p.has = c; p.times++; (otherScreens() + this).forEach { it.recorded = c.model } }
+    private fun agentTook(p: ChatPicks, c: ModelChoice) { sessionId?.let { graph.runs.forChat(agentId, it) }?.forEach { if (it.asksModel) p.older += it.localId }; agentHas(p, c) }
+    private fun agentHas(p: ChatPicks, c: ModelChoice) { p.has = c; p.times++; (otherScreens() + this).forEach { it.recorded = c.model } }
 
     /** WRITE-4: a model with its thinking level, as one pick: the level goes back too if the agent refuses the model. */
     fun pickRecent(c: ModelChoice) {
@@ -1742,7 +1749,7 @@ class ChatModel(
         if (!choiceKnown || !choice.sameModel(c)) return pickModel(name, c.provider, withLevel = true, level = c.effort)
         if (choice.effort == c.effort) return
         val before = p.takenLevel; pickEffort(c.effort)
-        p.waiting.lastOrNull()?.let { it.withLevel = true; it.level = c.effort; p.takenLevel = before }
+        p.waiting.lastOrNull()?.let { it.withLevel = true; it.level = c.effort; p.takenLevel = before; carryChoice(); keepLevel() } // saved: the level of before
     }
 
     /** [withLevel]: and with [level]; else the chat keeps the one it has. [fast]: and with Fast, which was turned on for it. */
@@ -1856,7 +1863,7 @@ class ChatModel(
     /** The level or Fast was picked: the agent hears of it with the chat's model, once that is known: it would put the chat on another one's. */
     private fun lockChoice() {
         if (sessionId == null || choice.model == null || !choiceKnown) return
-        shared.levels++; choosing(); askNext()
+        asking.clear(); shared.levels++; choosing(); askNext()
     }
 
     fun updateSession(s: SessionDto) { titleLooks.edited(); session = s.keepingPreview(session) }

@@ -72,9 +72,12 @@ class NamesAndModelsTest : UiTest() {
     /** ... and those for one chat's record. */
     @Volatile private var records: CountDownLatch? = null
     private val asked = AtomicInteger()
+    /** ... and those for a screen's own page of messages, not a task's. */
+    @Volatile private var pageRows: CountDownLatch? = null
     private fun gate() = CountDownLatch(1).also { gates += it }
     private val http = HermesClient.defaultHttp().newBuilder().addInterceptor { c ->
         val r = c.request(); if (r.method == "PATCH" || r.url.encodedPath.endsWith("/model")) line?.let { inLine.incrementAndGet(); it.await(20, TimeUnit.SECONDS) }
+        if (r.method == "GET" && r.url.encodedPath.endsWith("/messages") && r.url.queryParameter("limit") == "${ChatModel.PAGE}") pageRows?.await(20, TimeUnit.SECONDS)
         if (r.method == "GET") (if (r.url.encodedPath.endsWith("/messages")) rows else if (r.url.encodedPath == "/api/sessions") lists else if (r.url.encodedPath.startsWith("/api/sessions/")) records else null)?.let { asked.incrementAndGet(); it.await(20, TimeUnit.SECONDS) }
         c.proceed(r)
     }.build()
@@ -441,6 +444,66 @@ class NamesAndModelsTest : UiTest() {
         until { trackers().singleOrNull()?.asksModel == true }; until { asked.get() == 1 }; records = two; val (m, _) = closedAndBack(s, back, row = null, loaded = false); until { asked.get() >= 2 }; one.countDown(); until { bodies().isNotEmpty() }; until { m.choiceKnown }; Quiet.pass(400); assertEquals(claude, m.choice.model); agrees(m, 0)
         two.countDown(); recordIn(m.shown()); until { trackers().single().state.value.runId != null }; local.latestRun().finish(output = "Done."); until(15_000) { bodies().size == 2 }; agrees(m, 1)
     }
+    /** Words queued, a pick, the app closed before its answer; the chat is then opened from the list or a notice, whose row (the phone's own copy) still says the old model: the agent's record decides, for the bar and the words. */
+    private fun queuedThenFromItsRow(taken: Boolean, withFast: Boolean = false, row: String? = claude) {
+        harness(); val s = chat("x"); if (withFast) { h.write { updateAgent("agent-0") { it.withChosen(s.id, ModelChoice(claude, "openrouter", null, fast = true)) } }; until { s.id in agent().fastChats } }; val (a, close) = closedAndBack(s); say(a.shown(), "go"); until { trackers().singleOrNull()?.state?.value?.runId != null }
+        ui { a.mode = ComposeMode.Queue }; say(a.shown(), "then"); until { trackers().single().state.value.queued == "then" }; val g = if (taken) slow(haiku) else slow(haiku, haiku); ui { a.pickRecent(recent) }; until { picks().size == 1 }; Quiet.pass(400); close(); if (taken) { g.countDown(); until { s.model == haiku } }; until { trackers().singleOrNull()?.state?.value?.queued == "then" }
+        val one = gate(); records = one; asked.set(0); val (m, _) = closedAndBack(s, row = row, loaded = false); until { asked.get() == 1 }; Quiet.pass(300); unknown(m); records = null; one.countDown(); recordIn(m.shown()); until { m.choiceKnown }; val bar = m.sendChoice(); assertEquals(if (taken) haiku else claude, bar.model); assertEquals("the level of before", null, bar.effort)
+        local.latestRun().finish(output = "Done."); until(15_000) { bodies().size == 2 }; Quiet.pass(400); agrees(m, 1); assertEquals("as the bar said before they went", bar, m.sendChoice())
+    }
+    @Test fun wordsQueuedAndTheChatOpenedFromItsRow() = queuedThenFromItsRow(taken = true)
+    @Test fun wordsQueuedAndTheChatOpenedFromItsRowRefused() = queuedThenFromItsRow(taken = false)
+    @Test fun wordsQueuedAndTheChatOpenedByItsId() = queuedThenFromItsRow(taken = true, row = null)
+    @Test fun wordsQueuedInAChatWithFastOpenedFromItsRow() = queuedThenFromItsRow(taken = true, withFast = true)
+    @Test fun wordsQueuedInAChatWithFastOpenedFromItsRowRefused() = queuedThenFromItsRow(taken = false, withFast = true)
+    /** The agent takes the pick only after the record was read: the words go with what the bar says. */
+    @Test fun openedFromItsRowAndThePickTakenLater() {
+        harness(); val s = chat("x"); val (a, close) = closedAndBack(s); say(a.shown(), "go"); until { trackers().singleOrNull()?.state?.value?.runId != null }; ui { a.mode = ComposeMode.Queue }; say(a.shown(), "then"); until { trackers().single().state.value.queued == "then" }
+        val g = slow(haiku); ui { a.pickRecent(recent) }; until { picks().size == 1 }; Quiet.pass(300); close(); until { trackers().singleOrNull()?.state?.value?.queued == "then" }; val (m, _) = closedAndBack(s); g.countDown(); until { s.model == haiku }
+        local.latestRun().finish(output = "Done."); until(15_000) { bodies().size == 2 }; Quiet.pass(400); agrees(m, 1)
+    }
+    /** Opened from its row when the words are on their way already and ask: no surer than they are, and the bar follows their answer. */
+    @Test fun openedFromItsRowWhileTheWordsAsk() {
+        harness(); val s = chat("x"); val (a, close) = closedAndBack(s); say(a.shown(), "go"); until { trackers().singleOrNull()?.state?.value?.runId != null }; ui { a.mode = ComposeMode.Queue }; say(a.shown(), "then"); until { trackers().single().state.value.queued == "then" }
+        val g = slow(haiku); ui { a.pickRecent(recent) }; until { picks().size == 1 }; Quiet.pass(300); close(); until { trackers().singleOrNull()?.state?.value?.queued == "then" }; val words = gate(); records = words; asked.set(0); local.latestRun().finish(output = "Done."); until(15_000) { trackers().any { it.asksModel } && asked.get() >= 1 }
+        val own = gate(); records = own; val n = asked.get(); val (m, _) = closedAndBack(s, loaded = false); until { asked.get() > n }; Quiet.pass(300); unknown(m); own.countDown(); until { m.choiceKnown }; assertEquals(claude, m.choice.model)
+        g.countDown(); until { s.model == haiku }; words.countDown(); until { bodies().size == 2 }; Quiet.pass(400); assertEquals(haiku, bodies()[1].str("model")); agrees(m, 1)
+    }
+    /** Its record is read before the agent takes the pick, its messages come late, and the queued words are told the pick in between: that is the newer, also after another pick there fails. */
+    @Test fun aRecordOlderThanWhatTheWordsWereToldDoesntCount() {
+        harness(); val s = chat("x"); val (a, close) = closedAndBack(s); say(a.shown(), "go"); until { trackers().singleOrNull()?.state?.value?.runId != null }; ui { a.mode = ComposeMode.Queue }; say(a.shown(), "then"); until { trackers().single().state.value.queued == "then" }
+        val g = slow(haiku); ui { a.pickRecent(recent) }; until { picks().size == 1 }; Quiet.pass(300); val back = close(); until { trackers().singleOrNull()?.state?.value?.queued == "then" }
+        val page = gate(); pageRows = page; val n = local.requests.size; val (m, _) = closedAndBack(s, back, loaded = false); until { local.requests.drop(n).any { it.method == "GET" && it.path == "/api/sessions/${s.id}" } }; Quiet.pass(300); unknown(m); g.countDown(); until { s.model == haiku }
+        local.latestRun().finish(output = "Done."); until(15_000) { bodies().size == 2 }; Quiet.pass(400); assertEquals(haiku, bodies()[1].str("model")); pageRows = null; page.countDown(); recordIn(m.shown()); Quiet.pass(400); agrees(m, 1)
+        slow(d, d); gates.last().countDown(); ui { m.pickModel(d, "openrouter") }; until { said.isNotEmpty() }; until { !m.waitsForAgent }; Quiet.pass(300); agrees(m, 1)
+    }
+    /** A message still asks; another model is picked and taken; a second screen, by its id: the older answer doesn't undo the newer pick there. [late]: it comes before that screen's own record. */
+    private fun secondScreen(late: Boolean) {
+        harness(); val s = chat("x"); val old = gate(); records = old; asked.set(0); val (a, _) = closedAndBack(s, row = null, loaded = false); until { asked.get() == 1 }; say(a.shown(), "go"); until { asked.get() == 2 }
+        ui { a.pickModel(d, "openrouter") }; until { s.model == d && !a.waitsForAgent }; val own = gate(); if (!late) own.countDown(); records = own; val (b, _) = closedAndBack(s, row = null, loaded = false); until { asked.get() >= 3 }; if (!late) { until { b.choiceKnown }; Quiet.pass(300); assertEquals(d, b.choice.model) }
+        s.model = haiku; old.countDown(); until { bodies().size == 1 }; Quiet.pass(500); assertEquals(haiku, bodies()[0].str("model")); assertEquals(d, a.choice.model); if (late) { unknown(b); s.model = d; own.countDown(); recordIn(b.shown()); until { b.choiceKnown } }; assertEquals("the second screen", d, b.choice.model)
+    }
+    @Test fun anOlderAnswerDoesntUndoANewerPickOnASecondScreen() = secondScreen(late = false)
+    @Test fun norBeforeThatScreensOwnRecord() = secondScreen(late = true)
+    /** One message has been told already, another asks: that still moves the bar of a new screen that doesn't know. */
+    @Test fun aSecondMessagesAnswerStillMovesANewScreen() {
+        harness(); val s = chat("x"); val one = gate(); records = one; asked.set(0); val (a, _) = closedAndBack(s, row = null, loaded = false); until { asked.get() == 1 }; say(a.shown(), "go"); until { asked.get() == 2 }; one.countDown(); until { bodies().size == 1 }; recordIn(a.shown()); agrees(a, 0); firstOneEnds(); Quiet.pass(300)
+        val two = gate(); records = two; asked.set(0); val (b, _) = closedAndBack(s, row = null, loaded = false); until { asked.get() == 1 }; unknown(b); val three = gate(); records = three; say(b.shown(), "again"); until { asked.get() == 2 }
+        records = two; val (e, _) = closedAndBack(s, row = null, loaded = false); until { asked.get() == 3 }; two.countDown(); until { b.choiceKnown && e.choiceKnown }; assertEquals(claude, e.choice.model); s.model = haiku; three.countDown(); until { bodies().size == 2 }; Quiet.pass(400); assertEquals(haiku, bodies()[1].str("model")); agrees(b, 1); agrees(e, 1)
+    }
+    /** The model picked again with another level while it waits, refused after the phone closed the app: queued words go with the level of before. */
+    @Test fun wordsQueuedWithAnotherLevelOfAPickThatWasRefused() {
+        harness(); val s = chat("x"); val (a, close) = closedAndBack(s); say(a.shown(), "go"); until { trackers().singleOrNull()?.state?.value?.runId != null }; ui { a.mode = ComposeMode.Queue }; say(a.shown(), "then"); until { trackers().single().state.value.queued == "then" }
+        slow(haiku, haiku); ui { a.pickRecent(recent) }; until { picks().size == 1 }; ui { a.pickRecent(recent.copy(effort = "low")) }; Quiet.pass(400); close(); until { trackers().singleOrNull()?.state?.value?.queued == "then" }; assertEquals(null, agent().levelOf(s.id, null))
+        local.latestRun().finish(output = "Done."); until(15_000) { bodies().size == 2 }; bodies()[1].let { assertEquals(claude, it.str("model")); assertFalse("low" in it["model_options"].toString() || "high" in it["model_options"].toString()) }
+    }
+    /** Fast, or a level, picked for the model the bar says: what an older message is told after that doesn't take its place. */
+    private fun changedWhileItAsks(change: ChatModel.() -> Unit) {
+        local.fastModels = setOf(claude); harness(); val s = chat("x"); val back = closedOnAPick(s, taken = false); val one = gate(); val two = gate(); asked.set(0); records = one; val (m, _) = closedAndBack(s, back, loaded = false); until { asked.get() == 1 }; records = two
+        say(m.shown(), "go"); until { asked.get() == 2 }; one.countDown(); until { m.choiceKnown }; until { h.graph.models.options.value["agent-0"] != null }; ui { m.change() }; until { picks().size == 2 }; Quiet.pass(300); val bar = m.choice; s.model = haiku; two.countDown(); until { bodies().size == 1 }; Quiet.pass(400); assertEquals(haiku, bodies()[0].str("model")); assertEquals(claude, bar.model); assertEquals(bar, m.choice)
+    }
+    @Test fun fastTurnedOnWhileAMessageAsksStays() = changedWhileItAsks { pickFast(true); assertTrue(choice.fast) }
+    @Test fun aLevelPickedWhileAMessageAsksStays() = changedWhileItAsks { pickEffort("low") }
     /** The agent's record names no model: a message isn't held up, and nothing asks for the pick again. */
     @Test fun aRecordWithoutAModelHoldsUpNothing() {
         harness(); val s = chat("x"); val back = closedOnAPick(s, taken = false); s.model = null; val (m, _) = closedAndBack(s, back); Quiet.pass(300); say(m.shown(), "go"); until { bodies().size == 1 }; Quiet.pass(400); agrees(m, 0); assertEquals(1, picks().size)
