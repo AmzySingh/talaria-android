@@ -25,6 +25,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -346,10 +347,14 @@ fun TalariaRoot(
                 Screen.List, is Screen.Chat -> androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) {
                     val chat = s as? Screen.Chat
                     val beside = wide && !(listHidden && chat != null)
-                    if (beside || chat == null) Box((if (wide) Modifier.width(380.dp).testTag("listPane") else Modifier.weight(1f)).fillMaxHeight().semantics { isTraversalGroup = true }) { listPane() }
-                    if (beside) Box(Modifier.width(1.dp).fillMaxHeight().background(T.line))
+                    // 0.0.9: typed in with little height, the chat stands beside its box and needs the width: the list steps aside, and is as it was after.
+                    var shown by remember { mutableStateOf<ChatModel?>(null) }
+                    val lowRoom = app.talaria.ui.chat.rememberLowRoom()
+                    val aside = lowRoom && chat != null && shown?.let { it.typedIn && it.mayStandBeside } == true
+                    if (beside || chat == null) Box((if (aside) Modifier.stepsAside() else Modifier).then(if (wide) Modifier.width(380.dp).testTag("listPane") else Modifier.weight(1f)).fillMaxHeight().semantics { isTraversalGroup = true }) { listPane() }
+                    if (beside && !aside) Box(Modifier.width(1.dp).fillMaxHeight().background(T.line))
                     if (wide || chat != null) Box(Modifier.weight(1f).fillMaxHeight().semantics { isTraversalGroup = true }, contentAlignment = Alignment.TopCenter) {
-                        Box((if (wide) Modifier.widthIn(max = 760.dp) else Modifier).fillMaxSize()) {
+                        Box((if (wide && !aside) Modifier.widthIn(max = 760.dp) else Modifier).fillMaxSize()) {
                             // By its nonce, not the chat's record: what was saved is found by these keys, and a chat that comes back has a newer record (SEND-3).
                             if (chat == null) ChatPlaceholder() else key(chat.nonce) { saved.SaveableStateProvider(chat.nonce) {
                     val model = nav.modelFor(chat) { scope ->
@@ -359,6 +364,7 @@ fun TalariaRoot(
                             if (chat.prefill != null) m.prefill(chat.prefill) // once: the model is made once per screen
                         }
                     }
+                    androidx.compose.runtime.SideEffect { shown = model }
                     // A chat opened over another stays one when another takes its place (/new, /branch, Ask other, New chat
                     // with this): the chat it interrupted is still the one to go back to, and the only one kept. That very chat: back to it.
                     fun swap(next: Screen.Chat) {
@@ -368,14 +374,14 @@ fun TalariaRoot(
                     // KEEP-1: a second opinion, or another agent asked: over this chat, which is the way back. Only one is kept: the one just left.
                     fun over(next: Screen.Chat) { nav.under(chat)?.let { u -> nav.remove { it === u } }; nav.push(next.copy(jumped = true)) }
                     ChatScreen(
-                        graph, model, screen = chat, list = listModel,
+                        graph, model, screen = chat, list = listModel, lowRoom = lowRoom,
                         // Replaces the new chat (its unsent text is kept), so Back goes to the list as usual.
                         onOpenRecent = { row -> swap(Screen.Chat(row.agent.id, row.session)) },
                         onBack = { nav.pop(); listModel.refresh(withHealth = false) },
                         onNewChat = { a, p -> swap(Screen.Chat(a, null, p)) }, onAskOther = { a, p -> over(Screen.Chat(a, null, p)) },
                         onEditAgent = { nav.push(Screen.AgentEdit(it)) },
                         onOpenSession = { a, session -> known(a, session) { swap(Screen.Chat(a, it)) } },
-                        besideList = beside, coveredBeside = (beside && listCovering) || tasksOpen,
+                        besideList = beside && !aside, coveredBeside = (beside && listCovering) || tasksOpen,
                         onToggleList = if (wide) ({ listHidden = !listHidden }) else null, listHidden = !beside,
                         onTasks = { graph.tasksOpen.value = true },
                         returnTo = nav.under(chat)?.let { u ->
@@ -479,6 +485,9 @@ fun TalariaRoot(
 internal const val RECENT_SHARE = 3
 
 private const val WIDE_DP = 840
+
+/** It takes no room and shows nothing, and is still there: its search, its place and what is open in it are kept. */
+private fun Modifier.stepsAside() = clearAndSetSemantics { }.layout { m, room -> val p = m.measure(room); layout(0, p.height) { } }
 
 /** How long a tap on the widget waits for what is saved on the phone (its tasks, its unread chats) before going by what is known. */
 private const val HOME_WAIT_MS = 5_000L

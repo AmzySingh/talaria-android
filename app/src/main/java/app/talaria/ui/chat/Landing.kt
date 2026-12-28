@@ -80,6 +80,7 @@ internal fun LandOnReply(model: ChatModel, list: LazyListState, atBottom: Mutabl
         var shape: Any? = null // what the list was last placed for
         var place: Pair<Int, Int>? = null // and where
         var on = "" // and on which row
+        var wide = 0; var atEnd = false // how wide the list was then, and whether the reply's end was what it showed
         var fits = 0 // the most room it fitted in: only a reply that grew can stop fitting, not a room that shrank
         // Another scroll came first: that one counts. This effect ends with it, so the landing is over too.
         suspend fun go(row: Int, offset: Int = 0) = try { list.scrollToItem(row, offset) } catch (e: CancellationException) { if (currentCoroutineContext().isActive) model.landing = false; throw e }
@@ -87,7 +88,7 @@ internal fun LandOnReply(model: ChatModel, list: LazyListState, atBottom: Mutabl
             val now = newest
             val rows = list.layoutInfo.visibleItemsInfo
             val row = rows.firstOrNull { it.key == now?.key }
-            Look(now, row?.size, marked.start(gap), room(list), list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset,
+            Look(now, row?.size, marked.start(gap), room(list), list.layoutInfo.viewportSize.width, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset,
                 inSight = rows.any { it.index == now?.index }, asBefore = leave, whole = whole)
         }.collect { l ->
             if (!model.landing) return@collect
@@ -111,14 +112,16 @@ internal fun LandOnReply(model: ChatModel, list: LazyListState, atBottom: Mutabl
             if (shape == l.shape) return@collect
             val tall = l.height - start
             if (tall <= l.room) fits = maxOf(fits, l.room)
+            else if (place != null && l.wide != wide && atEnd) fits = Int.MAX_VALUE // 0.0.9: nor one that only wraps anew, beside the box: its end is what is read
             if (tall > maxOf(fits, l.room)) { atBottom.value = false; go(r.index, tall - l.room) } // its start at the top, what doesn't fit below the edge
             else if (place != null) { atBottom.value = true; go(0) }
-            shape = l.shape; on = r.key
+            atEnd = tall <= maxOf(fits, l.room)
+            shape = l.shape; on = r.key; wide = l.wide
             place = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
         }
     }
 }
 
-private data class Look(val reply: NewReply?, val height: Int?, val start: Int?, val room: Int, val at: Pair<Int, Int>, val inSight: Boolean, val asBefore: Boolean, val whole: Boolean) {
-    val shape: Any get() = listOf(reply?.key, reply?.index, height, start, room)
+private data class Look(val reply: NewReply?, val height: Int?, val start: Int?, val room: Int, val wide: Int, val at: Pair<Int, Int>, val inSight: Boolean, val asBefore: Boolean, val whole: Boolean) {
+    val shape: Any get() = listOf(reply?.key, reply?.index, height, start, room, wide)
 }

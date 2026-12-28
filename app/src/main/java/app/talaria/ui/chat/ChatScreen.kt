@@ -42,15 +42,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -110,6 +111,8 @@ fun ChatScreen(
     onAskOther: (agentId: String, prefill: String?) -> Unit = onNewChat,
     /** KEEP-3: in a project: its other chat, where what is put to that chat's agent goes unless a new chat is chosen. */
     beside: ProjectBeside? = null,
+    /** 0.0.9: the keyboard leaves little height ([rememberLowRoom]). */
+    lowRoom: Boolean = rememberLowRoom(),
 ) {
     val agents by graph.agents.collectAsState()
     val health by graph.health.status.collectAsState()
@@ -390,16 +393,21 @@ fun ChatScreen(
     val atCover = remember(coveredNow) { prompts.toSet() }
     androidx.compose.runtime.SideEffect { waitingOver.line = coveredNow && prompts.any { it !in atCover } }
 
+    // 0.0.9: typed in where the keyboard leaves no height for a chat over the box: the chat stands beside it. As before with anything that needs the width.
+    val mayStandBeside = overlay == null && !find.open && prompts.isEmpty() && model.answering == null && !onDesk && desk != Writing.Full
+    androidx.compose.runtime.SideEffect { model.mayStandBeside = mayStandBeside }
+    val sideBySide = lowRoom && model.typedIn && mayStandBeside
+
     val pickers = rememberPickers(onUris = model::attach, onPhoto = model::attachPhoto, onMissing = { toaster.show(it) })
 
     Box(Modifier.fillMaxSize().background(T.bg)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().then(if (outlineOpen) Modifier else Modifier.imePadding()).then(if (desk == Writing.Full) Modifier.belowThePhones() else Modifier).then(if (outlineOpen || playbookOpen || helpersOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
+        ChatAndBox(sideBySide, Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().then(if (outlineOpen) Modifier else Modifier.imePadding()).then(if (desk == Writing.Full) Modifier.belowThePhones() else Modifier).then(if (outlineOpen || playbookOpen || helpersOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
             // #117: an approval on the decision desk has the whole screen: no top bar, conversation or message box meanwhile.
             if (!onDesk && desk != Writing.Full) { // nor while the writing desk has the screen
                 // #191: sideways with the keyboard up there is no room for a bar and a whole message box: the bar and the lines under it
                 // step aside, as a project's do. Back closes the keyboard, and they are there again. (Find has no message box.)
                 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                val bare = androidx.compose.foundation.layout.WindowInsets.isImeVisible && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480 && !find.open && !outlineOpen
+                val bare = (sideBySide || androidx.compose.foundation.layout.WindowInsets.isImeVisible) && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480 && !find.open && !outlineOpen
                 // ---- top bar ----
                 if (!bare) Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconTap(onClick = onBack, label = backLabel) { StrokeIcon(Ico.back, T.text, 22.dp) }
@@ -426,7 +434,7 @@ fun ChatScreen(
                     onSummarised = { overlay = ChatOverlay.Whole(find.text) }, onPlaced = { atBottom.value = !listState.canScrollBackward })
 
                 // ---- conversation ----
-                Column(Modifier.weight(1f).fillMaxWidth()) {
+                Column(Modifier.piece(ChatPiece.Chat).fillMaxWidth().then(if (sideBySide) Modifier.semantics { isTraversalGroup = true } else Modifier)) {
                 Box(Modifier.weight(1f).fillMaxWidth().pinch(onIn = { if (overlay == null) openOutline() })) {
                     if (model.isNew && live.isEmpty()) {
                         app.talaria.ui.agents.ShowsReach(graph, agents.map { it.id }) // the line, and the agent buttons
@@ -443,7 +451,7 @@ fun ChatScreen(
                         val askOther = askWords(agents.filter { it.id != model.agentId }) // READ-6, KEEP-3
                         LazyColumn(
                             state = listState, reverseLayout = true,
-                            contentPadding = chatEdge().let { PaddingValues(start = it, end = it, top = 8.dp, bottom = 24.dp) },
+                            contentPadding = chatEdge().let { if (sideBySide) PaddingValues(start = it, end = 0.dp, top = 8.dp, bottom = 8.dp) else PaddingValues(start = it, end = it, top = 8.dp, bottom = 24.dp) },
                             verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom),
                             modifier = Modifier.fillMaxSize().testTag("conversation").endsLanding(model),
                         ) {
@@ -461,8 +469,8 @@ fun ChatScreen(
                                 NewSince(model, id, model.newSince(id, allTrackers), settled = true, name = model.doneText(id) ?: myStates.firstOrNull { it.localId == id }?.userText)
                             }
                             for ((t, s) in live.asReversed()) {
-                                item(key = "live-${s.localId}") { Box(Modifier.growsInPlace(listState, "live-${s.localId}", atBottom, held, held.stand(s.localId), over = s.outcome != null || s.lost).marksRow(rowMarks.takeIf { s.localId == newest })) {
-                                    androidx.compose.runtime.CompositionLocalProvider(LocalPin provides pinFor(s.localId).takeIf { s.outcome != null }, LocalRowMarks provides rowMarks.takeIf { s.localId == newest }, LocalUnfolded provides unfolded("live-${s.localId}"), LocalStand provides held.stand(s.localId), LocalFollows provides follows) {
+                                item(key = "live-${s.localId}") { val lines = remember { app.talaria.markdown.TextLines() }; Box(Modifier.keepsItsLine(listState, "live-${s.localId}", atBottom, held, lines).growsInPlace(listState, "live-${s.localId}", atBottom, held, held.stand(s.localId), over = s.outcome != null || s.lost).marksRow(rowMarks.takeIf { s.localId == newest })) {
+                                    androidx.compose.runtime.CompositionLocalProvider(app.talaria.markdown.LocalTextLines provides lines, LocalPin provides pinFor(s.localId).takeIf { s.outcome != null }, LocalRowMarks provides rowMarks.takeIf { s.localId == newest }, LocalUnfolded provides unfolded("live-${s.localId}"), LocalStand provides held.stand(s.localId), LocalFollows provides follows) {
                                     LiveTurn(model, t, s, agent?.name ?: "The agent",
                                         onCopied = { toaster.show("Copied") }, onRetry = { model.retrySend(t) },
                                         limit = model.limitOf(s, modelOptions[model.agentId]), onFix = fix(s.userText, s.files.isNotEmpty()) { model.resend(s.userText, s.localId) }, onStop = { stopTask(t) }, onEdit = editAgain,
@@ -477,7 +485,7 @@ fun ChatScreen(
                                 loose(turn.key)
                                 val from = model.tookOver[turn.key]
                                 val task = from ?: whole; whole = task.takeIf { turn.added }
-                                item(key = "turn-${turn.key}") { Box((if (task == null) Modifier else Modifier.growsInPlace(listState, "turn-${turn.key}", atBottom, held, held.stand(task), over = true, from = "live-$task", asked = !turn.added, part = from == null)).holdsItsTop(listState, "turn-${turn.key}", atBottom, held).marksRow(rowMarks.takeIf { turn.key == newest })) {
+                                item(key = "turn-${turn.key}") { val lines = remember { app.talaria.markdown.TextLines() }; Box(Modifier.keepsItsLine(listState, "turn-${turn.key}", atBottom, held, lines).then(if (task == null) Modifier else Modifier.growsInPlace(listState, "turn-${turn.key}", atBottom, held, held.stand(task), over = true, from = "live-$task", asked = !turn.added, part = from == null)).holdsItsTop(listState, "turn-${turn.key}", atBottom, held).marksRow(rowMarks.takeIf { turn.key == newest })) {
                                     val asItRan = remember { task != null && held.asItRan(listState, atBottom, "live-$task", added = from == null || turn.added) } // 0.0.9: as the row comes in, and until it is off the screen
                                     val pin = remember(turn.key, model.sessionId) { pinFor(turn.key) }
                                     val canEdit = editAgain != null
@@ -485,7 +493,7 @@ fun ChatScreen(
                                     val q = if (!turn.added) turn else remember(turn, turns) { turns.take(turns.indexOf(turn)).lastOrNull { !it.added } ?: turn }
                                     val onEdit = remember(turn, q, canEdit) { q.userText?.takeIf { canEdit && !turn.machine && turn.notice.isBlank() && !turn.cut }?.let { text -> { editNow?.invoke(text, q.userImages + q.userFiles.size); Unit } } }
                                     val onFix = remember(turn, q, model) { q.userText?.takeIf { !turn.machine }?.let { text -> { f: Fix -> fixNow(text, q.userImages > 0 || q.userFiles.isNotEmpty()) { model.resend(text, turn.key) }(f) } } }
-                                    androidx.compose.runtime.CompositionLocalProvider(LocalPin provides pin, LocalRowMarks provides rowMarks.takeIf { turn.key == newest }, LocalUnfolded provides unfolded("turn-${turn.key}"), LocalStand provides from?.let(held::stand), LocalFollows provides follows) {
+                                    androidx.compose.runtime.CompositionLocalProvider(app.talaria.markdown.LocalTextLines provides lines, LocalPin provides pin, LocalRowMarks provides rowMarks.takeIf { turn.key == newest }, LocalUnfolded provides unfolded("turn-${turn.key}"), LocalStand provides from?.let(held::stand), LocalFollows provides follows) {
                                     val meta = model.meta[turn.key]
                                     val opinion = remember(turn, asked) { Opinions.on(asked, turns.indexOf(turn)) }
                                     HistoryTurn(model, turn, agent?.name ?: "The agent", onCopied = { toaster.show("Copied") }, onEdit = onEdit,
@@ -575,31 +583,29 @@ fun ChatScreen(
                 else { model.draft = ""; runCommand(item.cmd) }
             }
             slashKeys.look = ::slashNow; slashKeys.held = ::slashMoved; slashKeys.onPick = { pick(it, true) }
-            // Measure the box and its controls first. A wrapped slash menu scrolls in the room left above them.
-            // The grip's target reaches above the border. Content above the composer keeps its own taps and scrolls.
-            Column(Modifier.zIndex(-1f).then(if (onDesk) Modifier.weight(1f) else Modifier)) {
+            // [ChatAndBox] measures the box and its controls first. A wrapped slash menu scrolls in the room left above them.
                 if (slash != null && !slashKeys.isClosed(slash.draft)) {
-                    Box(Modifier.weight(1f, fill = false).padding(start = 12.dp, end = 12.dp, bottom = 8.dp).onGloballyPositioned { slashRows.onPlace(it.positionInWindow().y.roundToInt(), it.size.height) }) {
+                    Box(Modifier.piece(ChatPiece.Slash).then(if (sideBySide) Modifier.semantics { isTraversalGroup = true; traversalIndex = 1f } else Modifier).padding(start = 12.dp, end = 12.dp, bottom = 8.dp).onGloballyPositioned { slashRows.onPlace(it.positionInWindow().y.roundToInt(), it.size.height) }) {
                         SlashMenu(slash.items, slashKeys.marked(slash), slash.reason, slashMoved(), slashKeys.said(slash)) { if (!slashMoved()) pick(it, false) }
                     }
                 }
-                Column(Modifier.zIndex(-1f).toastFloor().then(if (onDesk) Modifier.weight(1f) else Modifier)) {
+                Box(Modifier.piece(ChatPiece.Floor).toastFloor())
                 androidx.compose.runtime.CompositionLocalProvider(app.talaria.ui.common.LocalCovering provides covering, app.talaria.ui.common.LocalWaiting provides waitingOver) {
-                AboveComposer(model, activeTracker, active, agent?.name ?: "The agent", focus, plan, Modifier.weight(1f, fill = onDesk), closeFind = find::close, writing = desk, coveredBeside = coveredBeside, settled = live.isEmpty(), boxHidden = find.open, typed = typed,
+                AboveComposer(model, activeTracker, active, agent?.name ?: "The agent", focus, plan, Modifier.piece(ChatPiece.Above), closeFind = find::close, writing = desk, coveredBeside = coveredBeside, settled = live.isEmpty(), boxHidden = find.open, typed = typed,
                     signature = { app.talaria.ui.common.Signature(mark, agent?.let { T.agent(it.color) } ?: T.grey, 12.dp) }) { runCatching { graph.client(model.agentId)?.health()?.version }.getOrNull() }
                 }
 
                 val unsent = model.isNew && live.isEmpty()
-                if (unsent && agents.size > 1) AgentChoice(agents, health, model.agentId) { model.pickAgent(it) }
+                if (unsent && agents.size > 1) Box(Modifier.piece(ChatPiece.Strip)) { AgentChoice(agents, health, model.agentId) { model.pickAgent(it) } }
                 // The owner's bug: nearly spent, it says so before anything is sent (a hint, never a block)
                 if (!find.open && !onDesk) ModelCatalog.allowanceLine(modelOptions[model.agentId], model.choice.model, model.choice.provider)?.let { line ->
-                    Text(line, color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp).testTag("allowanceLine"))
+                    Text(line, color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.piece(ChatPiece.Strip).padding(start = 24.dp, end = 24.dp, top = 4.dp).testTag("allowanceLine"))
                 }
 
                 // #222: over the box, not in the chat's own room: it is there however far up the reader is. Not where the keyboard leaves no room for it (#191).
                 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                val noRoom = androidx.compose.foundation.layout.WindowInsets.isImeVisible && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480 && !outlineOpen
-                if (!find.open && !onDesk && desk != Writing.Full && !noRoom) HelpersBar(helpers) { keyboard?.hide(); overlay = ChatOverlay.Helpers() }
+                val noRoom = (sideBySide || androidx.compose.foundation.layout.WindowInsets.isImeVisible) && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480 && !outlineOpen
+                if (!find.open && !onDesk && desk != Writing.Full && !noRoom) Box(Modifier.piece(ChatPiece.Strip)) { HelpersBar(helpers) { keyboard?.hide(); overlay = ChatOverlay.Helpers() } }
 
                 // ---- composer ----
                 // A new chat opens ready to type: once, and never behind the lock screen.
@@ -613,7 +619,7 @@ fun ChatScreen(
                     keyboard?.show()
                 }
                 val voice = rememberVoiceTyping(onText = { target, text -> spoken(graph, model, target, text) }, onMissing = { toaster.show("No voice typing app. Try your keyboard's mic.") })
-                if (!find.open && !onDesk && model.answering == null && (model.files.isNotEmpty() || model.attaching > 0)) AttachBar(model, busy = active != null && active.error !is app.talaria.run.RunError.Compressing)
+                if (!find.open && !onDesk && model.answering == null && (model.files.isNotEmpty() || model.attaching > 0)) Box(Modifier.piece(ChatPiece.Strip)) { AttachBar(model, busy = active != null && active.error !is app.talaria.run.RunError.Compressing) }
                 val sharing = graph.shared.collectAsState().value != null // the root's own sheet, over the chat: only the box's light is told, nothing waits or is taken back for it
                 if (!find.open && !onDesk) Composer(
                     model = model, agentName = agent?.name ?: "your agent", busy = active != null && active.phase.active && !active.lost && active.error !is app.talaria.run.RunError.Compressing,
@@ -627,11 +633,9 @@ fun ChatScreen(
                     waiting = active?.prompts.orEmpty().any { p -> model.answering?.let { it.id == p.id && it.generation == p.generation } != true },
                     taskId = activeTracker?.localId, plan = plan,
                     working = atWork(active), sight = !coveredBeside && !sharing,
-                    suggestion = suggestion, staysPut = Modifier.keepsPlaceAbove(listState, atBottom, held, suggestion, closed = desk == Writing.Closed),
+                    suggestion = suggestion, staysPut = Modifier.piece(ChatPiece.Box).then(if (sideBySide) Modifier.semantics { isTraversalGroup = true; traversalIndex = 2f } else Modifier).keepsPlaceAbove(listState, atBottom, held, suggestion, closed = desk == Writing.Closed && !sideBySide),
                     menuKeys = slashKeys::take,
                 )
-                }
-            }
         }
         // The history's part is worked out once; only the live tasks again as they stream.
         if (outlineOpen) { val entries = remember(turns, model.meta.toMap()) { Outline.of(turns, emptyList(), model.meta) } + Outline.of(emptyList(), live.map { it.second })

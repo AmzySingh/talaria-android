@@ -31,6 +31,10 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.node.requireLayoutCoordinates
+import app.talaria.markdown.TextLines
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Whether the reader is at the newest message. A new message arriving changes the list, not the reader's
@@ -205,9 +209,9 @@ internal fun KeepPlace(state: LazyListState, atBottom: MutableState<Boolean>): H
     val held = remember { Held() }
     LaunchedEffect(state) {
         var last: Triple<Any, Int, Int>? = null
-        var rows = 0
-        snapshotFlow { state.layoutInfo.let { l -> l.visibleItemsInfo.firstOrNull()?.let { Triple(it.key, it.size, it.index) } to l.totalItemsCount } }.collect { (now, count) ->
-            val before = last; val grew = held.grew; held.grew = null
+        var rows = 0; var wide = 0
+        snapshotFlow { state.layoutInfo.let { l -> Triple(l.visibleItemsInfo.firstOrNull()?.let { Triple(it.key, it.size, it.index) }, l.totalItemsCount, l.viewportSize.width) } }.collect { (now, count, across) ->
+            val before = last.takeIf { across == wide }; val grew = held.grew; held.grew = null; wide = across // 0.0.9: another width: [keepsItsLine] has moved it
             val gone = count < rows // a row was taken away and none came for it
             last = now
             rows = count
@@ -265,13 +269,14 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
     private var begins = false // a finished turn that wasn't placed yet
     private var target: Int? = null // how far above the list's lower edge its reply has to be
     private var byTop = false // not its reply: its top
+    private var wide = -1 // the width it was last measured for
     private var cut = -1 // the height an earlier turn is drawn to, when it is higher than the list was told
 
     /** What is kept back of an earlier turn isn't drawn either: it would lie over the words under it. */
     override fun ContentDrawScope.draw() { if (cut >= 0) clipRect(bottom = cut.toFloat()) { this@draw.drawContent() } else drawContent() } // told, as [size] here is its own
 
     /** Off the screen: the list may use this again for another row. */
-    override fun onDetach() { shown = -1; done = false; begins = false; cut = -1; target = null; byTop = false; at.stand?.let { if (at.part) it.behind.remove(at.key) else if (it.row == at.key) it.waits = false } }
+    override fun onDetach() { shown = -1; wide = -1; done = false; begins = false; cut = -1; target = null; byTop = false; at.stand?.let { if (at.part) it.behind.remove(at.key) else if (it.row == at.key) it.waits = false } }
 
     /** A finished turn, measured for the first time: the list's last layout still has the live row it comes for, if that was on the screen. */
     private fun takeOver(): Unit = Snapshot.withoutReadObservation {
@@ -303,12 +308,20 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
 
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
         val (state, key, atBottom, held, stand) = at
+        val anew = shown >= 0 && !begins && constraints.maxWidth != wide; wide = constraints.maxWidth
         if (at.from != null && !done && shown < 0) takeOver()
+        if (anew && stand?.kept == true && !stand.gone) stand.gone = true // measured in lines that aren't there any more
         val p = measurable.measure(constraints)
         val h = p.height
         if (!at.part) { stand?.row = key; stand?.reply = h - stand.below }
         val start = if (stand == null || byTop) 0 else stand.reply
         if (done) return layout(p.width, h) { p.place(0, 0) }
+        if (anew) { // 0.0.9: it only wraps anew: no growth, no crossing, nothing kept back. [keepsItsLine] around it keeps what is read
+            shown = h; reply = start
+            if (cut != -1) { cut = -1; invalidateDraw() }
+            if (at.part) stand?.behind?.remove(key) else stand?.waits = false
+            return layout(p.width, h) { p.place(0, 0) }
+        }
         val scrolling = state.isScrollInProgress // read: words kept back while scrolling are given when the scroll ends
         var ask = false
         var crosses = false
@@ -424,10 +437,11 @@ private data class HoldsItsTop(val state: LazyListState, val key: Any, val atBot
 
 private class HoldsItsTopNode(var at: HoldsItsTop) : Modifier.Node(), LayoutModifierNode {
     private var shown = -1 // the height the list was last given
+    private var wide = -1 // and the width it was measured for
     private var waiting = false // a change is kept back until a scroll ends
 
     /** Off the screen: nothing waits any more, and the list may use this again for another turn's row. */
-    override fun onDetach() { shown = -1; if (waiting) { waiting = false; at.held.waiting = false } }
+    override fun onDetach() { shown = -1; wide = -1; if (waiting) { waiting = false; at.held.waiting = false } }
 
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
         val (state, key, atBottom, held) = at
@@ -435,7 +449,8 @@ private class HoldsItsTopNode(var at: HoldsItsTop) : Modifier.Node(), LayoutModi
         val h = p.height
         val mine = held.opening == key || waiting
         val scrolling = mine && state.isScrollInProgress // read only then: other rows aren't measured again for every scroll
-        val move = mine && shown >= 0 && h != shown && Snapshot.withoutReadObservation { fromFirst(state, key) }
+        val anew = constraints.maxWidth != wide; wide = constraints.maxWidth // 0.0.9: [keepsItsLine]'s
+        val move = mine && shown >= 0 && h != shown && !anew && Snapshot.withoutReadObservation { fromFirst(state, key) }
         if (waiting != (move && scrolling)) { waiting = !waiting; held.waiting = waiting }
         if (move) held.moved = true else shown = h
         return layout(p.width, if (move) shown else h) {
@@ -449,6 +464,55 @@ private class HoldsItsTopNode(var at: HoldsItsTop) : Modifier.Node(), LayoutModi
                     shown = h
                 }
                 this@HoldsItsTopNode.invalidateMeasurement()
+            }
+        }
+    }
+}
+
+/**
+ * 0.0.9: the outermost of a turn's row, for when the chat gets another width (beside the message box as the keyboard comes up on a phone on its side, over it
+ * again, the phone turned): every line wraps anew, and the list, which only knows how many pixels of its first row are below its edge, would show another
+ * passage. So the last whole line over that edge stays there: found by its last letter before the row is measured, and again after ([TextLines]).
+ * In the way of [growsInPlace]: the list first gets the old height and is asked to move, then the new one, in the same pass.
+ * At the end of the chat there is nothing to do: the list stays at its end by itself. Held at a new reply's start, [LandOnReply] moves it.
+ */
+internal fun Modifier.keepsItsLine(state: LazyListState, key: Any, atBottom: MutableState<Boolean>, held: Held, lines: TextLines): Modifier =
+    this then KeepsItsLine(state, key, atBottom, held, lines)
+
+private data class KeepsItsLine(val state: LazyListState, val key: Any, val atBottom: MutableState<Boolean>, val held: Held, val lines: TextLines) : ModifierNodeElement<KeepsItsLineNode>() {
+    override fun create() = KeepsItsLineNode(this)
+    override fun update(node: KeepsItsLineNode) { node.at = this }
+}
+
+private class KeepsItsLineNode(var at: KeepsItsLine) : Modifier.Node(), LayoutModifierNode {
+    private var wide = -1 // the width it was last measured for
+    private var shown = -1 // and the height the list was given
+    private var line: TextLines.Place? = null // what was kept last: while it is still there it is what is kept again, so to and fro ends where it began
+    private var ask = false
+
+    override fun onDetach() { wide = -1; shown = -1; line = null; ask = false }
+
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val (state, key, atBottom, held, lines) = at
+        val anew = shown >= 0 && constraints.maxWidth != wide; wide = constraints.maxWidth
+        if (anew) Snapshot.withoutReadObservation {
+            ask = !atBottom.value && !held.landing() && firstRow(state, key)
+            if (ask) {
+                val row = requireLayoutCoordinates(); val edge = (shown - state.firstVisibleItemScrollOffset).toFloat()
+                if (line?.now(row, shown)?.let { abs(it - edge) <= 1f } != true) line = lines.find(row, edge, shown)
+            }
+        }
+        val p = measurable.measure(constraints)
+        val h = p.height
+        if (!ask) shown = h
+        return layout(p.width, shown) {
+            p.place(0, 0)
+            if (ask) Snapshot.withoutReadObservation {
+                ask = false
+                val now = line?.now(requireLayoutCoordinates(), h)
+                if (now != null && firstRow(state, key)) state.requestScrollToItem(state.firstVisibleItemIndex, (h - now).roundToInt().let { if (state.firstVisibleItemIndex == 0) it.coerceAtLeast(0) else it })
+                shown = h
+                this@KeepsItsLineNode.invalidateMeasurement()
             }
         }
     }
