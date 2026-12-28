@@ -13,8 +13,8 @@ import app.talaria.run.rowWords
 import app.talaria.run.waitsForOwner
 import app.talaria.ui.chat.liveLineText
 
-/** NOW's own order: who waits for you, what couldn't finish, what finished and wasn't read, what is being worked on. */
-enum class NowGroup { Waiting, Failed, Finished, Working }
+/** NOW's own order: who waits for you, what couldn't finish, what finished without an answer of yours (#145), what finished and wasn't read, what is being worked on. */
+enum class NowGroup { Waiting, Failed, Missed, Finished, Working }
 
 /** What a chat's row knows of its task: the one going on, else how the last one ended if nobody has read it. */
 data class Doing(val run: RunUi? = null, val ending: Ending? = null) {
@@ -30,7 +30,7 @@ data class Doing(val run: RunUi? = null, val ending: Ending? = null) {
     fun now(nowMs: Long): Pair<NowGroup, Long>? = when {
         run != null -> if (lost) NowGroup.Failed to -run.startedAtMs else if (asked) NowGroup.Waiting to run.prompts.minOf { it.receivedAtMs } else NowGroup.Working to run.startedAtMs
         ending == null || nowMs - ending.atMs >= Ending.NEWS_MS -> null
-        else -> (if (ending.how == Ending.How.Failed) NowGroup.Failed else NowGroup.Finished) to -ending.atMs
+        else -> (if (ending.how == Ending.How.Failed) NowGroup.Failed else if (ending.missed) NowGroup.Missed else NowGroup.Finished) to -ending.atMs
     }
 }
 
@@ -70,14 +70,14 @@ internal class Steady<T>(private var last: T) { fun of(now: T, held: Boolean): T
 internal const val NOW_ROWS = 6
 
 /** The second line of a row about a task: what happened ([state]), and the most useful thing known about it. [fetching]: the phone is busy with it now, not the agent. */
-data class RowLine(val kind: Kind, val state: String, val detail: String? = null, val fetching: Boolean = false) { enum class Kind { Asks, Failed, Stopped, Finished, Works } }
+data class RowLine(val kind: Kind, val state: String, val detail: String? = null, val fetching: Boolean = false) { enum class Kind { Asks, Failed, Missed, Stopped, Finished, Works } }
 
 internal fun rowLine(d: Doing, agentName: String): RowLine? {
     val s = d.run
     return when {
         s == null -> d.ending?.let { e ->
             when (e.how) {
-                Ending.How.Finished -> RowLine(RowLine.Kind.Finished, "Finished", e.line)
+                Ending.How.Finished -> if (e.missed) RowLine(RowLine.Kind.Missed, missedWords(e.approvals, e.questions), e.line) else RowLine(RowLine.Kind.Finished, "Finished", e.line)
                 Ending.How.Failed -> RowLine(RowLine.Kind.Failed, "Couldn't finish", e.line)
                 Ending.How.Stopped -> RowLine(RowLine.Kind.Stopped, "Stopped")
             }
@@ -91,6 +91,13 @@ internal fun rowLine(d: Doing, agentName: String): RowLine? {
         s.conn == Conn.Reconnecting && s.outcome == null -> RowLine(RowLine.Kind.Works, "Reconnecting…", fetching = true)
         else -> RowLine(RowLine.Kind.Works, "Working", step(s), fetching = s.outcome != null)
     }
+}
+
+/** #145: what ran out while the owner was away. */
+private fun missedWords(approvals: Int, questions: Int): String = when {
+    questions == 0 -> if (approvals == 1) "You missed an approval" else "You missed $approvals approvals"
+    approvals == 0 -> if (questions == 1) "You missed a question" else "You missed $questions questions"
+    else -> "You missed ${approvals + questions} requests"
 }
 
 /** What it is doing, else the last thing it did. */

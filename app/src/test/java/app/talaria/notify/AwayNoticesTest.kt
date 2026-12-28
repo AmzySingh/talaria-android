@@ -124,12 +124,27 @@ class AwayNoticesTest {
     // ---- #192, CMP-1: it finished, but an approval ran out while nobody was there ----
 
     private fun held(how: FakeHermes.Held) { val (_, run) = running(); run.finish(output = "All the rest is done.", transcript = home.heldRows("rm -rf build", home.heldTerminal(how), "All the rest is done.")) }
+    /** Nobody saw its end, but its history says it: as its row does. */
+    @Test fun oneWhoseEndNobodySawSaysTheSameAsItsRow() {
+        harness(); val (t, run) = running(); val sid = t.state.value.sessionId!!
+        home.heldRows("rm -rf build", home.heldTerminal(FakeHermes.Held.Missed), "Skipped.").forEach { r -> with(home) { sessions[sid]!!.addMessage(r) } }
+        run.streamGone = true; run.statusGone = true; home.dropAllConnections()
+        until("said") { active().isNotEmpty() }
+        var row: app.talaria.data.Ending? = null; until("stored") { row = runBlocking { h.graph.store.news.first().endings["agent-0/$sid"] }; row != null }
+        assertEquals("the row", 1, row!!.approvals); assertEquals("Homelab: finished, but missed your approval", active().single().notification.text())
+    }
     @Test fun aMissedApprovalIsSaidWithoutTheCommand() {
         harness(); held(FakeHermes.Held.Missed); until("said") { active().isNotEmpty() }
         val n = active().single().notification
         assertEquals("check disks", n.title()); assertEquals("Homelab: finished, but missed your approval", n.text()); assertFalse("rm -rf" in n.extras.toString())
         assertTrue("nothing to answer with", n.actions.isNullOrEmpty())
         settle(); assertEquals("once", 1, active().size)
+    }
+    /** #145: the same for a question that ran out, without the question. */
+    @Test fun aMissedQuestionIsSaidToo() {
+        harness(); val (_, run) = running(); run.finish(output = "I left both.", transcript = home.askedRows("timed_out", "Red or blue?" to "unanswered") + home.msg("assistant", "I left both."))
+        until("said") { active().isNotEmpty() }; val n = active().single().notification
+        assertEquals("Homelab: finished, but missed your question", n.text()); assertFalse("blue" in n.extras.toString()); assertTrue(n.actions.isNullOrEmpty())
     }
     @Test fun aDeniedOneOrOneThatRanFinishesAsBefore() {
         harness(); held(FakeHermes.Held.Denied); until("said") { said("Done · check disks") }; assertFalse(active().any { "missed" in it.notification.text() })

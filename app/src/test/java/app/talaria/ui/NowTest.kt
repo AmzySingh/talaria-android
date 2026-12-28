@@ -23,6 +23,8 @@ import app.talaria.ui.list.RowLine
 import app.talaria.ui.list.Section
 import app.talaria.ui.list.place
 import app.talaria.ui.list.rowLine
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -122,5 +124,72 @@ class NowTest {
         assertEquals("1. Do it", "Do it", firstLine("1. Do it")); assertNull(firstLine("---\n\n***\n")); assertNull(firstLine(""))
         val long = firstLine("word ".repeat(200))!!; assertTrue("$long", long.length <= 160)
         assertFalse("nothing that turns the text around", '‮' in firstLine("a ‮b c")!!)
+    }
+
+    // ---- #145: what the owner missed ----
+
+    @Test fun whatWasMissedStandsBetweenWhatFailedAndWhatFinished() {
+        fun missed(ago: Long, a: Int, q: Int = 0, how: Ending.How = Ending.How.Finished) = Doing(ending = ended(how, ago, "Left as it was").copy(approvals = a, questions = q))
+        val doing = mapOf("done" to Doing(ending = ended(Ending.How.Finished, 1)), "missedOld" to missed(9 * hour, 1), "missedNew" to missed(2 * hour, 0, 1), "failed" to Doing(ending = ended(Ending.How.Failed, 20 * hour)), "asks" to Doing(asks(9)), "works" to Doing(works(5)))
+        assertEquals(listOf("asks", "failed", "missedNew", "missedOld", "done", "works"), place(doing.keys.map { chat(it) }, { doing.getValue(it.session.id) }, now).map { it.row.session.id })
+        fun says(d: Doing) = rowLine(d, "Cloud")!!.let { it.kind to listOfNotNull(it.state, it.detail).joinToString(" · ") }
+        for ((d, words) in listOf(missed(1, 1) to "You missed an approval", missed(1, 2) to "You missed 2 approvals", missed(1, 0, 1) to "You missed a question", missed(1, 0, 3) to "You missed 3 questions", missed(1, 1, 1) to "You missed 2 requests"))
+            assertEquals(RowLine.Kind.Missed to "$words · Left as it was", says(d))
+        assertEquals("that it failed or was stopped comes first", listOf(RowLine.Kind.Failed, RowLine.Kind.Stopped), listOf(Ending.How.Failed, Ending.How.Stopped).map { says(missed(1, 1, 1, it)).first })
+        assertNull("old news after a day", missed(24 * hour, 1).now(now)); assertEquals("its words stay", "You missed an approval · Left as it was", says(missed(30 * hour, 1)).second)
+    }
+
+    @Test fun onlyTheAgentsOwnRecordSaysThatSomethingWasMissed() = app.talaria.fake.FakeHermes().use { f ->
+        var id = 0
+        fun rows(vararg o: kotlinx.serialization.json.JsonObject) = o.map { app.talaria.api.HermesJson.decodeFromJsonElement(app.talaria.api.MessageDto.serializer(), kotlinx.serialization.json.JsonObject(mapOf("id" to kotlinx.serialization.json.JsonPrimitive(++id)) + it)) }
+        val held = f.heldRows("rm -rf build", f.heldTerminal(app.talaria.fake.FakeHermes.Held.Missed), "Skipped.")
+        val all = rows(f.msg("user", "x"), *f.askedRows("timed_out", "Which?" to "unanswered").toTypedArray(), *held.toTypedArray())
+        val s = works(1).copy(endedAtMs = 42, outcome = RunPhase.Done, output = "Skipped.", transcript = all)
+        fun of(r: RunUi) = endingOf(r, 99) { null }.let { listOf(it.approvals, it.questions) }
+        assertEquals(listOf(1, 1), of(s)); assertEquals("its end wasn't seen, its history was", listOf(1, 1), of(s.copy(expired = true, output = null)))
+        assertEquals("history not read", listOf(0, 0), of(s.copy(transcript = null)))
+        assertEquals("the phone's own guess counts for nothing", listOf(0, 0), of(s.copy(transcript = null, log = listOf(LogItem.You("y", "Timed out, not run")))))
+        assertEquals("stopped", listOf(0, 0), of(s.copy(outcome = RunPhase.Cancelled))); assertEquals("failed", listOf(0, 0), of(s.copy(outcome = RunPhase.Failed, error = RunError.Failed("x"))))
+        assertEquals("its question isn't among them and nobody saw its reply", listOf(0, 0), of(s.copy(expired = true, output = null, transcript = all.drop(1))))
+    }
+
+    // ---- #145: the same words asked more than once in a chat ("continue") ----
+    private val t0 = 1_800_000_000.0
+    private fun app.talaria.fake.FakeHermes.missedAt(at: Double) = (listOf(msg("user", "continue")) + heldRows("rm -rf build", heldTerminal(app.talaria.fake.FakeHermes.Held.Missed), "Skipped.")).mapIndexed { i, r -> (at + i) to r }.toTypedArray()
+    private fun again(vararg o: Pair<Double, JsonObject>, change: RunUi.() -> RunUi = { this }): Int {
+        val rows = o.mapIndexed { i, (at, r) -> app.talaria.api.HermesJson.decodeFromJsonElement(app.talaria.api.MessageDto.serializer(), JsonObject(mapOf("id" to JsonPrimitive(i + 1), "timestamp" to JsonPrimitive(at)) + r)) }
+        val start = (t0 * 1000).toLong()
+        return endingOf(works(start).copy(userText = "continue", endedAtMs = start + 60_000, outcome = RunPhase.Done, output = "All fine.", transcript = rows).change(), 99) { null }.approvals
+    }
+    @Test fun aMissedRequestIsItsOwnTasksAlsoWhenTheWordsAreTheSame() = app.talaria.fake.FakeHermes().use { f ->
+        val lost: RunUi.() -> RunUi = { copy(expired = true, output = null) }
+        val mine = arrayOf(t0 to f.msg("user", "continue"), t0 + 5 to f.msg("assistant", "All fine."))
+        assertEquals("its own", 1, again(*f.missedAt(t0))); assertEquals("its own, its end not seen", 1, again(*f.missedAt(t0), change = lost))
+        assertEquals("a later one", 0, again(*mine, *f.missedAt(t0 + 1800))); assertEquals("a later one, its end not seen", 0, again(*mine, *f.missedAt(t0 + 1800), change = lost))
+        assertEquals("an earlier one, mine isn't there yet", 0, again(*f.missedAt(t0 - 36_000))); assertEquals("an earlier one, mine was lost", 0, again(*f.missedAt(t0 - 36_000), change = lost))
+        assertEquals("a later one, mine was lost", 0, again(*f.missedAt(t0 + 1800), change = lost))
+        assertEquals("a moment before mine, which isn't told apart", 0, again(*f.missedAt(t0 - 60), t0 + 1 to f.msg("user", "continue"), change = lost))
+        assertEquals("the second of two by its own reply", 1, again(t0 - 60 to f.msg("user", "continue"), t0 - 50 to f.msg("assistant", "Half."), *f.missedAt(t0)) { copy(output = "Skipped.") })
+    }
+
+    private fun long(f: app.talaria.fake.FakeHermes, at: Double) = arrayOf(at to f.toolCallMsg("own", "terminal", "{\"command\": \"ls\"}"), at + 1 to f.toolResultMsg("own", "terminal", "ok"), at + 2 to f.msg("assistant", "All fine."))
+    @Test fun norWhenItsOwnQuestionIsAboveWhatWasRead() = app.talaria.fake.FakeHermes().use { f ->
+        assertEquals(0, again(*long(f, t0 + 100), *f.missedAt(t0 + 1800)))
+    }
+    @Test fun anOrdinaryMissIsStillSaid() = app.talaria.fake.FakeHermes().use { f ->
+        assertEquals("sent an hour after the tap, end seen", 1, again(*f.missedAt(t0 + 3600)) { copy(output = "Skipped.", sentAtMs = ((t0 + 3600) * 1000).toLong()) })
+        assertEquals("sent an hour after the tap, end not seen", 1, again(*f.missedAt(t0 + 3600)) { copy(expired = true, output = null, sentAtMs = ((t0 + 3600) * 1000).toLong()) })
+        assertEquals("queued behind the same words", 1, again(t0 - 60 to f.msg("user", "continue"), t0 - 1 to f.msg("assistant", "Half."), *f.missedAt(t0 + 1)) { copy(output = "**Skipped**.") })
+        val retried = arrayOf(t0 - 500 to f.msg("user", "before"), t0 - 499 to f.msg("assistant", "Yes."), t0 to f.msg("user", "continue"), *f.missedAt(t0 + 20))
+        assertEquals("tried again by itself", 1, again(*retried) { copy(output = "Skipped.", deferredAttempts = 1, deferredBoundary = transcript!![1].key, sentAtMs = ((t0 + 20) * 1000).toLong()) })
+        assertEquals("tried again by itself, end not seen", 1, again(*retried) { copy(expired = true, output = null, deferredAttempts = 1, deferredBoundary = transcript!![1].key, sentAtMs = ((t0 + 20) * 1000).toLong()) })
+        assertEquals("question above the page, its own", 1, again(*f.missedAt(t0 + 100).drop(1).toTypedArray()) { copy(output = "Skipped.") })
+        assertEquals("another question after it", 1, again(*f.missedAt(t0), t0 + 900 to f.msg("user", "thanks"), t0 + 901 to f.msg("assistant", "Welcome.")) { copy(output = "Skipped.") })
+        assertEquals("the same words again after it", 1, again(*f.missedAt(t0), t0 + 900 to f.msg("user", "continue"), t0 + 901 to f.msg("assistant", "Welcome.")) { copy(output = "Skipped.") })
+        assertEquals("no rows", 0, again())
+        val none = f.missedAt(t0).map { it.second }.mapIndexed { i, r -> app.talaria.api.HermesJson.decodeFromJsonElement(app.talaria.api.MessageDto.serializer(), JsonObject(mapOf("id" to JsonPrimitive(i + 1)) + r)) }
+        val s = works((t0 * 1000).toLong()).copy(userText = "continue", outcome = RunPhase.Done, output = "Skipped.", transcript = none)
+        assertEquals("no times", 1, endingOf(s, 9) { null }.approvals); assertEquals("no times, end not seen", 1, endingOf(s.copy(expired = true, output = null), 9) { null }.approvals)
+        assertEquals("no times, twice", 1, endingOf(s.copy(transcript = none + none), 9) { null }.approvals)
     }
 }

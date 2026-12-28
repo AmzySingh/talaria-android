@@ -192,9 +192,9 @@ wait(rid="approvalCard", gone=True, timeout=20); tap(rid="composer"); clear_fiel
 
 # ---- WRITE-3: a level stays in its chat ----
 new_chat(); picker(); tap(contains="claude-sonnet-5-5 · Default"); tap(text="High"); time.sleep(0.5); tap(text="Done"); time.sleep(1)
-check("the_bar_says_it", has(contains="High")); ask("a hard question"); check("goes_with_it", chose()[1] == "high", chose()); finish("A hard answer.")
+check("the_bar_says_it", has(contains="High")); ask("one hard question"); check("goes_with_it", chose()[1] == "high", chose()); finish("A hard answer.")
 new_chat(); hide_keyboard(); check("a_new_chat_starts_without", not has(contains="High")); ask("an easy question"); check("goes_without", chose()[1] == "-", chose()); finish("An easy answer.")
-to_list(); shell(f"am force-stop {PKG}"); launch(); to_list(); tap(contains="a hard question"); wait(rid="composer", timeout=30); hide_keyboard()
+to_list(); shell(f"am force-stop {PKG}"); launch(); to_list(); tap(contains="one hard question"); wait(rid="composer", timeout=30); hide_keyboard()
 check("the_first_one_has_it_after_a_restart", seen(contains="High")); ask("and more"); check("and_sends_it", chose()[1] == "high", chose()); finish("More.")
 
 # ---- WRITE-4: used last, one tap; the other agents at the bottom ----

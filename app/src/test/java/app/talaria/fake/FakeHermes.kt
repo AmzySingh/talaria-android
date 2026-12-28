@@ -741,6 +741,15 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
     fun heldRows(command: String, result: String, answer: String, call: String = "call-held"): List<JsonObject> =
         listOf(toolCallMsg(call, "terminal", buildJsonObject { put("command", command) }.toString()), toolResultMsg(call, "terminal", result), msg("assistant", answer))
 
+    /** #145: what a `clarify` step leaves, as recorded: each question with how it went, and how the asking ended. */
+    fun askedResult(outcome: String, vararg questions: Pair<String, String>): String = buildJsonObject {
+        put("responses", buildJsonArray { questions.forEach { (q, status) -> add(buildJsonObject { put("question", q); put("choices_offered", JsonNull); put("status", status); if (status == "answered") put("user_response", "red") else put("user_response", JsonNull) }) } })
+        put("outcome", outcome); if (outcome == "timed_out") put("notice", "[user did not respond within 10m]")
+    }.toString()
+    /** The saved rows of a step that asked, without the reply. */
+    fun askedRows(outcome: String, vararg questions: Pair<String, String>, call: String = "call-asked"): List<JsonObject> =
+        listOf(toolCallMsg(call, "clarify", buildJsonObject { put("questions", buildJsonArray { questions.forEach { add(buildJsonObject { put("question", it.first) }) } }) }.toString()), toolResultMsg(call, "clarify", askedResult(outcome, *questions)))
+
     override fun close() {
         running = false
         runCatching { socket.close() }

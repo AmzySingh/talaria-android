@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The chat list as drawn. The menu in words, search across the top line, one chip for
 each agent with its trouble in words, NOW above the rest with what each row says, the bar only when its rows are out of sight,
-"New chat with Cloud", rows that hold still under a finger, "1 failed" on Scheduled, and large text on a narrow screen.
+"New chat with Cloud", rows that hold still under a finger, what you missed, "1 failed" on Scheduled, and large text on a narrow screen.
 Tags inside the menu and the sheets can't be seen by uiautomator: those are checked by their words only.
 
 Usage: chatlist1120.py <fifo> <fake.log> <old-staging.apk> <new-staging.apk>   (FakeHermesMain on 8642, its second agent on 8643; WANT = the new version's name)
@@ -190,6 +190,17 @@ to_list(); time.sleep(3); screenshot(f"{OUT}/e1120-finished.png")
 check("finished_says_its_first_line", seen(contains="Finished · Freed 38 GB of old builds."), words())
 tap(contains=DISK); wait(rid="composer", timeout=20); time.sleep(2); hide_keyboard(); to_list(); time.sleep(2)
 check("read_it_is_quiet_again", not has(contains="Finished · "), words())
+
+# ---- 0.0.8: what ran out while nobody answered, also with the app closed ----
+send_in(DISK, "clear the rest too"); to_list(); cmd("missed rm -rf build")
+check("missed_approval_on_the_row", seen(contains="You missed an approval · The rest is done."), words())
+send_in(FLEET, "which one first"); to_list(); time.sleep(2); shell(f"am force-stop {PKG}"); time.sleep(1); cmd("missedquestion"); launch(); wait(rid="newChat", timeout=30)
+check("missed_question_after_a_restart", seen(contains="You missed a question · I left both as they were.", timeout=40), words())
+check("both_still_there", has(contains="You missed an approval · ") and in_order("Now", FLEET, DISK, ACL)[0], words()); screenshot(f"{OUT}/e1120-missed.png")
+n = runs(); tap(contains=DISK); check("a_tap_opens_its_card", seen(rid="missedCard") and runs() == n); hide_keyboard(); to_list(); time.sleep(2)
+check("opened_it_is_gone", not has(contains="You missed an approval") and has(contains="You missed a question"), words())
+tap(contains=FLEET); wait(rid="composer", timeout=20); time.sleep(2); hide_keyboard(); to_list(); time.sleep(2)
+
 cmd("offline"); shell(f"am force-stop {PKG}"); launch(); wait(rid="newChat", timeout=30)
 check("trouble_in_words", seen(contains="Local · offline", timeout=40), words()); screenshot(f"{OUT}/e1120-offline.png")
 cmd("online"); time.sleep(3)

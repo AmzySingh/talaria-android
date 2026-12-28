@@ -30,6 +30,7 @@ import app.talaria.run.Timing
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -246,6 +247,66 @@ class ChatListNowTest : UiTest() {
         // Read: it is a chat like any other again.
         row(done).performClick(); until { hasTag("composer") }; back(); until { hasTag("row-${done.id}") && !says(done).startsWith("Finished") }; settle()
         assertTrue(top(done) > top(pinned))
+    }
+
+    // ---- #145: what ran out while the owner was away ----
+
+    private fun missed(on: FakeHermes, commands: Int = 1) = (1..commands).flatMap { on.heldRows("rm -rf build$it", on.heldTerminal(FakeHermes.Held.Missed), "", "c$it").take(2) } + on.msg("assistant", "Left as it was.")
+
+    @Test fun whatTheOwnerMissedIsSaidOnTheRowUntilTheChatIsOpened() {
+        val done = chat("Backup check"); val two = chat("Disk space"); val asked = chat("Photo library", cloud); val denied = chat("Old logs", cloud); show()
+        task(two).finish(output = "Left as it was.", transcript = missed(local, 2))
+        task(asked, cloud).finish(output = "I left both.", transcript = cloud.askedRows("timed_out", "Red or blue?" to "unanswered") + cloud.msg("assistant", "I left both."))
+        task(denied, cloud).finish(output = "Skipped.", transcript = cloud.heldRows("rm x", cloud.heldTerminal(FakeHermes.Held.Denied), "Skipped."))
+        task(done).finish(output = "All fine.")
+        until { says(done).startsWith("Finished") && says(denied).startsWith("Finished") && says(two).startsWith("You") && says(asked).startsWith("You") }; settle()
+        assertEquals("You missed 2 approvals · Left as it was.", says(two)); assertEquals("You missed a question · I left both.", says(asked)); assertEquals("Finished · Skipped.", says(denied))
+        assertTrue("above what finished, though that is newer", maxOf(top(two), top(asked)) < minOf(top(done), top(denied)))
+        assertTrue(spoken(two), "Local" in spoken(two) && "Unread" in spoken(two)); assertTrue(spoken(asked), "Cloud" in spoken(asked))
+        val sent = local.requests.count { it.method == "POST" }; row(two).performClick(); until { hasTag("composer") && hasTag("missedCard") }
+        assertEquals("a tap only opens it", sent, local.requests.count { it.method == "POST" })
+        back(); until { hasTag("row-${two.id}") && !says(two).startsWith("You") }; settle(); assertTrue("the other is still to be read", says(asked).startsWith("You"))
+    }
+
+    private fun closed(old: UiHarness) { old.graph.runs.trackers.value.forEach { it.cancel() }; old.graph.runScope.cancel(); old.scope.cancel() }
+
+    /** Mine ended well with the app closed; then another client asked the same words, and that one missed an approval. */
+    @Test fun whatAnotherTaskInTheSameWordsMissedIsntSaidOfThisOne() {
+        val s = chat("Disk space"); h = UiHarness(*both, timing = quick); val old = h
+        until { old.graph.agents.value.size == 2 }; val run = task(s, text = "continue"); closed(old); run.finish(output = "All fine.")
+        fun later(r: kotlinx.serialization.json.JsonObject, by: Int) = kotlinx.serialization.json.JsonObject(r + ("timestamp" to kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis() / 1000.0 + by)))
+        with(local) { s.addMessage(later(msg("user", "continue"), 1800)); missed(local).forEach { s.addMessage(later(it, 1801)) } }
+        show(restartOf = old); until { says(s).let { " · " in it && !it.startsWith("Working") } }; assertEquals("Finished · All fine.", says(s))
+    }
+
+    /** The same, but mine was so long that its own question is above what is read. */
+    @Test fun norWhenItsOwnQuestionIsFurtherUp() {
+        val s = chat("Disk space"); h = UiHarness(*both, timing = quick); val old = h
+        until { old.graph.agents.value.size == 2 }; val run = task(s, text = "continue"); closed(old)
+        val steps = with(local) { (1..55).flatMap { listOf(toolCallMsg("s$it", "terminal", "{\"command\": \"ls $it\"}"), toolResultMsg("s$it", "terminal", "ok")) } + msg("assistant", "All fine.") }
+        run.finish(output = "All fine.", transcript = steps)
+        fun later(r: kotlinx.serialization.json.JsonObject, by: Int) = kotlinx.serialization.json.JsonObject(r + ("timestamp" to kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis() / 1000.0 + by)))
+        with(local) { s.addMessage(later(msg("user", "continue"), 1800)); missed(local).forEach { s.addMessage(later(it, 1801)) } }
+        show(restartOf = old); until { says(s).let { " · " in it && !it.startsWith("Working") } }; assertEquals("Finished · All fine.", says(s))
+    }
+
+    /** It ran out and ended while the app was closed: known as soon as the app is back, without opening the chat, and still after the next start. */
+    @Test fun whatWasMissedWhileTheAppWasClosedIsSaidAtTheNextStart() {
+        val s = chat("Disk space"); h = UiHarness(*both, timing = quick); val old = h
+        until { old.graph.agents.value.size == 2 }; val run = task(s); closed(old)
+        run.finish(output = "Left as it was.", transcript = missed(local)); show(restartOf = old)
+        until { says(s) == "You missed an approval · Left as it was." }
+        fun stored() = h.folder.walk().first { it.name == "prefs.preferences_pb" }.readBytes().toString(Charsets.ISO_8859_1)
+        until { "approvals" in stored() }; assertFalse("what was to run isn't kept", "rm -rf" in stored())
+        // The next task says how it went itself.
+        task(s, text = "again").finish(output = "All fine."); until { says(s) == "Finished · All fine." }
+    }
+
+    @Test @Config(qualifiers = NARROW) fun atTwiceTheTextWhatWasMissedIsReadableWhole() {
+        val s = chat("Rotate the API keys of every service"); show(scale = 2f); task(s).finish(output = "Left as it was.", transcript = missed(local, 2)); until { says(s).startsWith("You missed") }; settle()
+        val laid = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithTag("doing-${s.id}", useUnmergedTree = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(laid)
+        val shown = laid.single(); assertTrue("cut after ${shown.getLineEnd(shown.lineCount - 1, visibleEnd = true)}", shown.lineCount == 2 && shown.getLineEnd(1, visibleEnd = true) >= "You missed 2 approvals".length)
     }
 
     @Test fun aStoppedTaskSaysSoAndOneMarkedByHandStaysInItsPlace() {

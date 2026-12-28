@@ -302,7 +302,7 @@ object RunReducer {
         val p = s.prompts.firstOrNull { (if (promptId != null) it.id == promptId else it.kind == kind) && (generation == null || it.generation == null || it.generation == generation) } ?: return s
         var n = removePrompt(s, p.id, now, generation)
         if (at != null && ranOut(p, at)) {
-            n = n.addLog { LogItem.You(it, if (p.kind == Prompt.Kind.Approval) MISSED else "Timed out, no answer") }
+            n = n.addLog { LogItem.You(it, if (p.kind == Prompt.Kind.Approval) MISSED else app.talaria.history.MissedQuestions.WORDS) }
             if (p.kind == Prompt.Kind.Approval) n = refused(n, p.id, MISSED)
         }
         return n

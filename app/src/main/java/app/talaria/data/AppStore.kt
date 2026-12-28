@@ -134,7 +134,7 @@ class AppStore(private val ds: DataStore<Preferences>, private val cipher: Secre
     val unread: Flow<Set<String>> = prefs.map { decode(it[unreadKey], stringSet) ?: emptySet() }
     /** The unread chats and how their tasks ended, always of one moment. Opened again only when one of the two changed. */
     val news: Flow<News> = prefs.map { it[unreadKey] to it[endingsKey] }.distinctUntilChanged().map { (u, e) ->
-        News(decode(u, stringSet) ?: emptySet(), decode(e, endingMap).orEmpty().mapValues { (_, k) -> Ending(k.how, k.atMs, k.line?.let { cipher.decrypt(it) }) })
+        News(decode(u, stringSet) ?: emptySet(), decode(e, endingMap).orEmpty().mapValues { (_, k) -> Ending(k.how, k.atMs, k.line?.let { cipher.decrypt(it) }, k.approvals, k.questions) })
     }.flowOn(Dispatchers.IO)
     /** Settings that exist but can't be read count as locked, and so does storage that can't be read at all. */
     val settings: Flow<AppSettings> = ds.data.map { p -> settingsIn(p[settingsKey]) }
@@ -346,7 +346,7 @@ class AppStore(private val ds: DataStore<Preferences>, private val cipher: Secre
         ds.edit { p ->
             if (decode(p[agentsKey], agentList).orEmpty().none { chatKey.startsWith("${it.id}/") }) return@edit // removed meanwhile
             p[unreadKey] = HermesJson.encodeToString(stringSet, (decode(p[unreadKey], stringSet) ?: emptySet()) + chatKey)
-            p[endingsKey] = HermesJson.encodeToString(endingMap, (decode(p[endingsKey], endingMap) ?: emptyMap()) + (chatKey to Ending.Kept(ending.how, ending.atMs, line)))
+            p[endingsKey] = HermesJson.encodeToString(endingMap, (decode(p[endingsKey], endingMap) ?: emptyMap()) + (chatKey to Ending.Kept(ending.how, ending.atMs, line, ending.approvals, ending.questions)))
         }
     }
     /** "Clear saved chat previews", or [of] chats that are gone: what a reply began with goes too, how each task ended stays. */

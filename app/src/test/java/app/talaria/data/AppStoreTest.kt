@@ -189,6 +189,18 @@ class AppStoreTest {
         st.setUnread("a1/s", true, marked = true); st.setEnded("a1/s", Ending(Ending.How.Finished, 1L, "Done")); assertTrue("ended after the mark", st.takeUnread("a1/s"))
     }
 
+    /** #145: only how many were missed is kept, until the chat is read; endings an older version wrote are read as they were. */
+    @Test fun howManyWereMissedIsKeptUntilTheChatIsRead() = runBlocking {
+        val f = File(tmp.root, "e.preferences_pb"); val ds = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { f }
+        val st = AppStore(ds, SoftCipher()); st.upsertAgent(AgentConfig("a1", "Local", "https://h.ts.net:8443", 0xFF5EEAD4), "k")
+        val missed = Ending(Ending.How.Finished, 5L, "Left it", approvals = 2, questions = 1)
+        st.setEnded("a1/s", missed); assertEquals(missed, st.news.first().endings["a1/s"]); assertFalse("in the clear", "Left it" in f.readBytes().toString(Charsets.ISO_8859_1))
+        st.forgetEndingLines(); assertEquals("its words went, not that", missed.copy(line = null), st.news.first().endings["a1/s"])
+        st.takeUnread("a1/s"); assertTrue(st.news.first().endings.isEmpty())
+        ds.updateData { p -> p.toMutablePreferences().also { it[androidx.datastore.preferences.core.stringPreferencesKey("endings_v1")] = """{"a1/old":{"how":"Finished","atMs":7}}""" } }
+        assertEquals(Ending(Ending.How.Finished, 7L), st.news.first().endings["a1/old"])
+    }
+
     /** A chat or an agent that's gone takes its unread mark with it; the marks kept are bounded. */
     @Test fun marksGoWithTheChatAndStayBounded() = runBlocking {
         val (st, _) = store()
