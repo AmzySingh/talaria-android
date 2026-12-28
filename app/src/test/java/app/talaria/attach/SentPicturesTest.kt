@@ -10,13 +10,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -185,7 +185,7 @@ class SentPicturesTest {
     /** A chat asks for its room before the list is read: it waits for it. */
     @Test fun aChatWaitsForTheList() {
         start().goes("c", red); val gate = CountDownLatch(1); val slow = object : SecretCipher by cipher { override fun decrypt(blob: String): String? { gate.await(); return cipher.decrypt(blob) } }
-        val s = SentPictures(dir(), box, slow, scope); s.open(); val asked = java.util.concurrent.CompletableFuture.supplyAsync { runBlocking { s.ready() }; s.shows(row(red)).with }
-        assertFalse(asked.isDone); gate.countDown(); assertEquals("", asked.get(1_900, java.util.concurrent.TimeUnit.MILLISECONDS)); assertNotNull(s)
+        val s = SentPictures(dir(), box, slow, scope); s.open(); val asked = scope.async(Dispatchers.Unconfined) { s.ready(); s.shows(row(red)).with } // runs right here, up to where it has to wait
+        assertFalse(asked.isCompleted); gate.countDown(); assertEquals("", runBlocking { asked.await() })
     }
 }

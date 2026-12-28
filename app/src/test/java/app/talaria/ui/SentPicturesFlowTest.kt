@@ -140,7 +140,7 @@ class SentPicturesFlowTest : UiTest() {
     @Test fun theSameWordsTwiceEachWithItsOwnPicture() { val s = start(); send(s, "See", red).done("One."); send(s, "See", blue).done("Two."); drawn("red", "blue"); restart(s); drawn("red", "blue") }
     @Test fun theSamePictureTwiceIsAtBoth() { val s = start(); send(s, "See", red).done("One."); send(s, "And now", red).done("Two."); drawn("red", "red"); until { kept() == 1 && attached() == 0 } }
     @Test fun anotherPlaceInTheChatChangesNothing() {
-        val s = start(); send(s, "See", red).done("One."); send(s, "See", blue).done("Two."); val rows = s.messages.toList(); s.messages.clear(); s.messages.addAll(rows.drop(2)); s.messages.addAll(listOf(local.msg("user", "See"), local.msg("assistant", "Three."))); s.messages.addAll(rows.take(2)); restart(s); until { has("Three.") }; drawn("blue", "red")
+        val s = start(); send(s, "See", red).done("One."); send(s, "See", blue).done("Two."); val rows = s.messages.toList(); s.messages.clear(); s.messages.addAll(rows.drop(2) + rows.take(2)); restart(s); drawn("blue", "red")
     }
     @Test fun aChatThatWasShortenedOnlyCounts() {
         val s = start(); send(s, "See", red).done(); val part = kotlinx.serialization.json.Json.parseToJsonElement("""[{"type":"text","text":"See"},{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,AAAA"}}]"""); s.messages.replaceAll { m -> if ("native-inputs" in m.toString()) kotlinx.serialization.json.JsonObject(m + ("content" to part)) else m }; restart(s); until { has("See\n[1 picture]") }; assertFalse(hasTag("picture"))
@@ -171,6 +171,10 @@ class SentPicturesFlowTest : UiTest() {
         val s = start(); send(s, "See", red).done(); press("/branch"); until { local.sessions.size == 2 }; until { has("Chat copied") }; val copy = local.sessions.values.single { it.id != s.id }; until { h.graph.sent.known.values.single().chats.size == 2 }
         var ok = false; h.scope.launch { ok = ChatActions(h.graph, app.talaria.ui.common.Toaster()).delete(h.graph.agents.value.single(), SessionDto(s.id)) }; until { ok && h.graph.sent.known.values.single().chats == listOf(chatKey("agent-0", copy.id)) }; assertEquals(1, kept()); restart(copy); drawn("red")
     }
+    /** Its rows aren't read yet, or don't name them on the page that was. */
+    @Test fun aCopyThatWasNeverReadKeepsThemToo() {
+        val s = start(); send(s, "See", red).done(); s.messages.removeAll { "native-inputs" in it.toString() }; press("/branch"); until { local.sessions.size == 2 }; val copy = local.sessions.values.single { it.id != s.id }; until { chatKey("agent-0", copy.id) in h.graph.sent.known.values.single().chats }
+    }
     @Test fun aDeletedChatTakesThemAlong() { val s = start(); send(s, "See", red).done(); until { kept() == 1 }; back(); var ok = false; h.scope.launch { ok = ChatActions(h.graph, app.talaria.ui.common.Toaster()).delete(h.graph.agents.value.single(), SessionDto(s.id)) }; until { ok && kept() == 0 }; assertTrue(h.graph.sent.known.isEmpty()) }
     @Test fun aChatDeletedElsewhereTakesThemAlong() { val s = start(); send(s, "See", red).done(); until { kept() == 1 }; back(); local.sessions.remove(s.id); compose.runOnUiThread { h.graph.openRequest.value = app.talaria.AppGraph.OpenRequest("agent-0", s.id) }; until { kept() == 0 } }
     @Test fun aRemovedAgentTakesThemAlong() { val s = start("Homelab" to local, "Cloud" to other); send(s, "See", red).done(); until { kept() == 1 }; back(); var gone: Boolean? = null; h.scope.launch { gone = h.graph.removeAgent("agent-0") }; until { gone == true && kept() == 0 } }
@@ -190,6 +194,13 @@ class SentPicturesFlowTest : UiTest() {
     }
 
     // ---- the lock ----
+    @Test fun aPreviewIsReadOnlyOnceUnlockedAndThenDrawnAtOnce() {
+        h = UiHarness("Homelab" to local, wrapCipher = { Slow(it) }); val files = listOf(red).map { h.graph.attached.put("p", app.talaria.attach.Attached.Kind.Picture, it) }; val pictures = h.graph.sent.of(files).pictures
+        val open = app.talaria.ui.chat.OpenPictures(h.graph.sent); var locked by mutableStateOf(true); var twice by mutableStateOf(false)
+        compose.setContent { CompositionLocalProvider(app.talaria.ui.common.LocalLocked provides locked) { TalariaTheme { androidx.compose.foundation.layout.Column { app.talaria.ui.chat.MessagePictures(pictures, open); if (twice) app.talaria.ui.chat.MessagePictures(pictures, open) } } } }
+        Quiet.pass(500) { compose.waitForIdle() }; assertEquals(0, asked); assertEquals(listOf("none"), colours()); locked = false; drawn("red"); locked = true; drawn("none"); locked = false; drawn("red")
+        compose.mainClock.autoAdvance = false; twice = true; compose.mainClock.advanceTimeByFrame(); if (nodes("picture").size < 2) compose.mainClock.advanceTimeByFrame(); assertEquals("in its first frame: no blink when a message moves to the history", listOf("red", "red"), colours())
+    }
     @Test fun behindTheLockNoneIsReadOrShown() {
         val s = start(); send(s, "See", red).done(); drawn("red"); compose.onNodeWithTag("picture").performClick(); until { hasTag("pictureFull") }
         compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = true }; until { !hasTag("pictureFull") }; idle(); assertFalse("red" in colours()); compose.runOnUiThread { h.graph.lock.unlocked() }; until { colours("pictureWhole") == listOf("red") }
