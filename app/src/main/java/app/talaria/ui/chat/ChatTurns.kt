@@ -48,6 +48,7 @@ import app.talaria.run.RunUi
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.ui.draw.alpha
 import androidx.lifecycle.repeatOnLifecycle
@@ -85,8 +86,10 @@ internal fun HistoryTurn(
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         val said = model.saidIn(turn)
         if (said.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val sent = LocalOpenPictures.current?.sent
+            val went = if (sent == null || turn.userImages == 0) null else remember(sent, turn) { derivedStateOf { sent.of(turn.userImages, turn.userPictures, turn.userFiles) } }.value
             said.forEachIndexed { i, (words, at) ->
-                UserBubble(words, if (i == 0) app.talaria.attach.Parts.line(turn.userImages, turn.userFiles) else "", onCopied = onCopied, sentAtMs = at ?: meta?.sentAtMs,
+                UserBubble(words, if (i > 0) "" else went?.with ?: app.talaria.attach.Parts.line(turn.userImages, turn.userFiles), pictures = went?.pictures?.takeIf { i == 0 }.orEmpty(), onCopied = onCopied, sentAtMs = at ?: meta?.sentAtMs,
                     unread = MAY_STILL_GET.takeIf { turn.added && turn.unanswered }, modifier = if (i == 0) Modifier.marksQuestion() else Modifier)
             }
         }
@@ -300,9 +303,11 @@ internal fun LiveTurn(
     val stand = LocalStand.current
     fun Modifier.said(key: String) = onPlaced { at -> at.positionInParent().y.toInt().let { y -> stand?.said?.set(key, y..y + at.size.height) } }
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        val sent = LocalOpenPictures.current?.sent
+        val went = if (sent == null || s.files.isEmpty()) null else remember(sent, s.files) { derivedStateOf { sent.of(s.files) } }.value
         Box(Modifier.said(ASKED)) {
             UserBubble(
-                s.userText, app.talaria.attach.Parts.line(s.files),
+                s.userText, went?.with ?: app.talaria.attach.Parts.line(s.files), pictures = went?.pictures.orEmpty(),
                 status = if (!s.sendFailed) null else if (!s.maybe) "Not sent" else "May have arrived",
                 onCopied = onCopied, sentAtMs = s.sentAtMs,
             )

@@ -102,8 +102,8 @@ class AttachFlowTest : UiTest() {
         send("Look at this"); until { local.runs.size == 1 && onDisk() == 0 }; val r = local.latestRun()
         assertTrue("a list, so nothing in it is carried out", r.asList); assertEquals(1, r.pictures.size); assertEquals(0xD8.toByte(), r.pictures[0][1]); assertTrue(r.input.startsWith("Look at this\n\n===== attached file ")); assertTrue("@file:/etc/passwd" in r.input)
         assertTrue(files(s).isEmpty()); assertFalse(hasTag("attachBar")); assertEquals(1, local.requests.count { it.method == "POST" && it.path == "/v1/runs" })
-        until { has("Look at this\n[1 picture · file]") || has("[1 picture") }; assertFalse("the contents don't fill the screen", has("a,b")); r.finish(output = "Seen nothing."); until(15_000) { has("Seen nothing.") && h.graph.runs.trackers.value.isEmpty() }; idle()
-        assertTrue(texts(), has("[1 picture")); assertFalse(has("/srv/hermes")); assertFalse(has("a,b")); assertEquals("the message isn't shown twice", 1, compose.onAllNodes(hasText("Look at this", substring = true)).fetchSemanticsNodes().size)
+        until { has("Look at this\n[file]") && hasTag("picture") }; assertFalse("the contents don't fill the screen", has("a,b")); r.finish(output = "Seen nothing."); until(15_000) { has("Seen nothing.") && h.graph.runs.trackers.value.isEmpty() }; idle()
+        assertTrue(texts(), hasTag("picture") && has("Look at this\n[file]")); assertFalse(has("[1 picture")); assertFalse(has("/srv/hermes")); assertFalse(has("a,b")); assertEquals("the message isn't shown twice", 1, compose.onAllNodes(hasText("Look at this", substring = true)).fetchSemanticsNodes().size)
     }
     @Test fun onlyAnAttachmentIsEnough() { start(uri(jpg())); assertTrue(hasTag("send")); send(); until { local.runs.size == 1 }; assertEquals(Parts.NO_WORDS, local.latestRun().input) }
     @Test fun withoutAttachmentsNothingChanged() { harness(); val s = chat(); show(); open(s); send("plain @file:x"); until { local.runs.size == 1 }; assertFalse(local.latestRun().asList); assertEquals("plain @file:x", local.latestRun().input) }
@@ -119,7 +119,7 @@ class AttachFlowTest : UiTest() {
         val again = UiHarness("Homelab" to local, restartOf = h, timing = timing); until { again.graph.runs.trackers.value.any { it.state.value.runId != null } }; assertEquals("same key and same content: one task", 1, local.runs.size); until { onDisk() == 0 }
     }
     @Test fun aFailedSendKeepsThemAndTryingAgainSendsThem() {
-        start(uri(jpg())); recordIn(); local.reachable = false; local.dropAllConnections(); send("Later"); until(15_000) { hasTag("takeBack") }; assertEquals(1, onDisk()); assertTrue(has("[1 picture]")); local.reachable = true
+        start(uri(jpg())); recordIn(); local.reachable = false; local.dropAllConnections(); send("Later"); until(15_000) { hasTag("takeBack") }; assertEquals(1, onDisk()); assertTrue(hasTag("picture")); local.reachable = true
         assertTrue(has("May have arrived")); compose.onNodeWithTag("fix").performScrollTo().performClick(); until { local.runs.size == 1 }; assertEquals(1, local.latestRun().pictures.size); until { onDisk() == 0 }
     }
     @Test fun takenBackTheyAreInTheBoxAgain() {

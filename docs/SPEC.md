@@ -122,7 +122,7 @@ In normal use a stored message never holds a picture:
 
 | Message | What the row holds |
 |---|---|
-| Sent by the owner | Text: the words, `[Image attached at: <path on the agent>]` and `[screenshot]` for each. **No picture, by any route.** |
+| Sent by the owner | Text: the words, `[Image attached at: <path on the agent>]` and `[screenshot]` for each. **No picture, by any route.** The path is `…/cache/documents/native-inputs/<sha256>/api_<its first 32>.<png, jpg, gif or webp>`: the hash of the very bytes that were sent. By it, and nothing else, the phone knows its own copy (7.16, 0.0.9). |
 | Sent as a web address | Text: `[Image attached: <address>]`. |
 | Made by the agent (`image_generate`) | A path or a web address in the step's result and the reply. |
 | A step that looked at a picture (`vision_analyze`, a browser screenshot) | Text. |
@@ -404,7 +404,7 @@ Where the app used to ask "Is Tailscale on?" it looks at the phone once, when th
 - If the refresh fails while cached messages are showing: "Showing saved messages. Retry". It clears on the next successful load and is hidden while a running task's own reconnect is still trying.
 - The cache keeps at most 2,000 characters of each step's output, and whether the step failed.
 - Never fetch the whole transcript. Never re-fetch during streaming: the stream is the update channel. This avoids the bug in [Conduit #1069](https://github.com/cogwheel0/conduit/issues/1069).
-- **Pictures** aren't shown, only that they were there ("[1 picture]"). A row that holds one as data (§4.4) loses it as the list is read, before the open chat or the phone's copy gets it (#159). Of a picture part only its type and any words on it stay.
+- **Pictures** sent from this phone are shown from its own copy (7.16, 0.0.9). Any other isn't, only that it was there ("[1 picture]"). A row that holds one as data (§4.4) loses it as the list is read, before the open chat or the phone's copy gets it (#159). Of a picture part only its type and any words on it stay.
 - **The phone's copy never holds** a picture's bytes, nor the contents of a text file the owner sent, alone or with a picture (7.16). Both are taken out when it is written and again when it is read. Copies that 1.11.5 or older saved with either are cleaned once, at the first start after the update, without the chat being opened: the words, file names, numbers of pictures and steps stay for reading offline. Only a copy that can't be read, is over 8 MB or was half written is deleted; the agent has the messages. Drafts, queued messages and answers are kept elsewhere and are not touched.
 - Target: a chat with 2,000 messages opens in under 1 s from cache, and under 2 s on Tailscale without cache.
 
@@ -742,10 +742,17 @@ App only, no agent change.
 - **Reading can be called off** (the cross beside the spinner).
 - **Shared to the app** only by these exact types, never `application/octet-stream`: the app would be offered for nearly every file.
 - **Limits:** 10 pictures, 20 items, 4 MB in all. Said, never cut.
-- **Kept** encrypted (Android Keystore) in the app's no-backup folder from the moment it's attached until the agent has accepted the message and that is saved. A failed send keeps them; "Put it back in the box" puts them back. Deleting the chat or removing the agent deletes them; leftovers of a kill are swept at the next start. A photo from the camera and a PDF being read are on disk unencrypted only until they're read.
+- **Kept** encrypted (Android Keystore) in the app's no-backup folder from the moment it's attached until the agent has accepted the message and that is saved; a picture's file is then moved to the pictures kept for the chat (**Shown**, below), the others go. A failed send keeps them; "Put it back in the box" puts them back. Deleting the chat or removing the agent deletes them; leftovers of a kill are swept at the next start. A photo from the camera and a PDF being read are on disk unencrypted only until they're read.
 - **Sent once (how: [SENDING.md](SENDING.md)):** one user item in a list, one text part (the owner's words, then each text file between two lines that carry its own random id), then the pictures. Built only from what is stored, so a replay is the same message to the letter. A list, so Hermes carries out no `@file:` and the like in it. In files and shared text, Hermes's own marks (`[Image attached`, `[screenshot`) are broken up: it would act on them. The message leaves the box and is saved in one write (and the other way round when taken back). The phone's copy of the chat never holds a file's contents. If one is gone from the phone the message isn't sent without it.
 - **A running task** drops attachments without a word (proven), so they aren't steered or queued: they stay in the box, and a line above them says they can be sent when the task finishes.
-- **Shown:** "[1 picture · notes.txt]" under the message, live and in history. The history row holds the agent's paths and no picture; the paths are never shown, and pictures can't be loaded back (the rare row that holds one: §4.4).
+- **Shown (0.0.9):** the pictures above the message's words, live and in history; files by their name under the words ("[notes.txt]"). The agent gives no picture back (§4.4), so what is shown is the phone's own copy.
+  - **One** picture: at most 220 dp wide and high, in its own shape. **Several:** one row of up to three squares of 96 dp (less on a narrow phone), "+2" on the last if there are more. A message without words is only its pictures. The room is known before a picture is read, so the chat never moves for one.
+  - **A tap** opens it on black, over everything: X or Back closes, swipe for the next ("2 of 5", only if there are several), pinch or tap twice to look closer. No Share, no Save. A screen reader says "Picture" or "Picture 2 of 5".
+  - **Which picture is whose:** the message's row names each by the sha256 of its bytes; the kept file must have that very hash, checked each time it is read. Never by place, time or words. A row without the name (a chat Hermes shortened, §4.4), or a picture this phone doesn't know (sent elsewhere, or before 0.0.9): "[1 picture]", as before.
+  - **Kept** encrypted in the app's no-backup folder: the same file the message was sent from, once per picture however often it is sent, and an encrypted list of hash, size in pixels, chats and order. At most **100 MB** on the phone; over that the message sent longest ago gives up its pictures, all together. The list remembers the last 1,000 of those: "[1 picture, not on this phone any more]". The same is said of one whose file can't be read.
+  - **Goes** with the last chat that has it: deleted here, found deleted on the agent (its own `session_not_found`), or its agent removed. A copy of the chat (`/branch`, or one opened here that names it) counts as a chat of its own. Taken back or undone, nothing is kept. Files a kill left over are swept at the next start; not while the list can't be read.
+  - **An extra, never a condition:** a full phone, a failed write or a broken file stops, delays or changes no message.
+  - Behind the app lock none is read or drawn. Copy, share, export and Find say "[1 picture]", as before; the agent's paths are never shown.
 - **Never claimed:** that a model saw a picture. Hermes can drop it and still report success, and nothing tells beforehand whether a model can see; the note above the box says so. A failure with a picture about (this message's, or one of the last 12 turns') may be the picture's, which goes along again with every message: it says so and offers "New chat with this". After acceptance the phone no longer has the bytes, so Send again, Retry, Edit and asking another agent use only the owner's own words (never the app's stand-in "Here is what I attached.") and say what's missing.
 - Once for each agent: "{agent} may remember what you attach."
 
@@ -941,7 +948,7 @@ Each stage ends with an installable APK signed with the project's release key (k
 
 ### Later (not in v1)
 - ~~Light theme~~: done in 1.7 (§5.1b).
-- ~~Image attachments~~: done in 1.6 (7.16). Showing pictures in a chat isn't.
+- ~~Image attachments~~: done in 1.6 (7.16); the ones sent from the phone are shown since 0.0.9. Pictures from the agent aren't.
 - Voice input.
 - Plan/todo card, changed-files diff card, scheduled-jobs screen, skills browser.
 - An optional Dashboard connection: full slash commands, todos, context meter, rewind.
