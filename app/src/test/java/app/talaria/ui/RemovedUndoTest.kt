@@ -103,7 +103,7 @@ class RemovedUndoTest : UiTest() {
 
     private fun show(s: FakeHermes.Session) { compose.setContent { TalariaTheme { TalariaRoot(h.graph, toaster = toaster) } }; until { hasTag("row-${s.id}") }; idle(); compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("composer") }; idle() }
     private fun chat() = with(local) { newSession("Web server").also { it.addMessage(msg("user", "Hi")); it.addMessage(msg("assistant", "Hello")) } }
-    private fun cursorAtTheEnd(words: String) { compose.onNodeWithTag("composer").assertIsFocused(); assertEquals(TextRange(words.length), compose.onNodeWithTag("composer").fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]) }
+    private fun cursorAtTheEnd(words: String) { until { compose.onAllNodes(hasTestTag("composer") and isFocused()).fetchSemanticsNodes().isNotEmpty() }; assertEquals(TextRange(words.length), compose.onNodeWithTag("composer").fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]) }
     private fun removedAndBack(s: FakeHermes.Session, words: String, runs: Int) {
         until { has("Removed") && hasTag("toastButton") }; idle()
         assertEquals("", box(s)); compose.onNodeWithTag("toastButton").performClick()

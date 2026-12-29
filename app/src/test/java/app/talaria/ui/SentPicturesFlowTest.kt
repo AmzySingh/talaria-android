@@ -129,7 +129,7 @@ class SentPicturesFlowTest : UiTest() {
     @Test fun theSameWordsTwiceEachWithItsOwnPicture() { val s = start(); send(s, "See", red).done("One."); send(s, "See", blue).done("Two."); waitColours("red", "blue"); restart(s); waitColours("red", "blue") }
     @Test fun theSamePictureTwiceIsAtBoth() { val s = start(); send(s, "See", red).done("One."); send(s, "And now", red).done("Two."); waitColours("red", "red"); until { kept() == 1 && attached() == 0 } }
     @Test fun anotherPlaceInTheChatChangesNothing() {
-        val s = start(); send(s, "See", red).done("One."); send(s, "See", blue).done("Two."); val rows = s.messages.toList(); s.messages.clear(); (rows.drop(2) + rows.take(2)).forEach { r -> s.says(r["role"].str()!!, r["content"].str()!!) }; restart(s); waitColours("blue", "red")
+        val s = start(); send(s, "See", red).done("One."); send(s, "See", blue).done("Two."); until { attached() == 0 && kept() == 2 }; val rows = s.messages.toList(); s.messages.clear(); (rows.drop(2) + rows.take(2)).forEach { r -> s.says(r["role"].str()!!, r["content"].str()!!) }; restart(s); waitColours("blue", "red")
     }
     @Test fun aChatThatWasShortenedOnlyCounts() {
         val s = start(); send(s, "See", red).done(); val part = kotlinx.serialization.json.Json.parseToJsonElement("""[{"type":"text","text":"See"},{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,AAAA"}}]"""); s.messages.replaceAll { m -> if ("native-inputs" in m.toString()) kotlinx.serialization.json.JsonObject(m + ("content" to part)) else m }; restart(s); until { has("See\n[1 picture]") }; assertFalse(hasTag("picture"))
