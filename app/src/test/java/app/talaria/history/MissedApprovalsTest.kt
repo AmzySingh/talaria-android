@@ -26,11 +26,13 @@ class MissedApprovalsTest {
     @Test fun eachKindOfRequestThatRanOutIsKnown() {
         assertTrue(missed("terminal", hermes.heldTerminal(Held.Missed)))
         assertTrue(missed("execute_code", hermes.heldScript(missed = true)))
+        assertTrue(missed("browser_exec", hermes.heldBrowser(missed = true)))
         for (t in listOf("write_file", "patch")) for (g in listOf(true, false)) assertTrue("$t $g", missed(t, hermes.heldWrite(missed = true, guarded = g)))
     }
     @Test fun deniedStoppedOrAllowedIsNotMissed() {
         for (how in listOf(Held.Denied, Held.Withdrawn, Held.Allowed)) assertFalse("$how", missed("terminal", hermes.heldTerminal(how)))
         assertFalse(missed("execute_code", hermes.heldScript(missed = false)))
+        assertFalse(missed("browser_exec", hermes.heldBrowser(missed = false)))
         for (g in listOf(true, false)) assertFalse(missed("write_file", hermes.heldWrite(missed = false, guarded = g)))
     }
     /** The same words, printed by a command, in a file, in a search, or said by the agent. */
@@ -46,6 +48,16 @@ class MissedApprovalsTest {
         assertFalse("said by the agent", MissedApprovals.says(row(hermes.msg("assistant", whole)), "terminal")); assertFalse("or by you", MissedApprovals.says(row(hermes.msg("user", whole)), null))
         assertFalse("shortened on the phone", MissedApprovals.says(row(hermes.toolResultMsg("c", "terminal", whole), "talaria_cut" to JsonPrimitive(9000)), "terminal"))
     }
+    /** #22: a browser script's own sentence, only on its own step, and only when nothing ran. */
+    @Test fun onlyABrowserScriptsOwnSentenceCounts() {
+        val own = "BLOCKED: browser_exec script timed out without user response."
+        fun json(vararg p: Pair<String, String>) = JsonObject(p.toMap().mapValues { JsonPrimitive(it.value) }).toString()
+        assertTrue(missed("browser_exec", json("error" to own)))
+        for (printed in listOf("", own)) assertFalse("a script that ran", missed("browser_exec", json("output" to printed, "error" to own)))
+        assertFalse("printed", missed("browser_exec", json("output" to own))); assertFalse("printed whole", missed("browser_exec", json("output" to hermes.heldBrowser(missed = true))))
+        for (near in listOf("It said: $own", own.dropLast(1), own.lowercase(), own.replace("browser_exec", "execute_code"), own.replace("timed out", "was withdrawn"), "BLOCKED: browser_exec timed out without user response.", "browser_exec timed out after 120s")) assertFalse(near, missed("browser_exec", json("error" to near)))
+        for (other in listOf("terminal", "execute_code", "read_file", "browser_navigate")) assertFalse(other, missed(other, json("error" to own)))
+    }
     private fun rows(vararg o: JsonObject) = o.map { row(it) }
     private fun held(command: String, how: Held, call: String) = hermes.heldRows(command, hermes.heldTerminal(how), "", call).take(2).toTypedArray()
 
@@ -58,6 +70,11 @@ class MissedApprovalsTest {
     @Test fun oneThatWasAnsweredLaterIsNotMissed() {
         for (how in listOf(Held.Allowed, Held.Denied)) assertEquals("$how", emptyList<Missed>(), MissedApprovals.of(rows(*held("rm -rf build", Held.Missed, "c1"), *held("rm -rf build", how, "c2"))))
         assertEquals("another one was", listOf("rm -rf build"), MissedApprovals.of(rows(*held("rm -rf build", Held.Missed, "c1"), *held("ls", Held.Allowed, "c2"))).map { it.command })
+    }
+    @Test fun aBrowserScriptIsKnownByItsCode() {
+        fun held(missed: Boolean, call: String) = hermes.heldRows("print(page_text())", hermes.heldBrowser(missed), "", call, "browser_exec").take(2).toTypedArray()
+        assertEquals(listOf(Missed("c1", "print(page_text())")), MissedApprovals.of(rows(*held(true, "c1"), hermes.msg("assistant", "Skipped."))))
+        assertEquals("answered later", emptyList<Missed>(), MissedApprovals.of(rows(*held(true, "c1"), *held(false, "c2"))))
     }
     /** The card is about the last task: one before it that ended without a reply (stopped, failed) keeps its own; words added while it worked are the same task. */
     @Test fun theCardIsAboutTheLastTask() {

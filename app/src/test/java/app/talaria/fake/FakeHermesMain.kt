@@ -104,7 +104,7 @@ private fun serve(port: Int, key: String, log: File): Boolean {
                     put("started_at", kotlinx.serialization.json.JsonPrimitive(end.minusSeconds(134).toString())); put("finished_at", kotlinx.serialization.json.JsonPrimitive(end.toString())); put("delivery_outcome", kotlinx.serialization.json.JsonPrimitive(arg.ifBlank { "queued" })) })
             })
             "delta" -> run?.delta(arg.replace("\\n", "\n") + " ") // \n: a new paragraph
-            "approval" -> run?.approval("appr_$step", arg.ifBlank { "sudo systemctl restart nginx" }, timeoutS = 300)
+            "approval" -> run?.approval("appr_$step", arg.replace("\\n", "\n").ifBlank { "sudo systemctl restart nginx" }, timeoutS = 300)
             // #192: one that can only be allowed once (Hermes offers no wider answer).
             "approvalonce" -> run?.approval("appr_$step", arg.ifBlank { "rm -rf build" }, choices = listOf("once", "deny"), timeoutS = 300)
             // #115: the same approval with Hermes's explanation; `approval` stays the stock one without.
@@ -142,8 +142,9 @@ private fun serve(port: Int, key: String, log: File): Boolean {
                 with(local) { r.finish(output = s.REPLY, transcript = listOf(toolCallMsg("w1", "web_search", "{}"), toolResultMsg("w1", "web_search", s.wrapped("web_search", s.searchJson)),
                     toolCallMsg("w2", "web_extract", "{}"), toolResultMsg("w2", "web_extract", s.wrapped("web_extract", s.extractJson)), msg("assistant", s.REPLY))) }
             }
-            // 1.12.2 (#192): `approvalfor 45 <command>` has that many seconds; `missed <command>` ends the task with Hermes's own row for an approval that ran out
+            // 1.12.2 (#192): `approvalfor 45 <command>` has that many seconds; `missed <command>` ends the task with Hermes's own row for an approval that ran out, `missedbrowser <code>` with a browser script's
             "approvalfor" -> run?.approval("appr_$step", arg.substringAfter(' '), timeoutS = arg.substringBefore(' ').toInt())
+            "missedbrowser" -> run?.finish(output = "The rest is done.", transcript = local.heldRows(arg.ifBlank { "print(page_text())" }, local.heldBrowser(missed = true), "The rest is done.", tool = "browser_exec"))
             "missed" -> run?.finish(output = "The rest is done.", transcript = local.heldRows(arg.ifBlank { "rm -rf build" }, local.heldTerminal(FakeHermes.Held.Missed), "The rest is done."))
             // 0.0.8: the same for a question that ran out.
             "missedquestion" -> run?.finish(output = "I left both as they were.", transcript = local.askedRows("timed_out", arg.ifBlank { "Which one first?" } to "unanswered") + local.msg("assistant", "I left both as they were."))
