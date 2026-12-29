@@ -91,6 +91,20 @@ class ChatListPagingTest {
         assertEquals("on the widget", 2, app.talaria.home.homeFace(emptyList(), h.graph.news.value.unread, setOf("agent-0"), lockOn = false).toRead)
     }
 
+    /** The phone was away: it learns late of an end, when more than a page of other chats were used since. That one is only further down. */
+    @Test fun anEndLearnedLateIsStillToRead() {
+        val all = many(60); all.forEachIndexed { i, s -> s.lastActive = 100_000.0 + i * 100 }; open()
+        val key = app.talaria.data.chatKey("agent-0", all[3].id) // used last at 100300; the phone learned of its end at 105500
+        h.write { setEnded(key, app.talaria.data.Ending(app.talaria.data.Ending.How.Finished, 105_500L * 1000)) }
+        until { key in h.graph.news.value.unread }; refresh(); Quiet.pass(700); assertTrue(key in h.graph.news.value.unread)
+    }
+    /** Hermes can go on with a shortened chat under a new id (compression.in_place off): it names the first part, whose mark stays. */
+    @Test fun aChatShortenedUnderANewIdKeepsItsMark() {
+        val all = many(5); open(); val key = app.talaria.data.chatKey("agent-0", all[2].id)
+        h.write { setEnded(key, app.talaria.data.Ending(app.talaria.data.Ending.How.Finished, 2_000_000)) }; until { key in h.graph.news.value.unread }
+        local.sessions.remove(all[2].id); local.newSession("Chat 2, shortened").also { it.lastActive = 3_000.0; it.lineageRootId = all[2].id }
+        refresh(); Quiet.pass(700); assertTrue(key in h.graph.news.value.unread)
+    }
     /** The list was asked for before its task ended: that says nothing of the chat. */
     @Test fun whatEndedWhileTheListWasOnItsWayIsStillToRead() {
         val s = many(3)[1]; open(); val key = app.talaria.data.chatKey("agent-0", s.id); local.sessions.remove(s.id)

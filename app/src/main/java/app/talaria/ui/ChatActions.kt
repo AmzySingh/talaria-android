@@ -45,11 +45,12 @@ class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
         val asks = graph.runs.forChat(agentId, sessionId).any { t -> t.state.value.let { it.outcome == null && (it.prompts.isNotEmpty() || app.talaria.run.waitsForOwner(it) || it.runId != null && it.lastSeq < 0 && it.generation == null) } } // the last: not read again since the app started
         app.talaria.notify.Notifier.cancelFinished(graph.context, agentId, sessionId, asks)
         graph.scope.launchSafe {
-            graph.store.setUnread(key, false)
+            // Its message count from before goes too: the list, read again, only notes the new one. Else the end just read would be news once more.
+            graph.store.forgetCounts { it == key }
             // It ended a moment ago, and storage gets that only now: that end is read too, not a later one.
             val told = graph.runs.justEnded.value[key] ?: return@launchSafe
             graph.runs.justEnded.first { it[key] !== told }
-            if (graph.runs.justEnded.value[key] == null && graph.store.news.first().endings[key]?.atMs == told.atMs) graph.store.setUnread(key, false)
+            if (graph.runs.justEnded.value[key] == null && graph.store.news.first().endings[key]?.atMs == told.atMs) graph.store.forgetCounts { it == key }
         }
     }
 

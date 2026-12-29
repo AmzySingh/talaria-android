@@ -208,7 +208,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
             moreFailed[a.id] = false
             graph.scope.launch(graph.cacheIo) { graph.cache.putSessions(a.id, page.data.filterIndexed { i, s -> i < PAGE || s.pinned }) }
             graph.counted(a.id, page.data)
-            forgetGone(a.id, page.data, askedAt, marked)
+            forgetGone(a.id, page.data, before, askedAt, marked)
             graph.scope.launch { graph.forks.listed(a.id, page.data.map { it.id }) } // a /branch's copy listed is known to be there
         } catch (e: ApiException) {
             failed[a.id] = e
@@ -217,18 +217,20 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
 
     /**
      * #193: a chat that ended lately but isn't among the newest [listed] was deleted or archived elsewhere: its unread mark goes, and with it how it
-     * ended and what its reply began with: nobody can read it any more. One from before the oldest listed may only be further down (a minute's doubt
-     * between the clocks); so may one that is unread for something else than an end the app saw, unless all of the agent's chats are [listed]
-     * ([marked]: unread when they were asked for).
+     * ended and what its reply began with: nobody can read it any more. While there are more chats than those, that is only known of one the list held
+     * [before] with a later use than the oldest listed now, both by the agent's own dates: when the phone learned of an end says nothing of its place.
+     * Any other may only be further down; so may one that is unread for something else than an end the app saw, unless all of the agent's chats are
+     * [listed] ([marked]: unread when they were asked for).
      */
-    private fun forgetGone(agentId: String, listed: List<SessionDto>, askedAt: Long, marked: Set<String>) {
-        val there = listed.filter { !it.archived }.mapTo(HashSet()) { chatKey(agentId, it.id) }
+    private fun forgetGone(agentId: String, listed: List<SessionDto>, before: List<SessionDto>, askedAt: Long, marked: Set<String>) {
+        val there = listed.filter { !it.archived }.flatMapTo(HashSet()) { s -> listOfNotNull(s.id, s.lineageRootId).map { chatKey(agentId, it) } } // one that Hermes shortened under a new id is still there
         graph.forks.made.values.mapTo(there) { chatKey(agentId, it.session.id) } // a copy just made stands by its old messages' date
         val all = hasMore[agentId] != true
-        val from = if (all) 0.0 else (listed.filter { !it.pinned }.minOfOrNull { it.activityEpoch } ?: return) + 60
+        val from = if (all) 0.0 else (listed.filter { !it.pinned }.minOfOrNull { it.activityEpoch } ?: return)
+        val last = before.associate { chatKey(agentId, it.id) to it.activityEpoch }
         val news = graph.news.value
         val gone = (news.unread + news.endings.keys).filterTo(HashSet()) { k -> k.startsWith(chatKey(agentId, "")) && k !in there &&
-            news.endings[k].let { e -> if (e == null) all && k in marked else e.atMs < askedAt && e.atMs / 1000.0 > from } }
+            news.endings[k].let { e -> if (e == null) all && k in marked else e.atMs < askedAt && (all || (last[k] ?: 0.0) > from) } }
         if (gone.isNotEmpty()) graph.scope.launch { runCatching { graph.store.forgetUnread(gone, askedAt) } } // a full phone: at the next list
     }
 

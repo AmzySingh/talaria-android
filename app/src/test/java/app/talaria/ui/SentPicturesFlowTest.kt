@@ -188,7 +188,7 @@ class SentPicturesFlowTest : UiTest() {
     @Test fun aCopyThatWasNeverReadKeepsThemToo() {
         val s = start(); send(s, "See", red).done(); s.messages.removeAll { "native-inputs" in it.toString() }; press("/branch"); until { local.sessions.size == 2 }; val copy = local.sessions.values.single { it.id != s.id }; until { chatKey("agent-0", copy.id) in h.graph.sent.known.values.single().chats }
     }
-    @Test fun aDeletedChatTakesThemAlong() { val s = start(); send(s, "See", red).done(); until { kept() == 1 }; back(); var ok = false; h.scope.launch { ok = ChatActions(h.graph, app.talaria.ui.common.Toaster()).delete(h.graph.agents.value.single(), SessionDto(s.id)) }; until { ok && kept() == 0 }; assertTrue(h.graph.sent.known.isEmpty()) }
+    @Test fun aDeletedChatTakesThemAlong() { val s = start(); send(s, "See", red).done(); until { kept() == 1 }; back(); var ok = false; h.scope.launch { ok = ChatActions(h.graph, app.talaria.ui.common.Toaster()).delete(h.graph.agents.value.single(), SessionDto(s.id)) }; until { ok && kept() == 0 && h.graph.sent.known.isEmpty() } }
     @Test fun aChatDeletedElsewhereTakesThemAlong() { val s = start(); send(s, "See", red).done(); until { kept() == 1 }; back(); local.sessions.remove(s.id); compose.runOnUiThread { h.graph.openRequest.value = app.talaria.AppGraph.OpenRequest("agent-0", s.id) }; until { kept() == 0 } }
     @Test fun aRemovedAgentTakesThemAlong() { val s = start("Homelab" to local, "Cloud" to other); send(s, "See", red).done(); until { kept() == 1 }; back(); var gone: Boolean? = null; h.scope.launch { gone = h.graph.removeAgent("agent-0") }; until { gone == true && kept() == 0 } }
 

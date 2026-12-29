@@ -347,6 +347,14 @@ class ChatListNowTest : UiTest() {
         row(s).performTouchInput { longClick() }; until { has("Mark as unread") }; assertFalse(has("Mark as read"))
     }
 
+    /** Read is read: the task ended in front of the list, which had counted its messages before; the list read again brings nothing back. */
+    @Test fun markAsReadStaysWhenTheListIsReadAgain() {
+        val s = chat("Disk space", ago = 100.0); show(); mayPost(); val run = task(s); pull()
+        run.finish(output = "All good."); until { dot(s) && app.talaria.data.chatKey("agent-0", s.id) in h.graph.news.value.endings }; settle(1_500)
+        until { h.graph.runs.trackers.value.isEmpty() }
+        menu(s, "Mark as read"); until { !dot(s) }; Quiet.pass(1_000); settle(1_500); assertFalse(dot(s)); pull(); settle(1_500); assertFalse(dot(s))
+    }
+
     /** An earlier task's end is read; the approval that waits meanwhile, its notice and its place are as they were. */
     @Test fun markAsReadLeavesWhatWaitsAlone() {
         val s = chat("Web server"); show(); mayPost(); val run = task(s); run.approval("a1", "rm -rf /srv/tmp", "Delete old files", timeoutS = 600)
@@ -362,7 +370,7 @@ class ChatListNowTest : UiTest() {
 
     /** #57: beside the list the chat stays open, unlike with "Mark as unread". */
     @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun markAsReadDoesntCloseTheChatBesideTheList() {
-        val s = chat("Web server"); show(); row(s).performClick(); until { hasTag("composer") }; settle()
+        val s = chat("Web server"); show(); row(s).performClick(); until { hasTag("composer") }; settle(); Quiet.pass(700) // opening it has been taken as read by then
         h.write { setUnread(app.talaria.data.chatKey("agent-0", s.id), true) }; until { dot(s) }
         menu(s, "Mark as read"); until { !dot(s) }; assertTrue(hasTag("composer")); assertTrue(nav.current is Screen.Chat)
     }
