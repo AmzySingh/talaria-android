@@ -18,10 +18,12 @@ internal fun ChatTable(open: OpenTable, model: ChatModel, live: List<RunUi>, tur
     val s = live.firstOrNull { it.localId == from }
     val turn = if (s != null) null else turns.firstOrNull { it.key == from } ?: turns.firstOrNull { model.tookOver[it.key] == from }
     val running = s != null && s.outcome == null && !s.sendFailed && !s.lost
+    // Ended, but its last words didn't come in as they were written: only the saved reply has them all.
+    val whole = s == null || !running && s.finalText.trim().endsWith(s.output.orEmpty().trim())
     val cards = LocalAnswerCards.current
     val text = remember(s?.finalText, running, turn, cards) {
         if (s != null) AnswerCards.read(s.finalText, cards, arriving = running).words
         else turn?.let { Sources.read(AnswerCards.read(it.answer, cards).words, it.pages).text }
     }
-    FullScreenTable(open, s?.localId ?: turn?.key, text, turn?.pages ?: Pages.None, complete = !running, onCopied)
+    FullScreenTable(open, s?.localId ?: turn?.key, text, turn?.pages ?: Pages.None, complete = !running, whole, onCopied)
 }
