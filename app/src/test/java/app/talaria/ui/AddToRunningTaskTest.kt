@@ -53,7 +53,6 @@ class AddToRunningTaskTest : UiTest() {
     // ---- adding to a running task: no key, so posted at most once ----
     private lateinit var m: ChatModel
     private lateinit var toaster: Toaster
-    private fun k(s: FakeHermes.Session) = chatKey("agent-0", s.id)
     private fun said() = toaster.plain?.text ?: toaster.notice ?: ""
     private fun steerPosts() = local.requests.count { it.path.endsWith("/steer") }
     private fun running(s: FakeHermes.Session = local.newSession("x")): FakeHermes.Session { harness(); toaster = Toaster(); m = model(s, toaster); compose.runOnUiThread { m.draft = "go"; m.send() }; until { trackers().singleOrNull()?.state?.value?.runId != null }; return s }
@@ -110,7 +109,6 @@ class AddToRunningTaskTest : UiTest() {
         compose.runOnUiThread { m.sendUndelivered(); m.sendUndelivered() }; until { posts() == 2 }; settle(900)
         assertEquals(2, posts()); assertEquals("and this", local.latestRun().input); assertEquals(null, apart { h.rawStore.undelivered(k(s)) })
     }
-    private class SlowReads(val inner: DataStore<Preferences>) : DataStore<Preferences> { @Volatile var ms = 0L; override val data = kotlinx.coroutines.flow.flow { inner.data.collect { if (ms > 0) kotlinx.coroutines.delay(ms); emit(it) } }; override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = inner.updateData(transform) }
     /** A chat whose first task gave "and this" back, with a second one at work. */
     private fun secondTask(): FakeHermes.Session {
         h = UiHarness("Homelab" to local, timing = timing, boot = ::boot, wrap = { SlowReads(it).also { x -> reads = x } }); until { h.graph.agents.value.isNotEmpty() }; flushed()

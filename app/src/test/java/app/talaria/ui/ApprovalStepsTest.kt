@@ -29,7 +29,6 @@ class ApprovalStepsTest : UiTest() {
     override val timing = QUICK.copy(sendBackoffMs = listOf(400, 600, 800))
 
     private val all = listOf("once", "deny", "session", "always")
-    private fun allTexts() = nodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).flatMap { n -> n.config[SemanticsProperties.Text].map { it.text } }
     private fun press(tag: String) { node(tag).performSemanticsAction(SemanticsActions.OnClick) }
     private fun tap(tag: String) { press(tag); idle() }
     /** The clock held: what was tapped reaches the agent if it ever will. */

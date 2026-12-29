@@ -20,7 +20,6 @@ import org.junit.Test
 /** What a task waits for, on its row in the chat list; and the word Draft, which an approval never hides. */
 class WaitingRowTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private fun tap(text: String) { compose.onNodeWithText(text).performClick(); idle() }
     private fun tapTag(tag: String) { compose.onNodeWithTag(tag).performClick(); idle() }
     private fun list(vararg agents: Pair<String, FakeHermes> = arrayOf("Local" to local), fontScale: Float = 1f) {
         h = UiHarness(*agents, timing = timing)

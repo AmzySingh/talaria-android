@@ -14,7 +14,6 @@ import org.junit.Test
 class ApprovalsTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
     override val timing = QUICK.copy(sendBackoffMs = listOf(400, 600, 800))
-    private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onNodeWithContentDescriptionSafe(d: String) { onAllNodes(androidx.compose.ui.test.hasContentDescription(d))[0].performClick(); idle() }
     private fun tap(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); idle() }
 
     private var keyboardShown = 0; private lateinit var inFocus: androidx.compose.ui.focus.FocusManager
