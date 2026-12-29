@@ -48,7 +48,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -133,8 +132,8 @@ private fun Preview(p: Pic, width: Dp, height: Dp, said: String, open: OpenPictu
     val shape = RoundedCornerShape(16.dp)
     Box(Modifier.size(width, height).clip(shape).background(T.surface3).border(1.dp, T.line, shape).clickable(role = Role.Button, onClick = onOpen).semantics { contentDescription = said }.testTag("picture"), contentAlignment = Alignment.Center) {
         if (!locked) drawn?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-        if (more > 0) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.67f)).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-            Text("+$more", color = Color.White, fontFamily = Inter, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.testTag("pictureMore"))
+        if (more > 0) Box(Modifier.fillMaxSize().background(T.pictureShade).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+            Text("+$more", color = T.onPicture, fontFamily = Inter, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.testTag("pictureMore"))
         }
     }
 }
@@ -152,11 +151,11 @@ internal fun FullScreenPictures(open: OpenPictures) {
         LaunchedEffect(view) { (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).apply { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false } } }
         val pager = rememberPagerState(initialPage = open.at.coerceIn(0, here.lastIndex)) { here.size }
         LaunchedEffect(pager.currentPage) { open.at = pager.currentPage }
-        Column(Modifier.fillMaxSize().background(Color.Black).semantics { testTagsAsResourceId = app.talaria.BuildConfig.ALLOW_LOCAL_HTTP }.systemBarsPadding()
+        Column(Modifier.fillMaxSize().background(T.behindPicture).semantics { testTagsAsResourceId = app.talaria.BuildConfig.ALLOW_LOCAL_HTTP }.systemBarsPadding()
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).testTag("pictureFull")) {
             Row(Modifier.fillMaxWidth().heightIn(min = BAR).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconTap(open::close, "Close", Modifier.testTag("pictureClose")) { StrokeIcon(Ico.cross, Color.White, 20.dp) }
-                Text(if (here.size > 1) "${pager.currentPage.coerceAtMost(here.lastIndex) + 1} of ${here.size}" else "", color = Color.White, fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+                IconTap(open::close, "Close", Modifier.testTag("pictureClose")) { StrokeIcon(Ico.cross, T.onPicture, 20.dp) }
+                Text(if (here.size > 1) "${pager.currentPage.coerceAtMost(here.lastIndex) + 1} of ${here.size}" else "", color = T.onPicture, fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f).testTag("pictureCount"))
                 Spacer(Modifier.size(48.dp))
             }
