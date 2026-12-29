@@ -152,7 +152,7 @@ open_chat(DISK); to_the_end(); check("nothing_left_to_offer", not has(rid="nextT
 # ---- one that comes while reading: nothing moves ----
 send("a long report, please"); cmd("finish " + LONG); time.sleep(5); to_list(); open_chat(ACL); check("asked_elsewhere", send("and now?")); open_chat(DISK); to_the_end()
 before = places(); cmd("finish All rules are in place."); time.sleep(6); after = places()
-check("no_line_moves", len(before) > 2 and before == after, [(k[:8], before[k], after.get(k)) for k in before if before[k] != after.get(k)][:3])
+check("no_line_moves", len(before) > 2 and all(after.get(k) == v for k, v in before.items()), [(k[:7], v, after.get(k)) for k, v in before.items()])  # one more may show where the bar was
 for _ in range(3): shell("input swipe 540 1500 540 900 250"); time.sleep(1)
 check("found_below_the_end", has(contains=f"Next to read: {ACL}, with Local."), screen_text()[-6:]); screenshot(f"{OUT}/n0010-below.png")
 tap(rid="composer"); time.sleep(3); check("with_the_keyboard_it_isnt_over_the_box", not has(rid="nextToRead") or bounds(find(rid="nextToRead"))[3] <= bounds(find(rid="composer"))[1]); hide_keyboard()
