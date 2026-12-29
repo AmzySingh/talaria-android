@@ -223,7 +223,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
      * [listed] ([marked]: unread when they were asked for).
      */
     private fun forgetGone(agentId: String, listed: List<SessionDto>, before: List<SessionDto>, askedAt: Long, marked: Set<String>) {
-        val there = listed.filter { !it.archived }.flatMapTo(HashSet()) { s -> listOfNotNull(s.id, s.lineageRootId).map { chatKey(agentId, it) } } // one that Hermes shortened under a new id is still there
+        val there = (listed + pages[agentId].orEmpty()).filter { !it.archived }.flatMapTo(HashSet()) { s -> listOfNotNull(s.id, s.lineageRootId).map { chatKey(agentId, it) } } // also one brought back while the list was on its way, and one that Hermes shortened under a new id
         graph.forks.made.values.mapTo(there) { chatKey(agentId, it.session.id) } // a copy just made stands by its old messages' date
         val all = hasMore[agentId] != true
         val from = if (all) 0.0 else (listed.filter { !it.pinned }.minOfOrNull { it.activityEpoch } ?: return)

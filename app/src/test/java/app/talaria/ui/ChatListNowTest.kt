@@ -348,7 +348,7 @@ class ChatListNowTest : UiTest() {
         row(s).performTouchInput { longClick() }; until { has("Mark as read") }; assertFalse(has("Mark as unread")); compose.onNodeWithText("Mark as read").performClick(); settle(1_500)
         until { !dot(s) && !says(s).startsWith("Finished") }; until { h.graph.news.value.let { it.unread.isEmpty() && it.endings.isEmpty() } }
         assertEquals("its end is taken back, nothing else", setOf<String?>("Done · Notes", "Message not sent"), notices())
-        settle(1_500); assertTrue("back in its own place", !has("Now") && hasTag("chatList") && hasTag("row-${s.id}")); assertEquals("nothing is asked of the agent", asked, local.requests.size)
+        settle(1_500); assertTrue("back in its own place", !has("Now") && hasTag("chatList") && hasTag("row-${s.id}")); assertEquals("only its message count is asked of the agent", listOf("GET /api/sessions/${s.id}"), local.requests.drop(asked).map { "${it.method} ${it.path}" })
         row(s).performTouchInput { longClick() }; until { has("Mark as unread") }; assertFalse(has("Mark as read"))
     }
 
@@ -358,6 +358,15 @@ class ChatListNowTest : UiTest() {
         run.finish(output = "All good."); until { dot(s) && app.talaria.data.chatKey("agent-0", s.id) in h.graph.news.value.endings }; settle(1_500)
         until { h.graph.runs.trackers.value.isEmpty() }
         menu(s, "Mark as read"); until { !dot(s) }; Quiet.pass(1_000); settle(1_500); assertFalse(dot(s)); pull(); settle(1_500); assertFalse(dot(s))
+    }
+
+    /** What comes after that is news again, as after opening it. */
+    @Test fun aLaterMessageFromElsewhereIsUnreadAgain() {
+        val s = chat("Disk space", ago = 100.0); show(); mayPost(); task(s).finish(output = "All good."); until { dot(s) }; settle(1_500)
+        until { h.graph.runs.trackers.value.isEmpty() }; pull(); assertTrue(dot(s))
+        menu(s, "Mark as read"); until { !dot(s) }; Quiet.pass(700); settle(1_500)
+        with(local) { s.messages += msg("user", "from the desktop"); s.messages += msg("assistant", "an answer") }; s.lastActive = System.currentTimeMillis() / 1000.0
+        pull(); Quiet.pass(700); settle(1_500); assertTrue(dot(s))
     }
 
     /** An earlier task's end is read; the approval that waits meanwhile, its notice and its place are as they were. */

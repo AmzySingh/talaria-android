@@ -98,6 +98,15 @@ class ChatListPagingTest {
         h.write { setEnded(key, app.talaria.data.Ending(app.talaria.data.Ending.How.Finished, 105_500L * 1000)) }
         until { key in h.graph.news.value.unread }; refresh(); Quiet.pass(700); assertTrue(key in h.graph.news.value.unread)
     }
+    /** Archived, the list asked for without it, and Undo meanwhile: the row is back, and so is what is unread in it. */
+    @Test fun anUndoWhileTheListIsOnItsWayKeepsTheMark() {
+        val all = many(60); all.forEachIndexed { i, s -> s.lastActive = 100_000.0 + i * 100 }; val s = all[55]; open(); s.archived = true
+        val key = app.talaria.data.chatKey("agent-0", s.id); fun reads() = local.requests.count { it.path == "/api/sessions" }
+        val n = reads(); local.listDelayMs = 800; m.refresh(withHealth = false); until { reads() > n }; Thread.sleep(100)
+        s.archived = false; m.upsertLocal("agent-0", app.talaria.api.SessionDto(s.id, title = s.title, last_active = s.lastActive))
+        h.write { setEnded(key, app.talaria.data.Ending(app.talaria.data.Ending.How.Finished, 105_500L * 1000)) }; until { key in h.graph.news.value.unread }
+        assertTrue("still on its way", m.refreshing); until { !m.refreshing }; Quiet.pass(700); assertTrue(key in h.graph.news.value.unread)
+    }
     /** Hermes can go on with a shortened chat under a new id (compression.in_place off): it names the first part, whose mark stays. */
     @Test fun aChatShortenedUnderANewIdKeepsItsMark() {
         val all = many(5); open(); val key = app.talaria.data.chatKey("agent-0", all[2].id)
