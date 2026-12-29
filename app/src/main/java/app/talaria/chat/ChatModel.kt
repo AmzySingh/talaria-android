@@ -170,6 +170,8 @@ class ChatModel(
     /** 1.12.1 (KEEP-6): a photo kept in Saved, by its note's id. */
     fun attachKept(id: String) = graph.importer.addKept(draftKey) { graph.collected.photoBytes(id) }
     fun detach(a: Attached) = graph.importer.remove(draftKey, a)
+    /** 0.0.10: a PDF with all its pages. */
+    fun detach(all: List<Attached>) = graph.importer.remove(draftKey, all)
     fun stopAttaching() = graph.importer.cancel(draftKey)
     /** 1.12.4 (#214): a PDF that went in as words, its pages as pictures instead. */
     fun canBePictures(a: Attached) = graph.importer.canBePictures(a)

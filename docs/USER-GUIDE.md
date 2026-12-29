@@ -55,7 +55,7 @@ A thinking level stays in the chat you picked it in; new chats start at the agen
 
 ## Files
 
-Attach pictures, PDFs, documents (Word, Excel, PowerPoint, LibreOffice, e-books) and text files, or share them into Talaria from another app. A picture you copied can also be pasted into the message box. Documents go as their words. Shared pictures can also go to **Saved** with **Save for later**.
+Attach pictures, PDFs, documents (Word, Excel, PowerPoint, LibreOffice, e-books) and text files, or share them into Talaria from another app. A picture you copied can also be pasted into the message box. Documents go as their words. A long PDF asks which pages to send; one sent as pictures is one item above the box: tap it to see its pages or take one off. Shared pictures can also go to **Saved** with **Save for later**.
 
 Pictures you sent stay visible above your message. Tap one to see it full screen. They are kept on this phone only, encrypted, up to 100 MB; after that the oldest make room, and the message says "not on this phone any more". Deleting the chat deletes them too, and so does opening it once your agent says it has no such chat any more. Pictures sent from another device, or before version 0.0.9, only show as "[1 picture]".
 

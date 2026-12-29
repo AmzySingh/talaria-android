@@ -167,10 +167,10 @@ def the_four(how, get):
         check(f"{how}_pdf_sent", p == 0 and all(x in t for x in ("--- Page 1 ---", "Keep the flow at 35 degrees", "£12.50 and lasts a year — no longer", "Café, naïve and coöperate", "--- Page 3 ---\n(no words on this page)", "The last page has words again")), (p, t[:200]))
         check(f"{how}_columns_one_after_the_other", 0 < t.find("Left column, line 12") < t.find("Right column, line 1 ") , t[t.find("Page 2"):][:200])
     else:
-        check(f"{how}_pdf_as_pictures", arrived("guide.pdf, page 1") and not has(contains="Words only"), screen_text()[-14:])
+        check(f"{how}_pdf_as_pictures", arrived("4 pages") and has(contains="guide.pdf") and not has(contains="Words only"), screen_text()[-14:])
         t, p = send("sum up"); check(f"{how}_pdf_sent", p == 4, p)
     # ---- a scan ----
-    get("scan.pdf"); check(f"{how}_scan_as_pictures", arrived("scan.pdf, page 1") and not has(contains="Words only"), screen_text()[-14:]); t, p = send("read it"); check(f"{how}_scan_sent", p == 3, p)
+    get("scan.pdf"); check(f"{how}_scan_as_pictures", arrived("3 pages") and has(contains="scan.pdf") and not has(contains="Words only"), screen_text()[-14:]); t, p = send("read it"); check(f"{how}_scan_sent", p == 3, p)
     # ---- Word and Excel ----
     get("report.docx"); check(f"{how}_word", arrived("Words only") and has(contains="report.docx: Text deleted with"), screen_text()[-14:]); screenshot(f"{OUT}/docs1123-{how}-word.png")
     t, p = send("sum up"); check(f"{how}_word_sent", p == 0 and "  4.1 Within 30 days" in t and "Pump | £120.00 | two years / guarantee" in t and "SECRET" not in t, (p, t[:200])); check(f"{how}_word_not_in_the_bubble", has(contains="[report.docx]") and not has(contains="Within 30 days"))
@@ -181,7 +181,7 @@ def the_four(how, get):
 the_four("share", share)
 if READS:
     # ---- its pages as pictures after all ----
-    share("guide.pdf"); arrived("Words only"); hide_keyboard(); tap(contains="Send guide.pdf as pictures"); check("as_pictures_instead", until(lambda: has(contains="guide.pdf, page 1") and not has(contains="Words only"), 90), screen_text()[-14:]); t, p = send("look"); check("as_pictures_sent", p == 4 and "Keep the flow" not in t, p)
+    share("guide.pdf"); arrived("Words only"); hide_keyboard(); tap(contains="Send guide.pdf as pictures"); check("as_pictures_instead", until(lambda: has(contains="4 pages") and not has(contains="Words only"), 90), screen_text()[-14:]); t, p = send("look"); check("as_pictures_sent", p == 4 and "Keep the flow" not in t, p)
     # ---- too much for one message ----
     share("long.pdf"); check("long_asks", until(lambda: has(contains="long.pdf” has 120 pages, more text than fits in one message."), 90), screen_text()[-14:]); m = re.search(r"Pages 1 to (\d+) fit", " ".join(x for x in screen_text() if x)); screenshot(f"{OUT}/docs1123-long.png")
     check("says_what_fits", m, screen_text()); tap(text="Attach"); check("those_pages", arrived(f"long.pdf, pages 1 to {m.group(1) if m else '?'}"), screen_text()[-14:]); t, p = send("sum up")
@@ -207,14 +207,14 @@ def as_words(name, words):
 
 
 if PICTURES:
-    share("form.pdf"); check("form_as_a_picture", arrived("form.pdf, page 1") and not has(contains="Words only"), screen_text()[-14:]); hide_keyboard(); screenshot(f"{OUT}/docs1123-form.png")
-    check("form_says_what_stays", has(contains="form.pdf, page 1: " + ON_TOP) == (sdk < 35), screen_text()[-14:]); t, p = send("read it"); check("form_sent", p == 1 and "Name and yearly" not in t, (p, t[:200]))
+    share("form.pdf"); check("form_as_a_picture", arrived("1 page") and has(contains="form.pdf") and not has(contains="Words only"), screen_text()[-14:]); hide_keyboard(); screenshot(f"{OUT}/docs1123-form.png")
+    check("form_says_what_stays", has(contains="form.pdf: " + ON_TOP) == (sdk < 35), screen_text()[-14:]); t, p = send("read it"); check("form_sent", p == 1 and "Name and yearly" not in t, (p, t[:200]))
     seen = [drawn("form", b) for b in ((20, 82, 148, 98), (152, 82, 348, 98), (20, 142, 198, 158))]; print(f"    in the picture: the question {seen[0]}, what is filled in {seen[1]}, the note typed on it {seen[2]}", flush=True)
     check("form_picture_as_it_was_said", seen == [True, sdk >= 35, sdk >= 35], seen)
     # ---- a letter with a note typed on it, a stamp and a signature drawn by hand. Android draws no signature: the picture says so ----
     stamps = sdk >= 35 and ext >= 18
-    share("signed.pdf"); check("signed_as_a_picture", arrived("signed.pdf, page 1") and not has(contains="Words only"), screen_text()[-14:]); hide_keyboard()
-    check("signed_says_what_is_missing", has(contains="signed.pdf, page 1: " + (ON_TOP if sdk < 35 else "Some of what was drawn or stamped on its pages is left out.")), screen_text()[-14:]); t, p = send("read it")
+    share("signed.pdf"); check("signed_as_a_picture", arrived("1 page") and has(contains="signed.pdf") and not has(contains="Words only"), screen_text()[-14:]); hide_keyboard()
+    check("signed_says_what_is_missing", has(contains="signed.pdf: " + (ON_TOP if sdk < 35 else "Some of what was drawn or stamped on its pages is left out.")), screen_text()[-14:]); t, p = send("read it")
     seen = [drawn("signed", b) for b in ((20, 18, 300, 34), (20, 62, 218, 78), (20, 102, 218, 118), (20, 142, 218, 158))]; print(f"    in the picture: the letter {seen[0]}, the note typed on it {seen[1]}, the stamp {seen[2]}, the signature {seen[3]}", flush=True)
     check("signed_picture_as_it_was_said", p == 1 and seen == [True, sdk >= 35, stamps, False], (p, seen))
 else:
