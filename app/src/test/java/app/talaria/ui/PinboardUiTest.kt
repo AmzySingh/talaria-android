@@ -235,6 +235,14 @@ class PinboardUiTest : UiTest() {
         saveAnswer().performClick(); openDetails(); field("pinDays").performTextInput("30"); settle()
         assertTrue(has("has passed, so Saved says so at once.")); field("pinDays").performTextClearance(); field("pinDays").performTextInput("50"); settle(); assertFalse(has("has passed"))
     }
+    /** 0.0.10: one that was checked counts its days from then, here too. */
+    @Test fun theDateCountsFromTheCheck() {
+        open(); saveAnswer().performClick(); until { pins().size == 1 && has("Add details") }; until(20_000) { compose.mainClock.advanceTimeBy(1_000); !has("Add details") }
+        val day = app.talaria.data.BoardPin.DAY_MS; val p = pins().single(); val now = System.currentTimeMillis(); val old = p.copy(savedAtMs = p.savedAtMs - 40 * day, checkedAtMs = now)
+        kotlinx.coroutines.runBlocking { h.graph.pins.remove("agent-0", p.id); h.graph.pins.save("agent-0", old) }
+        saveAnswer().performClick(); openDetails(); field("pinDays").performTextInput("30"); settle()
+        assertTrue(has("On ${savedDay(now + 30 * day)}, Saved says so.")); assertFalse(has("has passed"))
+    }
     /** Review r1: an Undo still showing is worth more than the offer. */
     @Test fun aSaveLeavesAnUndoThatStillShows() {
         open(); val more = saveAnswer(); compose.runOnUiThread { toaster.show("Question deleted", "Undo") { } }; more.performClick(); until { pins().size == 1 }; settle()

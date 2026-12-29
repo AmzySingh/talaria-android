@@ -188,6 +188,12 @@ class SavedUiTest : UiTest() {
         assertTrue(has("Checked. Due again on ${dayOf(now.checkedAtMs!! + 30 * day)}") && has(" · checked ${dayOf(now.checkedAtMs!!)}")); assertFalse(has("Time to check again") || hasTag("savedStillRight"))
         compose.onNodeWithText("Undo").performClick(); until { hasTag("savedStillRight") }; settle(); assertEquals(p, saved("agent-0").first()); assertTrue(has("Time to check again")); assertFalse(has("checked ")); assertEquals(0, posts())
     }
+    /** The open list waits for the next date, and that one counts from the check. */
+    @Test fun aCheckedOneTurnsDueWhileTheListIsOpen() {
+        app(); val p = BoardPin(board = "Home", sessionId = "s1", turn = "t", text = "Backup is on the blue drive.", savedAtMs = System.currentTimeMillis() - 40 * day, days = 30, checkedAtMs = System.currentTimeMillis() - 30 * day + 12_000)
+        apart { h.graph.pins.save("agent-0", p) }; openAnswers(); until { hasTag("savedAnswer-${p.id}") }; assertFalse(has("Time to check again"))
+        until(40_000) { compose.mainClock.advanceTimeBy(500); has("Time to check again") }
+    }
     @Test fun anUndoThatCameTooLateSaysSo() {
         app(); val p = answer("agent-0", "Backup is on the blue drive.", ageDays = 40, days = 30); openAnswers(); open(p); tapTag("savedStillRight"); until { hasTag("toastAction") }; settle()
         apart { h.graph.pins.details("agent-0", p.id, "Router", 7) }; compose.onNodeWithText("Undo").performClick(); until { has("It has been changed since, so it stays as it is.") }; assertEquals("Router" to 7, saved("agent-0").single().let { it.board to it.days }); assertNotNull(saved("agent-0").single().checkedAtMs)
