@@ -28,7 +28,7 @@ title002        34 36.1
 signature1110   34 36.1
 format12        34 36.1
 backinfront1125 34 36.1
-cover0010       34
+cover0010       34 36.1
 sideways1125    34
 approvals183    34 36.1
 settings002     34 36.1

@@ -27,7 +27,7 @@ from quick1120 import OUT, PIN, PKG, check, cmd, launch, to_list
 
 CHAT = "Disk space on ci-1"
 SDK = int(shell("getprop ro.build.version.sdk"))
-TOP = (.2, .2, .8, .4)    # the upper part of the card: of the screen, left, top, right, bottom. The keyboard and the wing are below it
+TOP, LOW = (.2, .2, .8, .4), (.2, .56, .8, .78)  # the card above the wing, and below it (the keyboard too): of the screen, left, top, right, bottom
 
 
 def until(f, s=20, every=0.4):
@@ -91,14 +91,14 @@ def to_the_list(way):
     """A swipe by a script now and then ends back in the app: again then."""
     for _ in range(4):
         way(); time.sleep(1)
-        if until(list_is_there, 4): return
+        if until(list_is_there, 8): return
         print("the list didn't stay; once more", flush=True); time.sleep(2)
     raise TimeoutError("the list of recent apps never came")
 
 
 def card(name, way):
-    """Straight to the list: what is on the card at once and two seconds later, the larger of the two."""
-    to_the_list(way); a = content(outside(name + "-1"), TOP); time.sleep(1); return max(a, content(outside(name + "-2"), TOP))
+    """Straight to the list: what is on the card at once and two seconds later, above and below the wing, the largest of them."""
+    to_the_list(way); a = outside(name + "-1"); time.sleep(1); b = outside(name + "-2"); return max(content(im, part) for im in (a, b) for part in (TOP, LOW))
 
 
 def back_by_the_card():
@@ -107,9 +107,9 @@ def back_by_the_card():
     time.sleep(2.5)
 
 
-def straight(name, there):
+def straight(name, there, ways=(("button", button), ("swipe", swipe))):
     """By the button and by the swipe: an empty card, and back exactly what was open."""
-    for how, way in (("button", button), ("swipe", swipe)):
+    for how, way in ways:
         was = outside(f"{name}-{how}-open"); keys = keyboard()
         check(f"{name}_{how}_the_open_screen_has_something", content(was, TOP) > 0 or not there(), content(was, TOP))
         got = card(f"{name}-{how}", way); check(f"{name}_{how}_nothing_on_the_card", got == 0, f"{got} %")
@@ -174,7 +174,7 @@ def not_covered():
         steady("turned", lambda: turn(1), lambda: turn(0), seen=(.2, .1, .8, .9), s=4)
         got = None
         try: turn(1); time.sleep(4); to_the_list(button); time.sleep(1); got = content(outside("sideways-card"), (.35, .3, .65, .4))
-        finally: turn(0)
+        finally: shell("input keyevent KEYCODE_HOME"); time.sleep(3); turn(0)
         time.sleep(4); check("sideways_nothing_on_the_card", got == 0, f"{got} %"); unlocked()
 
 
@@ -204,7 +204,8 @@ def main():
         shell(f"input tap {x} {y} & sleep 0.12; input tap {x} {y}"); time.sleep(1.5)
         straight("picture", lambda: has(rid="pictureFull")); shell("input keyevent KEYCODE_BACK"); time.sleep(1.5)
         tap(rid="picker"); time.sleep(3); straight("sheet", lambda: not has(rid="send")); shell("input keyevent KEYCODE_BACK"); time.sleep(1.5)
-        to_list(); tap(rid="listMenu"); wait(text="App settings"); straight("menu", lambda: has(text="App settings")); shell("input keyevent KEYCODE_BACK"); time.sleep(1.5)
+        to_list(); tap(rid="listMenu"); wait(text="App settings"); straight("menu", lambda: has(text="App settings"), (("button", button),))  # a swipe's first touch, beside it, closes a menu
+        shell("input keyevent KEYCODE_BACK"); time.sleep(1.5)
 
         open_chat(); shell("input keyevent KEYCODE_HOME"); time.sleep(4); got = card("after-home", button); check("after_home_nothing_on_the_card", got == 0, f"{got} %"); unlocked()
         to_list(); open_app_settings(); tap(rid="lockAfter-0"); time.sleep(1); open_chat(); to_the_list(button); time.sleep(2); back_by_the_card()

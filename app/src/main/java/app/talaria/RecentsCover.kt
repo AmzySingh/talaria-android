@@ -10,6 +10,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager.LayoutParams
 import android.view.inspector.WindowInspector
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import app.talaria.ui.chat.Wings
 import app.talaria.ui.theme.T
 
@@ -46,6 +49,9 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
     private val others = LinkedHashMap<View, Was>()
     private val main get() = activity.window.decorView
     private val content get() = activity.findViewById<View>(android.R.id.content)
+    private val keyboard get() = activity.getSystemService(InputMethodManager::class.java)
+    /** The box the keyboard was up for. */
+    private var typing: View? = null
     private var hiddenAt = 0L
     private var showsAt = 0L
     private var eats = false
@@ -57,7 +63,7 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
 
     /** Only while the app can be seen; once stopped, the card is Android's own picture of it, a blank one. */
     fun onStart() {
-        if (stopped) { stopped = false; show() } // really left, and back (beside another app it may not be told that it's on top)
+        if (stopped) { stopped = false; typing = null; show() } // really left, and back (beside another app it may not be told that it's on top)
         ContextCompat.registerReceiver(activity, listComes, IntentFilter("android.intent.action.CLOSE_SYSTEM_DIALOGS"), ContextCompat.RECEIVER_NOT_EXPORTED)
         if (covered) hideOthers.run()
     }
@@ -68,6 +74,9 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
         if (covered || !mayBeOn()) return
         covered = true; hiddenAt = SystemClock.uptimeMillis(); main.removeCallbacks(showMain); on = true
         content.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        // The keyboard is on the card too, and offers words by what is being typed.
+        val typed = WindowInspector.getGlobalWindowViews().firstOrNull { it.hasWindowFocus() }
+        if (typed != null && ViewCompat.getRootWindowInsets(typed)?.isVisible(WindowInsetsCompat.Type.ime()) == true) { typing = typed.findFocus(); keyboard.hideSoftInputFromWindow(typed.windowToken, 0) }
         hideOthers.run()
     }
 
@@ -104,6 +113,12 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
         // Another window first, then what is under it: else the chat would flash up before the picture that is open over it.
         if (others.isEmpty()) showMain.run() else main.postDelayed(showMain, UNDER_LATER_MS)
         others.clear()
+        typing?.let { typing = null; keyboardBack(it, showsAt) }
+    }
+    /** Android takes this only from a window that has the focus, which comes a moment later. */
+    private fun keyboardBack(box: View, since: Long) {
+        if (covered || !box.isAttachedToWindow || SystemClock.uptimeMillis() > since + COMES_MS) return
+        if (box.hasWindowFocus()) keyboard.showSoftInput(box, 0) else main.postDelayed({ keyboardBack(box, since) }, 16)
     }
     private val showMain = Runnable { on = false; content.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO }
 
