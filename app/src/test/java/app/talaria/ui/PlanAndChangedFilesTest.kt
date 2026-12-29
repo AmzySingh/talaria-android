@@ -39,37 +39,37 @@ class PlanAndChangedFilesTest : UiTest() {
                 msg("assistant", "Fixed.")).forEach { s.addMessage(it) }
         }
         val h = UiHarness("Homelab" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Fix the bug") }; idle(); compose.onNodeWithText("Fix the bug").performClick(); until { has("Fixed.") }; idle()
+        until { drawn("Fix the bug") }; idle(); compose.onNodeWithText("Fix the bug").performClick(); until { drawn("Fixed.") }; idle()
     }
     private fun step(file: String) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(file, substring = true))[0].performSemanticsAction(SemanticsActions.OnClick); idle() }
 
     @Test fun thePlanIsThereAndOpensOnATap() {
-        open(); plan("1 of 3"); assertFalse("it finished", has("when it stopped")); assertTrue(has("Read the logs"))
+        open(); plan("1 of 3"); assertFalse("it finished", drawn("when it stopped")); assertTrue(drawn("Read the logs"))
         assertEquals(listOf("done"), compose.onAllNodes(hasText("Read the logs"), useUnmergedTree = true).fetchSemanticsNodes().map { n -> generateSequence(n) { it.parent }.firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.StateDescription) } })
     }
     /** READ-2: its count is in the line above the answer; the plan itself is the first thing among the steps. */
     private fun plan(count: String) {
-        until(15_000) { has(" · plan $count") }; idle(); assertFalse("no card in the chat", hasTag("plan"))
-        compose.onAllNodes(hasTestTag("logHeader") and hasText("plan", substring = true)).onLast().performSemanticsAction(SemanticsActions.OnClick); idle(); until { has("Plan · $count done") }
+        until(15_000) { drawn(" · plan $count") }; idle(); assertFalse("no card in the chat", hasTag("plan"))
+        compose.onAllNodes(hasTestTag("logHeader") and hasText("plan", substring = true)).onLast().performSemanticsAction(SemanticsActions.OnClick); idle(); until { drawn("Plan · $count done") }
     }
     @Test fun aTaskThatFailedSaysSo() {
         val s = local.newSession("Fix the bug")
         val h = UiHarness("Homelab" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Fix the bug") }; idle(); compose.onNodeWithText("Fix the bug").performClick(); until { hasTag("composer") }
+        until { drawn("Fix the bug") }; idle(); compose.onNodeWithText("Fix the bug").performClick(); until { hasTag("composer") }
         compose.onNodeWithTag("composer").performTextInput("Go"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
         with(local) { local.latestRun().finish("failed", output = "", usage = null, error = "The model failed.", transcript = listOf(toolCallMsg("p", "todo_list", "{}"), toolResultMsg("p", "todo_list", plan))) }
-        plan("1 of 3"); assertTrue(has("Plan · 1 of 3 done when it stopped"))
+        plan("1 of 3"); assertTrue(drawn("Plan · 1 of 3 done when it stopped"))
     }
     @Test fun aTaskThatEndedWithoutAnAnswerSaysSo() {
         val s = local.newSession("Half done")
         with(local) { listOf(msg("user", "Fix the bug"), toolCallMsg("p", "todo_list", "{}"), toolResultMsg("p", "todo_list", plan)).forEach { s.addMessage(it) } }
         val h = UiHarness("Homelab" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Half done") }; idle(); compose.onNodeWithText("Half done").performClick(); plan("1 of 3"); assertTrue(has("Plan · 1 of 3 done when it stopped"))
+        until { drawn("Half done") }; idle(); compose.onNodeWithText("Half done").performClick(); plan("1 of 3"); assertTrue(drawn("Plan · 1 of 3 done when it stopped"))
     }
     private fun openSeeded(title: String, vararg rows: kotlinx.serialization.json.JsonObject) {
         val s = local.newSession(title); with(local) { rows.forEach { s.addMessage(it) } }
         val h = UiHarness("Homelab" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has(title) }; idle(); compose.onNodeWithText(title).performClick(); until { hasTag("composer") }; idle()
+        until { drawn(title) }; idle(); compose.onNodeWithText(title).performClick(); until { hasTag("composer") }; idle()
     }
     private val plan33 = plan.replace("in_progress", "completed").replace("pending", "completed").replace("\"completed\": 1", "\"completed\": 3")
 
@@ -77,30 +77,30 @@ class PlanAndChangedFilesTest : UiTest() {
     @Test fun aSteeredTaskThatFinishedSaysSo() {
         with(local) { openSeeded("Steered", msg("user", "Fix the bug"), toolCallMsg("p", "todo_list", "{}"), toolResultMsg("p", "todo_list", plan),
             msg("user", "and the tests"), toolCallMsg("q", "todo_list", "{}"), toolResultMsg("q", "todo_list", plan33), msg("assistant", "All done.")) }
-        until { has("All done.") }; idle()
-        plan("3 of 3"); assertFalse("no stale plan", has("1 of 3")); assertFalse(has("when it stopped"))
+        until { drawn("All done.") }; idle()
+        plan("3 of 3"); assertFalse("no stale plan", drawn("1 of 3")); assertFalse(drawn("when it stopped"))
     }
     /** Words after it without a plan of their own: it may have gone on under them, so no "stopped" is claimed. */
     @Test fun aTurnWithMoreAfterItMakesNoClaim() {
         with(local) { openSeeded("Then more", msg("user", "Fix the bug"), toolCallMsg("p", "todo_list", "{}"), toolResultMsg("p", "todo_list", plan), msg("user", "and quickly"), msg("assistant", "Done.")) }
-        until { has("Done.") }; plan("1 of 3"); assertFalse(has("when it stopped"))
+        until { drawn("Done.") }; plan("1 of 3"); assertFalse(drawn("when it stopped"))
     }
     /** An empty last reply is still an end. */
     @Test fun aSilentEndIsAnEnd() {
         with(local) { openSeeded("Quiet", msg("user", "Fix the bug"), toolCallMsg("p", "todo_list", "{}"), toolResultMsg("p", "todo_list", plan), msg("assistant", "[SILENT]")) }
-        plan("1 of 3"); assertFalse(has("when it stopped"))
+        plan("1 of 3"); assertFalse(drawn("when it stopped"))
     }
     /** The agent didn't keep the reply; the phone did: after coming back to the chat, still not "stopped". */
     @Test fun aKeptReplyIsAnEnd() {
         val s = local.newSession("Kept")
         val h = UiHarness("Homelab" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Kept") }; idle(); compose.onNodeWithText("Kept").performClick(); until { hasTag("composer") }
+        until { drawn("Kept") }; idle(); compose.onNodeWithText("Kept").performClick(); until { hasTag("composer") }
         compose.onNodeWithTag("composer").performTextInput("Go"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
         with(local) { local.latestRun().finish(output = "Fixed it here.", transcript = listOf(toolCallMsg("p", "todo_list", "{}"), toolResultMsg("p", "todo_list", plan))) }
-        until(15_000) { has("Fixed it here.") && has(" · plan 1 of 3") }; idle()
+        until(15_000) { drawn("Fixed it here.") && drawn(" · plan 1 of 3") }; idle()
         compose.onNodeWithContentDescription("Back to chats").performClick(); until { hasTag("newChat") }; idle()
-        compose.onNodeWithText("Kept").performClick(); until { has("Fixed it here.") }; plan("1 of 3")
-        assertFalse(has("when it stopped"))
+        compose.onNodeWithText("Kept").performClick(); until { drawn("Fixed it here.") }; plan("1 of 3")
+        assertFalse(drawn("when it stopped"))
     }
     @Test fun aBridgedChangeIsColouredInShowAll() {
         open(); compose.onNodeWithTag("logHeader").performClick(); idle(); step("tool_call")
@@ -109,14 +109,14 @@ class PlanAndChangedFilesTest : UiTest() {
     }
     @Test fun aShortChangeIsColouredWhereItShows() {
         open(); compose.onNodeWithTag("logHeader").performClick(); idle(); step("small.py")
-        until { has("+new 1") }; assertEquals(listOf(ok), colourOf("+new 1")); assertEquals(listOf(fail), colourOf("-old 1")); assertFalse("not the raw row", has("\"success\""))
+        until { drawn("+new 1") }; assertEquals(listOf(ok), colourOf("+new 1")); assertEquals(listOf(fail), colourOf("-old 1")); assertFalse("not the raw row", drawn("\"success\""))
     }
     @Test fun aLongChangeIsColouredInShowAll() {
         open(); compose.onNodeWithTag("logHeader").performClick(); idle(); step("large.py")
         until { hasTag("showAll") }; compose.onAllNodes(hasTestTag("showAll"), useUnmergedTree = true)[0].performSemanticsAction(SemanticsActions.OnClick); idle()
-        until { hasTag("stepOutput") && colourOf("+new 1").isNotEmpty() }; assertEquals(listOf(ok), colourOf("+new 1")); assertTrue("the rest too", has("files_modified"))
+        until { hasTag("stepOutput") && colourOf("+new 1").isNotEmpty() }; assertEquals(listOf(ok), colourOf("+new 1")); assertTrue("the rest too", drawn("files_modified"))
         // the same text is searched: what is on screen is found
-        compose.onNodeWithTag("outputFind", useUnmergedTree = true).performTextInput("print(\"hi\")"); idle(); until { has("1 of 1") }
+        compose.onNodeWithTag("outputFind", useUnmergedTree = true).performTextInput("print(\"hi\")"); idle(); until { drawn("1 of 1") }
     }
     @Test fun aVeryLongLineIsLaidOutInPieces() {
         open(); compose.onNodeWithTag("logHeader").performClick(); idle(); step("huge.py")

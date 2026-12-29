@@ -27,9 +27,9 @@ class SinceYouLookedTest : UiTest() {
         local.onRunStarted = { run = it }
         h = UiHarness("Local" to local)
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Long task") }; compose.onNodeWithText("Long task").performClick(); until { hasTag("composer") }
+        until { has("Long task") }; compose.onNodeWithText("Long task").performClick(); until { canReach("composer") }
         compose.onNodeWithTag("composer").performTextInput("go"); compose.onNodeWithTag("send").performClick()
-        until { run != null && hasTag("logHeader") }
+        until { run != null && canReach("logHeader") }
         run!!.toolStart("c0", "terminal", "uptime"); until { has("1 step") }
         return run!!
     }
@@ -40,7 +40,7 @@ class SinceYouLookedTest : UiTest() {
         run.toolStart("c1", "terminal", "ls"); run.toolStart("c2", "terminal", "pwd"); Thread.sleep(800)
         back()
         until { has("2 new steps since you looked") }
-        until(12_000) { !hasTag("newSince") } // a few seconds after, it goes
+        until(12_000) { !canReach("newSince") } // a few seconds after, it goes
     }
 
     /** Steps still catching up when the owner is back are counted as they land; the "Back online" pill doesn't show as well. */
@@ -50,7 +50,7 @@ class SinceYouLookedTest : UiTest() {
         local.reachable = false; local.dropAllConnections()
         run.toolStart("c1", "terminal", "ls"); run.toolStart("c2", "terminal", "pwd"); run.toolStart("c3", "terminal", "df")
         back(); Thread.sleep(1_000)
-        assertFalse("nothing new on screen yet", hasTag("newSince"))
+        assertFalse("nothing new on screen yet", canReach("newSince"))
         local.reachable = true
         until { has("3 new steps since you looked") }
         val end = System.currentTimeMillis() + 1_500 // the pill would come a moment after the steps land
@@ -104,7 +104,7 @@ class SinceYouLookedTest : UiTest() {
     @Test fun itWaitsUnderTheFullWritingSpace() {
         val run = working(); compose.onNodeWithTag("composer").performTextInput("half typed")
         fun grip() { compose.onNodeWithTag("deskGrip", useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); compose.waitForIdle() }
-        grip(); grip(); assertFalse(hasTag("conversation"))
+        grip(); grip(); assertFalse(canReach("conversation"))
         away(); Thread.sleep(300); back(); repeat(3) { compose.mainClock.advanceTimeBy(2_000); ShadowLooper.idleMainLooper(6, java.util.concurrent.TimeUnit.SECONDS); compose.waitForIdle() } // longer than the hold
         run.toolStart("c1", "terminal", "ls"); run.toolStart("c2", "terminal", "pwd"); Thread.sleep(800)
         compose.onNodeWithTag("writingHalf", useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
@@ -116,6 +116,6 @@ class SinceYouLookedTest : UiTest() {
         val run = working()
         run.toolStart("c1", "terminal", "ls"); run.toolStart("c2", "terminal", "pwd"); until { has("3 steps") }
         Thread.sleep(500); ShadowLooper.idleMainLooper()
-        assertFalse(hasTag("newSince"))
+        assertFalse(canReach("newSince"))
     }
 }

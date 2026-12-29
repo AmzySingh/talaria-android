@@ -222,7 +222,7 @@ class ComposerControlsTest : UiTest() {
 
     // ---- WRITE-1: Send and voice at the right in every state; Stop and + take turns at the left ----
 
-    private fun places() = compose.waitForIdle().let { box(if (hasTag("writingDesk")) "writingDesk" else "composerSurface").let { s -> listOf("Send", "Voice input").map { n -> compose.onNodeWithContentDescription(n).fetchSemanticsNode().boundsInRoot.let { b -> listOf(n, s.right - b.left, s.bottom - b.top, b.width, b.height) } } } }
+    private fun places() = compose.waitForIdle().let { box(if (canReach("writingDesk")) "writingDesk" else "composerSurface").let { s -> listOf("Send", "Voice input").map { n -> compose.onNodeWithContentDescription(n).fetchSemanticsNode().boundsInRoot.let { b -> listOf(n, s.right - b.left, s.bottom - b.top, b.width, b.height) } } } }
     private fun sendAndVoiceNeverMove(scale: Float) {
         setup(); show(scale); val here = places(); val left = compose.onNodeWithContentDescription("Attach").fetchSemanticsNode().boundsInRoot.left - box("composerSurface").left
         compose.onNodeWithTag("send").assertIsNotEnabled()
@@ -251,7 +251,7 @@ class ComposerControlsTest : UiTest() {
     }
     /** Stop while a message waits for Undo: that was for the task as it ran, so it stays in the box. */
     @Test fun stopTakesAWaitingMessageBack() {
-        setup(undo = true); show(scale = 1f, busy = true); compose.onNodeWithTag("composer").performTextInput("Also check"); compose.onNodeWithTag("send").performClick(); until { hasTag("undoSend") }
+        setup(undo = true); show(scale = 1f, busy = true); compose.onNodeWithTag("composer").performTextInput("Also check"); compose.onNodeWithTag("send").performClick(); until { canReach("undoSend") }
         compose.mainClock.advanceTimeBy(1_000); compose.onNodeWithTag("stop").performClick(); assertTrue(stopped); assertNull(model.holding); assertEquals("Also check", model.draft)
     }
 
@@ -272,7 +272,7 @@ class ComposerControlsTest : UiTest() {
     /** Only a Send makes it wait: words taken out by hand leave a Stop that works at once. */
     @Test fun stopWorksAtOnceWhenNothingWasSent() {
         setup(); show(scale = 1f, busy = true); compose.onNodeWithTag("composer").performTextInput("Never mind"); compose.waitForIdle()
-        compose.mainClock.autoAdvance = false; compose.onNodeWithTag("composer").performTextClearance(); frames { hasTag("stop") }
+        compose.mainClock.autoAdvance = false; compose.onNodeWithTag("composer").performTextClearance(); frames { canReach("stop") }
         compose.onNodeWithTag("stop").performClick(); assertTrue(stopped)
     }
 

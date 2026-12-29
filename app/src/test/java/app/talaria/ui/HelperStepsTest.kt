@@ -23,7 +23,7 @@ class HelperStepsTest : UiTest() {
     private fun chat(rows: List<JsonObject>) = local.newSession("Servers").also { s -> with(local) { rows.forEach { s.addMessage(it) } } }
     private fun open() {
         h = UiHarness("Homelab" to local, http = http); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Servers") }; idle(); compose.onNodeWithText("Servers").performClick(); until { hasTag("composer") }; idle()
+        until { drawn("Servers") }; idle(); compose.onNodeWithText("Servers").performClick(); until { hasTag("composer") }; idle()
     }
     private fun helpersOf(vararg goals: String): FakeHelpers = FakeHelpers(local, chat(listOf(local.msg("user", "Check all three servers"))), goals.toList(), at = 600.0)
     private fun openHelper() { open(); press("helpersBar"); press("helperRow"); until { hasTag("helperSteps") }; idle() }
@@ -34,14 +34,14 @@ class HelperStepsTest : UiTest() {
         for ((command, output) in listOf("df -h" to "nearly full", "uptime" to "3 days")) with(local) {
             f.row(f.one, toolCallMsg("call_0", "terminal", """{"command": "$command"}""")); f.row(f.one, toolResultMsg("call_0", "terminal", """{"output": "$output", "exit_code": 0, "error": null}"""))
         }
-        openHelper(); until { has("df -h") }; idle(); assertTrue(has("uptime"))
+        openHelper(); until { drawn("df -h") }; idle(); assertTrue(drawn("uptime"))
         press(inHelper(hasContentDescription("Ran df -h", substring = true)))
-        assertTrue(has("nearly full")); assertFalse("the other stays closed", has("3 days"))
+        assertTrue(drawn("nearly full")); assertFalse("the other stays closed", drawn("3 days"))
     }
 
     @Test fun findShowsItsMatchAtTheEndOfALongReport() {
         val f = helpersOf("Watch the copy"); f.finishes(f.one, "The copy is done.\n\n" + (1..12).joinToString("\n\n") { "Folder $it has all of its files, each of them read back once." } + "\n\nOnly the zebra is missing."); f.reports()
-        open(); until { hasTag("helperResult") }; assertFalse(has("zebra"))
+        open(); until { hasTag("helperResult") }; assertFalse(drawn("zebra"))
         compose.openFindBar("zebra"); idle()
         val report = hasAnyAncestor(hasTestTag("helperResult"))
         until { nodes(hasText("Only the zebra is missing.") and report).isNotEmpty() }; assertFalse("nothing to close it with", hasTag("helperLess"))
@@ -59,13 +59,13 @@ class HelperStepsTest : UiTest() {
     private fun toTheTop() { steps().performTouchInput { repeat(12) { swipeDown(startY = 200f, endY = height - 200f, durationMillis = 60) } }; idle() }
 
     @Test fun olderStepsThatCouldntBeLoadedAreOfferedWhereTheyWouldBe() {
-        manySteps(); local.olderFail = true; openHelper(); until { has("look at 40.") }; assertEquals(0, older())
+        manySteps(); local.olderFail = true; openHelper(); until { drawn("look at 40.") }; assertEquals(0, older())
         toTheTop(); until { older() > 0 }; idle()
         until { hasTag("helperOlderFailed") }; compose.onNodeWithTag("helperOlderFailed").assertHeightIsAtLeast(48.dp)
         // The newest are read again all the time: that says nothing about the older ones.
         repeat(2) { compose.mainClock.advanceTimeBy(HelperWatch.STEPS_EVERY_MS); idle() }; assertTrue(hasTag("helperOlderFailed"))
         local.olderFail = false; compose.onNodeWithTag("helperOlderFailed").performClick()
-        until(30_000) { toTheTop(); has("look at 1.") }; assertFalse(hasTag("helperOlderFailed"))
+        until(30_000) { toTheTop(); drawn("look at 1.") }; assertFalse(hasTag("helperOlderFailed"))
     }
 
     /** The next older page comes, but its words wait for this. */
@@ -79,10 +79,10 @@ class HelperStepsTest : UiTest() {
 
     /** Scrolled away and back while the older ones are on their way: they are asked for again once that has ended. */
     @Test fun olderStepsComeAlsoAfterScrollingAwayAndBack() {
-        manySteps(); openHelper(); until { has("look at 40.") }; assertEquals(0, older())
+        manySteps(); openHelper(); until { drawn("look at 40.") }; assertEquals(0, older())
         val held = java.util.concurrent.CountDownLatch(1); slow.set(held); toTheTop(); until { slow.get() == null }; idle()
-        steps().performTouchInput { repeat(12) { swipeUp(startY = height - 200f, endY = 200f, durationMillis = 60) } }; idle(); assertTrue("away", has("Only to read."))
+        steps().performTouchInput { repeat(12) { swipeUp(startY = height - 200f, endY = 200f, durationMillis = 60) } }; idle(); assertTrue("away", drawn("Only to read."))
         toTheTop(); assertEquals("one at a time", 1, older()); held.countDown()
-        until { toTheTop(); has("look at 1.") }
+        until { toTheTop(); drawn("look at 1.") }
     }
 }

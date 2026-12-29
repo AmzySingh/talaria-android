@@ -57,7 +57,7 @@ class AgentFormTest : UiTest() {
         h = UiHarness(*agents, wrap = wrap, wrapCipher = wrapCipher)
         until { h.graph.agents.value.size == agents.size }
         compose.setContent { CompositionLocalProvider(LocalToaster provides toaster) { TalariaTheme { AgentEditScreen(h.graph, edit, firstRun = false, onDone = { done = true }, onBack = {}) } } }
-        until { hasTag("saveAgent") }; compose.waitForIdle()
+        until { canReach("saveAgent") }; compose.waitForIdle()
     }
 
     @Test fun aPastedAddressAndKeyAreTidied() {
@@ -154,7 +154,7 @@ class AgentFormTest : UiTest() {
         form(); fill("Homelab", local.baseUrl, local.apiKey)
         compose.onNodeWithTag("testConnection").performClick(); compose.waitForIdle()
         field("fieldUrl").performTextReplacement("https://somewhere.else.ts.net"); settle(1_500)
-        assertFalse("no result for an address that wasn't tested", hasTag("testResult"))
+        assertFalse("no result for an address that wasn't tested", canReach("testResult"))
         field("fieldUrl").performTextReplacement(local.baseUrl); save()
         until { has("Checking…") }
         field("fieldUrl").performTextReplacement("https://somewhere.else.ts.net"); settle(1_500)
@@ -208,7 +208,7 @@ class AgentFormTest : UiTest() {
     @Test fun aNewAgentIsAskedOnlyWhatIsNeeded() {
         form(); fun top(t: String) = compose.onNodeWithTag(t).fetchSemanticsNode().boundsInRoot.top
         assertEquals(listOf("fieldUrl", "fieldKey", "fieldName", "testConnection", "saveAgent"), listOf("testConnection", "saveAgent", "fieldName", "fieldUrl", "fieldKey").sortedBy(::top))
-        assertFalse(has("COLOUR")); assertFalse(hasTag("undoSendSwitch"))
+        assertFalse(has("COLOUR")); assertFalse(canReach("undoSendSwitch"))
         // Where they are is said on a tap.
         assertFalse(has("API_SERVER_KEY")); compose.onNodeWithText("Where do I find these?").performClick(); compose.waitForIdle()
         assertTrue(has("API_SERVER_KEY in the agent"))
@@ -225,7 +225,7 @@ class AgentFormTest : UiTest() {
     /** Edit keeps what a new agent isn't asked; Undo send is one named switch; the test's result is read out. */
     @Test fun editKeepsColourAndUndoSendAndItsSwitchAndTestResultAreReadOut() {
         form("Local" to local, edit = "agent-0")
-        assertTrue(has("COLOUR") && hasTag("undoSendSwitch") && has("Where do I find these?"))
+        assertTrue(has("COLOUR") && canReach("undoSendSwitch") && has("Where do I find these?"))
         compose.onNodeWithText("Undo send").performClick(); compose.waitForIdle()
         val c = config("undoSendSwitch")
         assertEquals(ToggleableState.On, c[SemanticsProperties.ToggleableState]); assertEquals(Role.Switch, c[SemanticsProperties.Role])
@@ -238,7 +238,7 @@ class AgentFormTest : UiTest() {
         h.write { updateSettings { it.copy(appLock = true) } }; h.graph.lock.unlocked()
         var asked = 0
         compose.setContent { TalariaTheme { SettingsScreen(h.graph, onBack = {}, onConfirm = { asked++ }) } }
-        until { hasTag("lockAfter-300") }
+        until { canReach("lockAfter-300") }
         compose.onNodeWithText("Lock the app").performClick(); compose.waitForIdle()
         assertEquals("the words work too, and still ask first", 1, asked)
         val c = config("appLockSwitch")
@@ -305,12 +305,12 @@ class AgentFormTest : UiTest() {
         h = UiHarness("Local" to local, wrapCipher = { c -> object : app.talaria.data.SecretCipher by c { override fun decrypt(blob: String): String? = if (refuse.get()) null else c.decrypt(blob) } })
         until { h.graph.agents.value.size == 1 }
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { hasTag("newChat") }; compose.fromListMenu("Agents")
+        until { canReach("newChat") }; compose.fromListMenu("Agents")
         until { has("Couldn't read the key on this phone") }
         compose.onNodeWithTag("jobs-agent-0").performClick(); until { has("Couldn't read Local's key on this phone. Try again.") }
-        assertFalse("nothing sends the owner to replace a good key", hasTag("editAgent-agent-0")); assertFalse(has("rejected"))
-        compose.onNodeWithContentDescription("Back").performClick(); compose.waitForIdle(); compose.onNodeWithContentDescription("Back").performClick(); until { hasTag("newChat") }
-        compose.onNodeWithTag("newChat").performClick(); until { hasTag("composer") }; compose.waitForIdle()
+        assertFalse("nothing sends the owner to replace a good key", canReach("editAgent-agent-0")); assertFalse(has("rejected"))
+        compose.onNodeWithContentDescription("Back").performClick(); compose.waitForIdle(); compose.onNodeWithContentDescription("Back").performClick(); until { canReach("newChat") }
+        compose.onNodeWithTag("newChat").performClick(); until { canReach("composer") }; compose.waitForIdle()
         config("picker").let { assertEquals(Role.Button, it.getOrElseNullable(SemanticsProperties.Role) { null }); assertEquals("Change agent or model", it[androidx.compose.ui.semantics.SemanticsActions.OnClick].label) }
         compose.onNodeWithTag("composer").performTextInput("Hello"); compose.onNodeWithTag("send").performClick()
         until(25_000) { has("Couldn't read Local's key on this phone.") && has("Your message is kept here.") }

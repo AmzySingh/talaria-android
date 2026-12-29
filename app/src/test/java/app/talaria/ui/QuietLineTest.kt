@@ -41,7 +41,7 @@ class QuietLineTest : UiTest() {
     private fun open(shown: String) {
         h = UiHarness("Homelab" to local)
         compose.setContent { CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, font.floatValue)) { TalariaTheme { TalariaRoot(h.graph) } } }
-        until { has("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { has(shown) }; idle()
+        until { drawn("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { drawn(shown) }; idle()
     }
     private fun user(t: String) = local.msg("user", t)
     private fun agent(t: String) = local.msg("assistant", t)
@@ -55,7 +55,7 @@ class QuietLineTest : UiTest() {
         assertTrue(words("logHeader"), Regex("Worked( for \\S+)? · 4 steps · plan 1 of 3").matches(words("logHeader")))
         assertFalse("what failed is said below", hasTag("failedSteps"))
         assertEquals("4 steps · 1 failed", words("steps"))
-        for (w in listOf("1 file", "+1 −1", "1 source")) assertTrue(w, has(w)); assertFalse(has("Recorded changes"))
+        for (w in listOf("1 file", "+1 −1", "1 source")) assertTrue(w, drawn(w)); assertFalse(drawn("Recorded changes"))
         val row = listOf("steps", "changes", "sources").map { compose.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
         assertTrue("in this order: $row", row.zipWithNext().all { (a, b) -> b.top >= a.bottom || b.top == a.top && b.left >= a.right })
         assertTrue("below the answer", row.all { it.top > top(hasTestTag("answer")) })
@@ -77,7 +77,7 @@ class QuietLineTest : UiTest() {
     /** Its calls were in rows that aren't here: there is nothing to look up, so the plan stays where it can be seen. */
     @Test fun aPlanWithoutStepsKeepsItsCard() {
         chat(user("Fix it"), local.toolResultMsg("gone", "todo_list", plan), agent("Fixed it."))
-        open("Fixed it."); assertTrue(hasTag("plan") && has("Plan · 1 of 3 done")); assertFalse(hasTag("steps")); assertFalse(has("plan 1 of 3"))
+        open("Fixed it."); assertTrue(hasTag("plan") && drawn("Plan · 1 of 3 done")); assertFalse(hasTag("steps")); assertFalse(drawn("plan 1 of 3"))
     }
 
     /** No answer, so nothing below it: the line itself says what failed, and that opens only those. */
@@ -104,7 +104,7 @@ class QuietLineTest : UiTest() {
         assertEquals(command, words("stepCommand")); assertTrue(nodes(hasContentDescription("Copy the command")).isNotEmpty())
         press("showAll"); until { hasTag("stepOutput") }; assertFalse(hasTag("stepsSheet"))
         back(); until { hasTag("stepsSheet") }; idle()
-        assertTrue("still open there", hasTag("stepCommand")); closeSheet(); assertTrue(has("Fixed it."))
+        assertTrue("still open there", hasTag("stepCommand")); closeSheet(); assertTrue(drawn("Fixed it."))
     }
 
     @Test fun chaptersAreInTheSheet() {
@@ -129,24 +129,24 @@ class QuietLineTest : UiTest() {
     /** The moment it ends it looks as it does in the history: nothing on the screen moves when it goes there. Only the plan's count joins the line then: Hermes doesn't send a plan whole while a task runs. */
     @Test fun nothingMovesWhenAFinishedTaskGoesToTheHistory() {
         chat(user("Hello"), agent("Hi there.")); open("Hi there.")
-        val run = send("Fix it"); run.toolStart("a", "terminal", "df -h"); run.toolDone("a", "terminal"); run.toolStart("b", "terminal", "apt-get update"); run.toolDone("b", "terminal"); run.toolStart("p", "todo_list", "planning 3 task(s)"); run.toolDone("p", "todo_list"); until { has("3 steps") }
+        val run = send("Fix it"); run.toolStart("a", "terminal", "df -h"); run.toolDone("a", "terminal"); run.toolStart("b", "terminal", "apt-get update"); run.toolDone("b", "terminal"); run.toolStart("p", "todo_list", "planning 3 task(s)"); run.toolDone("p", "todo_list"); until { drawn("3 steps") }
         assertFalse("while it works, as before", hasTag("steps"))
         local.messagesDelayMs = 8_000
         run.finish(output = "Fixed it.", transcript = ran("a", "df -h") + ran("b", "apt-get update") + planned() + agent("Fixed it."))
-        until { hasTag("steps") }; idle(); assertTrue("still the live one", h.graph.runs.trackers.value.isNotEmpty()); assertEquals("3 steps", words("steps")); assertFalse("not known yet", has("plan 1 of 3"))
+        until { hasTag("steps") }; idle(); assertTrue("still the live one", h.graph.runs.trackers.value.isNotEmpty()); assertEquals("3 steps", words("steps")); assertFalse("not known yet", drawn("plan 1 of 3"))
         fun places() = listOf("logHeader", "answer", "steps", "copyAnswer").map { top(hasTestTag(it)) }
         val before = places(); press("steps"); assertTrue(inSheet("df -h"))
         local.messagesDelayMs = 0; until(20_000) { h.graph.runs.trackers.value.isEmpty() }; idle()
-        assertTrue("the sheet stays as it was", inSheet("df -h") && inSheet("apt-get update")); closeSheet(); assertTrue(words("logHeader", nodes(hasTestTag("logHeader")).lastIndex), has("· 3 steps · plan 1 of 3")); assertFalse("no card", hasTag("plan"))
+        assertTrue("the sheet stays as it was", inSheet("df -h") && inSheet("apt-get update")); closeSheet(); assertTrue(words("logHeader", nodes(hasTestTag("logHeader")).lastIndex), drawn("· 3 steps · plan 1 of 3")); assertFalse("no card", hasTag("plan"))
         for ((a, b) in before.zip(places())) assertEquals("$before ${places()}", a, b, 1f)
     }
 
     /** Read in the chat while it ran, the steps stay there until they are closed; from then on they open in the sheet. */
     @Test fun aLogLeftOpenStaysUntilItIsClosed() {
         chat(user("Hello"), agent("Hi there. " + "More words about it. ".repeat(120))); open("Hi there.") // more than the screen holds
-        val run = send("Fix it"); run.toolStart("a", "terminal", "df -h"); run.toolDone("a", "terminal"); until { has("1 step") }
+        val run = send("Fix it"); run.toolStart("a", "terminal", "df -h"); run.toolDone("a", "terminal"); until { drawn("1 step") }
         press("logHeader"); until { nodes(hasContentDescription("Ran df -h", substring = true)).isNotEmpty() }; assertFalse(hasTag("stepsSheet"))
-        run.finish(output = "Fixed it.", transcript = planned() + ran("a", "df -h") + agent("Fixed it.")); until(20_000) { has("Fixed it.") && h.graph.runs.trackers.value.isEmpty() }; idle()
+        run.finish(output = "Fixed it.", transcript = planned() + ran("a", "df -h") + agent("Fixed it.")); until(20_000) { drawn("Fixed it.") && h.graph.runs.trackers.value.isEmpty() }; idle()
         fun here() = nodes(hasContentDescription("Ran df -h", substring = true)).isNotEmpty()
         assertTrue("still open", here()); assertFalse(hasTag("stepsSheet"))
         // A little above the end: at the very end there is nothing below to fill the room that closing leaves.

@@ -43,15 +43,15 @@ class NewChatTest : UiTest() {
             val d = LocalDensity.current
             CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard, LocalDensity provides Density(d.density, fontScale)) { TalariaTheme { TalariaRoot(h.graph, nav) } }
         }
-        until { hasTag("newChat") && h.graph.health.status.value.size == agents.size }
+        until { canReach("newChat") && h.graph.health.status.value.size == agents.size }
         idle()
     }
-    private fun newChat() { compose.onNodeWithTag("newChat").performClick(); until { hasTag("composer") }; idle() }
+    private fun newChat() { compose.onNodeWithTag("newChat").performClick(); until { canReach("composer") }; idle() }
     private fun chosen(i: Int) { compose.onNodeWithTag("choose-agent-$i").assertIsSelected(); compose.onNodeWithTag("choose-agent-${1 - i}").assertIsNotSelected() }
     private fun choose(i: Int) { compose.onNodeWithTag("choose-agent-$i").performClick(); idle() }
     private fun box(t: String) = compose.onNodeWithTag("composer").assertTextEquals(t)
     private fun type(t: String) = compose.onNodeWithTag("composer").performTextInput(t)
-    private fun back() { compose.onNodeWithContentDescription("Back to chats").performClick(); until { hasTag("newChat") }; idle() }
+    private fun back() { compose.onNodeWithContentDescription("Back to chats").performClick(); until { canReach("newChat") }; idle() }
     private fun filter(name: String) { compose.onNodeWithTag("filter-$name").performClick(); idle() }
     private fun draft(i: Int) = h.graph.drafts[Drafts.newChat("agent-$i")].text
     private fun setDraft(i: Int, t: String) = compose.runOnIdle { h.graph.drafts.setText(Drafts.newChat("agent-$i"), t) }
@@ -75,7 +75,7 @@ class NewChatTest : UiTest() {
         until { h.graph.agents.value.size == 1 }
         until { has("A local chat") }
         newChat()
-        until { has("Local is ready") }; assertFalse(hasTag("agentChoice")) // one agent: nothing to choose
+        until { has("Local is ready") }; assertFalse(canReach("agentChoice")) // one agent: nothing to choose
     }
 
     @Test fun askOtherInsteadKeepsItsAgentWhateverTheFilter() {
@@ -84,7 +84,7 @@ class NewChatTest : UiTest() {
         until { has("A local chat") }
         compose.onNodeWithText("A local chat").performClick(); until { has("Reply") }
         compose.onNodeWithTag("picker").performClick(); until { has("Ask Cloud instead") }
-        compose.onNodeWithText("Ask Cloud instead").performClick(); until { hasTag("opinionOpen") }; idle(); compose.onNodeWithTag("opinionOpen").performClick(); until { has("Cloud is ready") }; idle()
+        compose.onNodeWithText("Ask Cloud instead").performClick(); until { canReach("opinionOpen") }; idle(); compose.onNodeWithTag("opinionOpen").performClick(); until { has("Cloud is ready") }; idle()
         chosen(1); box("Original")
     }
 
@@ -123,12 +123,12 @@ class NewChatTest : UiTest() {
         val lock = cloud.requests.first { it.path.endsWith("/model") }.json()
         assertEquals("anthropic/claude-haiku-5-5", lock["model"].str()) // the model follows the agent
         assertFalse("the level picked in another chat doesn't come along (WRITE-3)", "high" in lock["model_options"].toString())
-        until { !hasTag("agentChoice") }
+        until { !canReach("agentChoice") }
     }
 
     @Test fun thePillStaysInStep() {
         start(); newChat()
-        compose.onNodeWithTag("picker").performClick(); until { hasTag("agent-agent-1") }
+        compose.onNodeWithTag("picker").performClick(); until { canReach("agent-agent-1") }
         until { h.graph.models.options.value["agent-0"] != null }; idle() // the list makes the sheet taller: the row moves
         compose.onNodeWithTag("agent-agent-1").performClick()
         until { compose.onAllNodes(hasTestTag("agent-agent-1") and androidx.compose.ui.test.isSelected()).fetchSemanticsNodes().isNotEmpty() }; idle()
@@ -149,7 +149,7 @@ class NewChatTest : UiTest() {
     @Test fun theKeyboardOpensOnceForANewChat() {
         start(); newChat()
         compose.onNodeWithTag("composer").assertIsFocused(); assertEquals(1, keyboardShown)
-        compose.onNodeWithTag("picker").performClick(); until { hasTag("agent-agent-1") }
+        compose.onNodeWithTag("picker").performClick(); until { canReach("agent-agent-1") }
         compose.onNodeWithText("Done").performClick(); idle()
         compose.onNodeWithTag("composer").assertIsNotFocused(); assertEquals(1, keyboardShown) // not again after a sheet
         back(); newChat(); assertEquals(2, keyboardShown) // a new new chat
@@ -158,8 +158,8 @@ class NewChatTest : UiTest() {
     @Test fun notAgainWhenReturningToTheScreen() {
         start(); newChat(); assertEquals(1, keyboardShown)
         choose(1); assertEquals(1, keyboardShown) // nor when switching agent
-        compose.runOnIdle { nav.push(Screen.AgentEdit("agent-0")) }; until { hasTag("fieldKey") }
-        compose.runOnIdle { nav.pop() }; until { hasTag("composer") }; idle()
+        compose.runOnIdle { nav.push(Screen.AgentEdit("agent-0")) }; until { canReach("fieldKey") }
+        compose.runOnIdle { nav.pop() }; until { canReach("composer") }; idle()
         assertEquals(1, keyboardShown); compose.onNodeWithTag("composer").assertIsNotFocused()
     }
 
@@ -169,14 +169,14 @@ class NewChatTest : UiTest() {
         idle()
         assertEquals(0, keyboardShown)
         compose.runOnIdle { h.graph.locked.value = false }
-        until { hasTag("composer") }; idle()
+        until { canReach("composer") }; idle()
         assertEquals(0, keyboardShown); compose.onNodeWithTag("composer").assertIsNotFocused()
     }
 
     @Test fun anExistingChatHasNoChipsAndDoesNotRaiseTheKeyboard() {
         with(local) { newSession("A local chat") }; start(); until { has("A local chat") }
-        compose.onNodeWithText("A local chat").performClick(); until { hasTag("composer") }; idle()
-        assertFalse(hasTag("agentChoice")); assertEquals(0, keyboardShown); compose.onNodeWithTag("composer").assertIsNotFocused()
+        compose.onNodeWithText("A local chat").performClick(); until { canReach("composer") }; idle()
+        assertFalse(canReach("agentChoice")); assertEquals(0, keyboardShown); compose.onNodeWithTag("composer").assertIsNotFocused()
     }
 
     // ---- fitting ----
@@ -314,8 +314,8 @@ class NewChatTest : UiTest() {
     /** An agent that went off after its list was read has the longest welcome: every part of it can be brought into sight, and nothing takes room for show. */
     private fun reachesAll() {
         val s = chat(cloud, "Move the photo backup to the new network drive", 60)
-        start(fontScale = 2f); until { hasTag("row-${s.id}") }; cloud.reachable = false; cloud.dropAllConnections()
-        newChat(); choose(1); compose.runOnUiThread { h.graph.health.checkAgain({ listOf("agent-1") }, { true }) }; until { has("Can't reach Cloud.") && hasTag("recent") }; idle()
+        start(fontScale = 2f); until { canReach("row-${s.id}") }; cloud.reachable = false; cloud.dropAllConnections()
+        newChat(); choose(1); compose.runOnUiThread { h.graph.health.checkAgain({ listOf("agent-1") }, { true }) }; until { has("Can't reach Cloud.") && canReach("recent") }; idle()
         val room = compose.onNodeWithTag("emptyState").fetchSemanticsNode().boundsInRoot; val choice = compose.onNodeWithTag("agentChoice").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("$room $choice", room.bottom <= choice.top + 1); compose.onNodeWithTag("composer").assertIsDisplayed()
         assertFalse("the wing takes no room the words need", wing().layoutInfo.isPlaced)
@@ -325,7 +325,7 @@ class NewChatTest : UiTest() {
             repeat(8) { if (part(what).let { it.first < it.second * 0.8f }) { compose.onRoot().performTouchInput { swipe(Offset(centerX, room.bottom - 4), Offset(centerX, room.bottom - 4 - minOf(room.height - 8, 160f)), 600) }; idle(1_000) } }
             assertTrue("it can be reached: ${part(what)} in $room", part(what).let { it.first >= it.second * 0.8f })
         }
-        compose.onNodeWithTag("recent-${s.id}").performClick(); until { !hasTag("emptyState") }
+        compose.onNodeWithTag("recent-${s.id}").performClick(); until { !canReach("emptyState") }
     }
 
     // ---- pick up where you left off ----
@@ -352,10 +352,10 @@ class NewChatTest : UiTest() {
 
     @Test fun archivedDeletedAndHiddenChatsAreLeftOut() {
         val a = chat(local, "Archived here", 60); val d = chat(local, "Deleted here", 70); chat(local, "Kept", 80)
-        start(); until { hasTag("row-${a.id}") }
+        start(); until { canReach("row-${a.id}") }
         compose.onNodeWithTag("row-${a.id}").performTouchInput { longClick() }; until { has("Rename") }; compose.onNodeWithText("Archive").performClick(); until { a.archived }
         compose.onNodeWithTag("row-${d.id}").performTouchInput { longClick() }; until { has("Rename") }; compose.onNodeWithText("Delete…").performClick(); until { has("Delete this chat?") }
-        compose.onNodeWithText("Delete").performClick(); until { !local.sessions.containsKey(d.id) }; until { !hasTag("row-${d.id}") }
+        compose.onNodeWithText("Delete").performClick(); until { !local.sessions.containsKey(d.id) }; until { !canReach("row-${d.id}") }
         newChat()
         assertEquals(listOf("Kept"), recents())
     }
@@ -363,14 +363,14 @@ class NewChatTest : UiTest() {
     @Test fun openingOneSendsNothingAndKeepsTheUnsentText() {
         val s = chat(local, "Earlier chat", 60)
         start(); newChat(); type("half a thought")
-        until { hasTag("recent-${s.id}") } // its list may still be on its way
-        compose.onNodeWithTag("recent-${s.id}").performClick(); until { compose.onAllNodes(hasTestTag("emptyState")).fetchSemanticsNodes().isEmpty() && hasTag("composer") }; idle()
+        until { canReach("recent-${s.id}") } // its list may still be on its way
+        compose.onNodeWithTag("recent-${s.id}").performClick(); until { compose.onAllNodes(hasTestTag("emptyState")).fetchSemanticsNodes().isEmpty() && canReach("composer") }; idle()
         box(""); assertTrue(local.runs.isEmpty() && local.steers.isEmpty())
         assertEquals("half a thought", draft(0))
         back(); newChat(); box("half a thought")
     }
 
-    @Test fun noneIsJustTheQuestion() { start(); newChat(); assertFalse(hasTag("recent")); assertTrue(has("What shall we work on?")) }
+    @Test fun noneIsJustTheQuestion() { start(); newChat(); assertFalse(canReach("recent")); assertTrue(has("What shall we work on?")) }
 
     @Test fun theyCostNoRequests() {
         repeat(3) { chat(local, "Chat $it", 60 + it) }
@@ -387,10 +387,10 @@ class NewChatTest : UiTest() {
 
     @Test fun offlineTheyComeFromThePhone() {
         val s = with(local) { chat(local, "Saved chat", 60).also { it.addMessage(msg("user", "q")); it.addMessage(msg("assistant", "saved reply")); it.lastActive = now - 60 } }
-        start(); until { hasTag("row-${s.id}") }; compose.onNodeWithTag("row-${s.id}").performClick(); until { has("saved reply") }; back()
+        start(); until { canReach("row-${s.id}") }; compose.onNodeWithTag("row-${s.id}").performClick(); until { has("saved reply") }; back()
         local.reachable = false; local.dropAllConnections()
         newChat(); assertEquals(listOf("Saved chat"), recents())
-        compose.onNodeWithTag("recent-${s.id}").performClick(); until(15_000) { has("saved reply") && hasTag("savedPill") }
+        compose.onNodeWithTag("recent-${s.id}").performClick(); until(15_000) { has("saved reply") && canReach("savedPill") }
     }
 
     @Test fun aRunningTaskIsMarkedAndTitlesArePlain() {
@@ -400,7 +400,7 @@ class NewChatTest : UiTest() {
         until { has("Working · 0 steps") }
         val t = recents().single(); assertFalse('\u202E' in t || '\n' in t); assertTrue(t.length <= 200)
         local.runs.values.single().approval("a1", "systemctl restart nginx", "Restart nginx")
-        until { hasTag("recent-${s.id}") && compose.onNodeWithTag("recent-${s.id}").fetchSemanticsNode().config[SemanticsProperties.Text].any { it.text.startsWith("Needs your approval") } }
+        until { canReach("recent-${s.id}") && compose.onNodeWithTag("recent-${s.id}").fetchSemanticsNode().config[SemanticsProperties.Text].any { it.text.startsWith("Needs your approval") } }
     }
 
     @Test fun theLockHidesThem() {
@@ -424,18 +424,18 @@ class NewChatTest : UiTest() {
     @Test fun addingAnotherAgentKeepsTheLastUsedOneForTheNextNewChat() {
         var late: Late? = null
         start("Local" to local, wrap = { Late(it).also { s -> late = s } }) // one agent, and it is the one used last
-        compose.runOnIdle { nav.push(Screen.AgentEdit(null)) }; until { hasTag("fieldUrl") }
+        compose.runOnIdle { nav.push(Screen.AgentEdit(null)) }; until { canReach("fieldUrl") }
         fill("fieldName", "Cloud"); fill("fieldUrl", cloud.baseUrl); fill("fieldKey", cloud.apiKey); idle()
         late!!.late = true
         compose.onNodeWithTag("saveAgent").performClick()
-        until { h.graph.agents.value.size == 2 }; until { hasTag("newChat") }; idle()
+        until { h.graph.agents.value.size == 2 }; until { canReach("newChat") }; idle()
         assertEquals("agent-0", runBlocking { h.graph.store.lastAgentId.first() }) // adding one does not make it the one used last
         newChat(); compose.onNodeWithTag("choose-agent-0").assertIsSelected()
     }
 
     @Test fun theFirstAgentAddedBecomesTheOneUsedLast() {
         h = UiHarness(); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { hasTag("firstRunStart") }; compose.onNodeWithTag("firstRunStart").performClick(); until { hasTag("fieldUrl") }
+        until { canReach("firstRunStart") }; compose.onNodeWithTag("firstRunStart").performClick(); until { canReach("fieldUrl") }
         fill("fieldName", "Local"); fill("fieldUrl", local.baseUrl); fill("fieldKey", local.apiKey); idle()
         compose.onNodeWithTag("saveAgent").performClick()
         until { h.graph.agents.value.size == 1 }

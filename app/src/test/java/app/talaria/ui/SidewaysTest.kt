@@ -302,14 +302,13 @@ class SidewaysTest : UiTest() {
     /** Nothing of it is read out, and a keyboard's Tab or arrows never go to what can't be seen. */
     @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi") fun whatIsUnderItCantBeReached() {
         open("Begins here. " + para(1)); type("half typed")
-        fun toRead(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
-        assertTrue(toRead("copyAnswer"))
+        assertTrue(canReach("copyAnswer"))
         fun seen() = compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes()
         fun move(d: FocusDirection) { compose.runOnUiThread { focus.moveFocus(d) }; compose.waitForIdle() }
         compose.runOnUiThread { assertTrue(keys.requestInputMode(InputMode.Keyboard)) }; idle() // buttons take the focus only then
-        full(); assertFalse(toRead("copyAnswer") || toRead("picker")); assertFalse(has("Begins here."))
+        full(); assertFalse(canReach("copyAnswer") || canReach("picker")); assertFalse(has("Begins here."))
         for (d in listOf(FocusDirection.Next, FocusDirection.Previous, FocusDirection.Down, FocusDirection.Up)) repeat(12) { move(d); assertTrue("$d $it: what has the focus can be seen", seen().isNotEmpty()) }
-        back(); assertTrue(toRead("copyAnswer")); val all = mutableSetOf<String?>(); repeat(25) { move(FocusDirection.Next); all += seen().map { it.config.getOrNull(SemanticsProperties.TestTag) } }
+        back(); assertTrue(canReach("copyAnswer")); val all = mutableSetOf<String?>(); repeat(25) { move(FocusDirection.Next); all += seen().map { it.config.getOrNull(SemanticsProperties.TestTag) } }
         assertTrue("and there again after: $all", "copyAnswer" in all)
     }
 

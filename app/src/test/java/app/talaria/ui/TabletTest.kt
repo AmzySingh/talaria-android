@@ -31,12 +31,12 @@ class TabletTest : UiTest() {
 
     @Test fun aChatOpensBesideTheListAndAnotherReplacesIt() {
         show()
-        assertTrue("nothing open says so", hasTag("chatPlaceholder"))
+        assertTrue("nothing open says so", canReach("chatPlaceholder"))
         compose.onNodeWithText("Web server").performClick(); until { has("Hello from the web server.") }
-        assertTrue("the list stays", hasTag("listPane")); assertFalse(hasTag("chatPlaceholder"))
+        assertTrue("the list stays", canReach("listPane")); assertFalse(canReach("chatPlaceholder"))
         compose.onNodeWithText("Backups").performClick(); until { has("Backups are fine.") }
         assertFalse("the first chat was replaced", has("Hello from the web server."))
-        compose.onNodeWithContentDescription("Back to chats").performClick(); until { hasTag("chatPlaceholder") }
+        compose.onNodeWithContentDescription("Back to chats").performClick(); until { canReach("chatPlaceholder") }
         assertTrue("Back goes to the list, not the chat before", !has("Hello from the web server."))
     }
 
@@ -53,10 +53,10 @@ class TabletTest : UiTest() {
         until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { has("Hello from the web server.") }
         compose.openFindBar("Hello")
         width.intValue = 600; compose.waitForIdle()
-        assertFalse("now one at a time", hasTag("listPane"))
-        assertTrue("the same chat, Find still open", hasTag("findText"))
+        assertFalse("now one at a time", canReach("listPane"))
+        assertTrue("the same chat, Find still open", canReach("findText"))
         width.intValue = 1100; compose.waitForIdle()
-        assertTrue(hasTag("listPane") && hasTag("findText"))
+        assertTrue(canReach("listPane") && canReach("findText"))
     }
 
     /** The chat that's open, tapped again in the list: left as it is, not loaded again. */
@@ -76,11 +76,11 @@ class TabletTest : UiTest() {
         compose.onNodeWithTag("row-$web").performTouchInput { longClick() }; until { has("Delete…") }
         compose.onNodeWithText("Delete…").performClick(); until { has("Delete this chat?") }
         compose.onNodeWithText("Delete").performClick()
-        until { hasTag("chatPlaceholder") }
+        until { canReach("chatPlaceholder") }
         compose.onNodeWithText("Backups").performClick(); until { has("Backups are fine.") }
         compose.onNodeWithTag("row-$backups").performTouchInput { longClick() }; until { has("Archive") }
         compose.onNodeWithText("Archive").performClick()
-        until { hasTag("chatPlaceholder") }
+        until { canReach("chatPlaceholder") }
     }
 
     /** Archiving the open chat while its task runs asks first: Cancel leaves the chat open beside the list. */
@@ -91,9 +91,9 @@ class TabletTest : UiTest() {
         compose.onNodeWithTag("composer").performTextInput("and the disks?"); compose.onNodeWithTag("send").performClick()
         until { local.runs.isNotEmpty() }; until { h.graph.runs.running("agent-0", id) != null }
         compose.onNodeWithTag("row-$id").performTouchInput { longClick() }; until { has("Archive") }
-        compose.onNodeWithText("Archive").performClick(); until { hasTag("archiveCancel") }
+        compose.onNodeWithText("Archive").performClick(); until { canReach("archiveCancel") }
         compose.onNodeWithTag("archiveCancel").performClick(); compose.waitForIdle(); Thread.sleep(300); compose.waitForIdle()
-        assertFalse("still open", hasTag("chatPlaceholder")); assertTrue(has("Backups are fine."))
+        assertFalse("still open", canReach("chatPlaceholder")); assertTrue(has("Backups are fine."))
     }
 
     /** A task that ends beside the list makes it look again, also one that is let go between two redraws (HLT-1): ends are counted, not what is left. */
@@ -119,10 +119,10 @@ class TabletTest : UiTest() {
         h.write { updateAgent("agent-0") { it.copy(undoSend = true) } }
         until { h.graph.agents.value.single().undoSend }
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }
+        until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { canReach("composer") }
         val id = local.sessions.values.single().id
         compose.onNodeWithTag("composer").performTextInput("restart nginx"); compose.onNodeWithTag("send").performClick(); compose.waitForIdle()
-        assertTrue(hasTag("undoSend"))
+        assertTrue(canReach("undoSend"))
         compose.onNodeWithTag("row-$id").performTouchInput { longClick() }
         val end = System.currentTimeMillis() + 4500; compose.waitUntil(9000) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); System.currentTimeMillis() >= end }
         assertTrue("never sent", local.runs.isEmpty())
@@ -145,39 +145,39 @@ class TabletTest : UiTest() {
         until(10_000) { h.graph.runs.running("agent-0", backups) != null } // after its own wait
         compose.onNodeWithTag("row-$web").performClick(); until { has("Hello from the web server.") }
         compose.onNodeWithTag("composer").performTextInput("restart nginx"); compose.onNodeWithTag("send").performClick(); compose.waitForIdle()
-        assertTrue(hasTag("undoSend"))
+        assertTrue(canReach("undoSend"))
         fun archiveAsked(screenReader: Boolean = false) {
             if (screenReader) { // its "Archive" action: nothing on the list moves, only the question opens
                 val a = compose.onNodeWithTag("row-$backups").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.CustomActions].first { it.label == "Archive" }
                 compose.runOnUiThread { a.action() }
             } else {
-                if (!hasTag("swipeArchive")) compose.onNodeWithTag("row-$backups").performTouchInput { swipeLeft(durationMillis = 300) }
-                until { hasTag("swipeArchive") }; compose.onNodeWithTag("swipeArchive").performClick()
+                if (!canReach("swipeArchive")) compose.onNodeWithTag("row-$backups").performTouchInput { swipeLeft(durationMillis = 300) }
+                until { canReach("swipeArchive") }; compose.onNodeWithTag("swipeArchive").performClick()
             }
-            until { hasTag("archiveCancel") }
+            until { canReach("archiveCancel") }
             val end = System.currentTimeMillis() + 5000; compose.waitUntil(9000) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); System.currentTimeMillis() >= end }
             assertEquals("never sent", 1, local.runs.size)
         }
         archiveAsked()
         // Review: Cancel, send again, and the question a second time (from a screen reader) takes it back too
         compose.onNodeWithTag("archiveCancel").performClick(); compose.waitForIdle()
-        until { has("restart nginx") }; compose.onNodeWithTag("send").performClick(); compose.waitForIdle(); until { hasTag("undoSend") }
+        until { has("restart nginx") }; compose.onNodeWithTag("send").performClick(); compose.waitForIdle(); until { canReach("undoSend") }
         archiveAsked(screenReader = true)
     }
 
     /** A new chat, once sent, is in the list beside it. */
     @Test fun aNewChatShowsInTheListBesideIt() {
         show()
-        compose.onNodeWithText("New chat").performClick(); until { hasTag("composer") }
+        compose.onNodeWithText("New chat").performClick(); until { canReach("composer") }
         compose.onNodeWithTag("composer").performTextInput("check the backups"); compose.onNodeWithTag("send").performClick()
         until { local.runs.isNotEmpty() }
         val id = local.runs.values.single().sessionId
-        until { hasTag("row-$id") }
+        until { canReach("row-$id") }
     }
 
     @Test fun ctrlEnterSends() {
         show()
-        compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }
+        compose.onNodeWithText("Web server").performClick(); until { canReach("composer") }
         compose.onNodeWithTag("composer").performTextInput("restart nginx")
         compose.onNodeWithTag("composer").performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) } }
         until { local.runs.isNotEmpty() }
@@ -187,7 +187,7 @@ class TabletTest : UiTest() {
     /** Enter alone is a new line, as before. */
     @Test fun enterAloneDoesNotSend() {
         show()
-        compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }
+        compose.onNodeWithText("Web server").performClick(); until { canReach("composer") }
         compose.onNodeWithTag("composer").performTextInput("restart nginx")
         compose.onNodeWithTag("composer").performKeyInput { pressKey(Key.Enter) }
         compose.waitForIdle(); Thread.sleep(500); compose.waitForIdle()
@@ -202,9 +202,9 @@ class PhoneStaysOneScreenTest : UiTest() {
         h = UiHarness("Local" to local)
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
         waitFor("Web server")
-        assertFalse(hasTag("chatPlaceholder"))
+        assertFalse(canReach("chatPlaceholder"))
         compose.onNodeWithText("Web server").performClick()
         waitFor("Hello.")
-        assertFalse("no list beside it", hasTag("listPane"))
+        assertFalse("no list beside it", canReach("listPane"))
     }
 }

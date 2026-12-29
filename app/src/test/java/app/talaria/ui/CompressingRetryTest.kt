@@ -74,7 +74,7 @@ class CompressingRetryTest : UiTest() {
     }.toByteArray()
     private fun awaitChatLoaded(sid: String, harness: UiHarness = h) {
         until(10_000) {
-            hasTag("composer") &&
+            canReach("composer") &&
                 (harness.graph.runs.shownBy(chatKey("agent-0", sid)).firstOrNull() as? app.talaria.chat.ChatModel)
                     ?.let { !it.refreshing && !it.loadingFirst } == true
         }
@@ -131,7 +131,7 @@ class CompressingRetryTest : UiTest() {
     }
     private fun backToList() {
         compose.onNodeWithContentDescription("Back to chats").performClick()
-        until { hasTag("newChat") }; idle()
+        until { canReach("newChat") }; idle()
     }
 
     // ---- timing defaults & card rendering ----
@@ -156,7 +156,7 @@ class CompressingRetryTest : UiTest() {
         assertTrue(has("Still shortening this chat."))
         assertTrue(has("Wait a moment, then send again."))
         assertTrue(has("Shortening this chat — retrying in a moment…"))
-        assertFalse("raw Hermes output must not be duplicated", hasTag("errorSaid"))
+        assertFalse("raw Hermes output must not be duplicated", canReach("errorSaid"))
         assertFalse("never New chat with this even with pictures", has("New chat with this"))
         assertFalse("never picture blame copy", has("It may be the picture"))
         assertEquals(Fix.SendAgain, fixFor(RunError.Failed(COMPRESSING_MSG, Why.Compressing)))
@@ -323,7 +323,7 @@ class CompressingRetryTest : UiTest() {
         assertTrue(has("Wait a moment, then send again."))
         assertTrue(has("Send again"))
         assertTrue("user message kept", has("Summarize please"))
-        assertFalse(hasTag("errorSaid"))
+        assertFalse(canReach("errorSaid"))
         assertFalse(has("New chat with this"))
 
         // Exhausting all 6 retries collapses deferred user rows into a single logical user bubble (S2)
@@ -359,18 +359,18 @@ class CompressingRetryTest : UiTest() {
             }.start()
         }
         openChat("Long chat")
-        until { hasTag("composer") }
+        until { canReach("composer") }
         compose.onNodeWithTag("composer").performTextInput("Keep this safe")
         compose.onNodeWithTag("send").performClick()
 
-        until(10_000) { hasTag("compressingCard") && hasTag("cancelRetry") }
+        until(10_000) { canReach("compressingCard") && canReach("cancelRetry") }
         assertTrue(has("Shortening this chat — retrying in a moment…"))
         assertEquals(1, posts().size)
 
         // Navigate away to the chat list, then come back to the same chat
         backToList()
         compose.onNodeWithText("Long chat").performClick()
-        until { hasTag("compressingCard") && hasTag("cancelRetry") }
+        until { canReach("compressingCard") && canReach("cancelRetry") }
 
         // Tap Cancel -> falls back cleanly without losing the message and never auto-retries
         compose.onNodeWithTag("cancelRetry").performClick()
@@ -378,7 +378,7 @@ class CompressingRetryTest : UiTest() {
         assertFalse("not Still shortening when cancelled before exhausting", has("Still shortening this chat."))
         assertTrue(has("Wait a moment, then send again."))
         assertTrue("user message preserved", has("Keep this safe"))
-        assertFalse(hasTag("errorSaid"))
+        assertFalse(canReach("errorSaid"))
         assertEquals("no automatic retry after Cancel", 1, posts().size)
 
         // User can tap Send again to recover
@@ -402,17 +402,17 @@ class CompressingRetryTest : UiTest() {
             }.start()
         }
         openChat("Long chat")
-        until { hasTag("composer") }
+        until { canReach("composer") }
 
         compose.onNodeWithTag("composer").performTextInput("First question")
         compose.onNodeWithTag("send").performClick()
-        until(10_000) { hasTag("compressingCard") }
+        until(10_000) { canReach("compressingCard") }
 
         // User sends a different message instead of waiting for the retry
         compose.onNodeWithTag("composer").performTextInput("Second question")
         compose.onNodeWithTag("send").performClick()
         until(10_000) { has("Second answer.") }
-        assertFalse("compressing card cleared when cancelled by new send", hasTag("compressingCard"))
+        assertFalse("compressing card cleared when cancelled by new send", canReach("compressingCard"))
         assertEquals("only First + Second sent, never auto-retried First", listOf("First question", "Second question"), posts().map { it.json()["input"].str() })
     }
 
@@ -765,7 +765,7 @@ class CompressingRetryTest : UiTest() {
         }
 
         openChat("Dedup chat")
-        until { hasTag("composer") }
+        until { canReach("composer") }
 
         // 1st legitimate send: "ping" -> "pong 1"
         compose.onNodeWithTag("composer").performTextInput("ping")
@@ -913,7 +913,7 @@ class CompressingRetryTest : UiTest() {
         }
 
         openChat("Boundary chat")
-        until(10_000) { hasTag("composer") && compose.onAllNodes(hasText("ping")).fetchSemanticsNodes().size == 2 }; idle()
+        until(10_000) { canReach("composer") && compose.onAllNodes(hasText("ping")).fetchSemanticsNodes().size == 2 }; idle()
 
         // Send #1 (zero persistence on deferred attempt): both earlier legitimate "ping" bubbles must survive!
         compose.onNodeWithTag("composer").performTextInput("ping")

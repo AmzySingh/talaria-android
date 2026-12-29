@@ -39,12 +39,18 @@ abstract class UiTest {
     protected val hasApp get() = ::h.isInitialized
     protected open val timing = QUICK
 
-    /** Everything on screen that matches, also what is merged into a row or a button. */
+    /**
+     * What a person, or a screen reader, can reach. What the app lock or another screen covers is not: "nothing of it shows" is asked with these.
+     * A tag inside a button or a row isn't found by [canReach]: the button is one thing.
+     */
+    protected fun has(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+    protected fun canReach(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+
+    /** What is composed: also inside a button, where a screen reader hears other words, and UNDER the app lock or another screen. */
     protected fun nodes(m: SemanticsMatcher) = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes()
     protected fun node(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
     protected fun hasTag(tag: String) = nodes(hasTestTag(tag)).isNotEmpty()
-    /** Some text on screen holds [text]. */
-    protected fun has(text: String) = nodes(hasText(text, substring = true)).isNotEmpty()
+    protected fun drawn(text: String) = nodes(hasText(text, substring = true)).isNotEmpty()
     protected fun texts() = compose.onAllNodes(isRoot(), useUnmergedTree = true).printToString(maxDepth = 60).lines().filter { "Text = " in it }.joinToString(" | ") { it.trim() }
 
     /** Waits (at most [ms]) until [cond] holds, letting the main thread run meanwhile; says what was on screen if it never did. */

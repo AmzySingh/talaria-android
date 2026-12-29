@@ -242,7 +242,7 @@ class AgentWorkTest : UiTest() {
         // /retry does the same as Send again.
         compose.onNodeWithTag("composer").performTextInput("/retry")
         compose.onNodeWithTag("send").performClick()
-        until { local.steers.isNotEmpty() || hasTag("queuedChip") }
+        until { local.steers.isNotEmpty() || canReach("queuedChip") }
         assertEquals(1, local.runs.size)
     }
 
@@ -285,7 +285,7 @@ class AgentWorkTest : UiTest() {
         compose.onNodeWithTag("stop").performClick()
         waitFor("stopped")
         assertTrue(local.requests.any { it.path == "/v1/runs/${run.id}/stop" })
-        assertTrue(!hasTag("stop"))
+        assertTrue(!canReach("stop"))
     }
 
     @Test fun agentRestartNoticeContinueResolves() {

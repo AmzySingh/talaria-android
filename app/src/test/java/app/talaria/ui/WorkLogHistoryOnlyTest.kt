@@ -22,7 +22,7 @@ class WorkLogHistoryOnlyTest : UiTest() {
     private fun open(title: String) {
         val h = UiHarness("Local" to local)
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has(title) }; compose.onNodeWithText(title).performClick(); until { hasTag("composer") }
+        until { has(title) }; compose.onNodeWithText(title).performClick(); until { canReach("composer") }
     }
 
     /** Even when every live step carries a whole path in one folder, the live log shows each one, as before. */
@@ -32,11 +32,11 @@ class WorkLogHistoryOnlyTest : UiTest() {
         local.onRunStarted = { run = it }
         open("Live reads")
         compose.onNodeWithTag("composer").performTextInput("go"); compose.onNodeWithTag("send").performClick()
-        until { run != null && hasTag("logHeader") }
+        until { run != null && canReach("logHeader") }
         (1..4).forEach { run!!.toolStart("c$it", "read_file", "/srv/a/$it.kt"); run!!.toolDone("c$it", "read_file", duration = 0.3) }
         until { has("4 steps") }
         compose.onNodeWithTag("logHeader").performClick(); until { step("/srv/a/1.kt") == 1 }
-        assertFalse("no fold while it works", hasTag("foldHeader"))
+        assertFalse("no fold while it works", canReach("foldHeader"))
         assertEquals(listOf(1, 1, 1, 1), (1..4).map { step("/srv/a/$it.kt") })
     }
 
@@ -49,8 +49,8 @@ class WorkLogHistoryOnlyTest : UiTest() {
             s.addMessage(msg("assistant", "Read them."))
         }
         open("Saved reads")
-        until { hasTag("logHeader") }
-        compose.onNodeWithTag("logHeader").performClick(); until { hasTag("foldHeader") }
+        until { canReach("logHeader") }
+        compose.onNodeWithTag("logHeader").performClick(); until { canReach("foldHeader") }
         assertEquals("folded away", 0, step("/srv/a/1.kt"))
         compose.onNodeWithTag("foldHeader").performClick(); until { step("/srv/a/1.kt") == 1 }
     }

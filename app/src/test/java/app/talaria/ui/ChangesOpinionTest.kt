@@ -48,19 +48,19 @@ class ChangesOpinionTest : UiTest() {
                 msg("assistant", "Fixed it. See @url:https://example.com/x")).forEach { s.addMessage(it) }
         }
         val h = UiHarness("Homelab" to local, "Office" to office); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Fix the bug") }; idle(); compose.onNodeWithText("Fix the bug").performClick(); until { has("Fixed it.") }; idle()
+        until { drawn("Fix the bug") }; idle(); compose.onNodeWithText("Fix the bug").performClick(); until { drawn("Fixed it.") }; idle()
     }
 
     @Test fun theChangesAreUnderTheReplyAndOpenFileByFile() {
         open(); until { hasTag("changes") }
-        assertTrue(has("2 files"))
+        assertTrue(drawn("2 files"))
         compose.onNodeWithTag("changes", useUnmergedTree = true).assertHeightIsAtLeast(48.dp).performClick(); idle()
-        until { has("notes.md") }
-        assertFalse("a failed patch changed nothing", has("never.py"))
-        assertTrue(has("The linter found a problem"))
-        assertFalse("closed until tapped", has("+new line"))
+        until { drawn("notes.md") }
+        assertFalse("a failed patch changed nothing", drawn("never.py"))
+        assertTrue(drawn("The linter found a problem"))
+        assertFalse("closed until tapped", drawn("+new line"))
         compose.onAllNodes(hasTestTag("change"), useUnmergedTree = true)[0].performClick(); idle() // app.py: in the order the task changed them
-        until { hasTag("stepOutput") && has("+new line") }; assertTrue(has("SyntaxError"))
+        until { hasTag("stepOutput") && drawn("+new line") }; assertTrue(drawn("SyntaxError"))
     }
 
     /** Review round 1: a file Hermes named with a lint problem but no diff still opens, to the linter's words. */
@@ -72,10 +72,10 @@ class ChangesOpinionTest : UiTest() {
                 msg("assistant", "Tidied.")).forEach { s.addMessage(it) }
         }
         val h = UiHarness("Homelab" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Tidy the config") }; idle(); compose.onNodeWithText("Tidy the config").performClick(); until { hasTag("changes") }; idle()
+        until { drawn("Tidy the config") }; idle(); compose.onNodeWithText("Tidy the config").performClick(); until { hasTag("changes") }; idle()
         compose.onNodeWithTag("changes", useUnmergedTree = true).performClick(); idle(); until { hasTag("change") }
         compose.onAllNodes(hasTestTag("change"), useUnmergedTree = true)[0].performClick(); idle()
-        until { hasTag("stepOutput") && has("conf.py:1: E999") }
+        until { hasTag("stepOutput") && drawn("conf.py:1: E999") }
     }
 
     /** Review round 1: the reply's pill says it in words, singular where it is one. */
@@ -103,7 +103,7 @@ class ChangesOpinionTest : UiTest() {
         assertFalse("no reference stays live", Regex("@(file|url):").containsMatchIn(preview))
         assertFalse("no tool output", preview.contains("secret tool output") || preview.contains("tail -n 5"))
         val where = compose.onNodeWithTag("opinionWhere", useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)!!.joinToString { it.text }
-        assertEquals("two local ports may be two tunnels", "It may be on another machine than Homelab. Attachments and steps are left out.", where); assertTrue("the only other agent", has("Ask Office"))
+        assertEquals("two local ports may be two tunnels", "It may be on another machine than Homelab. Attachments and steps are left out.", where); assertTrue("the only other agent", drawn("Ask Office"))
         compose.onNodeWithTag("opinionOpen", useUnmergedTree = true).assertHeightIsAtLeast(48.dp).performClick(); idle()
         until { box() == preview }
         assertTrue("nothing sent anywhere", office.runs.isEmpty() && local.runs.isEmpty())
@@ -125,11 +125,11 @@ class ChangesOpinionTest : UiTest() {
                 msg("user", "Thanks"), msg("assistant", "Welcome.")).forEach { s.addMessage(it) }
         }
         val h = UiHarness("Homelab" to local, "Office" to office); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Mixed") }; idle(); compose.onNodeWithText("Mixed").performClick(); until { has("Welcome.") }; idle()
+        until { drawn("Mixed") }; idle(); compose.onNodeWithText("Mixed").performClick(); until { drawn("Welcome.") }; idle()
         assertEquals("only under the whole one", 1, opinionCount())
         // Stopped: none while it shows, and none once it is in the history.
         compose.onNodeWithTag("composer").performTextInput("Go on"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
-        local.latestRun().delta("Half an ans"); until { has("Half an ans") }
+        local.latestRun().delta("Half an ans"); until { drawn("Half an ans") }
         local.latestRun().finish("cancelled", output = "", usage = null, transcript = listOf(local.msg("assistant", "Half an ans")))
         until { !hasTag("liveLine") }; idle()
         assertEquals(1, opinionCount())

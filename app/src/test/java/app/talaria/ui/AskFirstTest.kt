@@ -48,33 +48,33 @@ class AskFirstTest : UiTest() {
         shown.value = h
         compose.setContent { shown.value?.let { now -> key(now) { CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) { TalariaTheme { TalariaRoot(now.graph) } } } } }
     }
-    private fun openChat() { until { has("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle() }
+    private fun openChat() { until { drawn("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle() }
     private fun working(scale: Float = 1f): FakeHermes.Run {
         sid = local.newSession("Web server").id; h = UiHarness("Homelab" to local, timing = timing); show(scale); openChat()
         type("Move the photos"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() && hasTag("liveLine") && h.graph.runs.trackers.value.any { it.state.value.runId != null } }; idle()
         return local.latestRun()
     }
-    private fun FakeHermes.Run.asks(id: String = "q1", words: String = "Which disk?") { clarify(id, words, listOf("sda", "sdb")); until { has(words) }; idle() }
+    private fun FakeHermes.Run.asks(id: String = "q1", words: String = "Which disk?") { clarify(id, words, listOf("sda", "sdb")); until { drawn(words) }; idle() }
     private fun FakeHermes.Run.wants(id: String = "a1") { approval(id, "sudo reboot", "Reboot."); until { hasTag("approvalCard") }; idle() }
 
     // ---- a question ----
 
     @Test fun anEmptyBoxIsTheQuestionsAnswer() {
         working().asks()
-        assertTrue(has("Or type your own answer…")); assertEquals("TalkBack too", "Your answer", boxIs())
-        assertFalse(has("Answer in my own words") || has("Skip question")); until { has("Skip, let Homelab decide") }
+        assertTrue(drawn("Or type your own answer…")); assertEquals("TalkBack too", "Your answer", boxIs())
+        assertFalse(drawn("Answer in my own words") || drawn("Skip question")); until { drawn("Skip, let Homelab decide") }
         type("The new one"); assertTrue("said in words once it is begun, not only by its edge", hasTag("answerCaption")); assertEquals("", draft().text)
         compose.onNodeWithTag("send").performClick(); until { local.answers.isNotEmpty() }; settle()
         assertEquals(listOf("q1" to "The new one"), said()); assertEquals(0, posts("/steer")); assertEquals(1, local.runs.size)
     }
     @Test fun aQuestionWithoutChoicesHasNoOr() {
-        working().clarify("q1", "Which disk?", emptyList()); until { has("Which disk?") }; idle()
-        assertTrue(has("Type your answer…")); assertFalse(has("Or type your own answer…"))
+        working().clarify("q1", "Which disk?", emptyList()); until { drawn("Which disk?") }; idle()
+        assertTrue(drawn("Type your answer…")); assertFalse(drawn("Or type your own answer…"))
     }
     @Test fun halfASentenceForTheTaskIsNeverAnAnswer() {
         val run = working(); type("And check the"); run.asks()
-        assertEquals("And check the", box()); assertEquals("Message", boxIs()); assertFalse(has("Or type your own answer…"))
-        compose.onNodeWithTag("send").performClick(); until { has("Answer Homelab first. Your words are kept.") }; nothingWent(); assertEquals("And check the", box())
+        assertEquals("And check the", box()); assertEquals("Message", boxIs()); assertFalse(drawn("Or type your own answer…"))
+        compose.onNodeWithTag("send").performClick(); until { drawn("Answer Homelab first. Your words are kept.") }; nothingWent(); assertEquals("And check the", box())
         type(" logs"); assertEquals("And check the logs", draft().text); assertTrue(draft().answers.isEmpty())
         run.settle("q1"); until { !hasTag("questionCard") }; idle(); compose.onNodeWithTag("send").performClick()
         until { local.steers.isNotEmpty() }; assertEquals(listOf("And check the logs"), local.steers.toList()); assertTrue(local.answers.isEmpty())
@@ -82,21 +82,21 @@ class AskFirstTest : UiTest() {
     /** By its line and by the card itself: the draft waits meanwhile, and is back afterwards. */
     @Test fun aTapOnTheCardMakesTheBoxItsAnswer() {
         val run = working(); type("And the logs"); run.asks(); compose.onNodeWithText("Which disk?").performTouchInput { click() }
-        until { has("Or type your own answer…") }; idle(); assertEquals("", box()); assertEquals(true, compose.onNodeWithTag("composer").fetchSemanticsNode().config[SemanticsProperties.Focused])
+        until { drawn("Or type your own answer…") }; idle(); assertEquals("", box()); assertEquals(true, compose.onNodeWithTag("composer").fetchSemanticsNode().config[SemanticsProperties.Focused])
         type("Neither"); compose.onNodeWithTag("send").performClick(); until { local.answers.isNotEmpty() && !hasTag("questionCard") }; settle()
         assertEquals(listOf("q1" to "Neither"), said()); assertEquals("And the logs", box()); assertEquals(0, posts("/steer"))
         run.asks("q2", "Which folder?"); assertEquals("only the question that was tapped", "And the logs", box())
-        tap("ownWords"); until { has("Or type your own answer…") }; assertEquals("", box())
+        tap("ownWords"); until { drawn("Or type your own answer…") }; assertEquals("", box())
     }
     @Test fun emptyingTheBoxGivesItToTheQuestion() {
-        val run = working(); type("And the logs"); run.asks(); assertFalse(has("Or type your own answer…"))
-        compose.onNodeWithTag("composer").performTextClearance(); until { has("Or type your own answer…") }; idle()
+        val run = working(); type("And the logs"); run.asks(); assertFalse(drawn("Or type your own answer…"))
+        compose.onNodeWithTag("composer").performTextClearance(); until { drawn("Or type your own answer…") }; idle()
         type("sdc"); assertEquals("", draft().text); compose.onNodeWithTag("send").performClick(); until { local.answers.isNotEmpty() }; assertEquals(listOf("q1" to "sdc"), said())
     }
     @Test fun aSecondQuestionGetsNothingOfTheFirstsAnswer() {
         val run = working(); run.asks(); run.clarify("q2", "Which folder?", listOf("a", "b")); settle()
-        type("The new one"); compose.onNodeWithTag("send").performClick(); until { has("Which folder?") }; idle()
-        assertEquals(listOf("q1" to "The new one"), said()); assertEquals("", box()); assertTrue(has("Or type your own answer…"))
+        type("The new one"); compose.onNodeWithTag("send").performClick(); until { drawn("Which folder?") }; idle()
+        assertEquals(listOf("q1" to "The new one"), said()); assertEquals("", box()); assertTrue(drawn("Or type your own answer…"))
         type("Pictures"); compose.onNodeWithTag("send").performClick(); until { local.answers.size == 2 }; assertEquals("q2" to "Pictures", said().last()); assertEquals(0, posts("/steer"))
     }
 
@@ -121,7 +121,7 @@ class AskFirstTest : UiTest() {
     @Test fun anAnswerNeverGoesToTheQuestionThatTookItsPlace() {
         val run = working(); run.asks(); type("The new one")
         late({ run.settle("q1"); run.clarify("q2", "Delete the rest?", listOf("Yes", "No")) }) { state().prompts.singleOrNull()?.id == "q2" }
-        until { has("Delete the rest?") }; nothingWent(); assertEquals("", box()); assertEquals("kept", listOf("q1" to "The new one"), draft().answers.map { it.promptId to it.text }); assertTrue(hasTag("closedAnswer"))
+        until { drawn("Delete the rest?") }; nothingWent(); assertEquals("", box()); assertEquals("kept", listOf("q1" to "The new one"), draft().answers.map { it.promptId to it.text }); assertTrue(hasTag("closedAnswer"))
     }
     @Test fun aMessageTappedAsAQuestionComesStaysInTheBox() {
         val run = working(); type("And the logs")
@@ -155,10 +155,10 @@ class AskFirstTest : UiTest() {
 
     @Test fun anApprovalComesBeforeTheBox() {
         val run = working(); run.wants()
-        assertTrue(has("Answer Homelab first…")); assertFalse(has("Add to the task…")); assertTrue("Stop is there", hasTag("stop"))
+        assertTrue(drawn("Answer Homelab first…")); assertFalse(drawn("Add to the task…")); assertTrue("Stop is there", hasTag("stop"))
         type("Then the logs"); assertTrue("and stays, with words in the box", hasTag("stop")); assertEquals("Then the logs", draft().text)
         assertEquals("Off. Answer Homelab first", compose.onNodeWithTag("send").fetchSemanticsNode().config[SemanticsProperties.StateDescription])
-        compose.onNodeWithTag("send").performClick(); until { has("Answer Homelab first. Your words are kept.") }; nothingWent(); assertEquals("Then the logs", box())
+        compose.onNodeWithTag("send").performClick(); until { drawn("Answer Homelab first. Your words are kept.") }; nothingWent(); assertEquals("Then the logs", box())
         tap("choice-deny"); until { local.answers.any { it.third == "deny" } && !hasTag("approvalCard") }; idle(); assertEquals("Then the logs", box())
         compose.onNodeWithTag("send").performClick(); until { local.steers.isNotEmpty() }; assertEquals(listOf("Then the logs"), local.steers.toList())
     }
@@ -167,7 +167,7 @@ class AskFirstTest : UiTest() {
     }
     /** What was chosen for the box ("When it's done") waits too, and counts again afterwards. */
     @Test fun nothingIsQueuedWhileAnApprovalWaits() {
-        val run = working(); type("Then the logs"); until { has("When it's done") }; compose.onNodeWithText("When it's done").performClick(); idle(); run.wants()
+        val run = working(); type("Then the logs"); until { drawn("When it's done") }; compose.onNodeWithText("When it's done").performClick(); idle(); run.wants()
         compose.onNodeWithTag("send").performClick(); settle(); assertEquals(null, state().queued); assertEquals("Then the logs", box())
         tap("choice-deny"); until { !hasTag("approvalCard") }; idle(); assertTrue(hasTag("queueWhen")); compose.onNodeWithTag("send").performClick(); until { state().queued == "Then the logs" }; assertEquals(0, posts("/steer"))
     }
@@ -179,7 +179,7 @@ class AskFirstTest : UiTest() {
     }
     /** The app's own commands aren't for the task; /retry is a message, and waits. */
     @Test fun commandsInTheBox() {
-        val run = working(); run.wants(); type("/retry"); compose.onNodeWithTag("send").performClick(); until { has("Answer Homelab first.") }; nothingWent()
+        val run = working(); run.wants(); type("/retry"); compose.onNodeWithTag("send").performClick(); until { drawn("Answer Homelab first.") }; nothingWent()
         type("/stop"); compose.onNodeWithTag("send").performClick(); until { posts("/stop") == 1 }
     }
 
@@ -188,8 +188,8 @@ class AskFirstTest : UiTest() {
     @Test fun whatIsAttachedStaysWithTheDraft() {
         val run = working(); val f = h.graph.attached.put("notes.txt", Attached.Kind.Text, "text".toByteArray())
         compose.runOnUiThread { h.graph.drafts.update(chatKey("agent-0", sid)) { it.copy(files = listOf(f)) } }; until { hasTag("attached") }
-        run.asks(); assertFalse("the box isn't empty", has("Or type your own answer…")); assertTrue(hasTag("attached"))
-        tap("ownWords"); until { has("Or type your own answer…") }; assertFalse("an answer has none", hasTag("attached"))
+        run.asks(); assertFalse("the box isn't empty", drawn("Or type your own answer…")); assertTrue(hasTag("attached"))
+        tap("ownWords"); until { drawn("Or type your own answer…") }; assertFalse("an answer has none", hasTag("attached"))
         type("sdc"); compose.onNodeWithTag("send").performClick(); until { local.answers.isNotEmpty() && hasTag("attached") }; assertEquals(listOf("q1" to "sdc"), said()); assertEquals(listOf(f), draft().files)
     }
     @Test fun aQuestionLeavesTheLargeBoxAlone() {
@@ -220,8 +220,8 @@ class AskFirstTest : UiTest() {
         val run = working(); type("And the logs"); run.asks(); tap("ownWords"); type("The new")
         until { kotlinx.coroutines.runBlocking { h.rawStore.drafts() }.values.any { d -> d.text == "And the logs" && d.answers.any { it.text == "The new" } } }
         h.graph.runs.trackers.value.forEach { h.graph.runs.release(it) }; h = UiHarness("Homelab" to local, restartOf = h, timing = timing); shown.value = h; compose.waitForIdle()
-        until { has("Web server") || hasTag("composer") }; if (!hasTag("composer")) openChat(); until { hasTag("ownWords") }; idle()
-        assertEquals("the box holds words for the task", "And the logs", box()); assertTrue(has("Go on with your answer")); tap("ownWords"); until { box() == "The new" }; idle()
+        until { drawn("Web server") || hasTag("composer") }; if (!hasTag("composer")) openChat(); until { hasTag("ownWords") }; idle()
+        assertEquals("the box holds words for the task", "And the logs", box()); assertTrue(drawn("Go on with your answer")); tap("ownWords"); until { box() == "The new" }; idle()
         type(" one"); compose.onNodeWithTag("send").performClick(); until { local.answers.isNotEmpty() && box() == "And the logs" }; assertEquals(listOf("q1" to "The new one"), said()); assertEquals(0, posts("/steer"))
     }
 
@@ -235,14 +235,14 @@ class AskFirstTest : UiTest() {
     }
     @Test fun norAnEmptyBoxWithTheCursorInIt() {
         val run = working(); compose.onNodeWithTag("composer").performClick(); idle(); kept("The new"); run.asks()
-        assertEquals("", box()); assertEquals("Message", boxIs()); assertTrue(has("Answer Homelab first…")); type("And the logs"); assertEquals("And the logs", draft().text); assertEquals("The new", draft().answers.single().text)
+        assertEquals("", box()); assertEquals("Message", boxIs()); assertTrue(drawn("Answer Homelab first…")); type("And the logs"); assertEquals("And the logs", draft().text); assertEquals("The new", draft().answers.single().text)
         tap("ownWords"); until { box() == "The new" }
     }
     /** In a box nobody uses it comes up by itself, with Send where Stop was: for a moment that sends nothing. */
     @Test fun inAnIdleBoxItComesUpAndSendWaitsAMoment() {
         val run = working(); kept("The new"); until { kotlinx.coroutines.runBlocking { h.rawStore.drafts() }.values.any { it.answers.isNotEmpty() } }
         h.graph.runs.trackers.value.forEach { h.graph.runs.release(it) }; h = UiHarness("Homelab" to local, restartOf = h, timing = timing); shown.value = h; compose.waitForIdle()
-        until { has("Web server") || hasTag("composer") }; if (!hasTag("composer")) openChat(); until { h.graph.runs.trackers.value.singleOrNull()?.state?.value?.runId != null }; idle()
+        until { drawn("Web server") || hasTag("composer") }; if (!hasTag("composer")) openChat(); until { h.graph.runs.trackers.value.singleOrNull()?.state?.value?.runId != null }; idle()
         run.clarify("q1", "Which disk?", listOf("sda")); compose.waitUntil(15_000) { ShadowLooper.idleMainLooper(); box() == "The new" }
         compose.onNodeWithTag("send").performClick(); Thread.sleep(400); assertEquals(0, posts("/clarify")); idle()
         compose.onNodeWithTag("send").performClick(); until { local.answers.isNotEmpty() }; assertEquals(listOf("q1" to "The new"), said())
@@ -251,12 +251,12 @@ class AskFirstTest : UiTest() {
     @Test fun anAnswerThatIsEmptiedKeepsTheBox() {
         val run = working(); type("And the logs"); run.asks(); tap("ownWords"); type("The new"); run.wants()
         compose.runOnUiThread { h.graph.drafts.update(chatKey("agent-0", sid)) { it.copy(text = "And the logs, spoken since") } }; idle(); assertEquals("The new", box())
-        compose.onNodeWithTag("composer").performTextClearance(); idle(); assertEquals("", box()); assertEquals("Your answer", boxIs()); assertTrue(has("Answer Homelab first…"))
+        compose.onNodeWithTag("composer").performTextClearance(); idle(); assertEquals("", box()); assertEquals("Your answer", boxIs()); assertTrue(drawn("Answer Homelab first…"))
         type("sdc"); assertEquals("And the logs, spoken since", draft().text); assertEquals("sdc", draft().answers.single().text)
     }
     /** After a message is sent the cursor stays in the box with the keyboard put away: a question doesn't bring it up over its card. */
     @Test fun aQuestionBringsNoKeyboard() {
-        val run = working(); compose.onNodeWithTag("composer").performClick(); idle(); run.asks(); assertTrue(has("Or type your own answer…"))
+        val run = working(); compose.onNodeWithTag("composer").performClick(); idle(); run.asks(); assertTrue(drawn("Or type your own answer…"))
         assertEquals(false, compose.onNodeWithTag("composer").fetchSemanticsNode().config[SemanticsProperties.Focused])
     }
 
@@ -264,13 +264,13 @@ class AskFirstTest : UiTest() {
 
     @Test fun afterStopWhatIsNextCanBeQueuedButNotAdded() {
         local.stopTakesMs = 20_000; val run = working(); run.asks(); run.wants(); tap("stop"); until { state().stopping }; idle()
-        assertFalse(has("Answer Homelab first…")); assertEquals("nor is the box a question's now", "Message", boxIs())
+        assertFalse(drawn("Answer Homelab first…")); assertEquals("nor is the box a question's now", "Message", boxIs())
         type("Do the videos"); compose.onNodeWithTag("send").performClick(); until { state().queued == "Do the videos" }; assertEquals(0, posts("/steer")); assertEquals(0, posts("/clarify"))
     }
 
     /** Also once what it waited for is settled, while it is still being stopped. */
     @Test fun norAfterWhatItWaitedForIsSettled() {
-        local.stopTakesMs = 20_000; working(); tap("stop"); until { state().stopping }; idle(); assertFalse(has("Add to the task…"))
+        local.stopTakesMs = 20_000; working(); tap("stop"); until { state().stopping }; idle(); assertFalse(drawn("Add to the task…"))
         type("Do the videos"); compose.onNodeWithTag("send").performClick(); until { state().queued == "Do the videos" }; assertEquals(0, posts("/steer")); assertEquals(1, local.runs.size)
     }
 
@@ -278,7 +278,7 @@ class AskFirstTest : UiTest() {
 
     /** Every control whole, a finger wide, and none on another. */
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun allOfItFitsASmallPhoneWithHugeText() {
-        val run = working(2f); run.wants(); assertTrue(has("Answer Homelab first…"))
+        val run = working(2f); run.wants(); assertTrue(drawn("Answer Homelab first…"))
         type("Then the logs"); val root = compose.onRoot().fetchSemanticsNode().boundsInRoot; val finger = 47.5f * 2
         val all = listOf("Stop task", "Voice input", "Send").map { it to compose.onNodeWithContentDescription(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
         for ((n, b) in all) assertTrue("$n $b", b.left >= 0 && b.right <= root.right && b.bottom <= root.bottom && b.width >= finger && b.height >= finger)

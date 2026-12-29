@@ -20,7 +20,7 @@ class NotifySettingsScreenTest : UiTest() {
     private val gpu = FakeHermes()
     @After fun tearDown() { UiHarness.closeAll(); home.close(); gpu.close() }
     private fun saved(h: UiHarness) = runBlocking { h.graph.store.notifyPrefs.first() }
-    private fun show(h: UiHarness) { compose.setContent { TalariaTheme { app.talaria.ui.settings.SettingsScreen(h.graph, onBack = {}, onConfirm = { it() }) } }; until { hasTag("notify-asks") } }
+    private fun show(h: UiHarness) { compose.setContent { TalariaTheme { app.talaria.ui.settings.SettingsScreen(h.graph, onBack = {}, onConfirm = { it() }) } }; until { canReach("notify-asks") } }
 
     @Test fun theSwitchesShowTheDefaultsAndSaveWhatIsChanged() {
         val h = UiHarness("Homelab" to home, "AtomGPU" to gpu); show(h)
@@ -56,7 +56,7 @@ class NotifySettingsScreenTest : UiTest() {
         h.write { removeAgent(gpuId) }
         until { h.graph.agents.value.size == 1 }
         compose.onNodeWithTag(tag).performScrollTo().assertIsOff().assertTextContains("From Homelab")
-        compose.onNodeWithTag(tag).performClick(); until { saved(h).mutedAgents.isEmpty() && !hasTag(tag) }
+        compose.onNodeWithTag(tag).performClick(); until { saved(h).mutedAgents.isEmpty() && !canReach(tag) }
         assertEquals(app.talaria.notify.Delivery.Post, app.talaria.notify.delivery(app.talaria.notify.NoticeKind.Ask, homeId, saved(h), null))
     }
 
@@ -64,9 +64,9 @@ class NotifySettingsScreenTest : UiTest() {
     @Test fun whatTheLockScreenCanShowIsSaidWhileTheLockIsOff() {
         val h = UiHarness("Homelab" to home); show(h)
         val words = "Commands and chat names can show on your lock screen. Turn on Lock the app to hide them."
-        until { hasTag("notify-lockscreen") }; compose.onNodeWithTag("notify-lockscreen").performScrollTo().assertTextContains(words)
-        h.write { updateSettings { it.copy(appLock = true) } }; until { !hasTag("notify-lockscreen") }
-        h.write { updateSettings { it.copy(appLock = false) } }; until { hasTag("notify-lockscreen") }
+        until { canReach("notify-lockscreen") }; compose.onNodeWithTag("notify-lockscreen").performScrollTo().assertTextContains(words)
+        h.write { updateSettings { it.copy(appLock = true) } }; until { !canReach("notify-lockscreen") }
+        h.write { updateSettings { it.copy(appLock = false) } }; until { canReach("notify-lockscreen") }
     }
 
     // ---- AND-9: what Android's own settings have turned off ----

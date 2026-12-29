@@ -42,7 +42,7 @@ class TopLineTest : UiTest() {
         val nav = Navigator(Screen.List)
         compose.setContent { val d = LocalDensity.current; CompositionLocalProvider(LocalDensity provides Density(d.density, scale)) { TalariaTheme { TalariaRoot(h.graph, nav = nav) } } }
         until { hasTag("row-${s.id}") }; idle(); compose.onNodeWithTag("row-${s.id}").performClick()
-        until { hasTag("composer") && has("Answer ${turns - 1}") && heard().none { "This chat" in it } }; idle()
+        until { hasTag("composer") && drawn("Answer ${turns - 1}") && heard().none { "This chat" in it } }; idle()
     }
     /** All of the bar is on screen, nothing over anything else, and no line cut through. */
     private fun whole(named: Boolean = true) {
@@ -158,7 +158,7 @@ class TopLineTest : UiTest() {
     @Test @Config(qualifiers = "w840dp-h900dp-night-xhdpi") fun besideTheListItKeepsToItsOwnSide() {
         val s = local.newSession("Move the photo backup to the new network drive and then check it"); with(local) { s.addMessage(msg("user", "hi")); s.addMessage(msg("assistant", "Done.")) }
         h = UiHarness("Kitchen" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { hasTag("row-${s.id}") }; idle(); compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("chatTitle") && has("Done.") }; idle()
+        until { hasTag("row-${s.id}") }; idle(); compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("chatTitle") && drawn("Done.") }; idle()
         assertTrue(hasTag("listPane")); whole(); assertTrue(box("listPane").right <= box("picker").left)
     }
 }

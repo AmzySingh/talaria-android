@@ -62,22 +62,22 @@ class PocketTableViewTest : UiTest() {
     @Test fun aLongPressInARecordDoesNothing() {
         explore(); compose.onNodeWithTag("ptRow-1").performClick(); idle()
         compose.onNode(hasText("30.5 GB") and hasAnyAncestor(hasTestTag("record-1")), useUnmergedTree = true).performTouchInput { longClick() }; idle()
-        assertTrue(hasTag("record-1"))
+        assertTrue(canReach("record-1"))
     }
 
     @Test fun aTableThatFitsOffersNoExplore() {
         view("| When | Price |\n|---|---|\n| 2023 | £95 |\n| Now | £249–310 |"); idle()
         assertTrue(has("£249–310"))
-        assertFalse(hasTag("exploreTable"))
+        assertFalse(canReach("exploreTable"))
     }
 
     @Test fun aWideTableOffersExploreWhichOpensTheWholeTable() {
         view(wide); idle()
-        assertTrue(hasTag("exploreTable"))
-        assertFalse(hasTag("tableExplorer"))
+        assertTrue(canReach("exploreTable"))
+        assertFalse(canReach("tableExplorer"))
         shot("1110-pocket-explore-offered")
         compose.onNodeWithTag("exploreTable").performClick(); idle()
-        assertTrue(hasTag("tableExplorer"))
+        assertTrue(canReach("tableExplorer"))
         val shown = textsIn("tableExplorer")
         // Every heading and value, exactly as written (the bold's marks are formatting, not words).
         listOf("Host", "CPU", "Memory used", "Disk free", "Uptime", "Notes that go on for quite a while so this column is wide",
@@ -87,8 +87,8 @@ class PocketTableViewTest : UiTest() {
         assertEquals(listOf(0, 1, 2), order())
         shot("1110-pocket-table")
         compose.onNodeWithTag("exploreDone").performClick(); idle()
-        assertFalse(hasTag("tableExplorer"))
-        assertTrue(hasTag("exploreTable")) // the chat's table is as it was
+        assertFalse(canReach("tableExplorer"))
+        assertTrue(canReach("exploreTable")) // the chat's table is as it was
     }
 
     /** Hebrew or Arabic with an English name in it is ordered as in the chat, in the table and in its record. */
@@ -131,7 +131,7 @@ class PocketTableViewTest : UiTest() {
     @Test fun aRowOpensAsARecordWithEveryLabelAndValueAsWritten() {
         explore()
         compose.onNodeWithTag("ptRow-1").performClick(); idle()
-        assertTrue(hasTag("record-1"))
+        assertTrue(canReach("record-1"))
         assertTrue(has("2 of 3"))
         val shown = textsIn("record-1")
         listOf("Host", "db-1", "CPU", "97%", "Memory used", "30.5 GB", "Disk free", "8 GB", "Uptime", "9d",
@@ -141,8 +141,8 @@ class PocketTableViewTest : UiTest() {
         assertTrue("headings for a screen reader", heads.isNotEmpty() && heads.all { SemanticsProperties.Heading in it.config })
         shot("1110-pocket-record")
         compose.onNodeWithTag("recordBack").performClick(); idle()
-        assertFalse(hasTag("record-1"))
-        assertTrue(hasTag("tableExplorer"))
+        assertFalse(canReach("record-1"))
+        assertTrue(canReach("tableExplorer"))
     }
 
     @Test fun swipingMovesBetweenRecordsInTheOrderShown() {
@@ -166,7 +166,7 @@ class PocketTableViewTest : UiTest() {
             (0 until 300).joinToString("\n") { "| host-$it | $it% | 1.2 GB | 340 GB | 41d | far right $it |" }
         view(md); idle()
         compose.onNodeWithTag("exploreTable").performScrollTo().performClick(); idle()
-        assertTrue(hasTag("tableExplorer"))
+        assertTrue(canReach("tableExplorer"))
         compose.onNodeWithTag("ptRows").performScrollToKey(250); idle()
         compose.onNode(hasText("far right 250") and hasAnyAncestor(hasTestTag("tableExplorer")), useUnmergedTree = true).performScrollTo(); idle()
         compose.onNodeWithTag("ptRow-250").performClick(); idle()
@@ -180,7 +180,7 @@ class PocketTableViewTest : UiTest() {
     @Test fun aWideTableWithNoRowsDoesNotSayTheFilterFoundNothing() {
         view("| Host | CPU | Memory used | Disk free | Uptime | Notes that go on for quite a while so this column is wide |\n|---|---|---|---|---|---|"); idle()
         compose.onNodeWithTag("exploreTable").performClick(); idle()
-        assertTrue(hasTag("tableExplorer"))
+        assertTrue(canReach("tableExplorer"))
         assertFalse(has("No rows hold"))
     }
 
@@ -193,7 +193,7 @@ class PocketTableViewTest : UiTest() {
         assertTrue(has("evil.test"))
         assertEquals(emptyList<Any>(), links)
         compose.onNode(hasText("evil.test", substring = true) and hasAnyAncestor(hasTestTag("tableExplorer")), useUnmergedTree = true).performScrollTo().performClick(); idle()
-        assertTrue(hasTag("record-2"))
+        assertTrue(canReach("record-2"))
         assertTrue(opened.isEmpty())
     }
 
@@ -201,8 +201,8 @@ class PocketTableViewTest : UiTest() {
         val s = with(local) { newSession("Servers").also { s -> s.addMessage(msg("user", "How are the servers?")); s.addMessage(msg("assistant", eight)) } }
         val h = UiHarness("Local" to local)
         compose.setContent { CompositionLocalProvider(LocalUriHandler provides handler) { TalariaTheme { TalariaRoot(h.graph) } } }
-        until { has("Servers") }; compose.onNodeWithText("Servers").performClick(); until { hasTag("answer") }; idle()
-        until { hasTag("exploreTable") }
+        until { has("Servers") }; compose.onNodeWithText("Servers").performClick(); until { canReach("answer") }; idle()
+        until { canReach("exploreTable") }
         val before = local.requests.size
         compose.onNodeWithTag("exploreTable").performClick(); idle()
         compose.onNodeWithTag("sort-1").performClick(); idle()
@@ -224,8 +224,8 @@ class PocketTableViewTest : UiTest() {
         h = UiHarness("Local" to local, timing = app.talaria.run.Timing(undoMs = 1500))
         if (undo) { h.write { updateAgent("agent-0") { it.copy(undoSend = true) } }; until { h.graph.agents.value.single().undoSend } }
         compose.setContent { CompositionLocalProvider(LocalUriHandler provides handler) { TalariaTheme { TalariaRoot(h.graph) } } }
-        until { has("Servers") }; compose.onNodeWithText("Servers").performClick(); until { hasTag("answer") }; idle()
-        until { hasTag("exploreTable") }
+        until { has("Servers") }; compose.onNodeWithText("Servers").performClick(); until { canReach("answer") }; idle()
+        until { canReach("exploreTable") }
         return s
     }
     private fun passes(ms: Long) { val end = System.currentTimeMillis() + ms; compose.waitUntil(ms + 5000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); System.currentTimeMillis() >= end } }
@@ -235,12 +235,12 @@ class PocketTableViewTest : UiTest() {
         val s = openServers(undo = true)
         compose.onNodeWithTag("composer").performTextInput("restart nginx"); compose.waitForIdle()
         compose.onNodeWithTag("send").performClick(); compose.waitForIdle()
-        assertTrue("Undo is offered", hasTag("undoSend"))
+        assertTrue("Undo is offered", canReach("undoSend"))
         compose.onNodeWithTag("exploreTable").performClick(); compose.waitForIdle()
-        until { hasTag("tableExplorer") }
+        until { canReach("tableExplorer") }
         passes(4500) // well past the wait, and the send it would have started
         assertTrue("never sent", local.runs.isEmpty()); assertEquals(2, s.messages.size)
-        assertTrue("the table stays open", hasTag("tableExplorer"))
+        assertTrue("the table stays open", canReach("tableExplorer"))
         assertEquals("restart nginx", h.graph.drafts[app.talaria.data.chatKey("agent-0", s.id)].text)
     }
 
@@ -250,14 +250,14 @@ class PocketTableViewTest : UiTest() {
         compose.onNodeWithTag("composer").performTextInput("Deploy it"); compose.onNodeWithTag("send").performClick()
         until { local.runs.isNotEmpty() }; idle()
         local.runs.values.last().approval("a1", "sudo systemctl restart nginx", "Restart the web server.", timeoutS = 300)
-        until { hasTag("approvalCard") }; idle()
+        until { canReach("approvalCard") }; idle()
         compose.onNodeWithTag("exploreTable").performScrollTo().performClick(); idle()
-        until { hasTag("tableExplorer") }; idle()
+        until { canReach("tableExplorer") }; idle()
         fun press(tag: String) { val n = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode(); compose.runOnUiThread { n.config[SemanticsActions.OnClick].action!!(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() } }
         fun frames(n: Int) = repeat(n) { compose.mainClock.advanceTimeByFrame(); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
         compose.mainClock.autoAdvance = false
         press("exploreDone"); frames(3) // the table goes; the card is under the finger
-        assertFalse(hasTag("tableExplorer")); press("choice-once"); frames(3)
+        assertFalse(canReach("tableExplorer")); press("choice-once"); frames(3)
         compose.mainClock.autoAdvance = true; passes(600)
         assertTrue("a tap that came with the table closing is not an answer", local.answers.isEmpty())
         idle(); compose.onNodeWithTag("choice-once").performClick(); until { local.answers.isNotEmpty() }

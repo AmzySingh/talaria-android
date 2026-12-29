@@ -54,11 +54,11 @@ class ReplyFormatTest : UiTest() {
         open()
         return s
     }
-    private fun open() { until { has("Prices") }; compose.onNodeWithText("Prices").performClick(); until { hasTag("answer") }; idle() }
+    private fun open() { until { has("Prices") }; compose.onNodeWithText("Prices").performClick(); until { canReach("answer") }; idle() }
 
     @Test fun theSampleRepliesSourcesBecomeAButtonAndASheet() {
         chat(SampleReply.REPLY)
-        until { hasTag("sources") }
+        until { canReach("sources") }
         assertFalse(has("hardwaredesk.com/ssd")); assertFalse(has("Sources:"))
         shot("24-reply-sources")
         compose.onNodeWithContentDescription("5 sources").performClick()
@@ -99,15 +99,15 @@ class ReplyFormatTest : UiTest() {
         val s = local.newSession("Prices")
         h = UiHarness("Cloud" to local)
         compose.setContent { CompositionLocalProvider(LocalUriHandler provides handler) { TalariaTheme { TalariaRoot(h.graph) } } }
-        until { has("Prices") }; compose.onNodeWithText("Prices").performClick(); until { hasTag("composer") }
+        until { has("Prices") }; compose.onNodeWithText("Prices").performClick(); until { canReach("composer") }
         h.graph.runs.send(h.graph.agents.value.single(), s.id, "prices?", app.talaria.run.ModelChoice(null, null, null))
         until { local.runs.isNotEmpty() }
         val run = local.runs.values.single()
         run.delta(SampleReply.REPLY)
         until { has("Sources: HardwareDesk") }
-        assertFalse(hasTag("sources"))
+        assertFalse(canReach("sources"))
         run.finish(output = SampleReply.REPLY, transcript = with(local) { listOf(toolCallMsg("c1", "web_search", "{}"), toolResultMsg("c1", "web_search", SampleReply.wrapped("web_search", SampleReply.searchJson)), msg("assistant", SampleReply.REPLY)) })
-        until(12000) { hasTag("sources") }
+        until(12000) { canReach("sources") }
         assertFalse(has("Sources: HardwareDesk"))
     }
 

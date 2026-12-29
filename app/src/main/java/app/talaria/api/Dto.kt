@@ -70,12 +70,9 @@ data class ToolsetPage(val data: List<Toolset> = emptyList())
 data class Capabilities(
     val model: String? = null,
     val features: JsonObject = JsonObject(emptyMap()),
-    val endpoints: JsonObject = JsonObject(emptyMap()),
 ) {
     fun feature(name: String): Boolean =
         (features[name] as? JsonPrimitive)?.booleanOrNull ?: (features[name] is JsonObject)
-
-    fun hasEndpoint(name: String): Boolean = endpoints.containsKey(name)
 
     /** Session-authority mode: thin live feed, clarify prompts, `unknown` status. */
     val authorityMode: Boolean get() = feature("run_unknown_resolution")
@@ -99,7 +96,6 @@ data class SessionDto(
     val input_tokens: Long? = null,
     val output_tokens: Long? = null,
     val estimated_cost_usd: Double? = null,
-    val actual_cost_usd: Double? = null,
     /** Hermes v1.0.0: the chat this one came from: a branch's original, or for a compacted chat the part before it. */
     val parent_session_id: String? = null,
     /** Hermes v1.0.0, listings only: a compacted chat's first part. Set on a row, its [parent_session_id] is that same chat, not a branch. */
@@ -275,7 +271,6 @@ data class RuntimePair(val provider: String? = null, val model: String? = null)
 data class Runtime(
     val provider: String? = null,
     val model: String? = null,
-    val route_source: String? = null,
     val requested: RuntimePair? = null,
 )
 

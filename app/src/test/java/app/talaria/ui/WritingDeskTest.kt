@@ -41,7 +41,7 @@ class WritingDeskTest : UiTest() {
             val d = androidx.compose.ui.platform.LocalDensity.current
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, fontScale ?: d.fontScale)) { TalariaTheme { TalariaRoot(h.graph) } }
         }
-        until { has("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { has("Answer number 20") && hasTag("composer") }; idle()
+        until { drawn("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { drawn("Answer number 20") && hasTag("composer") }; idle()
     }
 
     /** A tap by its action, the clock held: what happens within the next frames is what a quick second tap meets. */
@@ -126,8 +126,8 @@ class WritingDeskTest : UiTest() {
         until { local.runs.isNotEmpty() }
         val run = local.runs.values.last()
         run.clarify("q1", "Which port?", listOf("22", "443")); until { hasTag("questionCard") }; idle()
-        until { has("Or type your own answer…") }; idle()
-        tap("deskGrip"); until { hasTag("writingDesk") && has("Your answer") }
+        until { drawn("Or type your own answer…") }; idle()
+        tap("deskGrip"); until { hasTag("writingDesk") && drawn("Your answer") }
         run.settle("q1"); until { !hasTag("questionCard") }; idle()
         assertFalse("the answer's desk went with its question", hasTag("writingDesk")); assertTrue(local.answers.isEmpty())
     }
@@ -166,7 +166,7 @@ class WritingDeskTest : UiTest() {
         open()
         val run = ask("Check the hosts")
         run.clarify("q1", "Which port?", listOf("22", "443")); until { hasTag("questionCard") }; idle()
-        until { has("Or type your own answer…") }; idle()
+        until { drawn("Or type your own answer…") }; idle()
         compose.onNodeWithTag("composer").performTextInput("8443 please"); idle()
         tap("deskGrip"); until { hasTag("writingDesk") }
         sendInTheFrameAfterDone()
@@ -178,7 +178,7 @@ class WritingDeskTest : UiTest() {
         open()
         val run = ask("Check the hosts")
         run.clarify("q1", "Which port?", listOf("22", "443")); until { hasTag("questionCard") }; idle()
-        until { has("Or type your own answer…") }; idle()
+        until { drawn("Or type your own answer…") }; idle()
         compose.onNodeWithTag("composer").performTextInput("8443 please"); idle()
         tap("deskGrip"); until { hasTag("writingDesk") }
         compose.mainClock.autoAdvance = false
@@ -247,7 +247,7 @@ class WritingDeskTest : UiTest() {
         compose.mainClock.autoAdvance = false
         val t0 = compose.mainClock.currentTime
         fun close() { press("writingClosed"); frames(1) }
-        fun replace() { run.settle("a1"); run.approval("a2", "sudo reboot", "Restart the machine.", timeoutS = 300); meanwhile { prompts().map { it.id } == listOf("a2") }; frames(1); assertTrue(has("sudo reboot")) }
+        fun replace() { run.settle("a1"); run.approval("a2", "sudo reboot", "Restart the machine.", timeoutS = 300); meanwhile { prompts().map { it.id } == listOf("a2") }; frames(1); assertTrue(drawn("sudo reboot")) }
         if (deskFirst) close() else replace()
         at(t0, 550)
         if (deskFirst) replace() else close()
@@ -267,7 +267,7 @@ class WritingDeskTest : UiTest() {
         val run = ask("Check the hosts")
         compose.onNodeWithTag("composer").performTextInput("restart nginx"); idle()
         run.clarify("q1", "Which port?", listOf("22", "443")); until { hasTag("questionCard") }; idle()
-        compose.onNodeWithTag("ownWords").performClick(); until { has("Or type your own answer…") }; idle()
+        compose.onNodeWithTag("ownWords").performClick(); until { drawn("Or type your own answer…") }; idle()
         compose.mainClock.autoAdvance = false
         run.settle("q1"); meanwhile { prompts().isEmpty() }
         fun shown() = compose.onNodeWithTag("composer").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text

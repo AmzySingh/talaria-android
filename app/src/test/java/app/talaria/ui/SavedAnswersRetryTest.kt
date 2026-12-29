@@ -19,17 +19,17 @@ class SavedAnswersRetryTest : UiTest() {
         val s = local.newSession("Servers").also { with(local) { it.addMessage(msg("user", "Where is my backup?")); it.addMessage(msg("assistant", "On the blue drive.")) } }
         h = UiHarness("Homelab" to local, wrapCipher = { c -> object : SecretCipher by c { override fun encrypt(plain: String) = if (full) throw IllegalStateException("no room") else c.encrypt(plain) } })
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Servers") }; idle(); compose.onNodeWithText("Servers").performClick(); until { hasTag("composer") }; idle()
+        until { drawn("Servers") }; idle(); compose.onNodeWithText("Servers").performClick(); until { hasTag("composer") }; idle()
         kotlinx.coroutines.runBlocking { for (t in listOf("First note", "Second note", "Third note")) h.graph.pins.save("agent-0", BoardPin(board = "", sessionId = s.id, turn = t, text = t, savedAtMs = System.currentTimeMillis())) }
-        compose.openSavedAnswers(); until { has("Third note") }; idle()
-        full = true; press(hasContentDescription("Move up: Third note")); until { has(FAILED) }; full = false; idle()
+        compose.openSavedAnswers(); until { drawn("Third note") }; idle()
+        full = true; press(hasContentDescription("Move up: Third note")); until { drawn(FAILED) }; full = false; idle()
     }
 
     @Test fun tryAgainDoesTheChangeThatFailed() {
-        savedAnswers(); press(hasText("Try again")); until { !has(FAILED) }; idle(); assertEquals("First, Third, Second", order())
+        savedAnswers(); press(hasText("Try again")); until { !drawn(FAILED) }; idle(); assertEquals("First, Third, Second", order())
     }
     @Test fun aChangeThatWorksTakesTheErrorAway() {
-        savedAnswers(); press(hasContentDescription("Move up: Second note")); until { order() == "Second, First, Third" }; idle(); assertFalse(has(FAILED))
+        savedAnswers(); press(hasContentDescription("Move up: Second note")); until { order() == "Second, First, Third" }; idle(); assertFalse(drawn(FAILED))
     }
 
     private companion object { const val FAILED = "Couldn't save that change." }

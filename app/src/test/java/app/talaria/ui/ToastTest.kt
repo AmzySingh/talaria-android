@@ -63,14 +63,14 @@ class ToastTest : UiTest() {
     private fun start(name: String, fontScale: Float) {
         h = UiHarness(name to local)
         compose.setContent { val d = LocalDensity.current; CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale)) { TalariaTheme { TalariaRoot(h.graph, toaster = toaster) } } }
-        until { hasTag("newChat") }
+        until { canReach("newChat") }
     }
 
     private fun archiveAndUndo(name: String, fontScale: Float, shot: String? = null) {
         val s = local.newSession("What's up?")
-        start(name, fontScale); until { hasTag("row-${s.id}") }; idle()
+        start(name, fontScale); until { canReach("row-${s.id}") }; idle()
         compose.onNodeWithTag("row-${s.id}").performTouchInput { longClick() }; until { has("Rename") }
-        compose.onNodeWithText("Archive").performClick(); until { s.archived && hasTag("toastAction") }; idle(1000)
+        compose.onNodeWithText("Archive").performClick(); until { s.archived && canReach("toastAction") }; idle(1000)
         checkToast(fontScale)
         assertTrue("${dp("toastAction")} over New chat ${dp("newChat")}", dp("toastAction").bottom <= dp("newChat").top)
         shot?.let { compose.onRoot().captureRoboImage("../docs/screenshots/$it.png") }
@@ -78,8 +78,8 @@ class ToastTest : UiTest() {
         val c = dp("toastButton").center
         compose.onRoot().performTouchInput { click(Offset(c.x * 2, c.y * 2)) }
         until { !s.archived }
-        until { hasTag("row-${s.id}") }
-        until { !hasTag("toastAction") }
+        until { canReach("row-${s.id}") }
+        until { !canReach("toastAction") }
     }
 
     @Test fun undoIsThereAndWorks() = archiveAndUndo("AtomGPU Agent", 1f, "33-archived-undo")
@@ -111,7 +111,7 @@ class ToastTest : UiTest() {
         compose.mainClock.autoAdvance = false
         host(); compose.runOnIdle { toaster.show("Chat archived", "Undo") {} }; idle(50)
         idle(3000); compose.runOnIdle { toaster.show("Copied") }; idle(50)
-        idle(950); assertTrue(hasTag("toastAction")); assertTrue(hasTag("toast"))
+        idle(950); assertTrue(canReach("toastAction")); assertTrue(canReach("toast"))
         assertTrue(dp("toast").bottom <= dp("toastAction").top)
         idle(3500); assertEquals("Chat archived", toaster.pending?.text); assertEquals(null, toaster.plain)
         idle(2000); assertEquals(null, toaster.pending)
@@ -126,12 +126,12 @@ class ToastTest : UiTest() {
 
     @Test fun whatMustBeReadInFullIsADialog() {
         host(); compose.runOnIdle { toaster.explain("Can't reach $longName, so the task may still be running. The chat wasn't archived. Your queued message is in the message box.") }
-        idle(); assertTrue(hasTag("notice")); compose.onNodeWithText("OK").performClick(); idle(); assertFalse(hasTag("notice"))
+        idle(); assertTrue(canReach("notice")); compose.onNodeWithText("OK").performClick(); idle(); assertFalse(canReach("notice"))
     }
 
     @Test fun aCutToastCanBeReadInFullByTappingIt() {
         host(2f); compose.runOnIdle { toaster.show("word ".repeat(60).trim()) }; idle()
-        compose.onNodeWithTag("toast").performClick(); idle(); assertTrue(hasTag("notice"))
+        compose.onNodeWithTag("toast").performClick(); idle(); assertTrue(canReach("notice"))
     }
 
     /** Every message in the code, as it is written there: the next long one fails here. */
@@ -165,7 +165,7 @@ class ToastTest : UiTest() {
         val cloud = FakeHermes()
         h = UiHarness("AtomGPU Agent" to local, "Homelab Agent" to cloud)
         compose.setContent { TalariaTheme { TalariaRoot(h.graph, toaster = toaster) } }
-        until { hasTag("newChat") }; compose.onNodeWithTag("newChat").performClick(); until { hasTag("agentChoice") }; idle()
+        until { canReach("newChat") }; compose.onNodeWithTag("newChat").performClick(); until { canReach("agentChoice") }; idle()
         attach()
         checkToast(1f, "toast")
         assertTrue("${dp("toast")} ${dp("agentChoice")}", dp("toast").bottom <= dp("agentChoice").top)
@@ -180,9 +180,9 @@ class ToastTest : UiTest() {
 
     @Test fun itNeverCoversAnApproval() {
         val s = local.newSession("Web server")
-        start("AtomGPU Agent", 1f); until { hasTag("row-${s.id}") }; compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("composer") }
+        start("AtomGPU Agent", 1f); until { canReach("row-${s.id}") }; compose.onNodeWithTag("row-${s.id}").performClick(); until { canReach("composer") }
         compose.onNodeWithTag("composer").performTextInput("go"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
-        local.latestRun().approval("a", "ls", "x"); until { hasTag("approvalCard") }; idle()
+        local.latestRun().approval("a", "ls", "x"); until { canReach("approvalCard") }; idle()
         attach()
         assertTrue(dp("toast").bottom <= dp("approvalCard", false).top)
     }
@@ -224,12 +224,12 @@ class ToastTest : UiTest() {
     @Test @Config(qualifiers = "w320dp-h900dp-night-xhdpi")
     fun savedMessagesRetryAndTheSteerChoiceStayReachable() {
         val s = with(local) { newSession("Web server").also { it.addMessage(msg("user", "q")); it.addMessage(msg("assistant", "saved reply")) } }
-        start("AtomGPU Agent", 2f); until { hasTag("row-${s.id}") }; compose.onNodeWithTag("row-${s.id}").performClick(); until { has("saved reply") }
-        compose.onNodeWithContentDescription("Back to chats").performClick(); until { hasTag("row-${s.id}") }
+        start("AtomGPU Agent", 2f); until { canReach("row-${s.id}") }; compose.onNodeWithTag("row-${s.id}").performClick(); until { has("saved reply") }
+        compose.onNodeWithContentDescription("Back to chats").performClick(); until { canReach("row-${s.id}") }
         local.messagesFail = true
-        compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("savedRetry") }; idle()
+        compose.onNodeWithTag("row-${s.id}").performClick(); until { canReach("savedRetry") }; idle()
         val r = dp("savedRetry"); assertTrue("$r", r.width >= 48 && r.right <= screen().right)
-        compose.onNodeWithTag("composer").performTextInput("go"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() && hasTag("liveLine") }
+        compose.onNodeWithTag("composer").performTextInput("go"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() && canReach("liveLine") }
         compose.onNodeWithTag("composer").performTextInput("more"); until { has("Add now") }; idle()
         visible("Add now"); visible("When it's done"); visible("If it succeeds")
     }
@@ -239,7 +239,7 @@ class ToastTest : UiTest() {
         val cloud = FakeHermes(); val s = local.newSession("Web server")
         h = UiHarness("AtomGPU Agent" to local, "Homelab Agent" to cloud)
         compose.setContent { val d = LocalDensity.current; CompositionLocalProvider(LocalDensity provides Density(d.density, 2f)) { TalariaTheme { TalariaRoot(h.graph, toaster = toaster) } } }
-        until { hasTag("row-${s.id}") }; compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("picker") }
+        until { canReach("row-${s.id}") }; compose.onNodeWithTag("row-${s.id}").performClick(); until { canReach("picker") }
         compose.onNodeWithTag("picker").performClick(); until { has("Ask Homelab Agent instead") }; idle()
         visible("Ask Homelab Agent instead")
         listOf("Agent's own", "Low", "Medium", "High").forEach { t -> compose.onNodeWithText(t).fetchSemanticsNode().let { assertTrue(t, it.size.width / 2 >= 48) } }

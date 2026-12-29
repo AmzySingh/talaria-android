@@ -63,7 +63,7 @@ class ArrivalTest : UiTest() {
     private fun working(): FakeHermes.Run {
         local.newSession("Web server"); h = UiHarness("Homelab" to local, timing = timing)
         compose.setContent { CompositionLocalProvider(LocalHapticFeedback provides haptics) { TalariaTheme { Box(Modifier.fillMaxWidth().height(tall.dp)) { TalariaRoot(h.graph, nav = nav) } } } }
-        until { has("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle()
+        until { drawn("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle()
         compose.onNodeWithTag("composer").performTextInput("Clean up"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() && hasTag("liveLine") }
         val run = local.latestRun(); until { h.graph.runs.trackers.value.any { it.state.value.runId == run.id } }; idle(); return run
     }
@@ -78,7 +78,7 @@ class ArrivalTest : UiTest() {
         assertTrue("in about 220 ms: $all", all.size in 10..18); assertEquals("the box stays where it is", box, node("composer").fetchSemanticsNode().boundsInRoot.top, 1f)
     }
     @Test fun aMessageThatWaitsDoesToo() {
-        working(); compose.onNodeWithTag("composer").performTextInput("Then restart nginx"); until { has("When it's done") }
+        working(); compose.onNodeWithTag("composer").performTextInput("Then restart nginx"); until { drawn("When it's done") }
         compose.onNodeWithText("When it's done").performClick(); idle(); hold(); press("send"); frames { hasTag("queuedChip") }
         val all = grow("queuedChip"); assertTrue("$all", all.first() < whole("queuedChip") / 2 && all.size in 8..18)
     }
@@ -114,7 +114,7 @@ class ArrivalTest : UiTest() {
     /** A finger that rests on a choice of one question, not moving, when another takes its place: it lifts from nothing. */
     @Test fun aFingerRestingOnAChoiceDoesNotAnswerTheNextQuestion() {
         val run = working(); run.clarify("q1", "Which host?", listOf("web-1", "web-2")); until { hasTag("skipQuestion") }; idle(); idle(); val at = nodes(hasText("web-1")).single().boundsInRoot.center // "Skip" comes a while after the question: before that the choices stand lower
-        compose.onRoot().performTouchInput { down(at) }; run.settle("q1"); run.clarify("q2", "Delete which?", listOf("db-1", "db-2")); until { has("db-1") && hasTag("skipQuestion") }; idle(); idle()
+        compose.onRoot().performTouchInput { down(at) }; run.settle("q1"); run.clarify("q2", "Delete which?", listOf("db-1", "db-2")); until { drawn("db-1") && hasTag("skipQuestion") }; idle(); idle()
         assertTrue("the same place", nodes(hasText("db-1")).single().boundsInRoot.let { at.y in it.top..it.bottom }); hold(); compose.onRoot().performTouchInput { up() }; sentNothing()
         go(); compose.onNodeWithText("db-1").performClick(); until { posted() == listOf("q2" to "db-1") }
     }
@@ -256,7 +256,7 @@ class ArrivalTest : UiTest() {
     }
     /** The gap to the card beside it comes and goes with it: 8 dp are 16 pixels here. */
     @Test fun theGapIsNoJumpEither() {
-        val run = working(); compose.onNodeWithTag("composer").performTextInput("Then restart nginx"); until { has("When it's done") }; compose.onNodeWithText("When it's done").performClick(); idle(); press("send"); until { hasTag("queuedChip") }; idle()
+        val run = working(); compose.onNodeWithTag("composer").performTextInput("Then restart nginx"); until { drawn("When it's done") }; compose.onNodeWithText("When it's done").performClick(); idle(); press("send"); until { hasTag("queuedChip") }; idle()
         val chip = room(); hold(); run.approval("a1", "rm -rf build", "recursive delete"); frames { hasTag("approvalCard") }; assertTrue("$chip, then ${room()}", room() - chip < 8f)
         settle(); assertEquals("the gap is there, after the card's own 14 dp", 28f + 16f, nodes(hasTestTag("queuedChip")).single().boundsInRoot.top - nodes(hasTestTag("approvalCard")).single().boundsInRoot.bottom, 1f)
         run.settle("a1"); frames { !hasTag("approvalCard") }; val all = mutableListOf(room()); repeat(20) { frame(); all += room() }
@@ -280,14 +280,14 @@ class ArrivalTest : UiTest() {
     /** Two approvals: a second tap on Deny, meant for the first, doesn't deny the one that comes in its place, and the place isn't empty in between. */
     @Test fun aSecondTapDoesNotAnswerTheNextOne() {
         val run = working(); run.approval("a1", "rm -rf build", "recursive delete"); run.approval("a2", "ls /srv", "List."); until { hasTag("moreAfter") }; idle()
-        val at = node("choice-deny").fetchSemanticsNode().boundsInRoot.center; hold(); touch(at); frames { has("ls /srv") && !has("rm -rf build") }
+        val at = node("choice-deny").fetchSemanticsNode().boundsInRoot.center; hold(); touch(at); frames { drawn("ls /srv") && !drawn("rm -rf build") }
         assertTrue("no gap: ${room()}", room() > 200f); touch(at); repeat(4) { frame(); touch(at) }; aMoment(); assertEquals(listOf("a1" to "deny"), posted())
         go(); touch(node("choice-deny").fetchSemanticsNode().boundsInRoot.center); until { posted() == listOf("a1" to "deny", "a2" to "deny") }
     }
     /** Another one that comes while the last one shrinks away is its own card, from the height that is left. */
     @Test fun anotherOneThatComesWhileTheLastOneGoes() {
         val run = coming(); go(); hold(); run.settle("a1"); frames { !hasTag("approvalCard") }; repeat(3) { frame() }
-        run.approval("a2", "ls /srv", "List."); frames { hasTag("approvalCard") }; assertTrue(has("ls /srv")); assertFalse(has("rm -rf build"))
+        run.approval("a2", "ls /srv", "List."); frames { hasTag("approvalCard") }; assertTrue(drawn("ls /srv")); assertFalse(drawn("rm -rf build"))
         go(); assertEquals(whole("approvalCard"), seen("approvalCard"), 1f); press("choice-once"); until { posted() == listOf("a2" to "once") }
     }
 
@@ -295,7 +295,7 @@ class ArrivalTest : UiTest() {
 
     /** Another screen while it comes, and back: it stands there, and works. */
     @Test fun itIsThereAfterAnotherScreen() {
-        coming(); repeat(4) { frame() }; compose.runOnUiThread { nav.push(Screen.Settings) }; frames { has("App settings") }; compose.runOnUiThread { nav.pop() }; frames { hasTag("approvalCard") }
+        coming(); repeat(4) { frame() }; compose.runOnUiThread { nav.push(Screen.Settings) }; frames { drawn("App settings") }; compose.runOnUiThread { nav.pop() }; frames { hasTag("approvalCard") }
         assertEquals("not a second time", whole("approvalCard"), seen("approvalCard"), 1f); touch(node("choice-deny").fetchSemanticsNode().boundsInRoot.center); frame(); go(); until { posted() == listOf("a1" to "deny") }
     }
     /** The app lock while it comes: once it is open an Allow waits its moment, then works. */

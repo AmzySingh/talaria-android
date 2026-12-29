@@ -30,8 +30,8 @@ class SummarisedChatTest : UiTest() {
         }
         show(); until { has("Very long chat") }
         compose.onNodeWithText("Very long chat").performClick(); until { has("Latest answer.") }
-        until { hasTag("showCompacted") }; compose.onNodeWithTag("showCompacted").performClick()
-        until { hasTag("wholeChat") }
+        until { canReach("showCompacted") }; compose.onNodeWithTag("showCompacted").performClick()
+        until { canReach("wholeChat") }
         // Older pages come as the top is reached; the last says it's the start (a load cancelled as the spinner took its place never did).
         until(10_000) { runCatching { compose.onNodeWithTag("wholeChat").performScrollToKey("more") }; has("The start of the chat") }
         assertTrue(has("old message 1"))

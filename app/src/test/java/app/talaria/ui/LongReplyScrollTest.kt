@@ -43,7 +43,7 @@ class LongReplyScrollTest : UiTest() {
     @Test fun jumpToLatestAppearsOnlyWhenScrolledUp() {
         longChat(); show(); openChat(); waitFor("Answer 11.")
         idle(300)
-        assertTrue(!hasTag("jumpLatest"))
+        assertTrue(!canReach("jumpLatest"))
         scrollUp()
         shot("19-jump-to-latest")
         compose.onNodeWithTag("jumpLatest").performClick()
@@ -58,14 +58,14 @@ class LongReplyScrollTest : UiTest() {
         until { local.runs.isNotEmpty() }
         local.latestRun().delta("A long reply arriving. ".repeat(40))
         idle(1500)
-        assertTrue(hasTag("jumpLatest") && !has("from elsewhere"))
+        assertTrue(canReach("jumpLatest") && !has("from elsewhere"))
     }
 
     @Test fun atTheBottomNewWorkStaysInView() {
         val s = longChat(); show(); openChat(); waitFor("Answer 11.")
         h.graph.runs.send(h.graph.agents.value.single(), s.id, "from elsewhere", app.talaria.run.ModelChoice(null, null, null))
         waitFor("from elsewhere")
-        assertTrue(!hasTag("jumpLatest"))
+        assertTrue(!canReach("jumpLatest"))
     }
 
     /** #55: at the bottom, a long reply grows below your question instead of the screen following its end (§5.3). */
@@ -139,7 +139,7 @@ class LongReplyScrollTest : UiTest() {
         until { local.runs.isNotEmpty() }
         local.runs.values.single().delta("Done, all fine."); waitFor("Done, all fine."); idle(800)
         compose.onNodeWithText("Done, all fine.", substring = true).assertIsDisplayed()
-        assertTrue(!hasTag("jumpLatest"))
+        assertTrue(!canReach("jumpLatest"))
     }
 
     @Test fun theOwnersSendJumpsDown() {

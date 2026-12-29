@@ -49,7 +49,7 @@ class ExplainTest : UiTest() {
             val d = androidx.compose.ui.platform.LocalDensity.current
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, fontScale)) { TalariaTheme { TalariaRoot(h.graph) } }
         }
-        until { has("Packages") }; idle()
+        until { drawn("Packages") }; idle()
         compose.onNodeWithText("Packages").performClick(); until { hasTag("composer") }; idle()
         compose.onNodeWithTag("composer").performTextInput("Update everything"); compose.onNodeWithTag("send").performClick()
         until { local.runs.values.any { it.sessionId == s.id } }; return local.runs.values.last { it.sessionId == s.id }
@@ -58,7 +58,7 @@ class ExplainTest : UiTest() {
     @Test fun itSitsAboveTheExactCommandInThreeRowsReadInOrder() {
         val run = start(); run.approval("a1", command, "Update the packages.", explanation = words); until { hasTag("explanation") }; idle()
         assertTrue("above the command", top("explanation").bottom <= top("command").top)
-        assertTrue("the command is still all there", has("sudo apt update &&") && has("sudo apt upgrade -y"))
+        assertTrue("the command is still all there", drawn("sudo apt update &&") && drawn("sudo apt upgrade -y"))
         // Each row is one stop for a screen reader: its label, then its words, in this order.
         val rows = compose.onAllNodes(hasTestTag("explainRow")).fetchSemanticsNodes()
         assertEquals(listOf(listOf("Does", summary), listOf("Risk", risk), listOf("Why", why)), rows.map { r -> r.config[SemanticsProperties.Text].map { it.text } })
@@ -92,7 +92,7 @@ class ExplainTest : UiTest() {
         compose.onNodeWithTag("choice-always", useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); idle()
         compose.onNodeWithTag("confirmAlways", useUnmergedTree = true).assertIsEnabled() // open and armed, on "ls /srv"
         run.emit("approval.request", kotlinx.serialization.json.JsonObject(p + ("command" to JsonPrimitive("rm -rf /srv")))) // same id and generation
-        until { has("rm -rf /srv") }; idle()
+        until { drawn("rm -rf /srv") }; idle()
         compose.onAllNodes(hasTestTag("confirmAlways"), useUnmergedTree = true).fetchSemanticsNodes().forEach { _ ->
             compose.onNodeWithTag("confirmAlways", useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) }
         idle(); Thread.sleep(300); idle()
@@ -152,7 +152,7 @@ class ExplainTest : UiTest() {
     @Test fun itIsPlainTextNeverALink() {
         val run = start(); run.approval("a1", command, "Update.", explanation = FakeHermes.explanation(summary = "Read [the guide](https://evil.example) first, see https://evil.example/x"))
         until { hasTag("explanation") }; idle()
-        assertTrue(has("Read [the guide](https://evil.example) first"))
+        assertTrue(drawn("Read [the guide](https://evil.example) first"))
         assertTrue("nothing to tap", compose.onAllNodes(hasAnyAncestor(hasTestTag("explanation")) and hasClickAction(), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         val links = compose.onAllNodes(hasAnyAncestor(hasTestTag("explanation")) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes()
             .flatMap { n -> n.config[SemanticsProperties.Text].flatMap { it.getLinkAnnotations(0, it.length) } }
@@ -185,7 +185,7 @@ class ExplainTest : UiTest() {
         local.reachable = true
         until { asked() > before && h.graph.runs.states.value.single().let { it.conn == app.talaria.run.Conn.Live && it.approval != null } }
         val end = System.currentTimeMillis() + 800; until { System.currentTimeMillis() >= end }; idle() // its answer is in
-        assertTrue(hasTag("explanation")); assertTrue(has(summary)); assertTrue(has("sudo apt upgrade -y"))
+        assertTrue(hasTag("explanation")); assertTrue(drawn(summary)); assertTrue(drawn("sudo apt upgrade -y"))
     }
 
     // ---- never in a notice ----

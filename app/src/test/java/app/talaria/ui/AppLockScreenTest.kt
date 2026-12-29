@@ -60,7 +60,7 @@ class AppLockScreenTest : UiTest() {
 
     private fun settings(onConfirm: (() -> Unit) -> Unit) {
         compose.setContent { TalariaTheme { SettingsScreen(h.graph, onBack = {}, onConfirm = onConfirm) } }
-        until { hasTag("lockAfter-300") }
+        until { canReach("lockAfter-300") }
     }
     private fun lockAfter() = runBlocking { h.graph.store.settings.first().lockAfterS }
 
@@ -98,7 +98,7 @@ class AppLockScreenTest : UiTest() {
         h.write { updateSettings { it.copy(appLock = true, answerCards = false) } }; h.graph.lock.unlocked()
         val open = androidx.compose.runtime.mutableStateOf(true)
         compose.setContent { TalariaTheme { if (open.value) SettingsScreen(h.graph, onBack = {}, onConfirm = { it() }) } }
-        until { hasTag("lockAfter-300") }; compose.waitForIdle()
+        until { canReach("lockAfter-300") }; compose.waitForIdle()
         slow = true
         compose.onNodeWithTag("answerCardsSwitch").performClick(); compose.onNodeWithTag("appLockSwitch").performClick(); until { asked.get() >= 2 }
         compose.runOnUiThread { open.value = false }; compose.waitForIdle(); gate.complete(Unit)

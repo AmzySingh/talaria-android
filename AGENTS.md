@@ -36,7 +36,8 @@ Packages under `app/src/main/java/app/talaria/`:
 
 ## Tests
 `app/src/test/java/app/talaria/` mirrors the packages. A class is named after its feature: look for the feature's class before you make a new one.
-- A screen test extends `UiTest` (phone, compose rule, fake agents, `until`, `hasTag`, `has`, `idle`). Read it first; add a helper there once a second class needs it.
+- A screen test extends `UiTest` (phone, compose rule, fake agents, `until`, `idle`). Read it first; add a helper there once a second class needs it.
+- `has(text)` and `canReach(tag)` see what a person can reach; `drawn(text)` and `hasTag(tag)` also see what is covered. "Nothing shows behind the app lock" needs the first two.
 - `FakeHermes` is the agent: a real local server that can drop the connection, restart, or refuse. New agent behaviour goes there, in Hermes's own wire format.
 - Prove a rule once, as close to the code as you can: a pure function in a unit test, and one screen test that it is wired up.
 - Something that must *not* happen: `Quiet.pass(ms)`. Something that must: `until { }`.

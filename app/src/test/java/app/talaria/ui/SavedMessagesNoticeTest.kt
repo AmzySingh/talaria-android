@@ -31,7 +31,7 @@ class SavedMessagesNoticeTest : UiTest() {
         with(local) { newSession("Web server").also { it.addMessage(msg("user", "hi")); it.addMessage(msg("assistant", "hello there")) } }
         show(); openChat(); waitFor("hello there")
         idle(500)
-        assertTrue(!hasTag("savedPill"))
+        assertTrue(!canReach("savedPill"))
         back(); waitFor("Web server")
         local.messagesFail = true
         openChat(); waitFor("hello there")
@@ -51,7 +51,7 @@ class SavedMessagesNoticeTest : UiTest() {
         local.reachable = false
         local.dropAllConnections()
         waitTag("connPill")
-        assertTrue(!hasTag("savedPill"))
+        assertTrue(!canReach("savedPill"))
         local.reachable = true
     }
 }

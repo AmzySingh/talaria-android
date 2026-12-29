@@ -50,15 +50,15 @@ class PickerTest : UiTest() {
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
         until { compose.onAllNodes(hasText("Ops")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Ops").performClick()
-        until { hasTag("composer") }
+        until { canReach("composer") }
         compose.onNodeWithTag("picker").performClick()
-        until { hasTag("pickerBody") }
+        until { canReach("pickerBody") }
     }
 
     @Test fun aModelTheAgentDidNotListIsStillShownInFullAsSelected() {
         val name = "vendor/a-very-long-model-name-that-would-not-fit-on-one-line-of-the-sheet-900k"
         openPicker(name)
-        until { hasTag("model-anthropic/claude-haiku-5-5") }
+        until { canReach("model-anthropic/claude-haiku-5-5") }
         compose.onNodeWithTag("currentModel").assertTextEquals(name)
         assertSummaryNotSelected()
         assertEquals("unlisted model marks no catalog row selected", 0, selectedModelRadios().size)
@@ -66,9 +66,9 @@ class PickerTest : UiTest() {
 
     @Test fun noChosenModelShowsTheAgentsDefault() {
         openPicker(null, noLastModel = true)
-        until { hasTag("model-anthropic/claude-sonnet-5-5") }
+        until { canReach("model-anthropic/claude-sonnet-5-5") }
         compose.onNodeWithTag("model-anthropic/claude-sonnet-5-5").assertIsSelected().assertTextEquals("claude-sonnet-5-5 · Default")
-        assertFalse("its row says it", hasTag("currentModel"))
+        assertFalse("its row says it", canReach("currentModel"))
         assertEquals(Role.RadioButton, compose.onNodeWithTag("model-anthropic/claude-sonnet-5-5").fetchSemanticsNode().config[SemanticsProperties.Role])
         assertEquals("exactly one radio row selected", 1, selectedModelRadios().size)
         assertEquals(1, compose.onAllNodes(hasTestTag("modelCheck-anthropic/claude-sonnet-5-5"), useUnmergedTree = true).fetchSemanticsNodes().size)
@@ -95,21 +95,21 @@ class PickerTest : UiTest() {
         val short = listOf("anthropic/claude-haiku-5-5")
         local.modelLists = listOf(short, short, listOf("vendor/gated") + short)
         openPicker("vendor/gated")
-        until { calls().size == 2 && hasTag("model-anthropic/claude-haiku-5-5") }
-        assertTrue(!hasTag("model-vendor/gated"))
-        until(20_000) { hasTag("model-vendor/gated") }
+        until { calls().size == 2 && canReach("model-anthropic/claude-haiku-5-5") }
+        assertTrue(!canReach("model-vendor/gated"))
+        until(20_000) { canReach("model-vendor/gated") }
         assertEquals(3, calls().size)
         assertTrue(calls().none { "refresh" in it.query })
-        compose.onNodeWithTag("model-vendor/gated").assertIsSelected(); assertFalse("its row says it", hasTag("currentModel"))
+        compose.onNodeWithTag("model-vendor/gated").assertIsSelected(); assertFalse("its row says it", canReach("currentModel"))
     }
 
     @Test fun theModelInTheListIsSaidOnceByItsRow() {
         val longName = "vendor/a-very-long-model-name-that-would-not-fit-on-one-line-of-the-sheet-900k"
         local.modelLists = listOf(listOf(longName, "anthropic/claude-sonnet-5-5", "anthropic/claude-haiku-5-5"))
         openPicker(longName)
-        until { hasTag("model-$longName") && hasTag("model-anthropic/claude-haiku-5-5") }
+        until { canReach("model-$longName") && canReach("model-anthropic/claude-haiku-5-5") }
 
-        assertFalse("no summary above it", hasTag("currentModel"))
+        assertFalse("no summary above it", canReach("currentModel"))
 
         // Selection check and selected radio state show on the selected row in the model list only.
         val chosenRow = compose.onNodeWithTag("model-$longName")
@@ -127,7 +127,7 @@ class PickerTest : UiTest() {
         val many = (1..25).map { "anthropic/claude-model-$it" }
         local.modelLists = listOf(many)
         openPicker("anthropic/claude-model-1")
-        until { hasTag("model-anthropic/claude-model-1") }
+        until { canReach("model-anthropic/claude-model-1") }
 
         // Done and Thinking are immediately visible on screen without scrolling past 25 models.
         val done = compose.onNodeWithTag("pickerDone")
@@ -149,17 +149,17 @@ class PickerTest : UiTest() {
 
         // Done closes the picker cleanly after both choices.
         compose.onNodeWithTag("pickerDone").performClick()
-        until { !hasTag("pickerBody") }
-        assertTrue(hasTag("composer"))
+        until { !canReach("pickerBody") }
+        assertTrue(canReach("composer"))
     }
 
     /** SEND-8: with no effort chosen the agent's own setting is used, so that is what shows; and it can be gone back to. */
     @Test fun withNoEffortChosenTheAgentsOwnShowsAndCanBeGoneBackTo() {
-        openPicker("anthropic/claude-sonnet-5-5"); until { hasTag("model-anthropic/claude-sonnet-5-5") }
+        openPicker("anthropic/claude-sonnet-5-5"); until { canReach("model-anthropic/claude-sonnet-5-5") }
         chosen(compose.onNodeWithText("Agent's own"), true); chosen(compose.onNodeWithText("Medium"), false)
         compose.onNodeWithText("High").performClick(); compose.waitForIdle(); chosen(compose.onNodeWithText("High"), true)
         compose.onNodeWithText("Agent's own").performClick(); compose.waitForIdle(); chosen(compose.onNodeWithText("Agent's own"), true)
-        compose.onNodeWithTag("pickerDone").performClick(); until { !hasTag("pickerBody") }
+        compose.onNodeWithTag("pickerDone").performClick(); until { !canReach("pickerBody") }
         compose.onNodeWithTag("composer").performTextInput("go"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
         assertFalse("no effort is sent", "model_options" in local.requests("POST", "/v1/runs").single().json())
     }
@@ -168,14 +168,14 @@ class PickerTest : UiTest() {
     @Test fun refreshIsLargeEnoughAndProviderHeadingsSayIfTheyAreOpen() {
         fun provider(slug: String, name: String, vararg models: String) = buildJsonObject { put("slug", slug); put("name", name); put("models", buildJsonArray { models.forEach { add(JsonPrimitive(it)) } }) }
         local.customModelOptions = buildJsonObject { put("model", "a/one"); put("provider", "first"); put("providers", buildJsonArray { add(provider("first", "First", "a/one")); add(provider("second", "Second", "b/two")) }) }
-        openPicker("a/one"); until { hasTag("model-a/one") }
+        openPicker("a/one"); until { canReach("model-a/one") }
         val b = compose.onNodeWithText("Refresh").fetchSemanticsNode()
         assertTrue("${b.size}", b.size.height / 2 >= 48); assertEquals(Role.Button, b.config[SemanticsProperties.Role])
         fun head(t: String) = compose.onNode(hasText(t, substring = true) and !hasTestTag("currentModel"))
         fun heading(t: String) = head(t).performScrollTo().fetchSemanticsNode()
         assertFalse("always open: nothing to tap", androidx.compose.ui.semantics.SemanticsActions.OnClick in heading("First").config)
         assertEquals("Collapsed", heading("Second").config.getOrElseNullable(SemanticsProperties.StateDescription) { null })
-        head("Second").performClick(); until { hasTag("model-b/two") }
+        head("Second").performClick(); until { canReach("model-b/two") }
         assertEquals("Expanded", heading("Second").config.getOrElseNullable(SemanticsProperties.StateDescription) { null })
     }
 
@@ -196,11 +196,11 @@ class PickerTest : UiTest() {
             compose.onNodeWithText("Ops").performClick()
             until { has("All disks look healthy.") }
             compose.onNodeWithTag("picker").performClick()
-            until { hasTag("pickerBody") }
+            until { canReach("pickerBody") }
 
             // Nothing here switches this existing chat's agent; both others can be asked.
-            assertTrue(has("This chat is with Local.")); assertFalse("nothing to switch it with", hasTag("agent-agent-0") || hasTag("agent-agent-1"))
-            val cloudChoice = compose.onNodeWithTag("askOther-agent-1"); assertFalse(hasTag("askOther-agent-0"))
+            assertTrue(has("This chat is with Local.")); assertFalse("nothing to switch it with", canReach("agent-agent-0") || canReach("agent-agent-1"))
+            val cloudChoice = compose.onNodeWithTag("askOther-agent-1"); assertFalse(canReach("askOther-agent-0"))
             val labChoice = compose.onNodeWithTag("askOther-agent-2")
             cloudChoice.assertIsDisplayed().assertTextEquals("Ask Cloud instead")
             labChoice.assertIsDisplayed()
@@ -208,7 +208,7 @@ class PickerTest : UiTest() {
 
             // Choosing Lab shows what goes to Lab (KEEP-3), then opens a new chat with Lab prefilled and sends nothing.
             labChoice.performClick()
-            until { hasTag("opinionOpen") }; compose.waitForIdle()
+            until { canReach("opinionOpen") }; compose.waitForIdle()
             assertTrue(has("Ask another agent"))
             compose.onNodeWithTag("opinionOpen").performClick()
             until { has("Lab is ready") }
@@ -238,9 +238,9 @@ class PickerTest : UiTest() {
             }
             until { has("Ops") }
             compose.onNodeWithText("Ops").performClick()
-            until { hasTag("picker") }
+            until { canReach("picker") }
             compose.onNodeWithTag("picker").performClick()
-            until { hasTag("pickerBody") && hasTag("pickerDone") && hasTag("model-anthropic/claude-model-1") }
+            until { canReach("pickerBody") && canReach("pickerDone") && canReach("model-anthropic/claude-model-1") }
 
             val doneBounds = compose.onNodeWithTag("pickerDone").getBoundsInRoot()
             assertTrue("Done fits within 320x640 at 2x font: $doneBounds",
@@ -290,7 +290,7 @@ class PickerTest : UiTest() {
                 }
             }
         }
-        until { hasTag("pickerBody") && hasTag("model-anthropic/claude-model-15") }
+        until { canReach("pickerBody") && canReach("model-anthropic/claude-model-15") }
 
         // Scrolling viewport retains positive usable height instead of collapsing to 0 dp under the effort footer.
         val bodyBounds = compose.onNodeWithTag("pickerBody").getBoundsInRoot()
@@ -311,7 +311,7 @@ class PickerTest : UiTest() {
         chosen(compose.onNodeWithText("High"), true)
 
         compose.onNodeWithTag("pickerDone").performScrollTo().performClick()
-        until { dismissed && !hasTag("pickerBody") }
+        until { dismissed && !canReach("pickerBody") }
         assertTrue("Done dismissed the short-screen picker", dismissed)
     }
 
@@ -339,11 +339,11 @@ class PickerTest : UiTest() {
                 )
             }
         }
-        until { hasTag("modelSearch") }
+        until { canReach("modelSearch") }
 
         compose.onNodeWithTag("modelSearch").performScrollTo().performClick()
         compose.onNodeWithTag("modelSearch").performTextInput("model-17")
-        until { hasTag("model-anthropic/claude-model-17") }
+        until { canReach("model-anthropic/claude-model-17") }
         compose.onNodeWithTag("model-anthropic/claude-model-17").performScrollTo().performClick()
         until { compose.onAllNodes(hasTestTag("modelCheck-anthropic/claude-model-17"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("model-anthropic/claude-model-17").assertIsSelected()
@@ -351,7 +351,7 @@ class PickerTest : UiTest() {
         compose.waitForIdle()
         chosen(compose.onNodeWithText("High"), true)
         compose.onNodeWithTag("pickerDone").performScrollTo().performClick()
-        until { dismissed && !hasTag("pickerBody") }
+        until { dismissed && !canReach("pickerBody") }
         assertTrue("Done dismissed the landscape picker", dismissed)
     }
 
@@ -371,31 +371,31 @@ class PickerTest : UiTest() {
         val cloud = FakeHermes()
         try {
             local.modelLists = listOf((1..20).map { "vendor/model-$it" }); cloud.modelLists = listOf(listOf("other/a", "other/b", "other/c"))
-            val h = newChatPicker("Local" to local, "Cloud" to cloud); until { hasTag("modelSearch") }
-            search("model-7"); until { !hasTag("model-vendor/model-12") }
+            val h = newChatPicker("Local" to local, "Cloud" to cloud); until { canReach("modelSearch") }
+            search("model-7"); until { !canReach("model-vendor/model-12") }
             compose.onNodeWithTag("agent-agent-1").performScrollTo().performClick(); until { h.graph.models.options.value["agent-1"] != null }; compose.waitForIdle()
-            assertFalse(hasTag("modelSearch")); assertFalse(has("No model matches"))
-            for (m in listOf("a", "b", "c")) assertTrue(m, hasTag("model-other/$m"))
-            compose.onNodeWithTag("agent-agent-0").performScrollTo().performClick(); until { hasTag("modelSearch") }
-            assertTrue("nor is it there on the way back", hasTag("model-vendor/model-12"))
+            assertFalse(canReach("modelSearch")); assertFalse(has("No model matches"))
+            for (m in listOf("a", "b", "c")) assertTrue(m, canReach("model-other/$m"))
+            compose.onNodeWithTag("agent-agent-0").performScrollTo().performClick(); until { canReach("modelSearch") }
+            assertTrue("nor is it there on the way back", canReach("model-vendor/model-12"))
         } finally { cloud.close() }
     }
 
     @Test fun aListThatBecameShortIsShownWhole() {
-        local.modelLists = listOf((1..20).map { "vendor/model-$it" }); newChatPicker("Local" to local); until { hasTag("modelSearch") }
-        search("model-7"); until { !hasTag("model-vendor/model-12") }
+        local.modelLists = listOf((1..20).map { "vendor/model-$it" }); newChatPicker("Local" to local); until { canReach("modelSearch") }
+        search("model-7"); until { !canReach("model-vendor/model-12") }
         local.modelLists = listOf(listOf("vendor/model-1", "vendor/model-2")); compose.onNodeWithText("Refresh").performScrollTo().performClick()
-        until { !hasTag("modelSearch") }; compose.waitForIdle()
-        assertTrue(hasTag("model-vendor/model-1") && hasTag("model-vendor/model-2")); assertFalse(has("No model matches"))
+        until { !canReach("modelSearch") }; compose.waitForIdle()
+        assertTrue(canReach("model-vendor/model-1") && canReach("model-vendor/model-2")); assertFalse(has("No model matches"))
     }
 
     /** The old list stays, and it is said that it is the old one. */
     @Test fun aRefreshThatFailedSaysSo() {
-        newChatPicker("Local" to local); until { hasTag("model-anthropic/claude-haiku-5-5") }; assertFalse(has("Couldn't refresh"))
+        newChatPicker("Local" to local); until { canReach("model-anthropic/claude-haiku-5-5") }; assertFalse(has("Couldn't refresh"))
         local.modelsFail = true; compose.onNodeWithText("Refresh").performScrollTo().performClick()
-        until { has("Couldn't refresh. This is the last list.") }; assertTrue(hasTag("model-anthropic/claude-haiku-5-5"))
+        until { has("Couldn't refresh. This is the last list.") }; assertTrue(canReach("model-anthropic/claude-haiku-5-5"))
         local.modelsFail = false; until { has("Refresh") && !has("Refreshing") }; compose.onNodeWithText("Refresh").performScrollTo().performClick()
-        until { !has("Refreshing") && !has("Couldn't refresh") }; assertTrue(hasTag("model-anthropic/claude-haiku-5-5"))
+        until { !has("Refreshing") && !has("Couldn't refresh") }; assertTrue(canReach("model-anthropic/claude-haiku-5-5"))
     }
 
     /** #151 B3: default model offered by two providers with null top-level provider checks only the is_current provider. */
@@ -414,15 +414,15 @@ class PickerTest : UiTest() {
             })
         }
         openPicker(null, noLastModel = true)
-        until { compose.onAllNodes(hasText("Provider A")).fetchSemanticsNodes().isNotEmpty() && hasTag("model-shared-model") }
+        until { compose.onAllNodes(hasText("Provider A")).fetchSemanticsNodes().isNotEmpty() && canReach("model-shared-model") }
 
-        assertFalse("its row says it", hasTag("currentModel"))
+        assertFalse("its row says it", canReach("currentModel"))
         // Provider B is collapsed initially (not auto-opened as chosenHere).
-        assertFalse("Provider B should stay collapsed when Provider A is current", hasTag("model-only-b"))
+        assertFalse("Provider B should stay collapsed when Provider A is current", canReach("model-only-b"))
 
         // Expand Provider B so both shared-model rows are visible at once.
         compose.onNodeWithText("Provider B · 2").performClick()
-        until { hasTag("model-only-b") }
+        until { canReach("model-only-b") }
 
         val rows = compose.onAllNodes(hasTestTag("model-shared-model")).fetchSemanticsNodes()
         assertEquals("both providers' rows for shared-model are visible", 2, rows.size)
@@ -462,9 +462,9 @@ class PickerTest : UiTest() {
             })
         }
         openPicker(null, noLastModel = true)
-        until { hasTag("model-only-a") }
+        until { canReach("model-only-a") }
         compose.onNodeWithText("Provider B · 2").performClick()
-        until { hasTag("model-only-b") }
+        until { canReach("model-only-b") }
 
         assertSummaryNotSelected()
         assertEquals("ambiguous shared default marks zero radio rows selected", 0, selectedModelRadios().size)

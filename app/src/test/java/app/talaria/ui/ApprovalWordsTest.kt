@@ -66,7 +66,7 @@ class ApprovalWordsTest : UiTest() {
 
     /** DEC-6, DEC-7: one title, and the reason by its name. */
     @Test fun itSaysWhoAsksAndWhyItWasHeld() {
-        card(prompt()); assertEquals("Homelab wants to run this", text("approvalAgent").text); assertTrue(SemanticsProperties.Heading in one("approvalAgent").config); assertFalse(has("Allow this command?"))
+        card(prompt()); assertEquals("Homelab wants to run this", text("approvalAgent").text); assertTrue(SemanticsProperties.Heading in one("approvalAgent").config); assertFalse(drawn("Allow this command?"))
         val why = text("askedBecause"); assertEquals("Asked because: recursive delete", why.text)
         assertEquals("the label stands out, not the reason", listOf("Asked because: "), why.spanStyles.filter { it.item.fontWeight == FontWeight.SemiBold }.map { why.text.substring(it.start, it.end) })
         assertFalse("never judged", nodes(hasText("safe", substring = true, ignoreCase = true)).isNotEmpty())
@@ -80,7 +80,7 @@ class ApprovalWordsTest : UiTest() {
         later(258_000); says("42 seconds left, then it's denied", "42 seconds left, then it's denied")
         assertTrue("the last minute stands out, not by colour alone", ink().color != calm.color && ink().fontWeight!! > calm.fontWeight!!)
         later(299_000); says("1 second left, then it's denied", "1 second left, then it's denied")
-        later(300_000); assertTrue(has("Approval expired")); assertFalse(hasTag("timeLeft"))
+        later(300_000); assertTrue(drawn("Approval expired")); assertFalse(hasTag("timeLeft"))
     }
     /** Hermes v1.0.0 doesn't send its limit: the agent's setting in the app is a guess, and is said as one. */
     @Test fun aGuessIsSaidAsOne() { card(prompt(limitS = null)); later(30_000); assertEquals("About 4 min left, then it's denied", text("timeLeft").text) }
@@ -103,7 +103,7 @@ class ApprovalWordsTest : UiTest() {
         val box = one("command").boundsInRoot; val copy = one("copyCommand"); val text = nodes(hasAnyAncestor(hasTestTag("command")) and hasText("printf", substring = true)).single().boundsInRoot
         assertTrue("48 dp", copy.size.width >= 96 && copy.size.height >= 96); assertEquals(listOf("Copy the command"), nodes(hasContentDescription("Copy the command")).single().config[SemanticsProperties.ContentDescription])
         assertTrue("in the corner: ${copy.boundsInRoot} of $box", box.right - copy.boundsInRoot.right <= 4 && copy.boundsInRoot.top - box.top <= 4); assertTrue("beside the text", text.right <= copy.boundsInRoot.left)
-        assertFalse(has("Copy")); assertEquals("read after the command", 1f, copy.config.getOrNull(SemanticsProperties.TraversalIndex))
+        assertFalse(drawn("Copy")); assertEquals("read after the command", 1f, copy.config.getOrNull(SemanticsProperties.TraversalIndex))
     }
     /** What is piped into a shell on the next line stands out on both. */
     @Test fun aPipeIntoAShellStandsOutAcrossItsLines() {
@@ -117,14 +117,14 @@ class ApprovalWordsTest : UiTest() {
     private fun waiting(): FakeHermes.Run {
         local.newSession("Web server"); h = UiHarness("Homelab" to local, timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200)))
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle()
+        until { drawn("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle()
         compose.onNodeWithTag("composer").performTextInput("Clean up"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
         return local.latestRun()
     }
     @Test fun itSaysHowManyWaitBehindItQuestionsToo() {
         val run = waiting(); run.approval("a1", "rm -rf build", timeoutS = 300); until { hasTag("approvalCard") }; assertFalse(hasTag("moreAfter"))
-        run.approval("a2", "rm -rf cache", timeoutS = 200); run.clarify("q1", "Which host?", listOf("web-1")); until { hasTag("moreAfter") && has("2 more after this") }
-        assertEquals("no hurry: no time", "2 more after this", text("moreAfter").text); assertFalse(has("1 of 3"))
+        run.approval("a2", "rm -rf cache", timeoutS = 200); run.clarify("q1", "Which host?", listOf("web-1")); until { hasTag("moreAfter") && drawn("2 more after this") }
+        assertEquals("no hurry: no time", "2 more after this", text("moreAfter").text); assertFalse(drawn("1 of 3"))
     }
     @Test fun itSaysWhenTheNextOneIsNearlyOver() {
         val run = waiting(); run.approval("a1", "rm -rf build", timeoutS = 300); run.approval("a2", "rm -rf cache", timeoutS = 45); until { hasTag("moreAfter") }; idle()

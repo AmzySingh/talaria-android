@@ -26,7 +26,7 @@ class SheetsOverChatTest : UiTest() {
     private fun heading(n: androidx.compose.ui.semantics.SemanticsNode) = n.config.getOrNull(SemanticsProperties.Heading) != null
     override val timing = QUICK.copy(sendBackoffMs = listOf(400, 600, 800), undoMs = 1500)
     private fun show() { h = UiHarness("Homelab" to local, timing = timing); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }; until { hasTag("newChat") }; idle() }
-    private fun open(title: String) { until { has(title) }; compose.onNodeWithText(title).performClick(); until { hasTag("composer") }; idle() }
+    private fun open(title: String) { until { drawn(title) }; compose.onNodeWithText(title).performClick(); until { hasTag("composer") }; idle() }
     /** The chat open with a task working in it. */
     private fun start(title: String = "Web server"): FakeHermes.Run {
         val s = local.newSession(title); if (!started) show(); open(title)
@@ -40,16 +40,16 @@ class SheetsOverChatTest : UiTest() {
     private fun pastUndo() { val end = System.currentTimeMillis() + 2300; until(6000) { System.currentTimeMillis() >= end } }
 
     @Test fun aSheetSaysAnApprovalWaitsAndOneTapShowsIt() {
-        val run = start(); compose.openSavedAnswers(); until { has("Saved copies for this agent") }; idle()
+        val run = start(); compose.openSavedAnswers(); until { drawn("Saved copies for this agent") }; idle()
         assertFalse(hasTag("sheetWaiting"))
         run.approval("a1", "sudo reboot", "Reboot."); until { hasTag("sheetWaiting") }
-        assertTrue("nothing closed by itself", has("Saved copies for this agent"))
+        assertTrue("nothing closed by itself", drawn("Saved copies for this agent"))
         node("sheetWaiting").assertHeightIsAtLeast(48.dp); tap("sheetWaiting")
-        until { !has("Saved copies for this agent") && hasTag("approvalCard") }; assertTrue(local.answers.isEmpty())
+        until { !drawn("Saved copies for this agent") && hasTag("approvalCard") }; assertTrue(local.answers.isEmpty())
     }
     /** Read aloud: the spot was there before, is a live region, and gets the words itself (a line that only appears may not be read). */
     @Test fun theSheetsLineIsSpoken() {
-        val run = start(); compose.openSavedAnswers(); until { has("Saved copies for this agent") }; idle()
+        val run = start(); compose.openSavedAnswers(); until { drawn("Saved copies for this agent") }; idle()
         val spots = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion), useUnmergedTree = true).fetchSemanticsNodes().filter { it.size.height > 0 }.map { it.id }.toSet()
         run.approval("a1", "sudo reboot", "Reboot."); until { hasTag("sheetWaiting") }
         val n = node("sheetWaiting").fetchSemanticsNode()
@@ -60,7 +60,7 @@ class SheetsOverChatTest : UiTest() {
     }
     @Test fun aSheetOpenedOverAWaitingApprovalSaysNothing() {
         val run = start(); run.approval("a1", "sudo reboot", "Reboot."); until { hasTag("approvalCard") }; idle()
-        compose.openSavedAnswers(); until { has("Saved copies for this agent") }; idle()
+        compose.openSavedAnswers(); until { drawn("Saved copies for this agent") }; idle()
         assertFalse("the owner opened it over the card", hasTag("sheetWaiting"))
     }
 
@@ -99,10 +99,10 @@ class SheetsOverChatTest : UiTest() {
         val diff = (10..59).joinToString("") { n -> "--- a/file$n.txt\n+++ b/file$n.txt\n@@ -1 +1 @@\n-a\n+b\n" }
         with(local) { newSession("Tidy").also { s -> listOf(msg("user", "Tidy"), toolCallMsg("c1", "patch", "{}"), toolResultMsg("c1", "patch", """{"success": true, "diff": ${j(diff)}}"""), msg("assistant", "Tidied.")).forEach { s.addMessage(it) } } }
         show(); open("Tidy"); until { hasTag("changes") }; tap("changes"); until { hasTag("changeList") }
-        node("changeList").performScrollToIndex(49); idle(); assertTrue(has("file59.txt"))
+        node("changeList").performScrollToIndex(49); idle(); assertTrue(drawn("file59.txt"))
         press(compose.onAllNodes(hasTestTag("change") and androidx.compose.ui.test.hasAnyDescendant(hasText("file59.txt")), useUnmergedTree = true)[0]); idle(); until { hasTag("stepOutput") }
         back(); idle(); until { hasTag("changeList") }
-        assertTrue("still at the end of the list", has("file59.txt"))
+        assertTrue("still at the end of the list", drawn("file59.txt"))
     }
 
     @Test fun allOfAnUndeliveredMessageCanBeReadFirst() {

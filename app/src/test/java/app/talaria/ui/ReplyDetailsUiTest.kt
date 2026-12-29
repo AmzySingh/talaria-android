@@ -16,15 +16,15 @@ class ReplyDetailsUiTest : UiTest() {
     /** The newest reply's More, or the one above it. Asked for directly: a sheet is a window of its own. */
     private fun openMore(newest: Boolean = true) {
         val all = compose.onAllNodes(hasTestTag("answerMore")); val at = all.fetchSemanticsNodes().let { l -> l.indices.sortedByDescending { l[it].positionInRoot.y } }
-        all[at[if (newest) 0 else 1]].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); until { hasTag("share") }
+        all[at[if (newest) 0 else 1]].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); until { canReach("share") }
     }
-    private fun closeMore() { compose.runOnUiThread { (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); until { !hasTag("share") } }
-    private fun offered(newest: Boolean): Boolean { openMore(newest); return hasTag("openDetails").also { closeMore() } }
-    private fun openDetails() { openMore(); until { hasTag("openDetails") } /* read from the phone, a moment after the chat */; compose.onNodeWithTag("openDetails").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); until { hasTag("replyDetails") } }
+    private fun closeMore() { compose.runOnUiThread { (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); until { !canReach("share") } }
+    private fun offered(newest: Boolean): Boolean { openMore(newest); return canReach("openDetails").also { closeMore() } }
+    private fun openDetails() { openMore(); until { canReach("openDetails") } /* read from the phone, a moment after the chat */; compose.onNodeWithTag("openDetails").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); until { canReach("replyDetails") } }
     private fun replies() = compose.onAllNodes(hasTestTag("answerMore")).fetchSemanticsNodes().size
     /** READ-18: all but the totals is under "More numbers". */
-    private fun more() { until { hasTag("moreNumbers") }; compose.onNodeWithTag("moreNumbers").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); compose.waitForIdle() }
-    private fun openChat() { waitFor("Web server"); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") } }
+    private fun more() { until { canReach("moreNumbers") }; compose.onNodeWithTag("moreNumbers").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); compose.waitForIdle() }
+    private fun openChat() { waitFor("Web server"); compose.onNodeWithText("Web server").performClick(); until { canReach("composer") } }
 
     /** A chat with an older reply in it, and a task sent and finished in it. */
     private fun finishOne(usage: kotlinx.serialization.json.JsonObject, step: Double = 1.5): FakeHermes.Session {
@@ -44,7 +44,7 @@ class ReplyDetailsUiTest : UiTest() {
         waitFor("Disk is fine."); until { replies() == 2 }
         // The live reply gives way to the chat's history: a tap before that would land on the one going away.
         until(15_000) { h.graph.runs.trackers.value.isEmpty() }; until { replies() == 2 }
-        openMore(); until { hasTag("openDetails") }; closeMore(); assertFalse(offered(newest = false))
+        openMore(); until { canReach("openDetails") }; closeMore(); assertFalse(offered(newest = false))
         return s
     }
 
@@ -56,7 +56,7 @@ class ReplyDetailsUiTest : UiTest() {
         // The app closed and opened again: the phone still has them, for that reply only.
         h = UiHarness("Local" to local, restartOf = h)
         compose.runOnUiThread { graph.value = h.graph }
-        until { !hasTag("replyDetails") }
+        until { !canReach("replyDetails") }
         openChat(); waitFor("Disk is fine."); waitFor("An older reply."); until { replies() == 2 }
         assertFalse(offered(newest = false))
         openDetails(); more(); waitFor("64.9 tok/s")
@@ -90,7 +90,7 @@ class ReplyDetailsUiTest : UiTest() {
         openDetails(); more()
         local.messagesDelayMs = 0
         until(15_000) { h.graph.runs.trackers.value.isEmpty() }; compose.waitForIdle()
-        assertTrue("the sheet is still open", hasTag("replyDetails")); assertTrue(has("64.9 tok/s"))
+        assertTrue("the sheet is still open", canReach("replyDetails")); assertTrue(has("64.9 tok/s"))
     }
 
     /** The app restarted while the agent worked: the reply is followed again from the start, so when its first words came isn't known. */

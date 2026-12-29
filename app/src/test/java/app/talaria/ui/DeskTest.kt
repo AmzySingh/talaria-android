@@ -34,7 +34,7 @@ class DeskTest : UiTest() {
             val d = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(d.density, if (big) 2f else d.fontScale)) { TalariaTheme { TalariaRoot(h.graph) } }
         }
-        until { has("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle()
+        until { drawn("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle()
         compose.onNodeWithTag("composer").performTextInput("Deploy it"); compose.onNodeWithTag("send").performClick()
         until { local.runs.values.any { it.sessionId == s.id } }
         val run = local.runs.values.last { it.sessionId == s.id }
@@ -52,7 +52,7 @@ class DeskTest : UiTest() {
         // The chat steps aside: no top bar, conversation or message box; nothing was answered by opening it.
         assertFalse(hasTag("approvalCard")); assertFalse(hasTag("conversation")); assertFalse(hasTag("composer")); assertFalse(hasTag("picker"))
         compose.onNodeWithTag("approvalAgent", useUnmergedTree = true).assertIsDisplayed()
-        assertTrue("the whole command is there", has("line 60 of a rather long script"))
+        assertTrue("the whole command is there", drawn("line 60 of a rather long script"))
         // A screen reader says it opened.
         assertEquals("Review approval", compose.onNodeWithTag("approvalDesk", useUnmergedTree = true).fetchSemanticsNode().config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.PaneTitle) { null })
         compose.runOnUiThread { backs.onBackPressed() }; idle()
@@ -143,7 +143,7 @@ class DeskTest : UiTest() {
         val run = waiting("sudo systemctl restart nginx")
         tap("deskOpen"); until { hasTag("approvalDesk") }
         run.settle("a1"); until { !hasTag("approvalDesk") && hasTag("composer") && hasTag("conversation") }
-        run.approval("a2", "sudo reboot", "Reboot."); until { has("sudo reboot") }; idle()
+        run.approval("a2", "sudo reboot", "Reboot."); until { drawn("sudo reboot") }; idle()
         assertTrue(hasTag("approvalCard")); assertFalse(hasTag("approvalDesk")); assertTrue(local.answers.isEmpty())
     }
 
@@ -181,7 +181,7 @@ class DeskTest : UiTest() {
         tap("deskOpen"); until { hasTag("approvalDesk") }
         compose.mainClock.autoAdvance = false
         run.generation = 2; run.approval("a1", "sudo reboot", "Reboot.")
-        until { compose.mainClock.advanceTimeByFrame(); has("sudo reboot") }
+        until { compose.mainClock.advanceTimeByFrame(); drawn("sudo reboot") }
         assertFalse(hasTag("approvalDesk")); assertTrue(hasTag("approvalCard")); assertTrue(hasTag("composer"))
         compose.onNodeWithTag("choice-once", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
         compose.mainClock.advanceTimeBy(100); ShadowLooper.idleMainLooper(); Thread.sleep(300); ShadowLooper.idleMainLooper()

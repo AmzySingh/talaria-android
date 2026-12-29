@@ -28,7 +28,7 @@ class PromptCardsTest : UiTest() {
     private fun heading(n: androidx.compose.ui.semantics.SemanticsNode) = n.config.getOrNull(SemanticsProperties.Heading) != null
     override val timing = QUICK.copy(sendBackoffMs = listOf(400, 600, 800), undoMs = 1500)
     private fun show() { h = UiHarness("Homelab" to local, timing = timing); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }; until { hasTag("newChat") }; idle() }
-    private fun open(title: String) { until { has(title) }; compose.onNodeWithText(title).performClick(); until { hasTag("composer") }; idle() }
+    private fun open(title: String) { until { drawn(title) }; compose.onNodeWithText(title).performClick(); until { hasTag("composer") }; idle() }
     /** The chat open with a task working in it. */
     private fun start(title: String = "Web server"): FakeHermes.Run {
         val s = local.newSession(title); if (!hasApp) show(); open(title)
@@ -74,10 +74,10 @@ class PromptCardsTest : UiTest() {
     private fun lock(on: Boolean) = compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = on }
     /** An approval that comes while the app is locked; the clock is held as it opens, on the first frame that shows the card: [covered], on the first in which a screen reader has it, the lock screen still over it. */
     private fun approvalBehindTheLock(covered: Boolean = false) {
-        val run = start(); assertTrue(hasTag("composer")); lock(true); idle(); assertFalse(hasTag("composer"))
+        val run = start(); assertTrue(canReach("composer")); lock(true); idle(); assertFalse(canReach("composer"))
         run.approval("a1", "sudo reboot", "Reboot."); until { hasTag("approvalCard") }; idle(); idle()
-        assertFalse(hasTag("approvalCard")); assertEquals("nothing is said behind the lock", "", said())
-        compose.mainClock.autoAdvance = false; lock(false); framesUntil { hasTag("approvalCard") && (covered || !hasTag("unlock")) }
+        assertFalse(canReach("approvalCard")); assertEquals("nothing is said behind the lock", "", said())
+        compose.mainClock.autoAdvance = false; lock(false); framesUntil { canReach("approvalCard") && (covered || !hasTag("unlock")) }
     }
 
     /** Review r1: behind the app lock the chat goes on, unseen: what came there is new to the owner once it opens. */
@@ -97,7 +97,7 @@ class PromptCardsTest : UiTest() {
         val cmd = "rm -rf /srv/‮cod​.txt\r && ls‍"
         val run = start(); run.approval("a1", cmd, "Tidy ‮up."); until { hasTag("approvalCard") }; idle()
         for (mark in listOf("⟨U+202E⟩", "⟨U+200B⟩", "⟨U+000D⟩", "⟨U+200D⟩")) assertTrue(mark, compose.onAllNodes(hasText(mark, substring = true) and hasAnyAncestor(hasTestTag("command")), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
-        assertTrue(has("This command has hidden characters")); assertTrue("the agent's words about it too", has("Tidy ⟨U+202E⟩up."))
+        assertTrue(drawn("This command has hidden characters")); assertTrue("the agent's words about it too", drawn("Tidy ⟨U+202E⟩up."))
         tap("copyCommand")
         val clip = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().getSystemService(android.content.ClipboardManager::class.java)
         assertEquals("Copy is the command itself", cmd, clip.primaryClip!!.getItemAt(0).text.toString())
@@ -174,7 +174,7 @@ class PromptCardsTest : UiTest() {
         assertEquals("once", emptyList<String>(), run.copy(phase = RunPhase.Done, outcome = RunPhase.Done).said())
     }
     @Test fun aSheetsOwnLineIsNotSaidTwice() {
-        val run = start(); compose.openSavedAnswers(); until { has("Saved copies for this agent") }; idle()
+        val run = start(); compose.openSavedAnswers(); until { drawn("Saved copies for this agent") }; idle()
         run.approval("a1", "sudo reboot", "Reboot."); until { hasTag("sheetWaiting") }
         repeat(20) { compose.mainClock.advanceTimeByFrame(); assertEquals("", said()) }
     }
@@ -182,7 +182,7 @@ class PromptCardsTest : UiTest() {
     @Test fun anAnswerToAClosedQuestionSaysSo() {
         val run = start(); run.clarify("q1", "Which host?", listOf("web-1", "web-2")); until { hasTag("questionCard") }; idle()
         run.pending.clear() // answered elsewhere, and the app not told yet
-        press(compose.onNodeWithText("web-1")); until { has("That question had closed.") }
+        press(compose.onNodeWithText("web-1")); until { drawn("That question had closed.") }
     }
 
     @Test fun ticksAreKeptWhileAnApprovalIsAnswered() {

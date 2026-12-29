@@ -24,7 +24,7 @@ class ApprovalsTest : UiTest() {
         inFocus = androidx.compose.ui.platform.LocalFocusManager.current; TalariaTheme { TalariaRoot(h.graph) } } }
     private fun leaveTheBox() { compose.runOnIdle { inFocus.clearFocus(force = true) }; idle(); assertFalse("the cursor has left the box", focused()) }
     private fun show() { h = UiHarness("Homelab" to local, timing = timing); content(); until { hasTag("newChat") }; idle() }
-    private fun open(title: String) { until { has(title) }; compose.onNodeWithText(title).performClick(); until { hasTag("composer") }; idle() }
+    private fun open(title: String) { until { drawn(title) }; compose.onNodeWithText(title).performClick(); until { hasTag("composer") }; idle() }
     private fun start(s: FakeHermes.Session): FakeHermes.Run {
         open(s.title!!); compose.onNodeWithTag("composer").performTextInput("Restart nginx"); compose.onNodeWithTag("send").performClick()
         until { local.runs.values.any { it.sessionId == s.id } }; return local.runs.values.last { it.sessionId == s.id }
@@ -85,7 +85,7 @@ class ApprovalsTest : UiTest() {
         val s = local.newSession("Web server"); show(); val run = start(s)
         val cmd = "cd /srv/app && sudo systemctl stop nginx && rm -rf /tmp/build"
         run.approval("a1", cmd, "Stop and clean."); until { hasTag("approvalCard") }
-        assertTrue(has("sudo systemctl stop nginx &&")); assertFalse("not one long line", has(cmd))
+        assertTrue(drawn("sudo systemctl stop nginx &&")); assertFalse("not one long line", drawn(cmd))
         tap("copyCommand"); val clip = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().getSystemService(android.content.ClipboardManager::class.java)
         assertEquals(cmd, clip.primaryClip!!.getItemAt(0).text.toString())
     }
@@ -109,10 +109,10 @@ class ApprovalsTest : UiTest() {
     @Test fun anotherChatThatNeedsYouIsNamedAndOneTapAway() {
         val a = local.newSession("Web server"); local.newSession("Disk space"); show(); val run = start(a)
         compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Back to chats"))[0].performClick(); until { hasTag("newChat") }; idle()
-        run.approval("a1", "sudo reboot", "Reboot."); until { has("Needs your approval") }; idle(); assertFalse("its row says it (#193)", hasTag("needsYouList"))
-        open("Disk space"); until { hasTag("needsYou") }; assertTrue(has("1 needs you"))
+        run.approval("a1", "sudo reboot", "Reboot."); until { drawn("Needs your approval") }; idle(); assertFalse("its row says it (#193)", hasTag("needsYouList"))
+        open("Disk space"); until { hasTag("needsYou") }; assertTrue(drawn("1 needs you"))
         // 1.10.0: the bar opens the sheet of all tasks, where the chat is named; one more tap opens it.
-        tap("needsYou"); until { hasTag("tasksTitle") }; assertTrue(has("Web server"))
+        tap("needsYou"); until { hasTag("tasksTitle") }; assertTrue(drawn("Web server"))
         tap("task-${h.graph.runs.states.value.single().localId}"); until { hasTag("approvalCard") }
         assertFalse("not about the chat on screen", hasTag("needsYou"))
     }

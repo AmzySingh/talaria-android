@@ -36,8 +36,8 @@ class ClosedAnswerTest : UiTest() {
         run.clarify(id, question, listOf("22", "443"))
         waitFor(question)
         // DEC-10: an empty box is the answer by itself; over words typed for the task, only once the card is tapped (its first moment over).
-        until { hasTag("questionCard") }; compose.mainClock.advanceTimeBy(700); compose.waitForIdle()
-        if (hasTag("ownWords")) compose.onNodeWithTag("ownWords").performClick()
+        until { canReach("questionCard") }; compose.mainClock.advanceTimeBy(700); compose.waitForIdle()
+        if (canReach("ownWords")) compose.onNodeWithTag("ownWords").performClick()
         waitFor("Or type your own answer…")
     }
 
@@ -166,7 +166,7 @@ class ClosedAnswerTest : UiTest() {
         back()
         openChat()
         waitTag("questionCard")
-        assertTrue(!hasTag("closedAnswer"))
+        assertTrue(!canReach("closedAnswer"))
         waitFor("half an answer"); compose.mainClock.advanceTimeBy(900); compose.waitForIdle() // Send came with it: it waits a moment
         compose.onNodeWithTag("send").performClick()
         until { local.answers.isNotEmpty() }

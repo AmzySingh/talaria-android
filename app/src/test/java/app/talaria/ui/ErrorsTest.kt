@@ -48,17 +48,17 @@ class ErrorsTest : UiTest() {
         // the agent's own default model: the picker has no choice of its own
         h.write { updateAgent("agent-0") { it.copy(lastModel = null, lastProvider = null) } }
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") && h.graph.models.options.value.isNotEmpty() }
+        until { has("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { canReach("composer") && h.graph.models.options.value.isNotEmpty() }
         return ask(text)
     }
     private fun ask(text: String): FakeHermes.Run {
         val n = local.runs.size
         compose.onNodeWithTag("composer").performTextInput(text); compose.onNodeWithTag("send").performClick()
-        until { local.runs.size > n && hasTag("liveLine") }; val run = local.latestRun()
+        until { local.runs.size > n && canReach("liveLine") }; val run = local.latestRun()
         // The phone has the task once its id is back (a real socket): time passed before that would race ahead of it.
         until { h.graph.runs.trackers.value.any { it.state.value.runId == run.id } }; return run
     }
-    private fun failed(run: FakeHermes.Run, error: String, transcript: List<JsonObject> = listOf(own())) { run.finish("failed", output = "", usage = null, error = error, transcript = transcript); until(10_000) { hasTag("errorCard") } }
+    private fun failed(run: FakeHermes.Run, error: String, transcript: List<JsonObject> = listOf(own())) { run.finish("failed", output = "", usage = null, error = error, transcript = transcript); until(10_000) { canReach("errorCard") } }
     private fun own() = local.msg("assistant", "Your request was not processed.", buildJsonObject { put("display_kind", "failed_turn") })
     private fun tap(text: String) { compose.onNode(hasText(text) and androidx.compose.ui.test.hasClickAction()).performClick(); idle() }
 
@@ -164,7 +164,7 @@ class ErrorsTest : UiTest() {
     @Test fun aFailedTasksOutputIsNeverShownAsTheReply() {
         val run = start(); run.streamGone = true; local.dropAllConnections()
         run.finish("failed", output = "The provider rejected the request. Pick another model or check the details in `/srv/agent/logs/agent.log`.", usage = null, error = null, transcript = listOf(own()))
-        until(15_000) { hasTag("errorCard") }; idle()
+        until(15_000) { canReach("errorCard") }; idle()
         assertFalse(has("agent.log")); assertFalse(has("/srv")); assertTrue(has("Local couldn't finish this."))
     }
 
@@ -187,7 +187,7 @@ class ErrorsTest : UiTest() {
     @Test fun aKeptMessageSaysWhenItWasReallySent() {
         val first = start("Is it up?"); first.finish(output = "Yes."); until(15_000) { h.graph.runs.trackers.value.isEmpty() }; idle()
         local.reachable = false; compose.onNodeWithTag("composer").performTextInput("My only copy"); compose.onNodeWithTag("send").performClick()
-        until(20_000) { hasTag("fix") && h.graph.runs.trackers.value.any { it.state.value.sendFailed } }
+        until(20_000) { canReach("fix") && h.graph.runs.trackers.value.any { it.state.value.sendFailed } }
         val tapped = h.graph.runs.trackers.value.single().state.value.startedAtMs
         Thread.sleep(1_500); local.reachable = true; compose.onNodeWithTag("fix").performScrollTo().performClick()
         until(20_000) { local.runs.size == 2 && h.graph.runs.trackers.value.any { it.state.value.runId == local.latestRun().id } }
@@ -221,20 +221,20 @@ class ErrorsTest : UiTest() {
     @Test fun underTheFullWritingSpaceItsSilenceIsntLookedInto() {
         start(); compose.onNodeWithTag("composer").performTextInput("half typed"); idle()
         fun tap(t: String) { compose.onNodeWithTag(t, useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); idle() }
-        tap("deskGrip"); tap("deskGrip"); assertFalse(hasTag("conversation")); local.modelLimit = limit(); val n = looks(); pass(70_000); assertEquals(n, looks())
-        tap("writingHalf"); assertFalse(hasTag("silence")); pass(11_000); until { looks() == n + 1 }; until { hasTag("silence") }
+        tap("deskGrip"); tap("deskGrip"); assertFalse(canReach("conversation")); local.modelLimit = limit(); val n = looks(); pass(70_000); assertEquals(n, looks())
+        tap("writingHalf"); assertFalse(canReach("silence")); pass(11_000); until { looks() == n + 1 }; until { canReach("silence") }
     }
     @Test fun aSilentTaskSaysTheLimitWhenItIsNew() {
         start(); local.modelLimit = limit(); val n = looks()
-        pass(11_000); until { looks() == n + 1 }; until { hasTag("silence") }
-        assertTrue(has("ChatGPT's limit is reached until ") && has("Stop to choose another model.")); assertTrue(hasTag("silenceStop"))
+        pass(11_000); until { looks() == n + 1 }; until { canReach("silence") }
+        assertTrue(has("ChatGPT's limit is reached until ") && has("Stop to choose another model.")); assertTrue(canReach("silenceStop"))
         idle(); compose.onRoot().captureRoboImage("../docs/screenshots/37-silent.png")
         compose.onNodeWithTag("silenceStop").performClick(); until { local.requests.any { it.path.endsWith("/stop") } }; assertEquals("stopping sends nothing", 1, local.runs.size)
     }
 
     /** Each way to stop says so when the task goes on. */
     @Test fun aStopThatDidNotArriveIsSaid() {
-        start(); local.stopAlways = 502; local.modelLimit = limit(); pass(11_000); until { hasTag("silenceStop") }; assertFalse(has("Couldn't reach Local. Try again."))
+        start(); local.stopAlways = 502; local.modelLimit = limit(); pass(11_000); until { canReach("silenceStop") }; assertFalse(has("Couldn't reach Local. Try again."))
         compose.onNodeWithTag("silenceStop").performClick(); until { has("Couldn't reach Local. Try again.") }
         assertEquals("the task goes on", null, h.graph.runs.trackers.value.single().state.value.outcome)
     }
@@ -243,7 +243,7 @@ class ErrorsTest : UiTest() {
         typeStop(); until { has("Couldn't reach Local. Try again.") }; assertEquals("the task goes on", null, h.graph.runs.trackers.value.single().state.value.outcome)
     }
 
-    private fun typeStop() { compose.onNodeWithTag("composer").performTextInput("/stop"); until { hasTag("slash-/stop") }; compose.onNodeWithTag("slash-/stop").performClick() }
+    private fun typeStop() { compose.onNodeWithTag("composer").performTextInput("/stop"); until { canReach("slash-/stop") }; compose.onNodeWithTag("slash-/stop").performClick() }
 
     /** The answer to Stop can take a while: the owner may be back on the list by then. */
     @Test fun aStopThatFailsAfterLeavingTheChatIsSaidToo() {
@@ -251,9 +251,9 @@ class ErrorsTest : UiTest() {
         start(http = app.talaria.api.HermesClient.defaultHttp().newBuilder().addInterceptor { c -> if (c.request().url.encodedPath.endsWith("/stop")) { asked.countDown(); answer.await() }; c.proceed(c.request()) }.build())
         try {
             local.stopAlways = 502; typeStop(); until { asked.count == 0L }
-            compose.onNodeWithContentDescription("Back to chats").performClick(); until { hasTag("newChat") }; idle(); assertFalse(has("Couldn't reach Local. Try again."))
+            compose.onNodeWithContentDescription("Back to chats").performClick(); until { canReach("newChat") }; idle(); assertFalse(has("Couldn't reach Local. Try again."))
         } finally { answer.countDown() }
-        until { has("Couldn't reach Local. Try again.") }; assertTrue(hasTag("newChat"))
+        until { has("Couldn't reach Local. Try again.") }; assertTrue(canReach("newChat"))
     }
 
     /** An agent taken off the phone meanwhile has no name here any more. */
@@ -264,7 +264,7 @@ class ErrorsTest : UiTest() {
 
     /** Beside a silent task it stops that one, whatever else began in the chat since. */
     @Test fun stopBesideASilentTaskStopsThatOne() {
-        val silent = start(); local.modelLimit = limit(); pass(11_000); until { hasTag("silenceStop") }
+        val silent = start(); local.modelLimit = limit(); pass(11_000); until { canReach("silenceStop") }
         compose.runOnUiThread { h.graph.runs.begin(h.graph.runs.prepare(h.graph.agents.value[0], silent.sessionId, "Another thing", app.talaria.run.ModelChoice(null, null, null))) }
         until { local.runs.size == 2 && h.graph.runs.trackers.value.count { it.state.value.runId != null } == 2 && has("Another thing") }; idle()
         compose.onNodeWithTag("silenceStop").performScrollTo().performClick(); until { local.requests.any { it.path.endsWith("/stop") } }
@@ -273,11 +273,11 @@ class ErrorsTest : UiTest() {
 
     @Test fun aLimitThatWasThereBeforeIsOnlyMentioned() {
         local.modelLimit = limit(); start(); pass(130_000)
-        until { has("No reply yet (2 min). ChatGPT reported a limit earlier.") }; assertFalse(hasTag("silenceStop"))
+        until { has("No reply yet (2 min). ChatGPT reported a limit earlier.") }; assertFalse(canReach("silenceStop"))
     }
 
     @Test fun withoutAReasonItSaysOnlyThatThereIsNoReply() {
-        start(); val n = looks(); pass(75_000); idle(); assertFalse(hasTag("silence"))
+        start(); val n = looks(); pass(75_000); idle(); assertFalse(canReach("silence"))
         pass(60_000); until { has("No reply yet (2 min).") }; pass(60_000); until { has("No reply yet (3 min).") }
         pass(600_000); assertTrue("${looks() - n} looks", looks() - n <= 2) // asked twice and never again
         assertFalse(has("limit"))
@@ -286,8 +286,8 @@ class ErrorsTest : UiTest() {
     /** #54: a quiet reply on an agent that works on other tasks too: it may be waiting its turn. Hermes's live count, this task included. One look, never more. */
     @Test fun aSilentTaskOnABusyAgentSaysSo() {
         local.otherApiRuns = 1; val run = start(); val n = local.requests.count { it.path == "/health/detailed" }
-        pass(11_000); until { has("Local has 2 tasks in progress, so replies may be slower.") }; assertFalse(hasTag("silenceStop"))
-        run.delta("Here"); until { !hasTag("silence") }; local.otherApiRuns = 0; pass(11_000); idle() // quiet again: not looked at again, and the old look isn't said again
+        pass(11_000); until { has("Local has 2 tasks in progress, so replies may be slower.") }; assertFalse(canReach("silenceStop"))
+        run.delta("Here"); until { !canReach("silence") }; local.otherApiRuns = 0; pass(11_000); idle() // quiet again: not looked at again, and the old look isn't said again
         assertFalse("an old look isn't news", has("in progress"))
         pass(600_000); assertEquals("looked at once", n + 1, local.requests.count { it.path == "/health/detailed" })
     }
@@ -298,61 +298,61 @@ class ErrorsTest : UiTest() {
     }
     /** Only this task is running: nothing more is said. Hermes's `active_agents` comes from a status file app tasks don't update, so it says nothing here either. */
     @Test fun aSilentTaskOnAnAgentWithNothingElseSaysNothingMore() {
-        local.otherApiRuns = 0; local.activeAgents = 3; start(); pass(11_000); idle(); Thread.sleep(300); idle(); assertFalse(has("in progress")); assertFalse(hasTag("silence"))
+        local.otherApiRuns = 0; local.activeAgents = 3; start(); pass(11_000); idle(); Thread.sleep(300); idle(); assertFalse(has("in progress")); assertFalse(canReach("silence"))
     }
     /** Once per task, not once per visit: leaving and coming back doesn't ask again. */
     @Test fun theBusyLookIsOncePerTaskAcrossVisits() {
         local.otherApiRuns = 1; start(); val n = local.requests.count { it.path == "/health/detailed" }
         pass(11_000); until { has("in progress") }
-        compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Back to chats"))[0].performClick(); until { hasTag("newChat") }; idle()
-        compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; pass(11_000); idle()
+        compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Back to chats"))[0].performClick(); until { canReach("newChat") }; idle()
+        compose.onNodeWithText("Web server").performClick(); until { canReach("composer") }; pass(11_000); idle()
         assertEquals(n + 1, local.requests.count { it.path == "/health/detailed" })
     }
     /** A Hermes that doesn't give the count is asked once all the same, and nothing is said. */
     @Test fun aHermesWithoutTheCountIsAskedOnce() {
         local.readinessShown = false; local.otherApiRuns = 2; val run = start(); val n = local.requests.count { it.path == "/health/detailed" }
         pass(11_000); idle(); Thread.sleep(300); idle(); assertFalse(has("in progress"))
-        run.delta("Here"); until { !hasTag("silence") }; pass(11_000); idle(); pass(11_000); idle()
+        run.delta("Here"); until { !canReach("silence") }; pass(11_000); idle(); pass(11_000); idle()
         assertEquals("looked at once", n + 1, local.requests.count { it.path == "/health/detailed" })
     }
     @Test fun aSignOfLifeEndsTheSilence() {
-        val run = start(); pass(125_000); until { hasTag("silence") }
-        run.delta("Here"); until { !hasTag("silence") }
-        run.toolStart("c1", "terminal", "sleep 600"); until { has("sleep 600") }; pass(200_000); assertFalse("a running step isn't silence", hasTag("silence"))
+        val run = start(); pass(125_000); until { canReach("silence") }
+        run.delta("Here"); until { !canReach("silence") }
+        run.toolStart("c1", "terminal", "sleep 600"); until { has("sleep 600") }; pass(200_000); assertFalse("a running step isn't silence", canReach("silence"))
     }
 
     @Test fun nothingIsAskedWhenTheTaskIsOver() {
         val run = start(); run.delta("Done."); run.finish(output = "Done."); until { h.graph.runs.trackers.value.isEmpty() }; idle(); val n = looks()
-        pass(600_000); assertEquals(n, looks()); assertFalse(hasTag("silence"))
+        pass(600_000); assertEquals(n, looks()); assertFalse(canReach("silence"))
     }
 
     // ---- who answered ----
 
     @Test fun anotherModelThatAnsweredIsNamed() {
         val run = start(); local.sessions[run.sessionId]!!.model = "fb-model"
-        run.delta("Hello."); run.finish(output = "Hello."); until { hasTag("answeredBy") }
+        run.delta("Hello."); run.finish(output = "Hello."); until { canReach("answeredBy") }
         assertTrue(has("Answered by fb-model, not claude-sonnet-5-5."))
     }
     /** #15: the run says who answered; that decides, whatever the chat's record says. */
     @Test fun theRunSaysWhoAnswered() {
         local.servedModel = "fb-model"; val run = start(); local.sessions[run.sessionId]!!.model = "claude-sonnet-5-5"
-        run.delta("Hello."); run.finish(output = "Hello."); until { hasTag("answeredBy") }
+        run.delta("Hello."); run.finish(output = "Hello."); until { canReach("answeredBy") }
         assertTrue(has("Answered by fb-model, not claude-sonnet-5-5."))
     }
     @Test fun aRunThatWasAnsweredAsAskedIsNotMentioned() {
         local.servedModel = "claude-sonnet-5-5"; val run = start(); local.sessions[run.sessionId]!!.model = "fb-model" // the chat's record is older than this run
-        run.delta("Hello."); run.finish(output = "Hello."); until { h.graph.runs.trackers.value.isEmpty() }; idle(); Thread.sleep(500); idle(); assertFalse(hasTag("answeredBy"))
+        run.delta("Hello."); run.finish(output = "Hello."); until { h.graph.runs.trackers.value.isEmpty() }; idle(); Thread.sleep(500); idle(); assertFalse(canReach("answeredBy"))
     }
     /** The agent's rows can't be read afterwards: the reply the phone keeps says who answered too. */
     @Test fun aKeptReplySaysWhoAnswered() {
         local.servedModel = "fb-model"; val run = start(); local.messagesFail = true
-        run.delta("Hello."); run.finish(output = "Hello."); until(12_000) { hasTag("answeredBy") }
+        run.delta("Hello."); run.finish(output = "Hello."); until(12_000) { canReach("answeredBy") }
         assertTrue(has("Answered by fb-model, not claude-sonnet-5-5."))
     }
     /** An older Hermes says nothing on the run: the chat's record decides. */
     @Test fun withoutTheRunsWordTheChatsRecordDecides() {
         local.noRuntime = true; val run = start(); local.sessions[run.sessionId]!!.model = "fb-model"
-        run.delta("Hello."); run.finish(output = "Hello."); until { hasTag("answeredBy") }; assertTrue(has("Answered by fb-model, not claude-sonnet-5-5."))
+        run.delta("Hello."); run.finish(output = "Hello."); until { canReach("answeredBy") }; assertTrue(has("Answered by fb-model, not claude-sonnet-5-5."))
     }
     @Test fun oneModelThroughAnotherProviderIsTheSameModel() {
         assertTrue(app.talaria.chat.ChatModel.sameModel("anthropic/claude-sonnet-5-5", "openrouter/claude-sonnet-5-5")); assertTrue(app.talaria.chat.ChatModel.sameModel("claude-sonnet-5-5", "openrouter/claude-sonnet-5-5"))
@@ -360,7 +360,7 @@ class ErrorsTest : UiTest() {
     }
     @Test fun theModelThatWasAskedIsNotMentioned() {
         val run = start(); local.sessions[run.sessionId]!!.model = "anthropic/claude-sonnet-5-5"
-        run.delta("Hello."); run.finish(output = "Hello."); until { h.graph.runs.trackers.value.isEmpty() }; idle(); assertFalse(hasTag("answeredBy"))
+        run.delta("Hello."); run.finish(output = "Hello."); until { h.graph.runs.trackers.value.isEmpty() }; idle(); assertFalse(canReach("answeredBy"))
     }
 
     // ---- nothing squeezed out ----

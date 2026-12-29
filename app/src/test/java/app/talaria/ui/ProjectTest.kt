@@ -43,7 +43,7 @@ class ProjectTest : UiTest() {
         openProjects(); tap("New project")
         compose.onNodeWithTag("projectName").performTextInput("Replace the NAS")
         tap("Homelab · Storage check"); tap("AtomGPU · Drive quotes"); tap("Create project")
-        until { hasTag("projectHeader") && has("Private finding") }
+        until { canReach("projectHeader") && has("Private finding") }
         assertEquals("Linking existing chats never writes to either agent", 0, posts())
     }
     @Test fun linkedChatsSwipeUnderOneHeaderAndDecisionsStayOnThePhone() {
@@ -52,7 +52,7 @@ class ProjectTest : UiTest() {
         tap("Owner decisions")
         compose.onNodeWithTag("projectDecisionEdit").performTextInput("Keep the old disks until Friday")
         tap("Save decisions")
-        until { !hasTag("projectDecisionEdit") && has("Keep the old disks until Friday") }
+        until { !canReach("projectDecisionEdit") && has("Keep the old disks until Friday") }
         compose.onNodeWithTag("projectPager").performTouchInput { swipeLeft() }
         until { has("The quoted price is 400.") }
         compose.onNodeWithTag("projectHeader").assertTextEquals("Replace the NAS")
@@ -74,8 +74,8 @@ class ProjectTest : UiTest() {
         // Another chat had another model since: what the row says counts, not the last one used.
         h.write { updateAgent("agent-0") { it.copy(lastModel = "anthropic/claude-sonnet-5-5") } }; until { h.graph.agents.value.first { it.id == "agent-0" }.lastModel != haiku }
         local.sessionDelayMs = 20_000; local.listDelayMs = 20_000
-        compose.runOnUiThread { backs.onBackPressed() }; listed("Replace the NAS"); compose.runOnUiThread { backs.onBackPressed() }; until { has("Storage check") && !hasTag("projectHeader") }; compose.waitForIdle()
-        tap("Storage check"); until { h.graph.runs.shownBy(app.talaria.data.chatKey("agent-0", a.id)).size == 1 && hasTag("composer") }
+        compose.runOnUiThread { backs.onBackPressed() }; listed("Replace the NAS"); compose.runOnUiThread { backs.onBackPressed() }; until { has("Storage check") && !canReach("projectHeader") }; compose.waitForIdle()
+        tap("Storage check"); until { h.graph.runs.shownBy(app.talaria.data.chatKey("agent-0", a.id)).size == 1 && canReach("composer") }
         assertEquals(haiku, model().choice.model)
     }
     @Test fun selectedWordsOpenTheGateWithoutTouchingTheOtherDraft() {
@@ -87,7 +87,7 @@ class ProjectTest : UiTest() {
             val item = menu.shown!!.data().components.filterIsInstance<TextContextMenuItem>().single { it.label == "Send to AtomGPU…" }
             menu.choose(item.key)
         }
-        until { hasTag("projectPassEdit") }
+        until { canReach("projectPassEdit") }
         val preview = compose.onNodeWithTag("projectPassEdit").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
         assertTrue(preview, preview.isNotBlank() && preview in "Private finding about the disks.")
         assertEquals("", h.graph.drafts[chatKey("agent-1", b.id)].text)
@@ -104,7 +104,7 @@ class ProjectTest : UiTest() {
         tap("Owner decisions")
         compose.onNodeWithTag("projectDecisionEdit").performTextInput("Wait for the private discount")
         tap("Save decisions")
-        until { !hasTag("projectDecisionEdit") && has("Wait for the private discount") }
+        until { !canReach("projectDecisionEdit") && has("Wait for the private discount") }
         val raw = java.io.File(h.folder, "prefs.preferences_pb").readBytes().toString(Charsets.ISO_8859_1)
         assertFalse(raw.contains("Replace the NAS"))
         assertFalse(raw.contains("Wait for the private discount"))
@@ -112,7 +112,7 @@ class ProjectTest : UiTest() {
         val fresh = UiHarness(restartOf = h)
         until { fresh.graph.agents.value.size == 2 }
         compose.runOnIdle { shown.value = fresh }
-        until { hasTag("listMenu") && has("Storage check") }
+        until { canReach("listMenu") && has("Storage check") }
         openProjects(); until { has("Replace the NAS") }; tap("Replace the NAS")
         until { has("Wait for the private discount") }
         assertTrue(local.runs.isEmpty() && other.runs.isEmpty())
@@ -142,7 +142,7 @@ class ProjectTest : UiTest() {
         tap("Send to AtomGPU…")
         compose.onNodeWithTag("projectPassEdit").performTextInput("Private excerpt")
         compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = true }
-        until { !hasTag("projectPassEdit") && !has("Replace the NAS") }
+        until { !canReach("projectPassEdit") && !has("Replace the NAS") }
         assertEquals("", h.graph.drafts[chatKey("agent-1", b.id)].text)
         assertTrue(local.runs.isEmpty() && other.runs.isEmpty())
     }
@@ -175,7 +175,7 @@ class ProjectTest : UiTest() {
         openProjects(); tap("New project")
         compose.onNodeWithTag("projectName").performTextInput("Replace the NAS")
         tap("Homelab · Storage check"); tap("AtomGPU · Drive quotes"); tap("Create project")
-        until { hasTag("projectHeader") && has("Check @file:/etc/passwd") }
+        until { canReach("projectHeader") && has("Check @file:/etc/passwd") }
         compose.onNodeWithText("Check @file:/etc/passwd", substring = true).performTouchInput { longClick() }
         until { menu.shown != null }
         compose.runOnUiThread {
@@ -187,7 +187,7 @@ class ProjectTest : UiTest() {
             val all = menu.shown!!.data().components.filterIsInstance<TextContextMenuItem>()
             menu.choose(all.single { it.label == "Send to AtomGPU…" }.key)
         }
-        until { hasTag("projectPassEdit") }
+        until { canReach("projectPassEdit") }
         val preview = compose.onNodeWithTag("projectPassEdit").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
         assertTrue(preview, preview.contains("＠file:/etc/passwd") && preview.contains("＠diff"))
         assertFalse(preview, preview.contains("@file:") || preview.contains("@diff"))
@@ -216,7 +216,7 @@ class ProjectTest : UiTest() {
         // Reopened from the saved list: still the chat's own model.
         compose.onNodeWithText("Projects", substring = false).performClick()
         listed("Replace the NAS"); tap("Replace the NAS")
-        until { hasTag("projectHeader") }
+        until { canReach("projectHeader") }
         compose.onNodeWithTag("projectTab-1").performClick()
         until { has("The quoted price is 400.") && pickerShows("claude-haiku-5-5") }
         sendHere("Any cheaper drives?")
@@ -245,7 +245,7 @@ class ProjectTest : UiTest() {
         tap("Owner decisions")
         compose.onNodeWithTag("projectDecisionEdit").performTextInput("Keep the old disks until Friday")
         tap("Save decisions")
-        until { !hasTag("projectDecisionEdit") && has("Keep the old disks until Friday") }
+        until { !canReach("projectDecisionEdit") && has("Keep the old disks until Friday") }
         compose.onNodeWithText("Projects", substring = false).performClick()
         until { has("1 project couldn't be read.") }
         compose.onNodeWithTag("projectsUnreadableRemove").performClick(); until { has("Remove this project?") }
@@ -267,7 +267,7 @@ class ProjectTest : UiTest() {
         compose.onNodeWithTag("projectDecisionEdit").assertTextEquals("Keep the old disks until Friday")
         cipher!!.refuse = false
         tap("Save decisions")
-        until { !hasTag("projectDecisionEdit") && has("Keep the old disks until Friday") }
+        until { !canReach("projectDecisionEdit") && has("Keep the old disks until Friday") }
         // Creating: the name and choices stay for a retry, and nothing is linked meanwhile.
         compose.onNodeWithText("Projects", substring = false).performClick()
         listed(); tap("New project")
@@ -279,7 +279,7 @@ class ProjectTest : UiTest() {
         compose.onNodeWithTag("projectName").assertTextEquals("Second try")
         cipher!!.refuse = false
         tap("Create project")
-        until { hasTag("projectHeader") }
+        until { canReach("projectHeader") }
         compose.onNodeWithTag("projectHeader").assertTextEquals("Second try")
         assertEquals(0, posts())
     }
@@ -287,18 +287,18 @@ class ProjectTest : UiTest() {
     /** Should-fix 4: while the keyboard is open the decisions strip steps aside, so the message box sits on the keyboard. */
     @Test fun theKeyboardTakesTheDecisionsStripsPlace() {
         start()
-        assertTrue(hasTag("projectStrip") && hasTag("projectHeader") && hasTag("projectTab-0"))
+        assertTrue(canReach("projectStrip") && canReach("projectHeader") && canReach("projectTab-0"))
         val view = imeView()
         ime(900)
-        until { !hasTag("projectStrip") }
+        until { !canReach("projectStrip") }
         // Portrait stays tall enough: header and tabs stay visible while only the bottom strip steps aside.
-        assertTrue(hasTag("projectHeader") && hasTag("projectTab-0") && hasTag("projectTab-1"))
+        assertTrue(canReach("projectHeader") && canReach("projectTab-0") && canReach("projectTab-1"))
         compose.onNodeWithTag("composer").assertIsDisplayed()
         val box = compose.onNodeWithTag("composer").fetchSemanticsNode().boundsInRoot
         assertTrue("portrait composer bounds=$box", box.height > 0f && box.bottom <= view.height - 900 + 1f)
         ime(0)
-        until { hasTag("projectStrip") }
-        assertTrue(hasTag("projectHeader") && hasTag("projectTab-0"))
+        until { canReach("projectStrip") }
+        assertTrue(canReach("projectHeader") && canReach("projectTab-0"))
     }
 
     /** Short landscape viewport while typing: header and tabs step aside so the composer stays visible above the keyboard. */
@@ -323,19 +323,19 @@ class ProjectTest : UiTest() {
         openProjects()
         until { has("Replace the NAS") }
         tap("Replace the NAS")
-        until { hasTag("projectHeader") && has("Private finding") }
-        assertTrue(hasTag("projectStrip"))
-        assertTrue(hasTag("projectTab-0"))
+        until { canReach("projectHeader") && has("Private finding") }
+        assertTrue(canReach("projectStrip"))
+        assertTrue(canReach("projectTab-0"))
         val view = imeView()
         val imeHeight = 500 // 250dp keyboard on 411dp xhdpi landscape -> 161dp above keyboard
         ime(imeHeight)
-        until { !hasTag("projectStrip") && !hasTag("projectHeader") && !hasTag("projectTab-0") && !hasTag("projectTab-1") }
-        assertFalse("#191: the chat's own bar steps aside too", hasTag("picker"))
+        until { !canReach("projectStrip") && !canReach("projectHeader") && !canReach("projectTab-0") && !canReach("projectTab-1") }
+        assertFalse("#191: the chat's own bar steps aside too", canReach("picker"))
         compose.onNodeWithTag("composer").assertIsDisplayed()
         val box = compose.onNodeWithTag("composer").fetchSemanticsNode().boundsInRoot
         assertTrue("landscape composer bounds=$box viewHeight=${view.height}", box.height >= 24f && box.top >= 0f && box.bottom <= view.height - imeHeight + 1f)
         ime(0)
-        until { hasTag("projectStrip") && hasTag("projectHeader") && hasTag("projectTab-0") && hasTag("projectTab-1") && hasTag("picker") }
+        until { canReach("projectStrip") && canReach("projectHeader") && canReach("projectTab-0") && canReach("projectTab-1") && canReach("picker") }
     }
 
     /**
@@ -347,7 +347,7 @@ class ProjectTest : UiTest() {
         tap("Owner decisions")
         compose.onNodeWithTag("projectDecisionEdit").performTextInput("Keep the old disks until Friday")
         tap("Save decisions")
-        until { !hasTag("projectDecisionEdit") && has("Keep the old disks until Friday") }
+        until { !canReach("projectDecisionEdit") && has("Keep the old disks until Friday") }
         val target = chatKey("agent-1", b.id)
         compose.runOnUiThread { h.graph.drafts.setText(target, "My existing draft") }
         val before = other.requests.size
@@ -385,14 +385,14 @@ class ProjectTest : UiTest() {
     @Test fun aTapBesideTheBoxKeepsWhatWasTyped() {
         start()
         tap("Owner decisions"); besideTheBox()
-        assertFalse("nothing typed: it closes", hasTag("projectDecisionEdit"))
+        assertFalse("nothing typed: it closes", canReach("projectDecisionEdit"))
         tap("Owner decisions")
         compose.onNodeWithTag("projectDecisionEdit").performTextInput("Keep the old disks until Friday")
         besideTheBox()
-        assertTrue(hasTag("projectDecisionEdit")); assertEquals("Keep the old disks until Friday", typed("projectDecisionEdit"))
+        assertTrue(canReach("projectDecisionEdit")); assertEquals("Keep the old disks until Friday", typed("projectDecisionEdit"))
         tap("Cancel"); assertTrue(has("Discard your changes?")); tap("Keep writing")
         assertEquals("Keep the old disks until Friday", typed("projectDecisionEdit"))
-        tap("Cancel"); tap("Discard"); assertFalse(hasTag("projectDecisionEdit")); assertFalse(has("Keep the old disks"))
+        tap("Cancel"); tap("Discard"); assertFalse(canReach("projectDecisionEdit")); assertFalse(has("Keep the old disks"))
         tap("Send to AtomGPU…"); compose.onNodeWithTag("projectPassEdit").performTextInput("An excerpt"); besideTheBox()
         assertEquals("An excerpt", typed("projectPassEdit"))
     }
@@ -440,7 +440,7 @@ class ProjectTest : UiTest() {
         with(local) { repeat(25) { newSession("Chat number $it").addMessage(msg("user", "A")) } }
         with(other) { newSession(null).addMessage(msg("user", "Compare prices of drives")) }
         picker("Homelab" to local, "AtomGPU" to other) { has("Chat number ") }
-        until { hasTag("projectAgent-agent-1") }
+        until { canReach("projectAgent-agent-1") }
         compose.onNodeWithTag("projectAgent-agent-1").assertIsDisplayed()
         compose.onNodeWithText("AtomGPU · Compare prices of drives").assertIsDisplayed()
         tap("Show all 25 chats")
@@ -466,13 +466,13 @@ class ProjectTest : UiTest() {
         start()
         compose.onNodeWithText("Projects", substring = false).performClick(); until { has("Back to chats") }; tap("Back to chats")
         fun ask(s: FakeHermes.Session) {
-            until { hasTag("row-${s.id}") }; compose.waitForIdle() // both agents count their chats alike: the same id, so by its title too
+            until { canReach("row-${s.id}") }; compose.waitForIdle() // both agents count their chats alike: the same id, so by its title too
             compose.onNode(hasTestTag("row-${s.id}") and hasText(s.title!!)).performTouchInput { longClick() }; until { has("Delete…") }
             compose.onNodeWithText("Delete…").performClick(); until { has("Delete this chat?") }
         }
         ask(a); until(3_000) { has("The project “Replace the NAS” and its decisions go too.") }; tap("Cancel")
         ask(free); repeat(10) { Thread.sleep(20); compose.waitForIdle() }; assertFalse(has("Replace the NAS")); tap("Cancel")
-        compose.onNode(hasTestTag("row-${a.id}") and hasText(a.title!!)).performClick(); until { hasTag("composer") }; compose.waitForIdle()
+        compose.onNode(hasTestTag("row-${a.id}") and hasText(a.title!!)).performClick(); until { canReach("composer") }; compose.waitForIdle()
         compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Delete…") }
         compose.onNodeWithText("Delete…").performClick(); until(3_000) { has("The project “Replace the NAS” and its decisions go too.") }
         assertEquals(0, posts())
@@ -502,7 +502,7 @@ class ProjectTest : UiTest() {
     /** 5.6 #1: the question says that a project goes too, also when its name can't be read just now. */
     @Test fun deletingAChatOfAnUnreadableProjectSaysSo() {
         startRefusable(); backToProjects(); listed("Replace the NAS"); keys.on = true
-        tap("Back to chats"); until { hasTag("row-${a.id}") }; compose.waitForIdle()
+        tap("Back to chats"); until { canReach("row-${a.id}") }; compose.waitForIdle()
         compose.onNode(hasTestTag("row-${a.id}") and hasText(a.title!!)).performTouchInput { longClick() }; until { has("Delete…") }
         compose.onNodeWithText("Delete…").performClick()
         until(5_000) { has("A project your phone can't read just now goes too, with its decisions.") }
@@ -512,20 +512,20 @@ class ProjectTest : UiTest() {
     /** 5.6 #3: what is typed over a project is still there after another screen came over it, or the activity was made again (text size). */
     @Test fun whatIsTypedOverAProjectSurvivesAnotherScreen() {
         start()
-        fun away() { compose.runOnUiThread { h.graph.captureRequest.value = Any() }; until { hasTag("captureNote") }; compose.waitForIdle(); compose.onNodeWithContentDescription("Back").performClick(); until { !hasTag("captureNote") } }
+        fun away() { compose.runOnUiThread { h.graph.captureRequest.value = Any() }; until { canReach("captureNote") }; compose.waitForIdle(); compose.onNodeWithContentDescription("Back").performClick(); until { !canReach("captureNote") } }
         fun again() {
             compose.runOnIdle { shown.value = null }; compose.waitForIdle(); compose.runOnIdle { shown.value = h }
-            until { hasTag("listMenu") && has("Storage check") }; openProjects(); listed("Replace the NAS"); tap("Replace the NAS"); until { !has("New project") }
+            until { canReach("listMenu") && has("Storage check") }; openProjects(); listed("Replace the NAS"); tap("Replace the NAS"); until { !has("New project") }
         }
         tap("Owner decisions"); compose.onNodeWithTag("projectDecisionEdit").performTextInput("Keep the old disks")
-        away(); until(3_000) { hasTag("projectDecisionEdit") }; assertEquals("Keep the old disks", typed("projectDecisionEdit"))
-        again(); until(3_000) { hasTag("projectDecisionEdit") }; assertEquals("Keep the old disks", typed("projectDecisionEdit"))
+        away(); until(3_000) { canReach("projectDecisionEdit") }; assertEquals("Keep the old disks", typed("projectDecisionEdit"))
+        again(); until(3_000) { canReach("projectDecisionEdit") }; assertEquals("Keep the old disks", typed("projectDecisionEdit"))
         tap("Cancel"); assertTrue(has("Discard your changes?")); tap("Discard")
         tap("Send to AtomGPU…"); compose.onNodeWithTag("projectPassEdit").performTextInput("An excerpt")
-        away(); until(3_000) { hasTag("projectPassEdit") }; assertEquals("An excerpt", typed("projectPassEdit"))
+        away(); until(3_000) { canReach("projectPassEdit") }; assertEquals("An excerpt", typed("projectPassEdit"))
         assertTrue("still to the same chat", has("To AtomGPU · Drive quotes"))
-        tap("Cancel"); tap("Discard"); again(); until { hasTag("projectHeader") }; compose.waitForIdle()
-        assertFalse("discarded is gone", hasTag("projectPassEdit") || hasTag("projectDecisionEdit")); assertEquals(0, posts())
+        tap("Cancel"); tap("Discard"); again(); until { canReach("projectHeader") }; compose.waitForIdle()
+        assertFalse("discarded is gone", canReach("projectPassEdit") || canReach("projectDecisionEdit")); assertEquals(0, posts())
     }
     /** 5.6 #4: a new project's name and chats go only once the owner says so, on every way out. */
     @Test fun aNewProjectAsksBeforeDroppingWhatWasChosen() {
@@ -538,14 +538,14 @@ class ProjectTest : UiTest() {
         compose.runOnUiThread { backs.onBackPressed() }; compose.waitForIdle()
         assertTrue(has("Discard your changes?")); tap("Keep them"); assertEquals("Move the rack", typed("projectName"))
         tap("Homelab · Storage check"); tap("Cancel"); assertTrue(has("Discard your changes?")); tap("Keep them")
-        tap("Back to chats"); assertTrue(has("Discard your changes?")); assertFalse(hasTag("listMenu")); tap("Discard")
-        until { hasTag("listMenu") }
+        tap("Back to chats"); assertTrue(has("Discard your changes?")); assertFalse(canReach("listMenu")); tap("Discard")
+        until { canReach("listMenu") }
     }
     @Test fun twoQuickTapsMakeOneProject() {
         startRefusable(); backToProjects(); listed("Replace the NAS"); tap("New project")
         compose.onNodeWithTag("projectName").performTextInput("Move the rack"); tap("Homelab · Storage check"); tap("AtomGPU · Drive quotes")
         twoTapsAtOnce(compose.onNodeWithText("Create project"))
-        until { hasTag("projectHeader") }; repeat(20) { Thread.sleep(25); compose.waitForIdle() }
+        until { canReach("projectHeader") }; repeat(20) { Thread.sleep(25); compose.waitForIdle() }
         var names = listOf<String>(); var read = false
         h.scope.launch { names = h.graph.store.projects.first().map { it.name }; read = true }; until { read }
         assertEquals(listOf("Replace the NAS", "Move the rack"), names)
@@ -556,8 +556,8 @@ class ProjectTest : UiTest() {
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>(); held.gate = gate; tap("Save decisions"); until { held.held > 0 }
         compose.onNodeWithTag("projectDecisionEdit").performTextReplacement("Keep the disks until Friday"); compose.waitForIdle(); gate.complete(Unit)
         // The first save has ended: the box can be saved again, or is gone with the words in it.
-        until { !hasTag("projectDecisionEdit") || compose.onAllNodes(hasText("Save decisions") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }; compose.waitForIdle()
-        assertTrue("still open", hasTag("projectDecisionEdit")); assertEquals("Keep the disks until Friday", typed("projectDecisionEdit"))
-        tap("Save decisions"); until { !hasTag("projectDecisionEdit") && has("Keep the disks until Friday") }
+        until { !canReach("projectDecisionEdit") || compose.onAllNodes(hasText("Save decisions") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }; compose.waitForIdle()
+        assertTrue("still open", canReach("projectDecisionEdit")); assertEquals("Keep the disks until Friday", typed("projectDecisionEdit"))
+        tap("Save decisions"); until { !canReach("projectDecisionEdit") && has("Keep the disks until Friday") }
     }
 }

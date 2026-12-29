@@ -41,7 +41,7 @@ class FullStepOutputTest : UiTest() {
         compose.onNodeWithTag("showAll").performClick()
         waitTag("stepOutput")
         idle(800)
-        assertTrue(!has("log line number 7000") && !hasTag("shortened"))
+        assertTrue(!has("log line number 7000") && !canReach("shortened"))
         shot("15-step-output")
         compose.onNodeWithTag("copyOutput").performClick()
         val clip = h.context.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
@@ -86,7 +86,7 @@ class FullStepOutputTest : UiTest() {
     @Test fun aShortStepHasNoShowAll() {
         chatWithOutput("ok")
         show(); openStep()
-        assertTrue(!hasTag("showAll"))
+        assertTrue(!canReach("showAll"))
         waitFor("Copy")
     }
 }

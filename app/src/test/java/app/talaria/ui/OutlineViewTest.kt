@@ -42,7 +42,7 @@ class OutlineViewTest : UiTest() {
         }
         val h = UiHarness("Homelab" to local)
         compose.setContent { backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher; TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Backups") }; idle(); compose.onNodeWithText("Backups").performClick(); until { has("You're welcome.") }; idle()
+        until { drawn("Backups") }; idle(); compose.onNodeWithText("Backups").performClick(); until { drawn("You're welcome.") }; idle()
     }
     /** 0.0.5: by the magnifying glass; it isn't in the menu any more. */
     private fun openIt() { compose.openFindScreen(); idle(); until { hasTag("outline") } }
@@ -61,7 +61,7 @@ class OutlineViewTest : UiTest() {
         assertTrue(inOutline("3 steps").fetchSemanticsNodes().isNotEmpty())
         assertFalse("a code comment isn't a heading", inOutline("not a heading").fetchSemanticsNodes().isNotEmpty())
         // The chat steps aside: its conversation, top bar and box can't be reached behind the outline (by a screen reader either).
-        assertFalse(hasTag("conversation")); assertFalse(hasTag("composer")); assertFalse(hasTag("picker"))
+        assertFalse(canReach("conversation")); assertFalse(canReach("composer")); assertFalse(canReach("picker"))
         // The questions are headings, for a screen reader's heading by heading.
         assertTrue(compose.onAllNodes(hasText("And how do I restore?") and hasAnyAncestor(hasTestTag("outline"))).fetchSemanticsNodes().any { SemanticsProperties.Heading in it.config })
     }
@@ -147,7 +147,7 @@ class OutlineViewTest : UiTest() {
         open(); val run = startTask(); openIt()
         compose.mainClock.autoAdvance = false
         run.approval("a1", "rm -rf /srv/old", "Clean up.", timeoutS = 300)
-        framesUntil { !hasTag("outline") && hasTag("approvalCard") }
+        framesUntil { !hasTag("outline") && canReach("approvalCard") }
         press(compose.onNodeWithTag("choice-once", useUnmergedTree = true)); aMoment()
         assertTrue("a tap that met the card as the outline went isn't an answer", local.answers.isEmpty())
         compose.mainClock.autoAdvance = true; idle()
@@ -159,7 +159,7 @@ class OutlineViewTest : UiTest() {
         open(); val run = startTask(); openIt()
         compose.mainClock.autoAdvance = false
         run.clarify("q1", "Which disk?", listOf("sda", "sdb"))
-        framesUntil { !hasTag("outline") && hasTag("questionCard") }
+        framesUntil { !hasTag("outline") && canReach("questionCard") }
         val choice = compose.onNode(hasText("sda") and androidx.compose.ui.test.hasClickAction())
         press(choice); aMoment()
         assertTrue("a tap that met the card as the outline went isn't an answer", local.answers.isEmpty())
@@ -170,12 +170,12 @@ class OutlineViewTest : UiTest() {
 
     @Test fun anApprovalAlreadyWaitingLetsTheOutlineOpenAndWaitsAMomentAfterIt() {
         open(); val run = startTask()
-        run.approval("a1", "rm -rf /srv/old", "Clean up.", timeoutS = 300); until { hasTag("approvalCard") }; idle()
+        run.approval("a1", "rm -rf /srv/old", "Clean up.", timeoutS = 300); until { canReach("approvalCard") }; idle()
         openIt(); idle()
         assertTrue("one already waiting doesn't keep it shut", hasTag("outline"))
         compose.mainClock.autoAdvance = false
         inOutline("Thanks")[0].performClick() // near the bottom of the screen: where the card's buttons come back
-        framesUntil { !hasTag("outline") && hasTag("approvalCard") }
+        framesUntil { !hasTag("outline") && canReach("approvalCard") }
         press(compose.onNodeWithTag("choice-once", useUnmergedTree = true)); aMoment()
         assertTrue("a tap that met the card as the outline went isn't an answer", local.answers.isEmpty())
         compose.mainClock.autoAdvance = true; idle()
@@ -189,10 +189,10 @@ class OutlineViewTest : UiTest() {
         compose.onNodeWithTag("deskGrip", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); idle()
         until { hasTag("writingDesk") && hasTag("conversation") }
         openIt()
-        assertFalse(hasTag("writingDesk"))
+        assertFalse(canReach("writingDesk"))
         compose.runOnUiThread { backs.onBackPressed() }; idle()
         assertFalse(hasTag("outline"))
-        assertTrue("the desk still at half", hasTag("writingDesk") && hasTag("conversation") && hasTag("picker"))
+        assertTrue("the desk still at half", canReach("writingDesk") && canReach("conversation") && canReach("picker"))
         assertEquals("Draft words", box())
     }
 }

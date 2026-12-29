@@ -38,7 +38,6 @@ class ReadingReplyTest : UiTest() {
     private val fontScale = mutableStateOf(1f)
     private val size = mutableStateOf<DpSize?>(null)
 
-    private fun shown(text: String) = compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     // ---- READ-1: a new long reply opens at its start ----
 
@@ -129,8 +128,8 @@ class ReadingReplyTest : UiTest() {
         val s = chat("Two begins here. Two ends here."); app(); open(); back()
         s.turn("three", long("Three")); unread(s); fake.messagesDelayMs = 1_500
         compose.onNodeWithText("Servers").performClick()
-        until { shown("Two ends here.") } // what the phone had saved shows first
-        until { shown("Three begins here.") || shown("Three ends here.") }
+        until { drawn("Two ends here.") } // what the phone had saved shows first
+        until { drawn("Three begins here.") || drawn("Three ends here.") }
         assertAtItsStart("Three")
         assertTrue(compose.onAllNodes(hasText("Two ends here.", substring = true)).fetchSemanticsNodes().none { it.boundsInRoot.height > 0 && it.boundsInRoot.top > list().top + 20 })
     }
@@ -210,7 +209,7 @@ class ReadingReplyTest : UiTest() {
         compose.runOnUiThread { h.graph.foreground.value = false }; idle()
         s.turn("three", long("Three")); unread(s)
         compose.runOnUiThread { h.graph.returns.value += 1; h.graph.foreground.value = true }
-        until { shown("Three begins here.") || shown("Three ends here.") }
+        until { drawn("Three begins here.") || drawn("Three ends here.") }
         assertAtItsStart("Three")
     }
 
@@ -222,7 +221,7 @@ class ReadingReplyTest : UiTest() {
         compose.runOnUiThread { h.graph.returns.value += 1; h.graph.foreground.value = true }
         idle(); h.graph.seen("agent-0", s.id, 9); arrives() // what that reading ends with
         reads = null; gate.complete(Unit)
-        until { shown("Three begins here.") || shown("Three ends here.") }
+        until { drawn("Three begins here.") || drawn("Three ends here.") }
         assertAtItsStart("Three")
     }
 
@@ -232,8 +231,8 @@ class ReadingReplyTest : UiTest() {
         compose.runOnUiThread { h.graph.foreground.value = false }; idle()
         s.turn("three", long("Three")); unread(s); fake.messagesDelayMs = 2_500
         compose.runOnUiThread { h.graph.foreground.value = true }; arrives()
-        assertFalse(shown("Three begins here.")); assertAtItsEnd("Two")
-        until { shown("Three begins here.") || shown("Three ends here.") }
+        assertFalse(drawn("Three begins here.")); assertAtItsEnd("Two")
+        until { drawn("Three begins here.") || drawn("Three ends here.") }
         assertAtItsStart("Three")
     }
 
@@ -288,11 +287,11 @@ class ReadingReplyTest : UiTest() {
 
     @Test fun aFinishedLogReadsAsChaptersWithFailuresAndYourAnswersInSight() {
         log(work)
-        for (t in listOf("Start", "3 steps", "Containers are fine; upgrading packages next.", "3 steps · 1 failed", "Upgrade done; checking services.", "1 step")) assertTrue(t, shown(t))
-        for (t in listOf("docker ps", "apt-get update", "systemctl status nginx")) assertFalse(t, shown(t))
-        assertTrue("the failed step", shown("apt-get install libssl3")); assertTrue("your answer", shown("Approved: apt-get upgrade"))
+        for (t in listOf("Start", "3 steps", "Containers are fine; upgrading packages next.", "3 steps · 1 failed", "Upgrade done; checking services.", "1 step")) assertTrue(t, drawn(t))
+        for (t in listOf("docker ps", "apt-get update", "systemctl status nginx")) assertFalse(t, drawn(t))
+        assertTrue("the failed step", drawn("apt-get install libssl3")); assertTrue("your answer", drawn("Approved: apt-get upgrade"))
         compose.onNode(hasText("Containers are fine", substring = true) and hasClickAction()).assertHeightIsAtLeast(48.dp).performClick(); idle()
-        assertTrue(shown("apt-get update")); assertFalse("only that one opened", shown("docker ps"))
+        assertTrue(drawn("apt-get update")); assertFalse("only that one opened", drawn("docker ps"))
         val y = listOf("Start", "Containers are fine", "apt-get update", "apt-get install libssl3", "Approved:", "Upgrade done").map { t -> compose.onAllNodes(hasText(t, substring = true), useUnmergedTree = true).fetchSemanticsNodes().first().positionInRoot.y }
         assertEquals("nothing moved", y.sorted(), y)
     }
@@ -308,9 +307,9 @@ class ReadingReplyTest : UiTest() {
             s.addMessage(msg("assistant", "All done."))
         }
         app(); open()
-        compose.onNodeWithTag("logHeader", useUnmergedTree = true).performClick(); until { shown("Looking first.") }; idle()
-        assertTrue(shown("Which server first?")); assertTrue(shown("Asked")); assertTrue(shown("2 steps"))
-        assertFalse(shown("docker ps")); assertFalse(shown("apt upgrade"))
+        compose.onNodeWithTag("logHeader", useUnmergedTree = true).performClick(); until { drawn("Looking first.") }; idle()
+        assertTrue(drawn("Which server first?")); assertTrue(drawn("Asked")); assertTrue(drawn("2 steps"))
+        assertFalse(drawn("docker ps")); assertFalse(drawn("apt upgrade"))
     }
 
     /** At 320 dp and twice the text the name has the row's width: its count is under it. */
@@ -331,16 +330,16 @@ class ReadingReplyTest : UiTest() {
     @Test fun aMissedRequestStaysInSightAndExitOneIsNotCountedAsFailed() {
         log(listOf(LogItem.Note("n1", "First."), step("ls"), step("rm -rf /srv/old", StepStatus.Fail).copy(why = "Timed out, not run"), LogItem.You("missed-1", "Timed out, not run"),
             LogItem.Note("n2", "Then."), step("grep x y").copy(exit = "exit 1")))
-        assertTrue(shown("2 steps · 1 failed")); assertTrue(compose.onAllNodesWithText("1 step", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()); assertFalse(shown("grep x y"))
-        assertTrue(shown("rm -rf /srv/old")); assertEquals("a line of its own", 1, compose.onAllNodes(hasText("Timed out, not run") and !hasTestTag("stepWhy"), useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertTrue(drawn("2 steps · 1 failed")); assertTrue(compose.onAllNodesWithText("1 step", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()); assertFalse(drawn("grep x y"))
+        assertTrue(drawn("rm -rf /srv/old")); assertEquals("a line of its own", 1, compose.onAllNodes(hasText("Timed out, not run") and !hasTestTag("stepWhy"), useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     @Test fun oneNoteOrATaskAtWorkOrOnlyTheFailedStepsHaveNoChapters() {
         log(work.filterNot { it.id == "n2" })
-        assertFalse(shown("Start")); assertTrue(shown("docker ps"))
+        assertFalse(drawn("Start")); assertTrue(drawn("docker ps"))
     }
-    @Test fun aTaskAtWorkHasNoChapters() { log(work, running = true); assertFalse(shown("Start")); assertTrue(shown("docker ps")) }
-    @Test fun onlyTheFailedStepsHaveNoChapters() { log(work, failedOnly = true); assertFalse(shown("Start")); assertFalse(shown("docker ps")); assertTrue(shown("apt-get install libssl3")) }
+    @Test fun aTaskAtWorkHasNoChapters() { log(work, running = true); assertFalse(drawn("Start")); assertTrue(drawn("docker ps")) }
+    @Test fun onlyTheFailedStepsHaveNoChapters() { log(work, failedOnly = true); assertFalse(drawn("Start")); assertFalse(drawn("docker ps")); assertTrue(drawn("apt-get install libssl3")) }
 
     /** In the chat: a heading tapped at the end of it stays under the finger, and steps in it open as before. */
     @Test fun aChapterOpensUnderTheFinger() {
@@ -353,14 +352,14 @@ class ReadingReplyTest : UiTest() {
             s.addMessage(msg("assistant", "All done."))
         }
         app(); open()
-        compose.onNodeWithTag("logHeader", useUnmergedTree = true).performClick(); until { shown("Looking first.") }; idle(); idle()
-        assertFalse(shown("run 3"))
+        compose.onNodeWithTag("logHeader", useUnmergedTree = true).performClick(); until { drawn("Looking first.") }; idle(); idle()
+        assertFalse(drawn("run 3"))
         fun y() = compose.onAllNodes(hasText("Now the upgrade.", substring = true), useUnmergedTree = true).fetchSemanticsNodes().first().positionInRoot.y
         val before = y()
         compose.onNode(hasText("Now the upgrade.", substring = true) and hasClickAction()).performClick(); idle()
-        assertTrue(shown("run 3")); assertEquals(before, y(), 4f)
+        assertTrue(drawn("run 3")); assertEquals(before, y(), 4f)
         compose.onNode(hasText("Now the upgrade.", substring = true) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick); idle() // "Jump to latest" may be over it
-        assertFalse(shown("run 3")); assertEquals("and closes there", before, y(), 4f)
+        assertFalse(drawn("run 3")); assertEquals("and closes there", before, y(), 4f)
     }
 
     /** The log of a task at work, open, stays as it is when the task ends: its chapters come open. */
@@ -375,7 +374,7 @@ class ReadingReplyTest : UiTest() {
         val rows = with(fake) { listOf("Looking first.", "Now the upgrade.").flatMap { p -> listOf(toolCallMsg(p, "terminal", """{"command": "run $p"}""", p), toolResultMsg(p, "terminal", """{"output": "x", "exit_code": 0}""")) } + msg("assistant", "All done.") }
         run.finish(output = "All done.", transcript = rows)
         until { h.graph.runs.trackers.value.isEmpty() || h.graph.runs.trackers.value.all { it.state.value.synced } }; until { hasTag("chapter") }; idle()
-        for (p in listOf("run Looking first.", "run Now the upgrade.")) assertTrue(p, shown(p))
+        for (p in listOf("run Looking first.", "run Now the upgrade.")) assertTrue(p, drawn(p))
     }
 
     // ---- READ-12: a long question folds ----
@@ -386,16 +385,16 @@ class ReadingReplyTest : UiTest() {
 
     @Test fun aLongQuestionShowsItsFirstEightLinesAndItsLastTwo() {
         question(eighty)
-        for (i in listOf(1, 8, 79, 80)) assertTrue("line $i", shown("line-$i-of"))
-        for (i in listOf(9, 40, 78)) assertFalse("line $i", shown("line-$i-of"))
+        for (i in listOf(1, 8, 79, 80)) assertTrue("line $i", drawn("line-$i-of"))
+        for (i in listOf(9, 40, 78)) assertFalse("line $i", drawn("line-$i-of"))
         compose.onNodeWithText("Show all · 80 lines").assertHeightIsAtLeast(48.dp)
         // Copy takes everything, folded or not.
         compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)).fetchSemanticsNodes().flatMap { it.config[SemanticsActions.CustomActions] }.single { it.label == "Copy message" }.let { a -> compose.runOnUiThread { a.action() } }
         assertEquals(eighty, (h0().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip!!.getItemAt(0).text.toString())
         compose.onNodeWithText("Show all · 80 lines").performClick(); idle()
-        assertTrue(shown("line-40-of"))
+        assertTrue(drawn("line-40-of"))
         compose.onNodeWithText("Show less").performSemanticsAction(SemanticsActions.OnClick); idle()
-        assertFalse(shown("line-40-of"))
+        assertFalse(drawn("line-40-of"))
     }
 
     /** In a chat, read to the end of the opened question: what is under "Show less" stays there. */
@@ -418,22 +417,22 @@ class ReadingReplyTest : UiTest() {
         reach("Show less") { swipeUp(startY = bottom - 150, endY = bottom - 450, durationMillis = 600) }
         val before = y("One begins here.")!!
         compose.onNodeWithText("Show less").performSemanticsAction(SemanticsActions.OnClick); idle(); idle()
-        assertTrue(shown("Show all")); assertEquals(before, y("One begins here.")!!, 4f)
+        assertTrue(drawn("Show all")); assertEquals(before, y("One begins here.")!!, 4f)
     }
     private fun h0(): Context = androidx.test.core.app.ApplicationProvider.getApplicationContext()
 
     @Test fun aLongTextWithoutLineBreaksFoldsToo() {
         question((1..400).joinToString(" ") { "word$it" })
-        assertTrue(shown("Show all · ")); assertTrue(shown("word1 ")); assertTrue(shown("word400")); assertFalse(shown("word200 "))
+        assertTrue(drawn("Show all · ")); assertTrue(drawn("word1 ")); assertTrue(drawn("word400")); assertFalse(drawn("word200 "))
     }
 
-    @Test fun aQuestionOfAFewLinesIsAsBefore() { question((1..12).joinToString("\n") { "line-$it-of-the-log" }); assertFalse(shown("Show all")); assertTrue(shown("line-9-of")) }
+    @Test fun aQuestionOfAFewLinesIsAsBefore() { question((1..12).joinToString("\n") { "line-$it-of-the-log" }); assertFalse(drawn("Show all")); assertTrue(drawn("line-9-of")) }
 
     @Test fun findOpensAQuestionWhoseMatchIsHidden() {
         question(eighty)
-        find.value = "line-80-of"; idle(); assertFalse("in sight already", shown("line-40-of"))
-        find.value = "line-40-of"; idle(); assertTrue(shown("line-40-of"))
-        find.value = ""; idle(); assertFalse(shown("line-40-of"))
+        find.value = "line-80-of"; idle(); assertFalse("in sight already", drawn("line-40-of"))
+        find.value = "line-40-of"; idle(); assertTrue(drawn("line-40-of"))
+        find.value = ""; idle(); assertFalse(drawn("line-40-of"))
     }
 
     // ---- HAND-6: Outline beside Jump to latest ----
@@ -482,7 +481,7 @@ class ReadingReplyTest : UiTest() {
 
     @Test fun aLineOfCodeHasNoHeader() {
         code("Run:\n\n```bash\nls -la\n```")
-        assertFalse(shown("bash"))
+        assertFalse(drawn("bash"))
         val c = box(hasTestTag("codeText")); val b = box(hasContentDescription("Copy code"))
         assertTrue("beside each other: $c $b", c.top < b.bottom && b.top < c.bottom && c.right <= b.left)
         compose.onNodeWithContentDescription("Copy code").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick(); idle()
@@ -490,9 +489,9 @@ class ReadingReplyTest : UiTest() {
     }
 
     @Test fun longerOrWiderCodeKeepsItsHeader() {
-        code("```bash\none\ntwo\nthree\n```"); assertTrue(shown("bash"))
+        code("```bash\none\ntwo\nthree\n```"); assertTrue(drawn("bash"))
     }
-    @Test fun oneWideLineKeepsItsHeader() { code("```bash\n${"docker run ".repeat(12)}\n```"); assertTrue(shown("bash")); assertTrue(hasTag("wrapCode")) }
+    @Test fun oneWideLineKeepsItsHeader() { code("```bash\n${"docker run ".repeat(12)}\n```"); assertTrue(drawn("bash")); assertTrue(hasTag("wrapCode")) }
 
     /** While it streams in, and as it ends, what is read above and in the block stays where it is. */
     @Test fun codeStreamingInNeverJumps() {

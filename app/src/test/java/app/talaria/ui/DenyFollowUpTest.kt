@@ -38,7 +38,7 @@ class DenyFollowUpTest : UiTest() {
     private fun show() {
         h = UiHarness("Homelab" to local, timing = timing)
         content(); until { hasTag("newChat") }; idle() }
-    private fun open(title: String) { until { has(title) }; compose.onNodeWithText(title).performClick(); until { hasTag("composer") }; idle() }
+    private fun open(title: String) { until { drawn(title) }; compose.onNodeWithText(title).performClick(); until { hasTag("composer") }; idle() }
     private fun asked(): FakeHermes.Run {
         val s = local.newSession("Web server"); show(); open(s.title!!)
         compose.onNodeWithTag("composer").performTextInput("Restart nginx"); compose.onNodeWithTag("send").performClick()
@@ -52,7 +52,7 @@ class DenyFollowUpTest : UiTest() {
     @Test fun aConfirmedDenyOffersFollowUpsThatOnlyFillTheBox() {
         asked()
         tap("choice-deny"); until { local.answers.any { it.third == "deny" } }; until { hasTag("denyFollowUps") }
-        assertTrue(has(DENY_FOLLOW_UPS[0]))
+        assertTrue(drawn(DENY_FOLLOW_UPS[0]))
         val before = posts(); val steers = local.steers.size
         tap("denyFollowUp-0"); settle()
         assertEquals(DENY_FOLLOW_UPS[0], box())
@@ -107,7 +107,7 @@ class DenyFollowUpTest : UiTest() {
     @Test fun retryTakesThemAway() {
         val run = asked()
         tap("choice-deny"); until { hasTag("denyFollowUps") }
-        run.finish(output = "Left it."); until { has("Left it.") }; settle()
+        run.finish(output = "Left it."); until { drawn("Left it.") }; settle()
         assertTrue("still offered after the task ended", hasTag("denyFollowUps"))
         compose.onNodeWithTag("composer").performTextInput("/retry"); compose.onNodeWithTag("send").performClick()
         until { local.runs.size == 2 }; settle()
@@ -125,7 +125,7 @@ class DenyFollowUpTest : UiTest() {
 
     @Test fun aFailedDenyOffersNothing() {
         val run = asked(); local.failResponds.set(20)
-        tap("choice-deny"); until { has("Couldn't reach Homelab") }; settle()
+        tap("choice-deny"); until { drawn("Couldn't reach Homelab") }; settle()
         assertFalse(hasTag("denyFollowUps")); assertTrue("the card stays", hasTag("approvalCard")); assertTrue(run.pending.isNotEmpty())
         // Settled on the agent afterwards (timed out there): this phone's Deny never took, so still nothing.
         run.settle("a1"); until { !hasTag("approvalCard") }; settle()
@@ -134,12 +134,12 @@ class DenyFollowUpTest : UiTest() {
     /** Hermes no longer had it (timed out there, or settled elsewhere): nothing was denied here. */
     @Test fun aTimedOutDenyOffersNothing() {
         val run = asked(); run.pending.clear()
-        tap("choice-deny"); until { has("already answered") }; settle()
+        tap("choice-deny"); until { drawn("already answered") }; settle()
         assertFalse(hasTag("denyFollowUps"))
     }
     @Test fun anAlreadyResolvedDenyOffersNothing() {
         asked(); local.alreadyResolved.set(true)
-        tap("choice-deny"); until { has("already answered") }; settle()
+        tap("choice-deny"); until { drawn("already answered") }; settle()
         assertFalse(hasTag("denyFollowUps"))
     }
     @Test fun allowOffersNothing() {
@@ -165,7 +165,7 @@ class DenyFollowUpTest : UiTest() {
             assertEquals(tag, androidx.compose.ui.semantics.Role.Button, c.getOrElseNullable(SemanticsProperties.Role) { null })
             if (tag.last().isDigit()) assertEquals(tag, "Put in the message box", c.getOrElseNullable(SemanticsActions.OnClick) { null }?.label)
         }
-        DENY_FOLLOW_UPS.forEach { assertTrue("whole: $it", has(it)) }
+        DENY_FOLLOW_UPS.forEach { assertTrue("whole: $it", drawn(it)) }
         assertTrue(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Dismiss suggestions"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
     }
 
@@ -173,7 +173,7 @@ class DenyFollowUpTest : UiTest() {
     @Test fun anotherApprovalWaitingOffersNothing() {
         val run = asked(); run.approval("a2", "sudo reboot", "Reboot.")
         tap("choice-deny"); until { local.answers.any { it.second == "a1" } }; settle()
-        until { has("sudo reboot") }; assertFalse(hasTag("denyFollowUps"))
+        until { drawn("sudo reboot") }; assertFalse(hasTag("denyFollowUps"))
         tap("choice-once"); until { local.answers.any { it.second == "a2" } }; settle()
         assertFalse(hasTag("denyFollowUps"))
     }

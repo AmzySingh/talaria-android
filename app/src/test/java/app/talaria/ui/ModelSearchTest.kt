@@ -11,11 +11,11 @@ class ModelSearchTest : UiTest() {
     @Test fun theModelSearchClearsWithOneTap() {
         local.modelLists = listOf((1..20).map { "openrouter/model-$it" })
         local.newSession("Disk space on ci-1"); h = UiHarness("Local" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }; until { has("Disk space on ci-1") }
-        compose.onNodeWithText("Disk space on ci-1").performClick(); until { hasTag("picker") }
-        compose.onNodeWithTag("picker").performClick(); until { hasTag("modelSearch") }
-        assertFalse(hasTag("clearModelSearch"))
-        compose.onNodeWithTag("modelSearch").performTextInput("model-7"); until { hasTag("clearModelSearch") && !has("model-12") }
+        compose.onNodeWithText("Disk space on ci-1").performClick(); until { canReach("picker") }
+        compose.onNodeWithTag("picker").performClick(); until { canReach("modelSearch") }
+        assertFalse(canReach("clearModelSearch"))
+        compose.onNodeWithTag("modelSearch").performTextInput("model-7"); until { canReach("clearModelSearch") && !has("model-12") }
         compose.onNodeWithTag("clearModelSearch").performSemanticsAction(SemanticsActions.OnClick)
-        until { !hasTag("clearModelSearch") && has("model-12") }
+        until { !canReach("clearModelSearch") && has("model-12") }
     }
 }

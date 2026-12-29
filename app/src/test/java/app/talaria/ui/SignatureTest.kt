@@ -63,7 +63,7 @@ class SignatureTest : UiTest() {
         val s = local.newSession("Packages", wantedId = "20261214_080000_aaaa01"); val w = cloud.newSession("Weather", wantedId = "20261214_080000_bbbb02")
         h = UiHarness("Homelab" to local, "GPU" to cloud, timing = timing)
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Packages") && has("Weather") && h.graph.health.status.value.size == 2 }; idle()
+        until { drawn("Packages") && drawn("Weather") && h.graph.health.status.value.size == 2 }; idle()
         val homelab = "mark-" + Signatures.of(h.graph.agents.value).getValue("agent-0").name
         val gpu = "mark-" + Signatures.of(h.graph.agents.value).getValue("agent-1").name
         assertNotEquals(homelab, gpu)
@@ -97,7 +97,7 @@ class SignatureTest : UiTest() {
         local.newSession("Packages"); cloud.newSession("Weather")
         h = UiHarness("Local" to local, "Cloud" to cloud, timing = timing); val nav = Navigator(Screen.List)
         compose.setContent { TalariaTheme { TalariaRoot(h.graph, nav) } }
-        until { has("Packages") && has("Weather") }; idle()
+        until { drawn("Packages") && drawn("Weather") }; idle()
         val first = listOf("mark-" + Signatures.of(h.graph.agents.value).getValue("agent-0").name); val second = listOf("mark-" + Signatures.of(h.graph.agents.value).getValue("agent-1").name)
         fun both(tag: (String) -> String) { until { hasTag(tag("agent-0")) && hasTag(tag("agent-1")) }; idle(); assertEquals(first, marksIn(tag("agent-0"))); assertEquals(second, marksIn(tag("agent-1"))) }
         fun to(s: Screen) { compose.runOnUiThread { nav.push(s) }; idle() }
@@ -105,7 +105,7 @@ class SignatureTest : UiTest() {
         compose.onNodeWithTag("shareMore").performClick(); both { "shareFilter-$it" }
         compose.runOnUiThread { h.graph.shared.value = null }; idle()
         to(Screen.Agents); both { "agentRow-$it" }
-        to(Screen.Projects); until { has("New project") && !has("Loading projects") }; compose.onNodeWithText("New project").performClick(); both { "projectAgent-$it" }
+        to(Screen.Projects); until { drawn("New project") && !drawn("Loading projects") }; compose.onNodeWithText("New project").performClick(); both { "projectAgent-$it" }
         compose.runOnUiThread { h.graph.jobForms.new(null, listOf("agent-0", "agent-1")) }; to(Screen.Jobs()); both { "formAgent-$it" }
     }
 
@@ -113,7 +113,7 @@ class SignatureTest : UiTest() {
         val s = local.newSession("Packages")
         h = UiHarness("Homelab" to local, "GPU" to cloud, timing = timing)
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { has("Packages") }; idle()
+        until { drawn("Packages") }; idle()
         val marks = compose.onAllNodes(hasAnyAncestor(hasTestTag("row-${s.id}")), useUnmergedTree = true).fetchSemanticsNodes()
             .filter { n -> n.config.getOrElseNullable(SemanticsProperties.TestTag) { null }?.startsWith("mark-") == true }
         assertEquals(1, marks.size)
