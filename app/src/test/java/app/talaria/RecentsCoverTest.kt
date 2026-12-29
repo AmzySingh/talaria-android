@@ -106,7 +106,7 @@ class RecentsCoverTest {
         assertEquals(LayoutParams.TYPE_APPLICATION, how.type); assertEquals(1f, lid.alpha); assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, lid.importantForAccessibility)
         for (f in listOf(LayoutParams.FLAG_NOT_FOCUSABLE, LayoutParams.FLAG_NOT_TOUCHABLE, LayoutParams.FLAG_SECURE)) assertTrue("$f", how.flags and f != 0)
         c.back(); assertEquals("seen through at once", 0f, lid.alpha); idle(400); assertEquals("and away", before, windows())
-        c.toTheList(); c.back(); c.toTheList(); idle(400); assertEquals("once, also at once again", 1, (windows() - before).size)
+        c.toTheList(); c.back(); c.toTheList(); idle(400); assertEquals("one, also at once again", 1f, (windows() - before).single().alpha)
         c.pause().stop(); assertEquals("not left behind", before, windows()); dialog.dismiss()
     }
 

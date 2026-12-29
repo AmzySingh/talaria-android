@@ -82,11 +82,13 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
      * The same page once more as a window on top of the others. A menu closes at the swipe's first touch, just before the word comes: its window
      * is gone for the app, but Android keeps its last picture on the card until the list is left. It takes no touch, no focus, and dims nothing.
      */
-    private var lid: View? = null
+    private class Lid(c: Context) : FrameLayout(c)
+    private var lid: Lid? = null
     private fun lidOn() {
         if (lid != null || !main.isAttachedToWindow) return
-        val wing = ImageView(activity).apply { setImageResource(R.drawable.widget_wings_folded); setColorFilter(T.gold.toArgb()) }
-        val page = FrameLayout(activity).apply { setBackgroundColor(T.bg.toArgb()); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
+        val gold = T.gold
+        val wing = ImageView(activity).apply { setImageResource(R.drawable.widget_wings_folded); setColorFilter(gold.toArgb()) }
+        val page = Lid(activity).apply { setBackgroundColor(T.bg.toArgb()); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
         val dp = activity.resources.displayMetrics.density; page.addView(wing, FrameLayout.LayoutParams((56 * dp).roundToInt(), (56 * dp * 22 / 26).roundToInt(), Gravity.CENTER))
         val how = LayoutParams().apply {
             copyFrom(main.layoutParams as LayoutParams) // the system bars' look, and secure as it is
@@ -139,7 +141,7 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
             if (top && focused && since > if (away) COMES_MS else NEVER_CAME_MS) return show()
             all.forEach { w ->
                 val how = w.layoutParams as? LayoutParams
-                if (w === main || w === lid || w in others || how == null || !w.isAttachedToWindow) return@forEach
+                if (w === main || w is Lid || w in others || how == null || !w.isAttachedToWindow) return@forEach
                 others[w] = Was(w.alpha, how.flags and LayoutParams.FLAG_NOT_TOUCHABLE == 0, w.importantForAccessibility)
                 // The view, not the window: Android gives no focus to a window with an alpha of 0, and before 14 the focus is what tells of the return.
                 w.alpha = 0f; w.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS

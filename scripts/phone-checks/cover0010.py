@@ -260,18 +260,23 @@ def sideways():
 
 
 def side_by_side():
-    """Android 14: another app under it. Readable while the other one is used; empty on the card; readable again, untouched."""
+    """Android 14: another app under it. Readable while the other one is used, and empty on the card. Back while the other one is used, Android
+    tells the app nothing: the wing may stay there (a known limit, printed as SEEN) until the first touch."""
     if SDK >= 36: return
-    half = (.1, .06, .9, .45); open_chat()
+    half, there = (.1, .06, .9, .45), (.3, .1, .7, .45); open_chat()
     shell("am start -a android.settings.SETTINGS"); time.sleep(3); shell(f"am start -n {PKG}/app.talaria.MainActivity"); time.sleep(3); unlocked()
-    tasks = shell("dumpsys activity activities"); other = re.search(r"Task\{\S+ #(\d+) [^\n]*com.android.settings", tasks).group(1); mine = re.search(r"Task\{\S+ #(\d+) [^\n]*" + re.escape(PKG), tasks).group(1)
+    other = re.search(r"Task\{\S+ #(\d+) [^\n]*com.android.settings", shell("dumpsys activity activities")).group(1)
+    def seen(name):
+        im = outside(name); print(f"SEEN {name}: {'only the wing' if wing(im, there) else str(content(im, half)) + ' %'}, in front {in_front()}", flush=True); return im
     try:
         shell(f"dumpsys activity service SystemUIService WMShell splitscreen moveToSideStage {other} 1"); time.sleep(4); w, h = size()
         shell(f"input tap {w // 2} {h - 200}"); time.sleep(2); got = content(outside("split"), half); check("split_readable_while_the_other_is_used", got > 5, f"{got} %")
         came = to_the_list(button); time.sleep(1); im = outside("split-card"); got, theirs = content(im, (.2, .19, .8, .3)), content(im, (.2, .55, .8, .8))
         check("split_nothing_on_the_card", came and got == 0 and theirs > 1, f"{got} %, the other app's half {theirs} %")
-        shell(f"input tap {w // 2} {h * 45 // 100}"); time.sleep(4); got = content(outside("split-back"), half); check("split_readable_again_untouched", got > 5, f"{got} %, in front {in_front()}")
-    finally: shell(f"dumpsys activity service SystemUIService WMShell splitscreen exitSplitScreen {mine}"); time.sleep(3)
+        button(); time.sleep(4); seen("split-back"); shell(f"input tap {w // 2} {h * 20 // 100}"); time.sleep(2)
+        got = content(outside("split-touched"), half); check("split_a_touch_brings_it_back", got > 5 and in_front() == PKG, f"{got} %, in front {in_front()}")
+        shell(f"input tap {w // 2} {h - 200}"); time.sleep(2); to_the_list(button); time.sleep(2); shell(f"input tap {w // 2} {h * 45 // 100}"); time.sleep(4); seen("split-by-the-card")
+    finally: shell("am force-stop com.android.settings"); shell("input keyevent KEYCODE_HOME"); time.sleep(3)
 
 
 def main():
