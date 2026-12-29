@@ -19,12 +19,21 @@ class Importer(private val ctx: Context, private val scope: CoroutineScope, priv
     /**
      * Something with more in it than goes along by itself: the owner says which of its [pages] (or slides, sheets, parts: [piece]).
      * [words]: they can go as words, of which the first [fits] fit; [pictures]: as pictures. [about]: what is said of it. [from], [to], [asWords]:
-     * what is put forward; [wrong]: why the last answer couldn't be followed.
+     * what is put forward; [wrong]: why the last answer couldn't be followed. [among]: the choices are parts of these (any other can still be typed).
      */
     class Ask(
         val name: String, val pages: Int, val piece: Piece = Piece.Page, val words: Boolean = false, val pictures: Boolean = true, val about: String? = null, val fits: Int = 0,
-        val from: Int = 1, val to: Int = minOf(pages, Limits.PDF_PAGES), val asWords: Boolean = words, val wrong: String? = null,
+        val among: IntRange = 1..pages, val from: Int = among.first, val to: Int = minOf(among.last, among.first + Limits.PDF_PAGES - 1), val asWords: Boolean = words, val wrong: String? = null,
     ) {
+        /**
+         * 0.0.10: what can be chosen with one tap, never empty, the first put forward. As pictures: as many as go at once, from the start, and the last ones; four
+         * at most. As words: what fits, and the rest; if it isn't known that any fits, the first page, and the rest.
+         */
+        fun choices(words: Boolean): List<IntRange> {
+            if (words) return fits.coerceIn(1, pages).let { listOfNotNull(1..it, (it + 1..pages).takeIf { r -> !r.isEmpty() }) }
+            val (first, last) = among.first to among.last; val by = Limits.PDF_PAGES
+            return (List(minOf(3, (last - first + 1) / by)) { i -> first + i * by..first + i * by + by - 1 } + listOf(maxOf(first, last - by + 1)..last)).distinct()
+        }
         internal val answer = kotlinx.coroutines.CompletableDeferred<IntRange?>()
         @Volatile internal var answeredWords = false
     }
@@ -52,7 +61,9 @@ class Importer(private val ctx: Context, private val scope: CoroutineScope, priv
     /** Android's PDF part takes one caller at a time and can't be stopped: while it hangs in one file, every other would hang behind it. */
     @Volatile private var stuck: Thread? = null
     /** Where a PDF that went in as words came from: for as long as the app runs, its pages can still be sent as pictures instead. */
-    private val sources = androidx.compose.runtime.mutableStateMapOf<String, Uri>()
+    private val sources = androidx.compose.runtime.mutableStateMapOf<String, Source>()
+    /** [chosen]: the pages the owner chose of its [pages] (from 0); null: all of it went in. */
+    private class Source(val uri: Uri, val chosen: IntRange?, val pages: Int)
 
     fun add(key: String, uris: List<Uri>) = uris.take(Limits.ITEMS).forEach { uri -> work(key, { read(uri) }) { job, f -> take(job, f, uri) } }
         .also { if (uris.size > Limits.ITEMS) say("At most ${Limits.ITEMS} things fit in one message.") }
@@ -77,15 +88,18 @@ class Importer(private val ctx: Context, private val scope: CoroutineScope, priv
 
     /** A PDF that went in as words: its pages can still go as pictures. */
     fun canBePictures(a: Attached): Boolean = a.id in sources
-    /** The pages of [a] as pictures, in its place. It is read once more, and stays as it is if that fails. */
+    /** The pages of [a] as pictures, in its place: those the owner chose, no others. It is read once more, and stays as it is if that fails. */
     fun asPictures(key: String, a: Attached) {
-        val uri = sources[a.id] ?: return
-        work(key, { read(uri) }) { job, f ->
+        val from = sources[a.id] ?: return
+        work(key, { read(from.uri) }) { job, f ->
             if (guarded(f.name) { Reader.type(f.bytes) } != Reader.Type.Pdf) throw Refused("“${f.name}” isn't the same file any more. Attach it again.")
             val n = guardedPdf(f.name) { pdfPages(f) }
             if (n < 1) throw Refused("“${f.name}” has no pages.")
-            val range = if (n <= Limits.PDF_PAGES) 0 until n else asked(Ask(f.name, n))?.first ?: return@work
-            pages(job, f, range, a)
+            // Page 2 of it as it was: with more or fewer pages now, page 2 may be another one.
+            if (from.chosen != null && n != from.pages) throw Refused("“${f.name}” isn't the same file any more. Attach it again.")
+            val all = from.chosen ?: (0 until n)
+            val range = if (all.count() <= Limits.PDF_PAGES) all else asked(Ask(f.name, n, among = all.first + 1..all.last + 1))?.first ?: return@work
+            pages(job, f, range, n, a)
         }
     }
 
@@ -164,11 +178,11 @@ class Importer(private val ctx: Context, private val scope: CoroutineScope, priv
                 if (r.last < read.words.size) r.map { page(it, read.words[it]) } else guardedPdf(f.name) { beat -> Reader.pdfWords(ctx, f, pdfWords!!, r.first, r.last, beat = beat) }.let { rest ->
                     more = more || rest.filled; if (rest.words.size < r.count()) null else rest.words.mapIndexed { i, s -> page(r.first + i, s) } }
             }
-            return words(job, f.name, told, uri, pictures = { r -> pages(job, f, r) }, mostly = mostly, few = if (mostly || read.words.size < n) null else good)
+            return words(job, f.name, told, uri, pictures = { r -> pages(job, f, r, n) }, mostly = mostly, few = if (mostly || read.words.size < n) null else good)
         }
         // The next one is only read once this one is answered: a file can be big, and only one is ever in memory.
         val range = if (n <= Limits.PDF_PAGES) 0 until n else asked(Ask(f.name, n, about = if (read != null) "with few or no words in them" else null))?.first ?: return
-        pages(job, f, range)
+        pages(job, f, range, n)
     }
     /** Enough to be more than a page number or what a scanner took a stain for. */
     private fun hasWords(page: String) = page.count { it.isLetterOrDigit() } >= 20
@@ -186,7 +200,7 @@ class Importer(private val ctx: Context, private val scope: CoroutineScope, priv
         fun whole(parts: List<String>, r: IntRange): ByteArray = ("(Only the words of this file. Its pictures and charts are not here. " + t.left(r, parts).joinToString(" ")).trimEnd().plus(")\n\n").plus(parts.joinToString("\n\n")).toByteArray()
         suspend fun put(called: String, parts: List<String>, r: IntRange) {
             val kept = keep(job, listOf(Triple(called, Attached.Kind.Text, whole(parts, r))), words = true, left = t.left(r, parts).joinToString(" ").ifEmpty { null })
-            if (kept != null && uri != null) sources[kept.first().id] = uri
+            if (kept != null && uri != null) sources[kept.first().id] = Source(uri, r.takeIf { it != 0 until t.n }, t.n)
         }
         val everything = 0 until t.n
         val all = if (t.read.size == t.n) whole(t.read, everything) else null
@@ -194,28 +208,30 @@ class Importer(private val ctx: Context, private val scope: CoroutineScope, priv
         if (t.piece == null || t.n == 1) throw Refused("“$name” has too much text: ${Limits.TEXT_BYTES / 1000} kB fit in one message, with all its files. Save the part you need as a file of its own.")
         var size = 400; val fits = t.read.takeWhile { size += it.toByteArray().size + 2; size <= room(job) }.size
         val tooLong = all == null || all.size > room(job)
+        val known = if (tooLong) fits.coerceAtMost(t.n - 1) else t.n
         val about = listOfNotNull(few?.let { "but words only on $it of them" }, if (tooLong) "more text than fits in one message" else null).joinToString(" and ").ifEmpty { null }
-        var ask = Ask(name, t.n, t.piece, words = true, pictures = pictures != null, about = about, fits = if (tooLong) fits else 0, to = if (mostly) fits.coerceAtLeast(1) else minOf(t.n, Limits.PDF_PAGES), asWords = mostly)
+        var ask = Ask(name, t.n, t.piece, words = true, pictures = pictures != null, about = about, fits = known, to = if (mostly) known.coerceAtLeast(1) else minOf(t.n, Limits.PDF_PAGES), asWords = mostly)
         while (true) {
             val (r, asWords) = asked(ask) ?: return
             if (!asWords) return pictures!!(r)
             val parts = t.more(r)
             val said = if (r.count() == 1) "${t.piece.one} ${r.first + 1}" else "${t.piece.many} ${r.first + 1} to ${r.last + 1}"
             if (parts != null && whole(parts, r).size <= room(job)) return put("$name, $said", parts, r)
-            ask = Ask(name, t.n, t.piece, words = true, pictures = pictures != null, about = about, fits = fits, from = r.first + 1, to = r.last + 1, wrong = said.replaceFirstChar { it.uppercase() } + (if (r.count() == 1) " has" else " have") + " too much text for one message.")
+            ask = Ask(name, t.n, t.piece, words = true, pictures = pictures != null, about = about, fits = known, from = r.first + 1, to = r.last + 1, wrong = said.replaceFirstChar { it.uppercase() } + (if (r.count() == 1) " has" else " have") + " too much text for one message.")
         }
     }
 
     /** The owner's choice (from 0), and whether it goes as words. Null: leave it. */
     private suspend fun asked(a: Ask): Pair<IntRange, Boolean>? { ask = a; return try { a.answer.await()?.let { it to a.answeredWords } } finally { if (ask === a) ask = null } }
 
-    private suspend fun pages(job: Job, f: RawFile, range: IntRange, instead: Attached? = null) {
+    /** [of]: how many it has. */
+    private suspend fun pages(job: Job, f: RawFile, range: IntRange, of: Int, instead: Attached? = null) {
         // Before any work: they have to fit.
         tooMuch(drafts[job.key].files.filter { it.id != instead?.id } + range.map { Attached("", "", Attached.Kind.Picture, Limits.PICTURE_BYTES) })?.let { throw Refused(it) }
         val done = guardedPdf(f.name) { beat -> pdfPictures(f, range, beat) }
         val lost = guarded(f.name) { beat -> Reader.onTop(f.bytes, beat = beat) } - drawn
         val left = listOfNotNull(if (lost.none { it == "Widget" || it in Reader.NOTED }) null else if (drawn.isEmpty()) ON_TOP else SOME_ON_TOP, Docx.COMMENTS.takeIf { "Text" in lost }).joinToString(" ").ifEmpty { null }
-        keep(job, done.mapIndexed { i, b -> Triple("${f.name}, page ${range.first + i + 1}", Attached.Kind.Picture, b) }, left = left, instead = instead)
+        keep(job, done.mapIndexed { i, b -> Triple("${f.name}, page ${range.first + i + 1}", Attached.Kind.Picture, b) }, left = left, instead = instead, from = range.first + 1, of = of)
     }
 
     /** The owner's answer to [ask]: from and to as they are printed, from 1. Null: leave it. */
@@ -228,13 +244,14 @@ class Importer(private val ctx: Context, private val scope: CoroutineScope, priv
     }
 
     private val FULL = "That couldn't be kept on the phone. Is it full?"
-    /** Into the box and saved, or not at all: from here on nobody can call it off. [instead]: what they take the place of. What was kept, or null if its box, or [instead], has gone. */
-    private suspend fun keep(job: Job, what: List<Triple<String, Attached.Kind, ByteArray>>, words: Boolean = false, left: String? = null, instead: Attached? = null): List<Attached>? = withContext(kotlinx.coroutines.NonCancellable) {
+    /** Into the box and saved, or not at all: from here on nobody can call it off. [instead]: what they take the place of. [of]: these are a PDF's pages, of so many, [from] this one on. What was kept, or null if its box, or [instead], has gone. */
+    private suspend fun keep(job: Job, what: List<Triple<String, Attached.Kind, ByteArray>>, words: Boolean = false, left: String? = null, instead: Attached? = null, from: Int = 0, of: Int = 0): List<Attached>? = withContext(kotlinx.coroutines.NonCancellable) {
         // Taken out while its pages were being drawn: they aren't wanted either.
         if (instead != null && drafts[job.key].files.none { it.id == instead.id }) return@withContext null
         tooMuch(drafts[job.key].files.filter { it.id != instead?.id } + what.map { Attached("", "", it.second, it.third.size) })?.let { throw Refused(it) }
         val kept = mutableListOf<Attached>()
-        try { withContext(Dispatchers.IO) { what.mapTo(kept) { (n, k, b) -> store.put(n, k, b).copy(words = words, left = left) } } } catch (e: java.io.IOException) { store.drop(kept); throw Refused(FULL) } catch (e: IllegalStateException) { store.drop(kept); throw e }
+        val file = if (of > 0) java.util.UUID.randomUUID().toString() else null
+        try { withContext(Dispatchers.IO) { what.mapTo(kept) { (n, k, b) -> store.put(n, k, b).copy(words = words, left = left, file = file, page = if (file == null) 0 else from + kept.size, pages = of) } } } catch (e: java.io.IOException) { store.drop(kept); throw Refused(FULL) } catch (e: IllegalStateException) { store.drop(kept); throw e }
         drafts.loaded()
         val to = job.key
         var replaced = false
@@ -251,10 +268,13 @@ class Importer(private val ctx: Context, private val scope: CoroutineScope, priv
     }
 
     /** Out of the box. Its bytes go when nothing else refers to it: it may be a message's by now. */
-    fun remove(key: String, a: Attached) {
-        drafts.update(key) { d -> d.copy(files = d.files.filterNot { it.id == a.id }) }
-        sources.remove(a.id)
-        free(listOf(a))
+    fun remove(key: String, a: Attached) = remove(key, listOf(a))
+    /** All of them at once. */
+    fun remove(key: String, items: List<Attached>) {
+        val ids = items.mapTo(HashSet()) { it.id }
+        drafts.update(key) { d -> d.copy(files = d.files.filterNot { it.id in ids }) }
+        ids.forEach(sources::remove)
+        free(items)
     }
 
     /** Their bytes, as far as no box and no message has them. */

@@ -115,6 +115,8 @@ fun ChatScreen(
     beside: ProjectBeside? = null,
     /** 0.0.9: the keyboard leaves little height ([rememberLowRoom]). */
     lowRoom: Boolean = rememberLowRoom(),
+    /** #193: the next chat to read, offered at the end of this one, takes its place. Null: not offered (beside the list, in a project). */
+    onNext: ((ChatRow) -> Unit)? = null,
 ) {
     val agents by graph.agents.collectAsState()
     val health by graph.health.status.collectAsState()
@@ -273,8 +275,9 @@ fun ChatScreen(
     val newest = live.lastOrNull()?.second?.localId ?: turns.lastOrNull()?.key
     val atBottom = rememberAtBottom(listState)
     val held = KeepPlace(listState, atBottom)
+    val under = rememberUnderChat(listState) // #193
     LaunchedEffect(newest) { if (atBottom.value && !model.landing) listState.scrollToItem(0) } // READ-1: landing, LandOnReply alone moves it
-    LaunchedEffect(model.sends) { if (model.sends > model.sendsShown) { model.sendsShown = model.sends; model.readerMoved(); held.letGo(); atBottom.value = true; listState.animateScrollToItem(0) } }
+    LaunchedEffect(model.sends) { if (model.sends > model.sendsShown) { model.sendsShown = model.sends; model.readerMoved(); held.letGo(); atBottom.value = true; under.out = 0f; listState.animateScrollToItem(0) } }
     held.landing = { model.landing }
     held.moves = { model.moves }
     held.forgets = { task -> model.tookOver.values.remove(task) }
@@ -300,14 +303,24 @@ fun ChatScreen(
     val lastTurn = turns.lastOrNull().takeIf { last == null }
     val newReply = last?.let { "live-${it.localId}" to it.finalText } ?: lastTurn?.let { "turn-${it.key}" to it.answer }
     LandOnReply(model, listState, atBottom, newReply?.takeIf { model.landing }?.let { (key, text) -> NewReply(key, text, outlineRow(key, model, live, turns, find.open) ?: 0) },
-        asBefore = find.open || prompts.isNotEmpty() || live.any { (_, s) -> s.outcome == null || s.error != null } || lastTurn?.let { it.notice.isNotBlank() || model.meta[it.key]?.error != null } == true, rowMarks)
+        asBefore = find.open || prompts.isNotEmpty() || live.any { (_, s) -> s.outcome == null || s.error != null } || lastTurn?.let { it.notice.isNotBlank() || model.meta[it.key]?.error != null } == true, rowMarks, under)
     // #222: opened on the news of a report that Hermes never put in the chat: it joins only after the landing, which went to a reply. Then the chat goes to it.
     val fetched = remember(turns) { turns.lastOrNull { app.talaria.helpers.LateReports.own(it) && graph.openHelpers.isNews(model.agentId, app.talaria.helpers.LateReports.step(it)) }?.key }
     val landingNow = model.landing
-    LaunchedEffect(fetched) { if (fetched != null && landingNow) outlineRow("turn-$fetched", model, live, turns, find.open)?.let { row -> model.landing = false; atBottom.value = row == 0; listState.scrollToItem(row) } }
+    LaunchedEffect(fetched) { if (fetched != null && landingNow) outlineRow("turn-$fetched", model, live, turns, find.open)?.let { row -> model.landing = false; atBottom.value = row == 0; under.out = 0f; listState.scrollToItem(row) } }
     // #117: the approval pulled up into the decision desk, while it still waits; answered, expired or replaced, the chat is back.
     val onDesk = deskPrompt(model, active) != null
     LaunchedEffect(onDesk) { if (!onDesk) model.desk = null }
+    // #193: the next chat to read, under this one once nothing runs or waits here.
+    val (touching, touched) = rememberTouched(listState)
+    val fingerOnIt by remember { derivedStateOf { touched() && under.out > 0f } }
+    val nextChat = if (onNext == null || list == null) null else rememberNextChat(graph, list, agents, otherStates, model.sessionId?.let { app.talaria.data.chatKey(model.agentId, it) },
+        here = !find.open && !onDesk && model.restsHere(live), ended = model.endHere, held = fingerOnIt)
+    val newestBefore = remember(model) { arrayOf(newest) }
+    LaunchedEffect(newest) { // Something new here, and what was offered went with it: it doesn't leave its room open. A finished task that joins the history is no news.
+        val same = newestBefore[0] == newest || newest != null && model.tookOver[newest.removePrefix("turn-")] == newestBefore[0]; newestBefore[0] = newest
+        if (!same && nextChat == null && atBottom.value && !model.landing) under.out = 0f
+    }
     androidx.compose.runtime.DisposableEffect(model) { onDispose { model.desk = null } } // left the chat: it opens as a card again
     // Second review: a table explored full screen from the conversation covers it as a sheet does.
     var tables by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -440,7 +453,7 @@ fun ChatScreen(
                 // #64's "new steps" lines of tasks no longer shown as working: the first rows of the list, before the live turns.
                 val doneNewSince = newStepsLines(model, live)
                 if (find.open) FindBar(find, matches.spots(live.map { it.second }, turns, find.text, above = doneNewSince.size), listState, model, countMessages(live.map { it.second }, turns),
-                    onSummarised = { overlay = ChatOverlay.Whole(find.text) }, onPlaced = { atBottom.value = !listState.canScrollBackward })
+                    onSummarised = { overlay = ChatOverlay.Whole(find.text) }, onPlaced = { under.out = 0f; atBottom.value = !listState.canScrollBackward })
 
                 // ---- conversation ----
                 Column(Modifier.piece(if (full) ChatPiece.Away else ChatPiece.Chat).fillMaxWidth().onFocusChanged { inChat[0] = it.hasFocus }.then(if (full) Modifier.outOfReach() else if (sideBySide) Modifier.semantics { isTraversalGroup = true } else Modifier)) {
@@ -459,7 +472,8 @@ fun ChatScreen(
                         FullScreenPictures(openPictures)
                         ChatTable(openTable, model, live.map { it.second }, turns) { toaster.show("Copied") }
                         val askOther = askWords(agents.filter { it.id != model.agentId }) // READ-6, KEEP-3
-                        LazyColumn(
+                        val offersNext: (@Composable () -> Unit)? = nextChat?.let { n -> { NextToRead(n, marks[n.row.agent.id], Modifier.padding(chatEdge().let { if (stood[1]) PaddingValues(start = it, end = 0.dp, bottom = 8.dp) else PaddingValues(start = it, end = it, bottom = 24.dp) })) { onNext?.invoke(n.row) } } }
+                        ChatWithNext(under, listState, seen = !app.talaria.ui.common.LocalCovered.current && (turns.isNotEmpty() || live.isNotEmpty()), fits = { !model.landing || listState.layoutInfo.let { i -> i.visibleItemsInfo.firstOrNull { it.index == 0 }.let { r -> r != null && r.size + under.coming + i.beforeContentPadding + i.afterContentPadding <= i.viewportSize.height } } }, next = offersNext, modifier = touching) { LazyColumn(
                             state = listState, reverseLayout = true,
                             contentPadding = chatEdge().let { if (stood[1]) PaddingValues(start = it, end = 0.dp, top = 8.dp, bottom = 8.dp) else PaddingValues(start = it, end = it, top = 8.dp, bottom = 24.dp) },
                             verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom),
@@ -532,7 +546,7 @@ fun ChatScreen(
                                     if (agent != null && err == app.talaria.Tailscale.words(agent.name)) app.talaria.ui.common.PillButton(app.talaria.Tailscale.OPEN, { app.talaria.Tailscale.openOr(graph.context, toaster) }, height = 44.dp, modifier = Modifier.testTag("openTailscale"))
                                 }
                             } }
-                        } }
+                        } } }
                     }
                     val away by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 400 } }
                     // The steps line under the task says it better than "Back online · caught up".
@@ -629,7 +643,7 @@ fun ChatScreen(
                     keyboard?.show()
                 }
                 val voice = rememberVoiceTyping(onText = { target, text -> spoken(graph, model, target, text) }, onMissing = { toaster.show("No voice typing app. Try your keyboard's mic.") })
-                if (!find.open && !onDesk && model.answering == null && (model.files.isNotEmpty() || model.attaching > 0)) Box(Modifier.piece(ChatPiece.Strip)) { AttachBar(model, busy = active != null && active.error !is app.talaria.run.RunError.Compressing) }
+                if (!find.open && !onDesk && model.answering == null && (model.files.isNotEmpty() || model.attaching > 0)) Box(Modifier.piece(ChatPiece.Strip)) { AttachBar(model, busy = active != null && active.error !is app.talaria.run.RunError.Compressing) { keyboard?.hide(); overlay = ChatOverlay.PdfPages(it) } }
                 val sharing = graph.shared.collectAsState().value != null // the root's own sheet, over the chat: only the box's light is told, nothing waits or is taken back for it
                 if (!find.open && !onDesk) Composer(
                     model = model, agentName = agent?.name ?: "your agent", busy = active != null && active.phase.active && !active.lost && active.error !is app.talaria.run.RunError.Compressing,
@@ -652,7 +666,7 @@ fun ChatScreen(
         OutlineView(entries, here = remember { listState.readingKey() }, olderNotLoaded = model.hasOlder,
             onClose = { seek.value = ""; overlay = null }, onGo = { key, down ->
                 seek.value = ""; overlay = null; model.readerMoved()
-                outlineRow(key, model, live, turns, find.open)?.let { row -> atBottom.value = false; scope.launch { listState.showPassage(row, down) } }
+                outlineRow(key, model, live, turns, find.open)?.let { row -> atBottom.value = false; under.out = 0f; scope.launch { listState.showPassage(row, down) } }
             }, words = seek) { words ->
             val states = live.map { it.second }
             FoundList(words, overMatches.spots(states, turns, words), overMatches, entries, model, countMessages(states, turns),
@@ -742,6 +756,7 @@ fun ChatScreen(
         })
         ChatOverlay.Attach -> AttachSheet(onDismiss = { overlay = null }, onPhotos = { overlay = null; pickers.photos() }, onCamera = { overlay = null; pickers.camera() }, onFiles = { overlay = null; pickers.files() },
             onSaved = { ticks.value = app.talaria.ui.SavedTicks(graph.savedTab); overlay = ChatOverlay.FromSaved })
+        is ChatOverlay.PdfPages -> (overlay as? ChatOverlay.PdfPages)?.let { PagesSheet(model, it.key) { overlay = null } }
         ChatOverlay.Menu -> Sheet(onDismiss = { overlay = null }, padding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 26.dp), scrolls = true) {
             val s = model.session
             SheetItem("Rename") { overlay = ChatOverlay.Rename }
@@ -898,6 +913,8 @@ internal sealed interface ChatOverlay {
     data object Picker : ChatOverlay
     data object Menu : ChatOverlay
     data object Attach : ChatOverlay
+    /** 0.0.10: the pages of a PDF above the box. */
+    data class PdfPages(val key: String) : ChatOverlay
     /** KEEP-6: "Add from Saved", from the "+" sheet. */
     data object FromSaved : ChatOverlay
     /** #110: with Find's [words]; [from]: back to the list of matches when closed. */

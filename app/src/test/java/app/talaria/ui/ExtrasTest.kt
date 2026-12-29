@@ -59,6 +59,9 @@ class ExtrasTest : UiTest() {
         compose.waitUntil(8000) { compose.onAllNodes(hasTestTag("composer")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("composer").performTextInput("/")
         waitFor("disk-report")
+        // Once the chat is loaded, what can't work in it leaves the menu, and for 0.8 s after that no tap counts.
+        compose.waitUntil(8000) { ShadowLooper.idleMainLooper(); listOf("/retry", "/stop").all { compose.onAllNodes(hasTestTag("slash-$it")).fetchSemanticsNodes().isEmpty() } }
+        compose.mainClock.advanceTimeBy(1000); compose.waitForIdle()
         compose.onRoot().captureRoboImage("../docs/screenshots/13-slash-menu.png")
         compose.onNodeWithTag("slash-/disk-report").performScrollTo().performClick()
         compose.onNodeWithTag("composer").assertTextEquals("/disk-report ")

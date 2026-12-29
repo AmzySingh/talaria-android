@@ -363,6 +363,17 @@ object Notifier {
     /** Takes back the end said beside a question ([ENDED]): the chat's next end is about to be said in the chat's own place. */
     fun cancelEnded(ctx: Context, agentId: String, sessionId: String) = take(ctx, ENDED, idOf(agentId, sessionId))
 
+    /**
+     * #193, "Mark as read" on the list: takes back what was said of a task's end, wherever that stands. What waits for the owner stays: an approval or a
+     * question ([asks]: a task of the chat may have one open), a message that wasn't sent, what a helper brought.
+     */
+    fun cancelFinished(ctx: Context, agentId: String, sessionId: String, asks: Boolean) {
+        cancelEnded(ctx, agentId, sessionId)
+        if (asks) return
+        val id = idOf(agentId, sessionId)
+        takeAll(ctx) { (tag, at), n -> at == id && n.about == null && (tag == null || tag.startsWith(STOPPED)) }
+    }
+
     /** Takes back a chat's notices: its own, its tasks' Stop results, its Deny result, its helpers', an unsent message's, an answer's, and any tagged approval notice. */
     fun cancel(ctx: Context, agentId: String, sessionId: String) {
         val id = idOf(agentId, sessionId)

@@ -72,6 +72,8 @@ class RunRegistry(
     /** Chats archived since the app started, and whether a task ended in them after that: off the list, nothing in them waits to be read. */
     private val archived = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     fun archived(chatKey: String) { archived[chatKey] = false }
+    /** Something ended in this chat now: is it off the list? Then its mark comes only once it is there again, as for a task ([unarchived]). */
+    fun endedOffTheList(chatKey: String): Boolean = archived.computeIfPresent(chatKey) { _, _ -> true } != null
     /** On the list again. True: a task ended in it meanwhile. */
     fun unarchived(chatKey: String): Boolean = archived.remove(chatKey) == true
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -53,7 +54,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,6 +65,7 @@ import app.talaria.Share
 import app.talaria.chat.Playbook
 import app.talaria.data.AgentConfig
 import app.talaria.data.BoardPin
+import app.talaria.data.PinStore
 import app.talaria.markdown.InlineParser
 import app.talaria.markdown.MarkdownView
 import app.talaria.ui.common.ConfirmDialog
@@ -75,6 +79,7 @@ import app.talaria.ui.common.PillButton
 import app.talaria.ui.common.Signature
 import app.talaria.ui.common.Signatures
 import app.talaria.ui.common.StrokeIcon
+import app.talaria.ui.common.Toaster
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
 import kotlinx.coroutines.Dispatchers
@@ -141,7 +146,7 @@ internal fun savedAnswers(graph: AppGraph, agents: List<AgentConfig>): SavedAnsw
     var tick by remember { mutableIntStateOf(0) }
     val now = remember(read, tick, returns) { System.currentTimeMillis() }
     LaunchedEffect(read, tick, returns) {
-        val next = read?.values?.flatMap { s -> s.pins.mapNotNull { (p, _) -> p.days?.let { p.savedAtMs + it * BoardPin.DAY_MS } } }?.filter { it > now }?.minOrNull() ?: return@LaunchedEffect
+        val next = read?.values?.flatMap { s -> s.pins.mapNotNull { (p, _) -> p.dueAt(now) } }?.filter { it > now }?.minOrNull() ?: return@LaunchedEffect
         delay((next - System.currentTimeMillis()).coerceAtLeast(1_000)); tick += 1
     }
     return remember(read, agents, now) {
@@ -203,13 +208,29 @@ internal fun AnswerLines(a: SavedAnswer, mark: Mark?) {
     if (a.due) DueLine()
 }
 
-/** Where it came from: the agent's mark and name, the group and the day; a long group is cut, never the day. */
+/** Where it came from: the agent's mark and name, the group and the day; a long group is cut, never the day. [wraps]: where the days leave it no room, they go on under it. */
 @Composable
-private fun Source(mark: Mark?, agent: AgentConfig, group: String, day: String?) = Row(verticalAlignment = Alignment.CenterVertically) {
-    Signature(mark, T.agent(agent.color), 11.dp)
-    Text(listOf(agent.name, group).filter { it.isNotBlank() }.joinToString(" · "), color = T.text3, fontFamily = Inter, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f, fill = false).padding(start = 7.dp))
-    if (day != null) Text(" · $day", color = T.text3, fontFamily = Inter, fontSize = 13.sp, maxLines = 1, softWrap = false)
+private fun Source(mark: Mark?, agent: AgentConfig, group: String, day: String?, wraps: Boolean = false) {
+    val from: @Composable (Modifier) -> Unit = {
+        Text(listOf(agent.name, group).filter { it.isNotBlank() }.joinToString(" · "), color = T.text3, fontFamily = Inter, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = it.padding(start = 7.dp))
+    }
+    val line: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Signature(mark, T.agent(agent.color), 11.dp)
+            from(Modifier.weight(1f, fill = false))
+            if (day != null) Text(" · $day", color = T.text3, fontFamily = Inter, fontSize = 13.sp, maxLines = 1, softWrap = false)
+        }
+    }
+    if (!wraps || day == null) return line()
+    val measurer = rememberTextMeasurer(); val density = LocalDensity.current
+    val need = remember(day, density) { with(density) { measurer.measure(" · $day", TextStyle(fontFamily = Inter, fontSize = 13.sp)).size.width.toDp() + 18.dp + 60.sp.toDp() } }
+    BoxWithConstraints {
+        if (need <= maxWidth) line()
+        else Column {
+            Row(verticalAlignment = Alignment.CenterVertically) { Signature(mark, T.agent(agent.color), 11.dp); from(Modifier) }
+            Text(day, color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(start = 18.dp))
+        }
+    }
 }
 
 @Composable
@@ -221,6 +242,21 @@ private fun DueLine(modifier: Modifier = Modifier) = Row(modifier, verticalAlign
 private val dayMonth = DateTimeFormatter.ofPattern("d MMM")
 private val dayMonthYear = DateTimeFormatter.ofPattern("d MMM yyyy")
 internal fun savedDay(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate().let { d -> (if (d.year == LocalDate.now().year) dayMonth else dayMonthYear).format(d) }
+
+/** The day a check falls due again: without its year, which it only says where that could be taken for another one's. */
+internal fun dueDay(ms: Long, now: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate().let { d -> (if (ms - now < 300 * BoardPin.DAY_MS) dayMonth else dayMonthYear).format(d) }
+internal fun checkedWords(c: PinStore.Checked): String { val now = c.now.checkedAtMs ?: 0; return "Checked. Due again on ${dueDay(c.now.dueAt(now) ?: now, now)}" }
+internal const val CHANGED_SINCE = "It has been changed since, so it stays as it is."
+
+/** KEEP-8: said and written on the app's scope: leaving at once doesn't stop it. Undo stays offered while its write fails. */
+private fun stillRight(graph: AppGraph, toaster: Toaster, a: SavedAnswer) {
+    fun undo(c: PinStore.Checked) { graph.scope.launch {
+        try { if (!graph.pins.undo(a.agent.id, c)) toaster.show(CHANGED_SINCE) } catch (e: java.io.IOException) { toaster.show(e.message ?: "Couldn't save that change.", "Undo") { undo(c) } }
+    } }
+    graph.scope.launch {
+        try { graph.pins.stillRight(a.agent.id, a.pin)?.let { c -> toaster.show(checkedWords(c), "Undo") { undo(c) } } } catch (e: java.io.IOException) { toaster.show(e.message ?: "Couldn't save that change.") }
+    }
+}
 
 /** Rows in one card, a line between them, scrolling inside it; only what is on screen is made. */
 @Composable
@@ -268,9 +304,12 @@ internal fun SavedAnswerView(graph: AppGraph, a: SavedAnswer, onClose: () -> Uni
         }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).background(T.surface, T.card).border(1.dp, T.lineCard, T.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Source(mark, a.agent, a.pin.board, "saved ${savedDay(a.pin.savedAtMs)}")
+                Source(mark, a.agent, a.pin.board, listOfNotNull("saved ${savedDay(a.pin.savedAtMs)}", a.pin.checkedAtMs?.let { "checked ${savedDay(it)}" }).joinToString(" · "), wraps = true)
                 MarkdownView(a.pin.text, onCopied = { toaster.show("Copied") })
-                if (a.due) DueLine()
+                if (a.due) {
+                    DueLine()
+                    PillButton("Still right", { stillRight(graph, toaster, a) }, Modifier.fillMaxWidth().testTag("savedStillRight"), height = 48.dp)
+                }
             }
             if (short) buttons()
         }

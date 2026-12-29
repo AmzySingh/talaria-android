@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Approvals, on the emulator: Deny and "Write it myself", readable commands, needs you.
+"""Approvals, on the emulator: Deny and "Write it myself", readable commands, needs you, a browser script.
 
 Usage: approvals183.py <fifo> <fake.log> <old-staging.apk> <new-staging.apk>   (FakeHermesMain on 8642; WANT = the new version's name)
 """
@@ -48,6 +48,13 @@ def hide_keyboard():
     time.sleep(1)
     if "mInputShown=true" in shell("dumpsys input_method"):
         shell("input keyevent KEYCODE_ESCAPE")
+
+
+def seen(timeout=30, **kw):
+    try:
+        wait(timeout=timeout, **kw); return True
+    except TimeoutError:
+        return False
 
 
 def unread_dots():
@@ -120,6 +127,24 @@ check("needs_you_in_another_chat", has(rid="needsYou"))
 tap(rid="needsYou"); time.sleep(2); tap(contains="Needs your approval"); wait(rid="approvalCard", timeout=20)
 check("opens_the_chat_that_waits", has(rid="approvalCard") and not has(rid="needsYou"))
 tap(rid="choice-deny"); time.sleep(2)
+
+# ---- a browser script: its own words in each step, and one that ran out is said ----
+cmd("finish The disks are fine."); wait(contains="The disks are fine.", timeout=30); time.sleep(2)
+ask("is the status page up?")
+cmd("approval browser_exec <<'PY'\\nprint(page_text())\\nPY"); wait(rid="approvalCard", timeout=30); time.sleep(2)
+tap(rid="stopAsking")
+check("browser_script_wider", seen(contains="Flagged as: running a browser script") and has(contains="any browser script it writes, whatever it does on its computer, without asking you."))
+time.sleep(1); screenshot(f"{OUT}/approvals-browser.png"); tap(rid="choice-always")
+check("browser_script_always", seen(contains="will run any browser script without asking, everywhere, even in scheduled jobs."))
+time.sleep(1); before = reqs("/approval"); tap(rid="choice-deny"); time.sleep(3)
+check("browser_script_denied_once", reqs("/approval") == before + 1 and not has(rid="approvalCard"))
+# The card the Deny left ("Say what to do instead?") and the keyboard would hide the next one on a small screen.
+if has(rid="denyFollowUpDismiss"): tap(rid="denyFollowUpDismiss")
+hide_keyboard()
+cmd("missedbrowser print(page_text())")
+check("browser_script_missed", seen(timeout=40, rid="missedCard") and has(contains="You missed this request. It wasn't run.") and has(contains="print(page_text())"))
+screenshot(f"{OUT}/approvals-browser-missed.png"); before = runs(); tap(rid="askAgain")
+check("ask_again_only_fills_the_box", seen(contains="A command you asked me to approve timed out") and runs() == before)
 
 check("no_crash", app_crashes() == 0)
 print(f"{sum(res)}/{len(res)} passed")

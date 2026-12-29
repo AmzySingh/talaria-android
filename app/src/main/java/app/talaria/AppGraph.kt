@@ -756,7 +756,8 @@ class AppGraph(
     /** #222: what became of helpers after their chat's reply. The chat is unread, also with these notices off; an end is never said to have gone well. */
     private suspend fun helpersEnded(s: app.talaria.helpers.OpenStep, end: app.talaria.helpers.StepEnd, words: String?) {
         if (app.talaria.notify.gone(this, s.agent, s.chat)) return
-        try { store.setUnread(app.talaria.data.chatKey(s.agent, s.chat), true) } catch (_: java.io.IOException) { }
+        val key = app.talaria.data.chatKey(s.agent, s.chat)
+        if (!runs.endedOffTheList(key)) try { store.setUnread(key, true) } catch (_: java.io.IOException) { }
         val how = deliver(app.talaria.notify.NoticeKind.Reply, s.agent)
         if (how == app.talaria.notify.Delivery.Skip) return
         val (state, text) = when (end) {

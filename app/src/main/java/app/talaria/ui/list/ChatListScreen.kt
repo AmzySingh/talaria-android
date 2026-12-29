@@ -143,16 +143,17 @@ fun ChatListScreen(
     var menuFor by remember { mutableStateOf<ChatRow?>(null) }
     var renameFor by remember { mutableStateOf<ChatRow?>(null) }
     var deleteFor by remember { mutableStateOf<ChatRow?>(null) }
+    var busyFor by remember { mutableStateOf<ChatRow?>(null) }
     val archiver = app.talaria.ui.rememberArchiver(graph)
     val archive: (ChatRow) -> Unit = { row ->
         // The chat open beside the list closes once it is archived: not before an answer to "still running", nor if it fails.
         archiver.archive(row.agent, row.session, hide = { model.hideLocal(row, it) }, done = { model.archived(row); onGone(row, true) }, undone = { model.hideLocal(row, false); model.upsertLocal(row.agent.id, it) })
     }
     // Read here, not inside SideEffect: reads there don't recompose, and the archive question is drawn in its own scope.
-    val covering = menuFor != null || renameFor != null || deleteFor != null || statusFor != null || archiver.asking
+    val covering = menuFor != null || renameFor != null || deleteFor != null || busyFor != null || statusFor != null || archiver.asking
     androidx.compose.runtime.SideEffect { onCovering(covering) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onCovering(false); model.left() } } // gone (narrower now): covers nothing
-    val askDelete: (ChatRow) -> Unit = { row -> if (graph.runs.running(row.agent.id, row.session.id) != null) toaster.show(ChatActions.STOP_FIRST) else deleteFor = row }
+    val askDelete: (ChatRow) -> Unit = { row -> if (graph.runs.running(row.agent.id, row.session.id) != null) busyFor = row else deleteFor = row }
     // The one row swiped open, by chat (never by position, so a reorder can't put the buttons on another chat).
     val swipe = remember { SwipeState() }
 
@@ -356,6 +357,7 @@ fun ChatListScreen(
                 graph.scope.launch { actions.setPinned(row.agent, row.session, !row.session.pinned) }
             }
             if (row.key !in unread) SheetItem("Mark as unread") { menuFor = null; onGone(row, false); graph.scope.launch { runCatching { graph.store.setUnread(row.key, true, marked = true) } } } // #56
+            else SheetItem("Mark as read") { menuFor = null; actions.markRead(row.agent.id, row.session.id) } // #193: the chat open beside the list stays
             SheetItem("Archive") { menuFor = null; archive(row) }
             SheetItem("Delete…", color = T.fail) { menuFor = null; askDelete(row) }
         }
@@ -369,9 +371,29 @@ fun ChatListScreen(
     deleteFor?.let { row ->
         ConfirmDialog("Delete this chat?", "It will be removed from ${row.agent.name} for good. This can't be undone.${app.talaria.ui.project.projectsLostWith(graph, row.agent.id, row.session.id)}", "Delete", onConfirm = {
             deleteFor = null
-            graph.scope.launch { if (actions.delete(row.agent, row.session)) { model.hideLocal(row, true); onGone(row, true) } } // goes on if the list goes
+            if (graph.runs.running(row.agent.id, row.session.id) != null) busyFor = row // one began meanwhile
+            else graph.scope.launch { if (actions.delete(row.agent, row.session)) { model.hideLocal(row, true); onGone(row, true) } } // goes on if the list goes
         }, onDismiss = { deleteFor = null }, destructive = true)
     }
+    // #193: Stop is in the chat, not here. The task may end while this is open: the chat opens all the same.
+    busyFor?.let { row -> StillRunning(onOpen = { busyFor = null; onOpen(row) }, onDismiss = { busyFor = null }) }
+}
+
+@Composable
+private fun StillRunning(onOpen: () -> Unit, onDismiss: () -> Unit) {
+    if (LocalLocked.current) return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = T.raised, titleContentColor = T.text, textContentColor = T.text2, shape = T.card,
+        title = { Text("This task is still running", fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 18.sp) },
+        text = { Text("A chat can be deleted once its task has ended. Open it to stop the task, or wait until it is done.", fontFamily = Inter, fontSize = 15.sp) },
+        confirmButton = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                app.talaria.ui.common.PillButton("Open the chat", onOpen, Modifier.fillMaxWidth().testTag("busyOpen"), filled = true, height = 48.dp)
+                app.talaria.ui.common.PillButton("Cancel", onDismiss, Modifier.fillMaxWidth().testTag("busyCancel"), height = 48.dp)
+            }
+        },
+    )
 }
 
 /** One line of the list: a chat, a section's name, or one of the others by its key. */

@@ -183,6 +183,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
         meanwhile[a.id] = mutableListOf()
         try {
             val askedAt = System.currentTimeMillis()
+            val marked = graph.news.value.unread; val came = graph.returns.value
             val away = HashMap(archived)
             val had = if (fresh) emptyList() else reached(a.id)
             val more = hasMore[a.id] != false
@@ -203,11 +204,11 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
             // Hermes (v1.0.0) counts only rows that aren't pinned, though pinned ones take up places in the page: a full page may have more after it.
             hasMore[a.id] = spare || page.has_more || (page.data.size >= limit && page.data.any { it.pinned })
             copies(a.id, client, askedAt, shown, before)
-            failed.remove(a.id)
+            failed.remove(a.id); readAt[a.id] = came
             moreFailed[a.id] = false
             graph.scope.launch(graph.cacheIo) { graph.cache.putSessions(a.id, page.data.filterIndexed { i, s -> i < PAGE || s.pinned }) }
             graph.counted(a.id, page.data)
-            forgetGone(a.id, page.data, askedAt)
+            forgetGone(a.id, page.data, before, askedAt, marked)
             graph.scope.launch { graph.forks.listed(a.id, page.data.map { it.id }) } // a /branch's copy listed is known to be there
         } catch (e: ApiException) {
             failed[a.id] = e
@@ -215,14 +216,22 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
     } }
 
     /**
-     * #193: a chat that ended lately but isn't among the newest [listed] was deleted or archived elsewhere: what its reply began
-     * with doesn't stay on the phone. One from before the oldest listed may only be further down (a minute's doubt between the clocks).
+     * #193: a chat that ended lately but isn't among the newest [listed] was deleted or archived elsewhere: its unread mark goes, and with it how it
+     * ended and what its reply began with: nobody can read it any more. While there are more chats than those, that is only known of one the list held
+     * [before] with a later use than the oldest listed now, both by the agent's own dates: when the phone learned of an end says nothing of its place.
+     * Any other may only be further down; so may one that is unread for something else than an end the app saw, unless all of the agent's chats are
+     * [listed] ([marked]: unread when they were asked for).
      */
-    private fun forgetGone(agentId: String, listed: List<SessionDto>, askedAt: Long) {
-        val there = listed.mapTo(HashSet()) { chatKey(agentId, it.id) }
-        val from = if (hasMore[agentId] == true) (listed.filter { !it.pinned }.minOfOrNull { it.activityEpoch } ?: return) + 60 else 0.0
-        val gone = graph.news.value.endings.filter { (k, e) -> e.line != null && k.startsWith(chatKey(agentId, "")) && k !in there && e.atMs < askedAt && e.atMs / 1000.0 > from }.keys
-        if (gone.isNotEmpty()) graph.scope.launch { graph.store.forgetEndingLines { it in gone } }
+    private fun forgetGone(agentId: String, listed: List<SessionDto>, before: List<SessionDto>, askedAt: Long, marked: Set<String>) {
+        val there = (listed + pages[agentId].orEmpty()).filter { !it.archived }.flatMapTo(HashSet()) { s -> listOfNotNull(s.id, s.lineageRootId).map { chatKey(agentId, it) } } // also one brought back while the list was on its way, and one that Hermes shortened under a new id
+        graph.forks.made.values.mapTo(there) { chatKey(agentId, it.session.id) } // a copy just made stands by its old messages' date
+        val all = hasMore[agentId] != true
+        val from = if (all) 0.0 else (listed.filter { !it.pinned }.minOfOrNull { it.activityEpoch } ?: return)
+        val last = before.associate { chatKey(agentId, it.id) to it.activityEpoch }
+        val news = graph.news.value
+        val gone = (news.unread + news.endings.keys).filterTo(HashSet()) { k -> k.startsWith(chatKey(agentId, "")) && k !in there &&
+            news.endings[k].let { e -> if (e == null) all && k in marked else e.atMs < askedAt && (all || (last[k] ?: 0.0) > from) } }
+        if (gone.isNotEmpty()) graph.scope.launch { runCatching { graph.store.forgetUnread(gone, askedAt) } } // a full phone: at the next list
     }
 
     /** [only]: just the agents in view ("Search older chats"). */
@@ -311,6 +320,23 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
             // As with Undo: a task that ended in it meanwhile is still to be read.
             if (graph.runs.unarchived(key)) graph.scope.launch { runCatching { graph.store.setUnread(key, true) } }
         }
+    }
+
+    /** By agent: how often the app had come to the front when the list it sent last was asked for. */
+    private val readAt = mutableStateMapOf<String, Int>()
+    /** Its list was read since the app came back for the [returned]th time: what isn't in it is gone. */
+    internal fun readSince(agentId: String, returned: Int): Boolean = readAt[agentId] == returned
+
+    /**
+     * #193: the chats that are unread because a task in them ended, in NOW's order, then those it ended in more than a day ago, newest first. Whatever is
+     * filtered or searched. Not one marked by hand (nothing ended in it), nor one of [busy], where a task is at work or waits.
+     */
+    internal fun toRead(agents: List<AgentConfig>, unread: Set<String>, endings: Map<String, app.talaria.data.Ending>, busy: Set<String>): List<ChatRow> {
+        val rows = agents.flatMap { a -> pages[a.id].orEmpty().map { ChatRow(a, it) } }.distinctBy { it.key }
+            .filter { it.key in unread && it.key in endings && it.key !in busy && hidden[it.key] != true && !it.session.archived && !it.session.hidden && !graph.cache.gone(it.agent.id, it.session.id) }
+        if (rows.isEmpty()) return rows
+        val (now, before) = place(rows, { Doing(ending = endings[it.key]) }).partition { it.section == Section.Now }
+        return now.map { it.row } + before.map { it.row }.sortedByDescending { endings.getValue(it.key).atMs }
     }
 
     /** A loaded chat's record, for naming it elsewhere. */

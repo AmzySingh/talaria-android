@@ -72,6 +72,41 @@ class PinStoreTest {
         assertTrue(request.contains("still current")); assertTrue(request.startsWith("[Replying to"))
         assertFalse(request.contains("@file:")); assertFalse(request.contains("@url:"))
     }
+    // ---- 0.0.10 (KEEP-8): Still right ----
+    private val day = BoardPin.DAY_MS
+    private suspend fun written(json: String): File { pins.save("a", pin()); return dir.listFiles()!!.single().also { it.writeText(cipher.encrypt(json)) } }
+    /** As 0.0.9 wrote it, with one from a version that isn't known in it. */
+    private val old = """[{"id":"later","shape":2},{"id":"p1","board":"Home","sessionId":"s1","turn":"t1","text":"Backup on blue drive","savedAtMs":1000,"days":30},{"id":"p2","board":"","sessionId":"s1","turn":"t2","text":"No reminder","savedAtMs":2000}]"""
+    @Test fun whatAnOlderVersionSavedOpensUnchangedUntilTheTap() = runBlocking {
+        setup(); val f = written(old); val raw = f.readText(); val all = pins.cards("a")
+        assertEquals(listOf(BoardPin("p1", "Home", "s1", "t1", "Backup on blue drive", 1000, 30), BoardPin("p2", "", "s1", "t2", "No reminder", 2000)), all); assertEquals("nothing is written by reading", raw, f.readText())
+        val now = 1000 + 31 * day; assertTrue(all[0].due(now)); val c = pins.stillRight("a", all[0], now)!!
+        assertEquals(listOf(all[0].copy(checkedAtMs = now), all[1]), pins.cards("a")); assertEquals("when it was saved stays", 1000L, pins.cards("a")[0].savedAtMs)
+        val json = cipher.decrypt(f.readText())!!; assertTrue("what can't be read is kept: $json", """{"id":"later","shape":2}""" in json); assertEquals("only one says it was checked", 1, json.split("checkedAtMs").size - 1)
+        assertTrue(pins.undo("a", c)); assertEquals("exactly as it was", cipher.decrypt(raw), cipher.decrypt(f.readText()))
+    }
+    @Test fun checkedItsDaysCountFromThen() {
+        val p = pin(); val now = 100 + 45 * day; val c = p.copy(checkedAtMs = now); assertFalse(c.due(now)); assertEquals(now + 30 * day, c.dueAt(now)); assertFalse(c.due(now + 30 * day - 1)); assertTrue(c.due(now + 30 * day)); assertNull(c.copy(days = null).dueAt(now))
+    }
+    /** The clock set back, a little or a lot: never due for ever, nor quiet until a day that was never right. */
+    @Test fun aClockSetBackIsSurvived() = runBlocking {
+        setup(); val real = 100 + 60 * day; val ahead = real + 4000 * day; val p = pin(); pins.save("a", p)
+        val c = pins.stillRight("a", p, ahead)!!.now; assertFalse("set back a little", c.due(ahead - 60_000)); assertTrue("a check years ahead isn't believed", c.due(real))
+        val again = pins.stillRight("a", c, real)!!.now; assertEquals(real, again.checkedAtMs); assertFalse(again.due(real)); assertTrue(again.due(real + 30 * day)); val before = pins.stillRight("a", again, 5)!!.now; assertFalse("set back before it was saved", before.due(5)); assertFalse(before.due(Long.MIN_VALUE + 5000 * day))
+    }
+    @Test fun aSecondTapAndAnUndoThatCameTooLateChangeNothing() = runBlocking {
+        setup(); val p = pin(); val other = pin(text = "other"); pins.save("a", p); pins.save("a", other); val c = pins.stillRight("a", p, 40 * day)!!; assertNull("tapped twice", pins.stillRight("a", p, 41 * day)); assertNull("no reminder, nothing to check", pins.stillRight("a", BoardPin("x", "", "s", "t", "x", 1), 1))
+        pins.details("a", p.id, "Router", 7); assertFalse(pins.undo("a", c)); assertEquals(listOf(p.copy(board = "Router", days = 7, checkedAtMs = 40 * day), other), pins.cards("a"))
+        pins.remove("a", p.id); assertFalse(pins.undo("a", c)); assertEquals(listOf(other), pins.cards("a"))
+    }
+    /** Undo of a second check brings back the first one, not "never checked"; and a move in the list is no change of it. */
+    @Test fun undoBringsBackTheCheckBefore() = runBlocking {
+        setup(); val p = pin(); val q = pin(text = "above"); pins.save("a", q); pins.save("a", p); val one = pins.stillRight("a", p, 40 * day)!!.now; val two = pins.stillRight("a", one, 80 * day)!!; pins.moveUp("a", p.id); assertTrue(pins.undo("a", two)); assertEquals(listOf(one, q), pins.cards("a"))
+    }
+    @Test fun aCheckThatCannotBeWrittenChangesNothing() = runBlocking {
+        setup(); val p = pin(); pins.save("a", p); val f = dir.listFiles()!!.single(); val raw = f.readText(); File(dir, f.name + ".tmp").mkdirs()
+        File(File(dir, f.name + ".tmp"), "in the way").writeText("x"); refused { pins.stillRight("a", p, 40 * day) }; assertEquals(raw, f.readText()); assertEquals(listOf(p), pins.cards("a"))
+    }
     @Test fun invalidInputsAndFullBoardsNeverSilentlyLoseCopies() = runBlocking {
         setup()
         refused { pins.save("a", pin("x".repeat(81))) }; refused { pins.save("a", pin().copy(days = 0)) }

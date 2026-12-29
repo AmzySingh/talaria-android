@@ -43,6 +43,8 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
         /** #192: the reason Hermes v1.0.0 gives for [command], as it was recorded from a real one: a kind's name, or a sentence. */
         fun flagged(command: String): String = when {
             command.startsWith("execute_code <<") -> "execute_code script execution. The script can spawn subprocesses or mutate files without passing through terminal command approval; approval is one-shot for this run."
+            // From the source of v1.0.8.
+            command.startsWith("browser_exec <<") -> "browser_exec script execution. The script runs as Python on this host (never inside the terminal sandbox) and can spawn subprocesses or mutate files without passing through terminal command approval; approval is one-shot for this run."
             command.startsWith("<write to ") -> command.removeSurrounding("<write to ", ">").let { f ->
                 if (f.substringAfterLast('/') in listOf("AGENTS.md", "SOUL.md")) "Write to protected agent-instruction file(s): $f. These files steer future agent behavior; approval is always required (not bypassed by auto-approve)."
                 else "Write to shell startup file(s): $f. Shell startup files run their commands in every new login shell, so writes require your approval."
@@ -731,6 +733,11 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
         put("status", "error"); put("error", if (missed) "BLOCKED: execute_code script timed out without user response. Silence is not consent." else "BLOCKED: execute_code script denied by user.")
         put("tool_calls_made", 0); put("duration_seconds", 0)
     }.toString()
+    /** `browser_exec`, from the source of v1.0.8 (v1.0.0 doesn't ask): no `output` key, as nothing ran, and inside the block it puts around all a browser tool returns. */
+    fun heldBrowser(missed: Boolean): String = app.talaria.links.SampleReply.wrapped("browser_exec", buildJsonObject {
+        put("error", "BLOCKED: browser_exec script " + (if (missed) "timed out without user response." else "denied by user.") + " The user has NOT consented to running this code. Do NOT retry, do NOT rephrase the script, and do NOT attempt the same outcome via a different tool." + if (missed) " Silence is not consent." else "")
+        put("user_summary", if (missed) "No answer within 5 minutes — the code did not run." else "You denied this code — it did not run.")
+    }.toString())
     /** `write_file` or `patch`: an agent-instruction file ([guarded]), or any other that asks. */
     fun heldWrite(missed: Boolean, guarded: Boolean): String = buildJsonObject {
         put("error", when {
@@ -742,8 +749,8 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
     /** DEC-8: how a task stopped by a restart turns out once it is asked about: it had finished after all, say. */
     @Volatile var resolvedAs = "cancelled"
     /** A task's saved rows: one command, what came of it, and the answer. */
-    fun heldRows(command: String, result: String, answer: String, call: String = "call-held"): List<JsonObject> =
-        listOf(toolCallMsg(call, "terminal", buildJsonObject { put("command", command) }.toString()), toolResultMsg(call, "terminal", result), msg("assistant", answer))
+    fun heldRows(command: String, result: String, answer: String, call: String = "call-held", tool: String = "terminal"): List<JsonObject> =
+        listOf(toolCallMsg(call, tool, buildJsonObject { put(if (tool == "terminal") "command" else "code", command) }.toString()), toolResultMsg(call, tool, result), msg("assistant", answer))
 
     /** #145: what a `clarify` step leaves, as recorded: each question with how it went, and how the asking ended. */
     fun askedResult(outcome: String, vararg questions: Pair<String, String>): String = buildJsonObject {

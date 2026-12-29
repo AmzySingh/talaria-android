@@ -11,12 +11,46 @@ import kotlinx.serialization.json.put
 /**
  * Something attached to a message that isn't sent yet. Its bytes are in [AttachStore] under [id]. [words]: only the words of a document;
  * [left]: what else stayed behind, for the owner. Drafts kept by an app before 1.12.4 have neither. [hash]: of a picture, the sha256 of
- * its bytes, and its size ([SentPictures]); not in what an app before 0.0.9 kept.
+ * its bytes, and its size ([SentPictures]); not in what an app before 0.0.9 kept. [file]: 0.0.10: of a PDF's page sent as a picture, what
+ * all pages taken from that file at once share; [page]: which it is (from 1), of how many ([pages]). For the box only: none of it is sent.
  */
 @Serializable
 data class Attached(val id: String, val name: String, val kind: Kind, val bytes: Int, val words: Boolean = false, val left: String? = null,
-                    val hash: String? = null, val w: Int = 0, val h: Int = 0) {
+                    val hash: String? = null, val w: Int = 0, val h: Int = 0,
+                    val file: String? = null, val page: Int = 0, val pages: Int = 0) {
     @Serializable enum class Kind { Picture, Text }
+}
+
+/** 0.0.10: one thing above the box: something attached, or the pages of one PDF together. [items]: never empty, in the order they go in. */
+class Chipped(val items: List<Attached>) {
+    val first: Attached get() = items.first()
+    /** Whether these are a PDF's pages. Pages kept by an app before 0.0.10 don't say so: each stays by itself. */
+    val isPdf: Boolean get() = first.file != null
+    val key: String get() = first.file ?: first.id
+    /** What the file is called. A page is called after it ("guide.pdf, page 3"). */
+    val name: String get() = if (isPdf) first.name.removeSuffix(", page ${first.page}") else first.name
+    /** Which of its pages: "3 pages" (all of them), "Page 2 of 12", "Pages 1 to 5 of 12", "Pages 1, 2, 4, 5 of 12". */
+    val which: String get() {
+        val at = items.map { it.page }.sorted(); val of = first.pages
+        return when {
+            at.size >= of -> if (of == 1) "1 page" else "$of pages"
+            at.size == 1 -> "Page ${at[0]} of $of"
+            at.last() - at.first() == at.size - 1 -> "Pages ${at.first()} to ${at.last()} of $of"
+            else -> "Pages ${at.joinToString(", ")} of $of"
+        }
+    }
+    /** What the list of its pages says of them. */
+    val going: String get() { val n = items.size; val of = first.pages
+        return when {
+            n >= of -> if (of == 1) "Its only page goes with your message." else "All $of pages go with your message."
+            n == 1 -> "Only 1 of its $of pages goes with your message."
+            else -> "These $n of its $of pages go with your message."
+        }
+    }
+    companion object {
+        /** In the order they are attached; a PDF stands where the first of its pages does. */
+        fun of(files: List<Attached>): List<Chipped> = files.groupBy { it.file ?: it.id }.values.map(::Chipped)
+    }
 }
 
 /**
