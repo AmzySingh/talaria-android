@@ -5,7 +5,6 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -16,27 +15,16 @@ import androidx.compose.ui.unit.dp
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /** #109 on screen: the Recorded changes pill under a reply, and a second opinion that only fills another chat's box. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ChangesOpinionTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
     private val office = FakeHermes()
-    @After fun tearDown() { local.close(); office.close() }
-    override fun has(t: String) = compose.onAllNodes(hasText(t, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun box() = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().joinToString { it.config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty() }
 
     /** Check the actions actually offered by each visible reply's menu, including ineligible replies. */

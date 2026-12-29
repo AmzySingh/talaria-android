@@ -4,9 +4,6 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getAllSemanticsNodes
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -16,7 +13,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.printToString
 import app.talaria.api.ModelOptions
 import app.talaria.api.ProviderOption
 import app.talaria.api.Toolset
@@ -32,7 +28,6 @@ import app.talaria.run.LogItem
 import app.talaria.run.ModelChoice
 import app.talaria.run.RunPhase
 import app.talaria.run.StepStatus
-import app.talaria.run.Timing
 import app.talaria.ui.agents.limitLines
 import app.talaria.ui.agents.toolWords
 import app.talaria.ui.chat.StepOutputSheet
@@ -50,30 +45,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import java.time.Instant
 
 /** 1.7.1: Deny on the notice, the limit in the picker, an agent's status, the larger writing space, find in a step's output. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class OneSevenTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
     private val other = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50))
     @After fun tearDown() { Notifier.private = false; local.close(); other.close() }
 
-    private fun texts() = compose.onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true).printToString(maxDepth = 60).lines().filter { "Text = " in it }.joinToString(" | ") { it.trim() }
-    override fun until(ms: Long, cond: () -> Boolean) = try { compose.waitUntil(ms) { ShadowLooper.idleMainLooper(); cond() } } catch (e: androidx.compose.ui.test.ComposeTimeoutException) { throw AssertionError("SCREEN " + texts() + " REQ " + local.requests.takeLast(8).map { it.method + " " + it.path }, e) }
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun harness() { h = UiHarness("Homelab" to local, "AtomGPU" to other, timing = timing); until { h.graph.agents.value.size == 2 } }
     private fun show() { compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }; until { hasTag("newChat") }; idle() }
     private val soon = Instant.ofEpochSecond(Instant.now().epochSecond + 7200).toString()

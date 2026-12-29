@@ -1,7 +1,6 @@
 package app.talaria.ui
 
 import app.talaria.run.send
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -17,7 +16,6 @@ import app.talaria.fake.FakeHermes
 import app.talaria.run.ModelChoice
 import app.talaria.run.RunPhase
 import app.talaria.run.RunTracker
-import app.talaria.run.Timing
 import app.talaria.run.queue
 import app.talaria.ui.common.Toaster
 import app.talaria.ui.theme.TalariaTheme
@@ -26,39 +24,24 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.launch
 import androidx.compose.ui.test.onNodeWithContentDescription
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Each fault found in sending (docs/SENDING.md), reproduced on 1.5.0 before it was fixed. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class SendFindingsTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
     private val other = FakeHermes()
-    private lateinit var h: UiHarness
     private var now = 1_000L
     private var start = "1"
     private val hour = 3600_000L
     private fun boot() = start to now
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(400, 400))
-    @After fun tearDown() { local.close(); other.close() }
+    override val timing = QUICK.copy(sendBackoffMs = listOf(400, 400))
 
     private fun settle(ms: Long = 400) { Quiet.pass(ms) }
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private class Full(val inner: DataStore<Preferences>, val full: AtomicBoolean) : DataStore<Preferences> { override val data = inner.data; override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = if (full.get()) throw IOException("No space left on device") else inner.updateData(transform) }
     private val full = AtomicBoolean()
     private fun harness(vararg agents: Pair<String, FakeHermes> = arrayOf("Homelab" to local)) { h = UiHarness(*agents, timing = timing, boot = ::boot, wrap = { Full(it, full) }); until { h.graph.agents.value.size == agents.size }; flushed() }

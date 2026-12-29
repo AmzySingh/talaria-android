@@ -15,33 +15,19 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 
 /** #117: press New chat and slide up to choose the agent; an ordinary tap is as before. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class PullToChooseTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
+class PullToChooseTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
     /** What the app asked the phone's haptics for (Compose's own haptics, which follow the phone's setting). */
     private val ticks = mutableListOf<HapticFeedbackType>()
     private val haptics = object : HapticFeedback { override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) { ticks += hapticFeedbackType } }
-    @After fun tearDown() { local.close(); cloud.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(500); compose.waitForIdle() }
     private fun center(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
     private fun touch(block: androidx.compose.ui.test.TouchInjectionScope.() -> Unit) { compose.onRoot().performTouchInput(block); idle() }
 

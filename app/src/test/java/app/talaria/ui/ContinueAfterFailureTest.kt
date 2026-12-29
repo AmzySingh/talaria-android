@@ -8,39 +8,21 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import app.talaria.chat.ChatModel
 import app.talaria.fake.FakeHermes
-import app.talaria.run.Timing
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** #192, DEC-4: a task that failed after steps that are done says how many, and is continued, not sent a second time. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class ContinueAfterFailureTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
+class ContinueAfterFailureTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
     private val shown = mutableStateOf<UiHarness?>(null)
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50), unknownPollMs = 200, pollMs = 50)
-    @After fun tearDown() { local.close() }
+    override val timing = QUICK.copy(unknownPollMs = 200, pollMs = 50)
 
-    private fun nodes(m: SemanticsMatcher) = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes()
-    private fun has(t: String) = nodes(hasText(t, substring = true)).isNotEmpty()
-    private fun hasTag(t: String) = nodes(hasTestTag(t)).isNotEmpty()
-    private fun until(ms: Long = 15_000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun settle(ms: Long = 700) { val end = System.currentTimeMillis() + ms; until(ms + 5_000) { System.currentTimeMillis() >= end }; idle() }
     private fun button(t: String) = nodes(hasText(t) and hasAnyAncestor(hasTestTag("errorCard"))).isNotEmpty()
     private fun fix() { compose.onNodeWithTag("fix", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); idle() }

@@ -1,7 +1,6 @@
 package app.talaria.ui
 
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -11,31 +10,17 @@ import androidx.compose.ui.test.performTextInput
 import app.talaria.SharedText
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** #110 (14): shared text into any chat the list holds, not only the three last touched. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ShareAnyChatTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
-    @After fun tearDown() { local.close(); cloud.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun top(t: String) = compose.onNodeWithTag(t, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun tapTag(t: String) { compose.onNodeWithTag(t).performClick(); idle() }
     private fun chat(f: FakeHermes, title: String, at: Double) = with(f) { newSession(title).also { s -> s.addMessage(msg("user", "q $title")); s.addMessage(msg("assistant", "Answer in $title.")); s.lastActive = at } }
     private fun list(vararg agents: Pair<String, FakeHermes>) {

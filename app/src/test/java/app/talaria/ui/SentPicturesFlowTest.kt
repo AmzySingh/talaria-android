@@ -35,32 +35,22 @@ import app.talaria.data.SecretCipher
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.fake.str
-import app.talaria.run.Timing
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 
 /** 0.0.9: the pictures you sent stay visible: the right one at the right message, and nothing moves for them. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class SentPicturesFlowTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes(); private val other = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50), confirmGapsMs = listOf(50, 50), compressRetryMs = listOf(200L))
+    private val other = FakeHermes()
+    override val timing = QUICK.copy(confirmGapsMs = listOf(50, 50), compressRetryMs = listOf(200L))
     @After fun tearDown() { gate?.countDown(); listGate?.countDown(); local.close(); other.close() }
 
     /** While it is there, no picture's file can be read: they are the only long ones. */
@@ -72,8 +62,6 @@ class SentPicturesFlowTest : UiTest() {
 
     private fun FakeHermes.Session.says(role: String, words: String) { val s = this; with(local) { s.addMessage(msg(role, words)) } }
     private fun nodes(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes()
-    private fun hasTag(t: String) = nodes(t).isNotEmpty()
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     /** Of one colour, with noise in a corner so that its file is long. */
     private fun jpg(color: Int, w: Int = 900, hi: Int = 300): ByteArray = ByteArrayOutputStream().also { o ->
         val r = java.util.Random(color.toLong()); val b = Bitmap.createBitmap(w, hi, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }

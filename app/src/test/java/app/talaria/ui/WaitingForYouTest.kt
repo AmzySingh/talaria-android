@@ -7,26 +7,13 @@ import androidx.compose.ui.test.performTextInput
 import app.talaria.fake.FakeHermes
 import app.talaria.run.Conn
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** #191 (1.11.5): while an agent waits for the owner, nothing on screen says that it works, and the list says how long is left. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class WaitingForYouTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    @After fun tearDown() { local.close() }
 
     private fun nodes(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size
     private fun started(): Pair<FakeHermes.Session, FakeHermes.Run> {

@@ -13,21 +13,15 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** 1.9.5: a phone on its side with large text: the chat's and the list's menus scroll, and their last action can be reached and works. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w732dp-h360dp-land-night-xhdpi", application = TestApp::class)
+@Config(qualifiers = "w732dp-h360dp-land-night-xhdpi")
 class MenusScrollTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
 
     private fun start(): FakeHermes.Session {
         val s = with(local) { newSession("Web server").also { it.addMessage(msg("user", "Hi")); it.addMessage(msg("assistant", "Hello")) } }

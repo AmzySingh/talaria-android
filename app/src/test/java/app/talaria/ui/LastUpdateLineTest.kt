@@ -22,19 +22,11 @@ import app.talaria.ui.theme.TalariaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** "Last update 42s ago" comes and goes in the live line, and what is read under it stays where it is. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class LastUpdateLineTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
     private var line by mutableStateOf("Writing the answer…")
     private var quiet by mutableStateOf<String?>(null)
     private var clock by mutableStateOf<String?>(null)

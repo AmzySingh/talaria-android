@@ -12,7 +12,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -38,13 +37,9 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowNetwork
 import org.robolectric.shadows.ShadowNetworkCapabilities
@@ -55,15 +50,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** #203: an agent that can't be reached is said to be so, and that it is back; the app finds out by itself, with the app in front. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ReachTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
     private val desk = FakeHermes()
-    private lateinit var h: UiHarness
     private val toaster = Toaster()
     private val nav = Navigator(Screen.List)
     /** Every message about agents being back, in order. */
@@ -84,9 +72,8 @@ class ReachTest : UiTest() {
 
     @After fun tearDown() { gate.countDown(); gates.values.forEach { it.countDown() }; local.close(); cloud.close(); desk.close(); app.talaria.home.HomeSurfaces.live = null; app.talaria.notify.Notifier.private = false }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun step() { ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS); toaster.plain?.takeIf { "available again" in it.text }?.let { back[it.id] = it.text }; note() }
-    override fun until(ms: Long, cond: () -> Boolean) = compose.waitUntil(ms) { step(); cond() }
+    override fun until(ms: Long, cond: () -> Boolean) = super.until(ms) { step(); cond() }
     /** The app's time and the phone's go on together. */
     private fun pass(ms: Long) { repeat((ms / 20).toInt()) { compose.mainClock.advanceTimeBy(20); step(); Thread.sleep(3) }; compose.waitForIdle() }
     private fun reach(i: Int) = h.graph.health.status.value["agent-$i"]?.reach

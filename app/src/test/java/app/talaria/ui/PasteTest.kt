@@ -12,8 +12,6 @@ import android.view.inputmethod.InputContentInfo
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,7 +22,6 @@ import app.talaria.attach.Attached
 import app.talaria.attach.Parts
 import app.talaria.chat.ChatModel
 import app.talaria.data.chatKey
-import app.talaria.fake.FakeHermes
 import app.talaria.run.Timing
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.After
@@ -32,16 +29,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
-import org.robolectric.shadows.ShadowLooper
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.concurrent.CountDownLatch
@@ -56,13 +48,8 @@ class Lent {
 }
 
 /** WRITE-13: a picture pasted into the message box, or put there by the keyboard: attached as one from + is, and nothing else happens. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class, shadows = [Lent::class])
+@Config(shadows = [Lent::class])
 class PasteTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var store: HeldStore
     private lateinit var sid: String
     private lateinit var other: String
@@ -70,10 +57,8 @@ class PasteTest : UiTest() {
     @Before fun setUp() { Lent.asked.set(0); Lent.given.set(0) }
     @After fun tearDown() { slow.countDown(); local.close() }
 
-    override fun until(ms: Long, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
     private fun passes(ms: Long) { val end = System.currentTimeMillis() + ms; until(ms + 5000) { System.currentTimeMillis() >= end } }
     private fun still() { compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle(); passes(200); compose.waitForIdle() }
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun tap(t: String) { compose.onNodeWithTag(t, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); compose.waitForIdle() }
     private val key get() = chatKey("agent-0", sid)
     private val model get() = h.graph.runs.shownBy(key).filterIsInstance<ChatModel>().first()

@@ -9,7 +9,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
@@ -37,10 +36,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 import kotlin.math.abs
 
@@ -48,19 +44,14 @@ import kotlin.math.abs
  * A long reply ends, and the agent takes its time with the saved history. From the last word until the saved reply is in its place, and a while
  * after it, what is read stays where it is: looked at in every frame, on the screen's own clock.
  */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class EndOfReplyTest : UiTest() {
     /** The phone's animations are off: nothing takes time, a scroll neither. */
     private var still = false
     private val pace = object : androidx.compose.ui.MotionDurationScale { override val scaleFactor get() = if (still) 0f else 1f }
     @get:Rule override val compose = androidx.compose.ui.test.junit4.createComposeRule(kotlinx.coroutines.test.StandardTestDispatcher() + pace)
     private fun animationsOff() { still = true; android.provider.Settings.Global.putFloat(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f) }
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var s: FakeHermes.Session
-    private val timing = Timing(answerGapsMs = listOf(100, 200, 400), endedGapsMs = listOf(100), reconnectBackoffMs = listOf(100, 200))
+    override val timing = Timing(answerGapsMs = listOf(100, 200, 400), endedGapsMs = listOf(100), reconnectBackoffMs = listOf(100, 200))
     @After fun tearDown() { local.messagesDelayMs = 0; local.close() }
 
     private var QUESTION = "Explain the whole setup"
@@ -69,13 +60,11 @@ class EndOfReplyTest : UiTest() {
     private val END = "The very end."
     private var reply = START + "\n\n" + (1..8).joinToString("\n\n") { i -> "Part $i of the reply. " + "More words about the setup. ".repeat(12).trim() } + "\n\n" + END
 
-    private fun nodes(m: SemanticsMatcher): List<SemanticsNode> = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes()
-    private fun hasTag(t: String) = nodes(hasTestTag(t)).isNotEmpty()
     private fun settle(ms: Long = 1000) { compose.waitForIdle(); compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
     /** Where the one piece of text that holds [t] is. Two of it, or none, is a fault of its own. */
-    private fun node(t: String) = nodes(hasText(t, substring = true) and !hasTestTag("announcer")).also { assertEquals("'$t' is there once", 1, it.size) }.single()
-    private fun y(t: String) = node(t).positionInRoot.y
-    private fun gap() = y(START) - node(QUESTION).let { it.positionInRoot.y + it.size.height }
+    private fun only(t: String) = nodes(hasText(t, substring = true) and !hasTestTag("announcer")).also { assertEquals("'$t' is there once", 1, it.size) }.single()
+    private fun y(t: String) = only(t).positionInRoot.y
+    private fun gap() = y(START) - only(QUESTION).let { it.positionInRoot.y + it.size.height }
     private fun model() = h.graph.runs.shownBy(chatKey("agent-0", s.id)).filterIsInstance<ChatModel>().single()
 
     private fun hold() { compose.waitForIdle(); compose.mainClock.autoAdvance = false }
@@ -156,7 +145,7 @@ class EndOfReplyTest : UiTest() {
     /** Down there the end is what is followed: the buttons that come under it, and the saved reply, leave it in sight. */
     @Test fun atItsEndTheEndStaysInSight() {
         val run = working().says(); toTheEnd(); val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
-        watch(1_000, end = done(run)) { w -> val e = node(END); val top = e.positionInRoot.y; assertTrue("$w: $top..${top + e.size.height} in $list", top >= list.top && top + e.size.height <= list.bottom) }
+        watch(1_000, end = done(run)) { w -> val e = only(END); val top = e.positionInRoot.y; assertTrue("$w: $top..${top + e.size.height} in $list", top >= list.top && top + e.size.height <= list.bottom) }
         assertFalse(hasTag("jumpLatest"))
     }
     @Test fun inAnOlderAnswerNothingMoves() {
@@ -221,7 +210,7 @@ class EndOfReplyTest : UiTest() {
     /** At its end the end stays in sight: over the box, as high as that is by then. */
     @Test fun atItsEndItStaysInSightOverTheHigherBox() {
         val run = suggesting(); toTheEnd(); val was = boxTop(); val list = compose.onNodeWithTag("conversation")
-        watch(1_000, end = done(run)) { w -> val e = node(END); val top = e.positionInRoot.y; val r = list.fetchSemanticsNode().boundsInRoot; assertTrue("$w: $top..${top + e.size.height} in $r", top >= r.top && top + e.size.height <= r.bottom) }
+        watch(1_000, end = done(run)) { w -> val e = only(END); val top = e.positionInRoot.y; val r = list.fetchSemanticsNode().boundsInRoot; assertTrue("$w: $top..${top + e.size.height} in $r", top >= r.top && top + e.size.height <= r.bottom) }
         assertFalse(hasTag("jumpLatest")); grew(was)
     }
     /** Used, typed over, emptied: the box keeps its height, and what is read its place. */
@@ -426,7 +415,7 @@ class EndOfReplyTest : UiTest() {
         keyboard(up = false); settle(); assertEquals(scrolls, hasTag("jumpLatest")); val was = y(START); val m = model()
         run.finish(output = reply); until { m.merged.isNotEmpty() }; settle(3_000); assertEquals(scrolls, hasTag("jumpLatest"))
         if (scrolls) return assertEquals("the reader's place", was, y(START), 4f)
-        val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot; val e = node(END); assertTrue("the end is in sight", e.positionInRoot.y + e.size.height <= list.bottom && y(QUESTION) > list.top)
+        val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot; val e = only(END); assertTrue("the end is in sight", e.positionInRoot.y + e.size.height <= list.bottom && y(QUESTION) > list.top)
     }
     @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun aReplyThatFitsWithoutTheKeyboardIsFollowedAgain() = fitsAgain(scrolls = false)
     @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun butAReaderWhoScrolledUpKeepsTheirPlace() = fitsAgain(scrolls = true)
@@ -438,7 +427,7 @@ class EndOfReplyTest : UiTest() {
         val run = shortChat(QUESTION); keyboard(up = true); run.streams("$START\n\n$WORDS\n\n$WORDS\n\nHalf way.", "Half way."); assertTrue("it is held at its question", hasTag("jumpLatest"))
         toTheEnd(); keyboard(up = false); settle(); assertFalse(hasTag("jumpLatest"))
         run.streams("\n\n$WORDS\n\n$WORDS\n\n$WORDS\n\n$WORDS\n\n$WORDS\n\n$END", END)
-        val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot; val e = node(END).let { it.positionInRoot.y + it.size.height }
+        val list = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot; val e = only(END).let { it.positionInRoot.y + it.size.height }
         assertTrue("followed to its end: $e in $list", e <= list.bottom + 1f && !hasTag("jumpLatest"))
     }
     @Test @Config(qualifiers = "w411dp-h914dp-notnight-420dpi") fun theRestIsFollowedAfterTheJump() = followedAfterTheJump()
@@ -531,7 +520,7 @@ class EndOfReplyTest : UiTest() {
     /** At the end of the chat the end stays in sight, as without the words. */
     @Test fun atTheEndItIsFollowedWithWordsToo() {
         val run = addedTo(14, 14, at = END); if (hasTag("jumpLatest")) toTheEnd(); val l = list()
-        watch(1_000, end = done(run)) { w -> val e = node(END); val top = e.positionInRoot.y; assertTrue("$w: $top..${top + e.size.height} in $l", top >= l.top && top + e.size.height <= l.bottom) }; assertFalse(hasTag("jumpLatest"))
+        watch(1_000, end = done(run)) { w -> val e = only(END); val top = e.positionInRoot.y; assertTrue("$w: $top..${top + e.size.height} in $l", top >= l.top && top + e.size.height <= l.bottom) }; assertFalse(hasTag("jumpLatest"))
     }
     /** The finger is on the chat as the saved reply comes: the chat goes where it goes, and once lifted what was read is where the finger left it. */
     @Test fun aFingerKeepsTheQuestion() {
@@ -556,7 +545,7 @@ class EndOfReplyTest : UiTest() {
     @Test fun underAFingerNothingIsDrawnOverTheWords() {
         val run = addedTo(6, 14); drag(list().top - y(QUESTION)); val chat = compose.onNodeWithTag("conversation"); fun move(px: Float) = chat.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, px)) }
         hold(); chat.performTouchInput { down(center) }; repeat(4) { move(20f); frame() }; compose.mainClock.autoAdvance = true; watch(300, end = done(run)) { }; settle()
-        val l = list(); val e = node(ADDED); val from = (e.positionInRoot.y - l.top).toInt(); assertTrue("both are in sight: ${y(QUESTION)}, ${y(ADDED)} in $l", y(QUESTION) >= l.top && from + e.size.height <= l.height)
+        val l = list(); val e = only(ADDED); val from = (e.positionInRoot.y - l.top).toInt(); assertTrue("both are in sight: ${y(QUESTION)}, ${y(ADDED)} in $l", y(QUESTION) >= l.top && from + e.size.height <= l.height)
         val all = chat.captureToImage().toPixelMap(); val left = (from until from + e.size.height).flatMap { y -> (0 until 150).map { x -> all[x, y] } } // the words are on the right, and the buttons in the middle
         chat.performTouchInput { advanceEventTime(300); moveBy(androidx.compose.ui.geometry.Offset.Zero); up() }; settle(2_000)
         assertEquals("beside the words nothing is drawn: one colour", 1, left.distinct().size)
@@ -570,7 +559,7 @@ class EndOfReplyTest : UiTest() {
             run.step("c${i + 2}", "uptime"); settle(60); run.stepDone("c${i + 2}"); until { !has("Not read yet") }; settle() // read as that step begins, seen as it ends
         }
         run.replies(); run.finish(output = reply); until { model().merged.isNotEmpty() }; settle(3_000); assertTrue("held over the keyboard", hasTag("jumpLatest"))
-        fun inSight(t: String) = node(t).let { it.positionInRoot.y >= list().top && it.positionInRoot.y + it.size.height <= list().bottom + 1f }
+        fun inSight(t: String) = only(t).let { it.positionInRoot.y >= list().top && it.positionInRoot.y + it.size.height <= list().bottom + 1f }
         keyboard(up = false); settle(2_000); for (t in listOf(QUESTION, START, END) + words.flatMap { it }) assertTrue("'$t' at ${y(t)} in ${list()}", inSight(t)); assertFalse(hasTag("jumpLatest"))
         say("The next one"); until { local.runs.size > 1 && has("The next one") }; settle(2_000); local.latestRun().delta("A short answer."); until { has("A short answer.") }; settle(2_000); assertTrue("the next is followed", inSight("A short answer."))
     }
@@ -582,7 +571,7 @@ class EndOfReplyTest : UiTest() {
     /** Once it is over the rows are rows like any other: nothing of it is remembered. */
     @Test fun afterwardsTheyAreRowsLikeAnyOther() {
         val run = addedTo(14, 14); stays(300, QUESTION, end = done(run)); val m = model(); compose.onNodeWithTag("jumpLatest").performClick(); settle(3_000); assertFalse(hasTag("jumpLatest")); assertTrue(m.tookOver.isEmpty())
-        val l = list(); val e = node(END); assertTrue("the end is in sight", e.positionInRoot.y + e.size.height <= l.bottom)
+        val l = list(); val e = only(END); assertTrue("the end is in sight", e.positionInRoot.y + e.size.height <= l.bottom)
     }
 
     /** Words nobody read, and the task ends: for a reader who went [px] up from the end, less than the words are high and more. */
@@ -614,7 +603,7 @@ class EndOfReplyTest : UiTest() {
     /** At the end the words stay in sight, and what is said of them. */
     @Test fun atTheEndTheWordsStayInSight() {
         val run = working().says(); add(ADDED); if (hasTag("jumpLatest")) toTheEnd(); val l = list()
-        watch(1_000, end = { run.fails() }) { w -> val e = node(ADDED); val top = e.positionInRoot.y; assertTrue("$w: $top..${top + e.size.height} in $l", top >= l.top && top + e.size.height <= l.bottom) }; assertFalse(hasTag("jumpLatest"))
+        watch(1_000, end = { run.fails() }) { w -> val e = only(ADDED); val top = e.positionInRoot.y; assertTrue("$w: $top..${top + e.size.height} in $l", top >= l.top && top + e.size.height <= l.bottom) }; assertFalse(hasTag("jumpLatest"))
     }
 
     // ---- 0.0.9: steps left open keep the look, and so the height, they had while the task ran, for as long as they are on the screen ----
@@ -636,7 +625,7 @@ class EndOfReplyTest : UiTest() {
     /** Four steps, words, and twelve more; the reply is below. [cut]: the question's own words are just out of sight, the rest of its bubble isn't. */
     private fun withBothInSight(cut: Boolean = true, scrolls: Boolean = true, first: FakeHermes.Run.() -> Unit = { told(2..4) }): FakeHermes.Run {
         val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); run.stepDone("c1"); run.first(); reads(run, ADDED, 5); run.steps(6..17); run.replies()
-        if (scrolls) { upTo(QUESTION); drag(list().top - y(QUESTION) + if (cut) -node(QUESTION).size.height - 4f else 12f) }
+        if (scrolls) { upTo(QUESTION); drag(list().top - y(QUESTION) + if (cut) -only(QUESTION).size.height - 4f else 12f) }
         assertTrue("the reply is below, the words are in sight: ${y(QUESTION)}, ${y(ADDED)} in ${list()}", below(START) && y(ADDED) < list().bottom - 40f && (y(QUESTION) < list().top) == (cut && scrolls)); return run
     }
     private val STEP = "/srv/s3/x.kt"
@@ -652,7 +641,7 @@ class EndOfReplyTest : UiTest() {
     }
     @Test fun alsoWithWordsAddedTwiceInSight() {
         val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); run.stepDone("c1"); run.told(2..3); reads(run, ADDED, 4); run.told(5..6); reads(run, "And the disk", 7); run.steps(8..17); run.replies()
-        upTo(QUESTION); drag(list().top - y(QUESTION) - node(QUESTION).size.height - 4f); assertTrue(below(START)); stays(1_000, ADDED, STEP, "/srv/s5/x.kt", end = done(run))
+        upTo(QUESTION); drag(list().top - y(QUESTION) - only(QUESTION).size.height - 4f); assertTrue(below(START)); stays(1_000, ADDED, STEP, "/srv/s5/x.kt", end = done(run))
     }
     /** Three files read in one folder are one line once they are saved: lower than they were. */
     @Test fun alsoWithStepsThatFoldOnceTheyAreSaved() {

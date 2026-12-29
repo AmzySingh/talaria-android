@@ -27,20 +27,13 @@ import app.talaria.ui.theme.T
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** An answer card's look: all of its words, at every size, and targets of 48 dp. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w320dp-h1600dp-night-mdpi", application = TestApp::class)
+@Config(qualifiers = "w320dp-h1600dp-night-mdpi")
 class AnswerCardLookTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
     private val long = "Remove the old images and keep the newest three of each one" // 59 characters
     private val card = AnswerCard("Disk on ci-1", listOf("Used" to "94% of 200 GB", "The last clean-up of old images on it" to "12 October, and before that nothing for as long as the logs go back"), listOf(long, "Leave it"))
     private fun shown(state: CardState, scale: Float, look: Look = Look()) {

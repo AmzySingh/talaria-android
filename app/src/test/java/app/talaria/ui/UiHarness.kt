@@ -19,8 +19,8 @@ import java.nio.file.Files
 /** Robolectric runs this instead of TalariaApp so tests build their own graph. */
 class TestApp : Application() {
     override fun onCreate() { super.onCreate(); ChangeNotifier.restart(); vpn(this) }
-    /** Robolectric ends every test with this: whatever a test's harnesses still run stops here, not in the next test. */
-    override fun onTerminate() { UiHarness.closeAll(); super.onTerminate() }
+    /** Robolectric ends every test with this: whatever a test's harnesses and agents still run stops here, not in the next test. */
+    override fun onTerminate() { UiHarness.closeAll(); FakeHermes.closeAll(); super.onTerminate() }
 
     /** Tailscale is on, as usual. A test about the opposite says so itself. */
     private fun vpn(app: Application) {

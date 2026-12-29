@@ -7,37 +7,19 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import app.talaria.chat.ChatModel
 import app.talaria.fake.FakeHermes
 import app.talaria.run.RunError
-import app.talaria.run.Timing
 import app.talaria.ui.chat.ErrorCard
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** #192, DEC-8 and DEC-13: one card after a restart, and one for a message that didn't go out; each thing to do has one button. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class RestartAndSendCardTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50), unknownPollMs = 200, pollMs = 50, undoMs = 4_000)
-    @After fun tearDown() { local.close() }
+class RestartAndSendCardTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
+    override val timing = QUICK.copy(unknownPollMs = 200, pollMs = 50, undoMs = 4_000)
 
-    private fun nodes(m: SemanticsMatcher) = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes()
-    private fun has(t: String) = nodes(hasText(t, substring = true)).isNotEmpty()
-    private fun hasTag(t: String) = nodes(hasTestTag(t)).isNotEmpty()
-    private fun until(ms: Long = 15_000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun settle(ms: Long = 1_000) { val end = System.currentTimeMillis() + ms; until(ms + 5_000) { System.currentTimeMillis() >= end }; idle() }
     private fun press(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick) }
     private fun tap(tag: String) { press(tag); idle() }

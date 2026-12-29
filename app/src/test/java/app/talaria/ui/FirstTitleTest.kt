@@ -2,7 +2,6 @@ package app.talaria.ui
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -15,27 +14,16 @@ import androidx.compose.ui.test.performTouchInput
 import app.talaria.chat.FirstTitle
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 
 /** #7, the version without the agent: "Use my first message as the title". One tap, nothing sent. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class FirstTitleTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
-    override fun has(t: String) = compose.onAllNodes(hasText(t, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private val item = "Use my first message as the title"
 
     private fun chat(title: String, first: String) = with(local) { newSession(title).also { s -> s.addMessage(msg("user", first)); s.addMessage(msg("assistant", "Sure.")) } }

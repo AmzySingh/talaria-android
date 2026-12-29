@@ -14,34 +14,21 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performSemanticsAction
 import app.talaria.fake.FakeHermes
-import app.talaria.run.LogItem
-import app.talaria.run.StepStatus
-import app.talaria.ui.chat.StepOutputSheet
 import app.talaria.ui.list.ChatListModel
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.flow.first
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 
 /** #56, the tidy-up: small things that each make the app a little plainer to use. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class TidyUpTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
     private fun show(): UiHarness {
         val h = UiHarness("Local" to local)
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }

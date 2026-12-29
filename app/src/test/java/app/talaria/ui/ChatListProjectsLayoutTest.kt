@@ -21,22 +21,11 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** #184, #193: Projects is in the menu at the top; agent filter chips get the full row width unclipped. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ChatListProjectsLayoutTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
 
     @After fun tearDown() {
         local.close()
@@ -60,7 +49,6 @@ class ChatListProjectsLayoutTest : UiTest() {
         settle()
     }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
 
     private fun overlaps(a: DpRect, b: DpRect): Boolean {
         val ox = a.left.value < b.right.value - 0.5f && b.left.value < a.right.value - 0.5f

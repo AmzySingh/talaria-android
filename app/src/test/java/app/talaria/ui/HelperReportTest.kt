@@ -11,28 +11,15 @@ import app.talaria.fake.FakeHelpers
 import app.talaria.fake.FakeHermes
 import app.talaria.helpers.HelperWatch
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /** #222: the report in the chat, the one that never came, and the one fetched from the helper itself. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class HelperReportTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    @After fun tearDown() { local.close() }
 
     private fun count(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().size
-    private fun hasTag(t: String) = count(t) > 0
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun box() = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().joinToString { it.config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty() }
     private fun later() { compose.mainClock.advanceTimeBy(HelperWatch.EVERY_MS); compose.waitForIdle() }
     private fun chat() = with(local) { newSession("Photo backup").also { s -> s.addMessage(msg("user", "Copy this year's photos to the backup drive", kotlinx.serialization.json.buildJsonObject { put("timestamp", kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis() / 1000.0 - 7_200)) })) } }

@@ -15,7 +15,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import app.talaria.chat.WholeChat
 import app.talaria.history.ReplyQuote
 import app.talaria.ui.common.CopyMessageItem
@@ -24,18 +23,11 @@ import app.talaria.ui.common.Toaster
 import app.talaria.ui.chat.UserBubble
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w320dp-h844dp-night-xhdpi", application = TestApp::class, shadows = [NoMagnifier::class])
-class MessageSelectionTest {
-    @get:Rule val compose = mainThreadComposeRule()
+@Config(qualifiers = "w320dp-h844dp-night-xhdpi", shadows = [NoMagnifier::class])
+class MessageSelectionTest : UiTest() {
     private val menu = FakeTextMenu()
     private lateinit var clipboard: ClipboardManager
     private var copied = 0

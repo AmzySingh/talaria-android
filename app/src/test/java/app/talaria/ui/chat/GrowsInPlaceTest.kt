@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
+import app.talaria.ui.UiTest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -36,8 +37,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
@@ -45,10 +44,9 @@ import org.robolectric.annotation.Config
  * reply's first line is after every frame, and keeps every place the list put it, layout by layout, not only where it settles.
  * Before, each new line pushed the reply up and the list moved it back a frame later (the text jumped).
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-xhdpi")
-class GrowsInPlaceTest {
-    @get:Rule val compose = createComposeRule()
+@Config(qualifiers = "w390dp-h844dp-xhdpi")
+class GrowsInPlaceTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
 
     private val words = mutableIntStateOf(100) // the reply's height, in dp
     private val finished = mutableStateOf(0) // > 0: the finished reply took the live one's place, this much taller (px); -1: the live one was taken away

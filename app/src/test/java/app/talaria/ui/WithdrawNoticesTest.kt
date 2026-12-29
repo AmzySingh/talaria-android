@@ -7,14 +7,9 @@ import app.talaria.fake.FakeHermes
 import app.talaria.notify.Notifier
 import app.talaria.ui.common.Toaster
 import kotlinx.coroutines.launch
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
-import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
 private typealias Prefs = androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
@@ -28,13 +23,8 @@ private class SlowStore(private val inner: Prefs) : Prefs by inner {
 }
 
 /** SEC-4: a deleted chat or a removed agent takes back what its notices show (reply previews, commands, titles). */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestApp::class)
-class WithdrawNoticesTest {
-    @get:Rule val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
+class WithdrawNoticesTest : UiTest() {
     private val other = FakeHermes()
-    @After fun tearDown() { local.close(); other.close() }
 
     private fun until(cond: () -> Boolean) = compose.waitUntil(10_000) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
     private fun shown(h: UiHarness): Set<String> = Shadows.shadowOf(h.context.getSystemService(NotificationManager::class.java)).allNotifications.map { it.extras.getString(Notification.EXTRA_TITLE).orEmpty() }.toSet()

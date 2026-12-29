@@ -8,7 +8,6 @@ import app.talaria.chat.ComposeMode
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.run.RunPhase
-import app.talaria.run.Timing
 import app.talaria.ui.common.Toaster
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,9 +23,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -35,15 +31,12 @@ import java.util.concurrent.TimeUnit
  * #204: a chat opened by its id alone (from a notice, a link) and written in before the agent has said its model. The message goes
  * with the chat's own model, never with the one another chat used last; once, and never held back without saying so.
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestApp::class)
 class OwnModelTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
     private val claude = "anthropic/claude-sonnet-5-5"
     private val haiku = "anthropic/claude-haiku-5-5"
-    private val local = FakeHermes().also { it.fastModels = setOf(claude) }
-    private lateinit var h: UiHarness
-    private var timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50))
+    override val local = FakeHermes().also { it.fastModels = setOf(claude) }
+    override var timing = QUICK
     private val gates = mutableListOf<CountDownLatch>()
     @After fun tearDown() { gates.forEach { it.countDown() }; local.runRepliesHeld = false; local.close() }
 

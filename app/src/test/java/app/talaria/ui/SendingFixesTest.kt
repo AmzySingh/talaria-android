@@ -2,7 +2,6 @@ package app.talaria.ui
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -18,7 +17,6 @@ import app.talaria.data.Drafts
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.run.ModelChoice
-import app.talaria.run.Timing
 import app.talaria.run.send
 import app.talaria.ui.common.Toaster
 import app.talaria.ui.theme.TalariaTheme
@@ -37,22 +35,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** The 21 Dec review of composing and sending (SEND-n, HLT-8): which model a message goes out with, and that no words are lost on the way. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class SendingFixesTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50))
     private val gates = mutableListOf<CountDownLatch>()
     @After fun tearDown() { gates.forEach { it.countDown() }; local.close() }
 
@@ -308,7 +296,6 @@ class SendingFixesTest : UiTest() {
 
     // ---- SEND-11: commands ----
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun shown(): FakeHermes.Session {
         val s = local.newSession("Web server"); harness(); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
         until { hasTag("row-${s.id}") }; compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("composer") }; compose.waitForIdle(); return s

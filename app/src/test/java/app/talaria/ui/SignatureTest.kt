@@ -15,43 +15,24 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import app.talaria.data.AgentConfig
-import app.talaria.fake.FakeHermes
 import app.talaria.run.ModelChoice
-import app.talaria.run.Timing
 import app.talaria.ui.common.Mark
 import app.talaria.ui.common.Signatures
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.launch
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** #117: each agent's mark, the same everywhere it is named, and skipped by screen readers. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class SignatureTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50))
-    @After fun tearDown() { local.close(); cloud.close() }
+class SignatureTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
 
     private fun agent(id: String) = AgentConfig(id, "Agent $id", "http://10.0.0.1:8642", 0xFF5EEAD4)
-    private fun has(t: String) = compose.onAllNodes(hasText(t, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     /** The marks drawn inside the element tagged [tag]. */
     private fun marksIn(tag: String): List<String> = compose.onAllNodes(hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).fetchSemanticsNodes()
         .mapNotNull { n -> n.config.getOrElseNullable(SemanticsProperties.TestTag) { null }?.takeIf { it.startsWith("mark-") } }

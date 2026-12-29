@@ -21,19 +21,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowLooper
 
 /** #216: a box with a field keeps to the room the keyboard leaves. A field in a window of its own never lets Compose come to rest here, so the clock is driven by hand. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f, application = TestApp::class)
-class FieldDialogTest {
-    @get:Rule val compose = createComposeRule()
+@Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
+class FieldDialogTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
     private val dialog get() = ShadowDialog.getLatestDialog()!!
     private val root get() = dialog.window!!.decorView
     private fun frames(n: Int = 20) = repeat(n) { compose.mainClock.advanceTimeByFrame(); ShadowLooper.idleMainLooper() }

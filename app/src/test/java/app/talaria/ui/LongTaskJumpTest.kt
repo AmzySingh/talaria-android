@@ -12,25 +12,14 @@ import androidx.test.core.app.ApplicationProvider
 import app.talaria.fake.FakeHermes
 import app.talaria.run.RunPhase
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w320dp-h900dp-mdpi", application = TestApp::class)
+@Config(qualifiers = "w320dp-h900dp-mdpi")
 class LongTaskJumpTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
     private val fake = FakeHermes()
     private lateinit var harness: UiHarness
-    @After fun close() = fake.close()
-    private fun tag(t: String) = compose.onAllNodesWithTag(t, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun open(still: Boolean = false) {
         Settings.Global.putFloat(ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, if (still) 0f else 1f)
         val s = fake.newSession("Backups")
@@ -43,12 +32,12 @@ class LongTaskJumpTest : UiTest() {
         compose.setContent { CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) { TalariaTheme { TalariaRoot(h.graph) } } }
         until { has("Backups") }; idle()
         compose.onNodeWithText("Backups").performClick()
-        until { tag("composer") && has("Backup answer 9.") }; idle()
+        until { hasTag("composer") && has("Backup answer 9.") }; idle()
     }
     private fun start(): FakeHermes.Run {
         compose.onNodeWithTag("composer").performTextInput("Check again")
         compose.onNodeWithTag("send").performClick()
-        until { fake.runs.isNotEmpty() && tag("liveLine") }
+        until { fake.runs.isNotEmpty() && hasTag("liveLine") }
         // The fake has the run before the app has its answer: what comes next goes to a run the app follows.
         until { harness.graph.runs.trackers.value.lastOrNull()?.state?.value?.let { it.runId != null && it.phase == RunPhase.Running } == true }; idle()
         return fake.latestRun()
@@ -74,12 +63,12 @@ class LongTaskJumpTest : UiTest() {
     @Test fun approvalAndQuestionHavePriorityOverJump() {
         open(); val run = start(); away()
         run.approval("a1", "backup", "Check it", timeoutS = 300)
-        until { tag("approvalCard") }; idle()
+        until { hasTag("approvalCard") }; idle()
         compose.onNodeWithTag("jumpLatest").assertDoesNotExist()
-        run.settle("a1"); until { !tag("approvalCard") }; idle()
+        run.settle("a1"); until { !hasTag("approvalCard") }; idle()
         jumpWords("Working…").assertExists()
         run.clarify("q1", "Which disk?", listOf("Blue", "Red"))
-        until { tag("questionCard") }; idle()
+        until { hasTag("questionCard") }; idle()
         compose.onNodeWithTag("jumpLatest").assertDoesNotExist()
     }
     @Test fun findHasPriorityOverJump() {
@@ -109,7 +98,7 @@ class LongTaskJumpTest : UiTest() {
         val tracker = harness.graph.runs.trackers.value.last()
         run.finish(status = "failed", error = "Invalid input", output = "A partial result.")
         until { tracker.state.value.synced }; idle()
-        compose.openFindScreen(); until { tag("outline") }; idle()
+        compose.openFindScreen(); until { hasTag("outline") }; idle()
         compose.onNode(hasTestTag("outlineQuestion") and hasText("Check again") and hasText("Failure")).assertExists()
     }
     @Test fun finishedChatHasOnlyTheJumpLabel() {

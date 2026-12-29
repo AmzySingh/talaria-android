@@ -24,33 +24,17 @@ import app.talaria.fake.FakeHermes
 import app.talaria.run.Timing
 import app.talaria.ui.chat.ApprovalCard
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** #192, DEC-6, 7, 9 and 14: what the approval card says, and where. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class ApprovalWordsTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    @After fun tearDown() { local.close() }
+class ApprovalWordsTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
 
-    private fun nodes(m: SemanticsMatcher) = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes()
-    private fun has(t: String) = nodes(hasText(t, substring = true)).isNotEmpty()
-    private fun hasTag(t: String) = nodes(hasTestTag(t)).isNotEmpty()
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun one(tag: String) = nodes(hasTestTag(tag)).single()
     private fun text(tag: String) = nodes(hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))).flatMap { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty() }.single()
 

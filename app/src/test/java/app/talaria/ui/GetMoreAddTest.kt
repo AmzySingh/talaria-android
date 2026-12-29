@@ -14,13 +14,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** 1.12.3 (EYES-2): "Add" always ends in a plain word: added, there already, refused, or how to do it by hand. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w320dp-h640dp-night-xhdpi", application = TestApp::class)
+@Config(qualifiers = "w320dp-h640dp-night-xhdpi")
 class GetMoreAddTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
     private class Phone(var placed: Int = 0, var canPin: Boolean = true, override val asksTiles: Boolean = true) : AddToPhone {

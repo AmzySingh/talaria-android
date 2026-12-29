@@ -1,6 +1,5 @@
 package app.talaria.ui
 
-import app.talaria.fake.FakeHermes
 import app.talaria.run.ModelChoice
 import app.talaria.run.send
 import kotlinx.coroutines.CoroutineScope
@@ -11,19 +10,11 @@ import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Review P1: a reply's every word reaches its own chat, not the chat list and the app around it. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class QuietStatesTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
     private val watching = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @After fun tearDown() { watching.cancel(); local.close() }
 

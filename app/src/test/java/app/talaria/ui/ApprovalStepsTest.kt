@@ -11,42 +11,25 @@ import androidx.compose.ui.unit.Density
 import app.talaria.api.Prompt
 import app.talaria.fake.FakeHermes
 import app.talaria.run.LogItem
-import app.talaria.run.Timing
 import app.talaria.ui.chat.ApprovalCard
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** #192 (DEC-1): Allow once and Deny in front; what lets more through is a step behind them, and says what that is. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class ApprovalStepsTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(400, 600, 800))
-    @After fun tearDown() { local.close() }
+class ApprovalStepsTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
+    override val timing = QUICK.copy(sendBackoffMs = listOf(400, 600, 800))
 
     private val all = listOf("once", "deny", "session", "always")
-    private fun nodes(m: SemanticsMatcher) = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes()
-    private fun has(t: String) = nodes(hasText(t, substring = true)).isNotEmpty()
-    private fun hasTag(t: String) = nodes(hasTestTag(t)).isNotEmpty()
-    private fun texts() = nodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).flatMap { n -> n.config[SemanticsProperties.Text].map { it.text } }
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) = try { compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() } } catch (e: ComposeTimeoutException) { throw AssertionError("SCREEN " + texts(), e) }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
-    private fun node(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
+    private fun allTexts() = nodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).flatMap { n -> n.config[SemanticsProperties.Text].map { it.text } }
     private fun press(tag: String) { node(tag).performSemanticsAction(SemanticsActions.OnClick) }
     private fun tap(tag: String) { press(tag); idle() }
     /** The clock held: what was tapped reaches the agent if it ever will. */

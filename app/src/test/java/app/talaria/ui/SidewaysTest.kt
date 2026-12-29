@@ -49,39 +49,24 @@ import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.launch
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** 0.0.9: a phone on its side with the keyboard open: the chat stands beside the message box. What is typed, and the line that is read, stay. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w844dp-h390dp-land-night-xhdpi", application = TestApp::class)
+@Config(qualifiers = "w844dp-h390dp-land-night-xhdpi")
 class SidewaysTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var s: FakeHermes.Session
     private val nav = Navigator(Screen.List)
     private lateinit var focus: FocusManager
     private lateinit var keys: InputModeManager
     /** The window, where a test turns or resizes it. */
     private val window = mutableStateOf<DpSize?>(null)
-    @After fun tearDown() { local.close() }
 
-    override fun until(ms: Long, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun hasTag(t: String) = nodes(t).isNotEmpty()
     private fun nodes(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes()
     private fun rect(t: String) = nodes(t).single().let { Rect(it.positionInRoot, androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())) }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(1000); compose.waitForIdle() }
     private val model get() = h.graph.runs.shownBy(chatKey("agent-0", s.id)).filterIsInstance<ChatModel>().first()
 
     // Every paragraph another one, with words of all lengths: lines end elsewhere at every width.

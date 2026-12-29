@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.talaria.api.Prompt
 import app.talaria.chat.ChatModel
-import app.talaria.fake.FakeHermes
 import app.talaria.run.Conn
 import app.talaria.run.RunError
 import app.talaria.run.RunPhase
@@ -46,21 +45,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** 0.0.3: the light on the message box's edge. It goes round only while an agent works in the chat and somebody can see it; still, it costs nothing. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class BoxEdgeTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
     private var working by mutableStateOf(true)
     private var stopping by mutableStateOf(false)
     private var sight by mutableStateOf(true)

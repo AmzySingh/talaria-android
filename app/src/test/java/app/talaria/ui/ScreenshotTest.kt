@@ -5,37 +5,22 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import app.talaria.fake.FakeHermes
 import app.talaria.fake.MockupSeed
 import app.talaria.ui.theme.TalariaTheme
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
-import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
-import org.junit.After
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /**
  * Screens rendered against the fake agents with the mock-up's sample data, saved to
  * docs/screenshots/ (390×844, soft, dark).
  */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class ScreenshotTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
+class ScreenshotTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
 
-    @After fun tearDown() { local.close(); cloud.close() }
 
-    private fun shot(name: String) = compose.onRoot().captureRoboImage("../docs/screenshots/$name.png")
 
     /** With the sheet that is open over the screen: a window of its own. */
     @OptIn(ExperimentalRoborazziApi::class)

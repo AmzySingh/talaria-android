@@ -23,7 +23,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -47,22 +46,16 @@ import app.talaria.fake.FakeHermes
 import app.talaria.run.Timing
 import app.talaria.ui.theme.T
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import kotlinx.coroutines.launch
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowInputMethodManager
-import org.robolectric.shadows.ShadowLooper
 
 /** Android's own part: how often the keyboard was told to start afresh, because the words changed without it, and how often to go. */
 @Implements(InputMethodManager::class)
@@ -77,13 +70,8 @@ class ToldAfresh : ShadowInputMethodManager() {
  * are still underlined, words reported twice, the cursor put elsewhere.
  */
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class, shadows = [ToldAfresh::class, NoMagnifier::class])
+@Config(shadows = [ToldAfresh::class, NoMagnifier::class])
 class MessageBoxTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var sid: String
     private val nav = Navigator(Screen.List)
     private val shown = mutableStateOf<UiHarness?>(null)
@@ -92,13 +80,10 @@ class MessageBoxTest : UiTest() {
     private val restore by lazy { StateRestorationTester(compose) }
     private val says = "Remove the old images"
     @Before fun setUp() { ToldAfresh.times = 0; ToldAfresh.gone = 0 }
-    @After fun tearDown() { local.close() }
 
-    override fun until(ms: Long, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
     private fun passes(ms: Long) { val end = System.currentTimeMillis() + ms; until(ms + 5000) { System.currentTimeMillis() >= end } }
     private fun still() { compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle(); passes(200); compose.waitForIdle() }
     private fun onMain(f: () -> Unit) { compose.runOnUiThread(f); compose.waitForIdle() }
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun rect(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
     private fun tap(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); compose.waitForIdle() }
     private val key get() = chatKey("agent-0", sid)

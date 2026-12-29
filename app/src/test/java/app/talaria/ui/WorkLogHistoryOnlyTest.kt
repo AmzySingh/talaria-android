@@ -2,7 +2,6 @@ package app.talaria.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -10,27 +9,18 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /**
  * 1.11.0 (#117), owner's decision: steps fold only in a chat's saved history, where each step has its file's whole path.
  * The live log stays exactly as it was: real Hermes names a live read by its file name alone, so it can't fold reliably.
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class WorkLogHistoryOnlyTest : UiTest() {
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
     private fun step(label: String) = compose.onAllNodes(hasContentDescription("Read $label, done", substring = true)).fetchSemanticsNodes().size
 
     private fun open(title: String) {

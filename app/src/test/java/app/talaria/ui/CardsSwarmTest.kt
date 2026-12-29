@@ -23,38 +23,21 @@ import app.talaria.fake.FakeHermes
 import app.talaria.history.FileChange
 import app.talaria.run.RunPhase
 import app.talaria.run.RunUi
-import app.talaria.run.Timing
 import app.talaria.ui.chat.ChangesSheet
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.launch
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** The December 2026 review of the approval and question cards and the sheets over a chat. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class CardsSwarmTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    @After fun tearDown() { local.close() }
+class CardsSwarmTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
 
-    private fun has(t: String) = compose.onAllNodes(hasText(t, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
-    private fun node(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
     private fun press(n: SemanticsNodeInteraction) { n.performSemanticsAction(SemanticsActions.OnClick) }
     private fun tap(tag: String) { press(node(tag)); idle() }
     private fun back() { compose.runOnUiThread { (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed() } }
@@ -64,12 +47,12 @@ class CardsSwarmTest {
     private fun aMoment() { compose.mainClock.advanceTimeBy(50); ShadowLooper.idleMainLooper(); Thread.sleep(300); ShadowLooper.idleMainLooper() }
     private fun heading(n: androidx.compose.ui.semantics.SemanticsNode) = n.config.getOrNull(SemanticsProperties.Heading) != null
 
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(400, 600, 800), undoMs = 1500)
+    override val timing = QUICK.copy(sendBackoffMs = listOf(400, 600, 800), undoMs = 1500)
     private fun show() { h = UiHarness("Homelab" to local, timing = timing); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }; until { hasTag("newChat") }; idle() }
     private fun open(title: String) { until { has(title) }; compose.onNodeWithText(title).performClick(); until { hasTag("composer") }; idle() }
     /** The chat open with a task working in it. */
     private fun start(title: String = "Web server"): FakeHermes.Run {
-        val s = local.newSession(title); if (!::h.isInitialized) show(); open(title)
+        val s = local.newSession(title); if (!started) show(); open(title)
         compose.onNodeWithTag("composer").performTextInput("Restart nginx"); compose.onNodeWithTag("send").performClick()
         until { local.runs.values.any { it.sessionId == s.id } && hasTag("liveLine") }; idle()
         return local.runs.values.last { it.sessionId == s.id }
@@ -116,13 +99,12 @@ class CardsSwarmTest {
     private fun lock(on: Boolean) = compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = on }
 
     /** What the owner (and a screen reader) can reach: without what the lock hides, which the unmerged tree still holds. */
-    private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
     /** An approval that comes while the app is locked; the clock is held as it opens, on the first frame that shows the card: [covered], on the first in which a screen reader has it, the lock screen still over it. */
     private fun approvalBehindTheLock(covered: Boolean = false) {
-        val run = start(); assertTrue(shown("composer")); lock(true); idle(); assertFalse(shown("composer"))
+        val run = start(); assertTrue(hasTag("composer")); lock(true); idle(); assertFalse(hasTag("composer"))
         run.approval("a1", "sudo reboot", "Reboot."); until { hasTag("approvalCard") }; idle(); idle()
-        assertFalse(shown("approvalCard")); assertEquals("nothing is said behind the lock", "", said())
-        compose.mainClock.autoAdvance = false; lock(false); framesUntil { shown("approvalCard") && (covered || !hasTag("unlock")) }
+        assertFalse(hasTag("approvalCard")); assertEquals("nothing is said behind the lock", "", said())
+        compose.mainClock.autoAdvance = false; lock(false); framesUntil { hasTag("approvalCard") && (covered || !hasTag("unlock")) }
     }
 
     /** Review r1: behind the app lock the chat goes on, unseen: what came there is new to the owner once it opens. */

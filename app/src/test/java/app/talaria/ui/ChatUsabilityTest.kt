@@ -18,7 +18,6 @@ import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.run.LogItem
 import app.talaria.run.StepStatus
-import app.talaria.run.Timing
 import app.talaria.ui.chat.ApprovalCard
 import app.talaria.ui.chat.WorkLog
 import app.talaria.ui.theme.TalariaTheme
@@ -29,37 +28,22 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** #191, in the chat: answers that say what became of them, names that can be read, and room to write. The box itself: [ComposerControlsTest]. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class ChatUsabilityTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
+class ChatUsabilityTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
     private val nav = Navigator(Screen.List)
     /** Another screen over the chat, and back. */
     private fun away(meanwhile: () -> Unit = {}) { compose.runOnUiThread { nav.push(Screen.Settings) }; until { has("App settings") }; idle(); meanwhile(); compose.runOnUiThread { nav.pop() }; until { hasTag("approvalCard") }; idle() }
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(400, 600, 800))
-    @After fun tearDown() { local.close() }
+    override val timing = QUICK.copy(sendBackoffMs = listOf(400, 600, 800))
 
-    private fun has(t: String) = compose.onAllNodes(hasText(t, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
-    private fun node(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
     private fun tap(tag: String) { node(tag).performSemanticsAction(SemanticsActions.OnClick); idle() }
     private fun within(tag: String, words: String) = compose.onAllNodes(hasText(words, substring = true) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun enabled(tag: String) = SemanticsProperties.Disabled !in node(tag).fetchSemanticsNode().config

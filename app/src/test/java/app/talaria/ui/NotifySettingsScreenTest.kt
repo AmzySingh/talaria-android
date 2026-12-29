@@ -18,19 +18,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /** #132: Settings → Notifications: a switch per kind, quiet after leaving, and one per agent when there are several. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class NotifySettingsScreenTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
     private val home = FakeHermes()
     private val gpu = FakeHermes()
     @After fun tearDown() { UiHarness.closeAll(); home.close(); gpu.close() }
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
     private fun saved(h: UiHarness) = runBlocking { h.graph.store.notifyPrefs.first() }
     private fun show(h: UiHarness) { compose.setContent { TalariaTheme { app.talaria.ui.settings.SettingsScreen(h.graph, onBack = {}, onConfirm = { it() }) } }; until { hasTag("notify-asks") } }
 

@@ -33,34 +33,22 @@ import app.talaria.ui.theme.TalariaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.test.onRoot
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
 /** §7.11: every failure in plain words with one fix, the text kept, and a silent task that says so. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ErrorsTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes().also { it.modelProvider = "openai-codex" to "OpenAI Codex" }
-    private lateinit var h: UiHarness
-    @After fun tearDown() { local.close() }
-    private fun hasTag(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
+    override val local = FakeHermes().also { it.modelProvider = "openai-codex" to "OpenAI Codex" }
     private val soon = Instant.now().plus(3, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS)
     private fun limit(at: String? = soon.toString()) = buildJsonObject { put("scope", "account"); at?.let { put("resets_at", it) } }
     private fun looks() = local.requests.count { it.path == "/api/model/options" }
