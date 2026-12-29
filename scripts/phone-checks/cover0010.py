@@ -6,7 +6,7 @@ what an eye would see (outside()). First the release before, if it is older than
 prove nothing. Then the new version: a chat with half a message and the keyboard, a sent picture looked at closely, a sheet, a menu; by the
 button and by the swipe, also on a busy phone with the finger held long; and what must not be covered: the shade, the volume, the phone's own
 question, a turn, another app side by side. Each way to the list is filmed, the first try counts, and from the first wing on every picture of the
-film must show the wing on an empty card. What the film shows before that is printed (BEFORE).
+film must show the wing on an empty card (or no card at all). What the film shows before that is printed (BEFORE).
 
 Usage: cover0010.py <fifo> <fake.log> <old-staging.apk> <new-staging.apk>   (FakeHermesMain on 8642; WANT = the new version's name)
 """
@@ -75,11 +75,11 @@ WING = 37 / 360  # its width on a full screen, of the screen's
 
 
 def wing(im, part=(.36, .3, .64, .7)):
-    """Where the folded wing is, in the middle of the card; None without one. Also a darker one, behind a dialog."""
+    """Where the folded wing is, in the middle of the card; None without one. Also a darker one, or one on its side."""
     w, h = im.size; p = im.load(); hit = [(x, y) for y in range(int(part[1] * h), int(part[3] * h)) for x in range(int(part[0] * w), int(part[2] * w)) for r, g, b in [p[x, y]] if r > 40 and b < r * .45 and r * .45 < g < r * .8]
     if len(hit) < 30: return None
     xs, ys, k = sorted(x for x, _ in hit), sorted(y for _, y in hit), len(hit) // 50; at = xs[k], ys[k], xs[-1 - k] + 1, ys[-1 - k] + 1
-    return at if at[2] - at[0] < w * WING * 1.15 and .9 < (at[2] - at[0]) / (at[3] - at[1]) < 1.9 else None
+    return at if at[2] - at[0] < w * WING * 1.15 and .5 < (at[2] - at[0]) / (at[3] - at[1]) < 1.9 else None
 
 
 def beside_the_wing(im, keys=False):
@@ -94,6 +94,12 @@ def beside_the_wing(im, keys=False):
     part = im.crop(box); paper = max(part.getcolors(part.width * part.height))[1]; part.paste(paper, (at[0] - 4 - box[0], at[1] - 4 - box[1], at[2] + 4 - box[0], at[3] + 4 - box[1]))
     r, g, b = ImageChops.difference(part, pil().new("RGB", part.size, paper)).split()
     return round(100 * sum(ImageChops.lighter(ImageChops.lighter(r, g), b).histogram()[25:]) / (part.width * part.height), 2)
+
+
+def no_app(im, paper):
+    """Nothing of the app is seen: not its background, not the picture. Android's list may be without a card for a moment."""
+    n = sum(max(abs(a - b) for a, b in zip(c, k)) < 10 for c in im.resize((90, 200)).getdata() for k in (paper, (220, 30, 30), (30, 60, 220)))
+    return n < 90
 
 
 def differs(a, b):
@@ -154,7 +160,8 @@ def judged(name, seen, keys=False):
     if keys:
         full = [t for t, x in on[first:] if x is not None and x > .3]; on = [(t, beside_the_wing(im, True)) for t, im in seen]
         late = {t for t, x in on[first:] if x is not None and x <= .3} & set(full); print(f"BEFORE {name}: the keyboard still seen on the full screen in {len(late)} pictures, until {max(late, default=None)} s", flush=True)
-    bad = [(t, x) for t, x in on[first:] if x is None or x > .3]
+    im = seen[first][1]; at = wing(im); paper = im.getpixel(((at[0] + at[2]) // 2, at[1] - 12))
+    bad = [(t, x) for (t, x), (_, im) in zip(on[first:], seen[first:]) if (not no_app(im, paper) if x is None else x > .3)]
     return not bad, f"{len(on) - first} pictures from {on[first][0]} to {on[-1][0]} s" + (f", {len(bad)} with something else (second, percent; None is no wing): {bad[:3]} to {bad[-1]}" if bad else "")
 
 
@@ -261,7 +268,8 @@ def side_by_side():
     try:
         shell(f"dumpsys activity service SystemUIService WMShell splitscreen moveToSideStage {other} 1"); time.sleep(4); w, h = size()
         shell(f"input tap {w // 2} {h - 200}"); time.sleep(2); got = content(outside("split"), half); check("split_readable_while_the_other_is_used", got > 5, f"{got} %")
-        came = to_the_list(button); time.sleep(1); im = outside("split-card"); at = wing(im, (.3, .2, .7, .5)); check("split_only_the_wing_on_the_card", came and at, f"the wing at {at}")
+        came = to_the_list(button); time.sleep(1); im = outside("split-card"); got, theirs = content(im, (.2, .19, .8, .3)), content(im, (.2, .55, .8, .8))
+        check("split_nothing_on_the_card", came and got == 0 and theirs > 1, f"{got} %, the other app's half {theirs} %")
         shell(f"input tap {w // 2} {h * 45 // 100}"); time.sleep(4); got = content(outside("split-back"), half); check("split_readable_again_untouched", got > 5, f"{got} %, in front {in_front()}")
     finally: shell(f"dumpsys activity service SystemUIService WMShell splitscreen exitSplitScreen {mine}"); time.sleep(3)
 
@@ -272,12 +280,13 @@ def main():
     try:
         send_a_picture(); shell(f"locksettings set-pin {PIN}"); check("app_lock_on", nt.app_lock(True)); before()
         adb("install", "-r", new); open_chat()
+        to_the_list(button); shell("input keyevent KEYCODE_HOME"); time.sleep(3); open_chat()  # Android 14's list opens beside the card once after an update
         tap(rid="composer"); type_text("half a message"); time.sleep(1)
         straight("chat", lambda: has(text="half a message")); q.hide_keyboard()
         tap(rid="picture"); wait(rid="pictureFull"); x1, y1, x2, y2 = bounds(find(rid="pictureWhole")); x, y = (x1 + x2) // 2, (y1 + y2) // 2
         shell(f"input tap {x} {y} & sleep 0.12; input tap {x} {y}"); time.sleep(1.5)
         straight("picture", lambda: has(rid="pictureFull"), (("button", button), ("swipe", swipe), ("slow", slow_swipe))); shell("input keyevent KEYCODE_BACK"); time.sleep(1.5)
-        tap(rid="picker"); time.sleep(3); straight("sheet", lambda: has(rid="pickerFooter") or has(rid="pickerBody")); shell("input keyevent KEYCODE_BACK"); time.sleep(1.5)
+        tap(rid="picker"); time.sleep(3); straight("sheet", lambda: has(text="Model for this chat")); shell("input keyevent KEYCODE_BACK"); time.sleep(1.5)
         to_list(); tap(rid="listMenu"); wait(text="App settings"); straight("menu", lambda: has(text="App settings"), (("button", button),)); straight("menu", lambda: has(text="App settings"), (("swipe", swipe),), back=False)
         to_list(); tap(rid="listMenu"); wait(text="App settings"); straight("menu", lambda: has(text="App settings"), (("slow", slow_swipe),), back=False)
 

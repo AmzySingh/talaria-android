@@ -5,12 +5,18 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager.LayoutParams
 import android.view.inspector.WindowInspector
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
+import android.widget.ImageView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -27,6 +34,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import app.talaria.ui.chat.Wings
 import app.talaria.ui.theme.T
+import kotlin.math.roundToInt
 
 /**
  * §9: with the app lock on, the card in the list of recent apps shows only the folded wing. Straight from the app that card is the running
@@ -37,7 +45,8 @@ import app.talaria.ui.theme.T
  * on top also to an app side by side with this one, and onPause doesn't come on this way.
  *
  * Every window of the app is hidden, whatever opened it: the main one under [RecentsCoverPage], the others (sheets, dialogs, menus, the
- * full screen picture) are drawn as nothing. None is closed, so all is as it was once the app is in front again ([show]).
+ * full screen picture) are drawn as nothing, and a window of our own lies over them all ([lid]). None is closed, so all is as it was once the
+ * app is in front again ([show]).
  */
 class RecentsCover(private val activity: Activity, /** The lock is on, or not known to be off. */ private val mayBeOn: () -> Boolean) {
     /** The main window shows the cover. */
@@ -45,7 +54,7 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
     /** From Android's word until the app is in front again. */
     var covered = false; private set
 
-    private class Was(val alpha: Float, val window: Float, val touchable: Boolean, val read: Int)
+    private class Was(val alpha: Float, val touchable: Boolean, val read: Int)
     private val others = LinkedHashMap<View, Was>()
     private val main get() = activity.window.decorView
     private val content get() = activity.findViewById<View>(android.R.id.content)
@@ -65,7 +74,34 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
      * seconds later (a slow phone, the finger still on the card), and a menu that closes under the swipe hands it to the main window.
      */
     private var top = false
+    /** No window of the app has had the focus since the word. */
+    private var away = false
     fun onTop(yes: Boolean) { top = yes; if (yes) show() }
+
+    /**
+     * The same page once more as a window on top of the others. A menu closes at the swipe's first touch, just before the word comes: its window
+     * is gone for the app, but Android keeps its last picture on the card until the list is left. It takes no touch, no focus, and dims nothing.
+     */
+    private var lid: View? = null
+    private fun lidOn() {
+        if (lid != null || !main.isAttachedToWindow) return
+        val wing = ImageView(activity).apply { setImageResource(R.drawable.widget_wings_folded); setColorFilter(T.gold.toArgb()) }
+        val page = FrameLayout(activity).apply { setBackgroundColor(T.bg.toArgb()); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
+        val dp = activity.resources.displayMetrics.density; page.addView(wing, FrameLayout.LayoutParams((56 * dp).roundToInt(), (56 * dp * 22 / 26).roundToInt(), Gravity.CENTER))
+        val how = LayoutParams().apply {
+            copyFrom(main.layoutParams as LayoutParams) // the system bars' look, and secure as it is
+            type = LayoutParams.TYPE_APPLICATION; format = PixelFormat.TRANSLUCENT; windowAnimations = 0; title = "RecentsCover"
+            flags = flags or LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        // Without it the rest still covers: only what a closing window left behind could be seen.
+        runCatching { activity.windowManager.addView(page, how); lid = page }
+    }
+    /** Seen through at once, and away once Android moves nothing any more: it would keep this window's last picture too. */
+    private fun lidOff(now: Boolean) {
+        val page = lid ?: return; lid = null; page.alpha = 0f
+        val off = Runnable { if (page.isAttachedToWindow) activity.windowManager.removeViewImmediate(page) }
+        if (now) off.run() else main.postDelayed(off, SETTLES_MS)
+    }
 
     private val listComes = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) { if (i.getStringExtra("reason") == LIST) hide() }
@@ -74,21 +110,22 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
     /** Only while the app can be seen; once stopped, the card is Android's own picture of it, a blank one. */
     fun onStart() {
         if (stopped) { stopped = false; typing = null; show() } // really left, and back (beside another app it may not be told that it's on top)
-        ContextCompat.registerReceiver(activity, listComes, IntentFilter("android.intent.action.CLOSE_SYSTEM_DIALOGS"), ContextCompat.RECEIVER_NOT_EXPORTED)
+        // Not held up by the app's own drawing: while something moves, as a menu that closes, an ordinary message can wait for many frames.
+        ContextCompat.registerReceiver(activity, listComes, IntentFilter("android.intent.action.CLOSE_SYSTEM_DIALOGS"), null, Handler.createAsync(Looper.getMainLooper()), ContextCompat.RECEIVER_NOT_EXPORTED)
         if (covered) hideOthers.run()
     }
-    fun onStop() { stopped = true; activity.unregisterReceiver(listComes); main.removeCallbacks(hideOthers) }
+    fun onStop() { stopped = true; activity.unregisterReceiver(listComes); main.removeCallbacks(hideOthers); lidOff(true) }
 
     /** The list is coming. Also for a screen made again while it is there. */
     fun hide() {
         if (covered || !mayBeOn()) return
         touchesBack?.let { main.removeCallbacks(it); it.run() } // before each window's own setting is read
-        covered = true; hiddenAt = SystemClock.uptimeMillis(); main.removeCallbacks(showMain); on = true
+        covered = true; hiddenAt = SystemClock.uptimeMillis(); main.removeCallbacks(showMain); on = true; away = false
         content.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         // The keyboard is on the card too, and offers words by what is being typed.
         val typed = WindowInspector.getGlobalWindowViews().firstOrNull { it.hasWindowFocus() }
         if (typed != null && ViewCompat.getRootWindowInsets(typed)?.isVisible(WindowInsetsCompat.Type.ime()) == true) { typing = typed.findFocus(); keyboard.hideSoftInputFromWindow(typed.windowToken, 0) }
-        hideOthers.run()
+        hideOthers.run(); lidOn()
     }
 
     /** All the other windows, and one that opens meanwhile. */
@@ -96,35 +133,35 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
         override fun run() {
             if (!covered) return
             val all = WindowInspector.getGlobalWindowViews()
-            val since = SystemClock.uptimeMillis() - hiddenAt
-            // The list never came: still on top, and a window of the app has the focus.
-            if (top && since > COMES_MS && all.any { it.hasWindowFocus() }) return show()
+            val since = SystemClock.uptimeMillis() - hiddenAt; val focused = all.any { it.hasWindowFocus() }; if (!focused) away = true
+            // Before Android 14 the app stays on top in the list: there the focus goes and comes back. Never gone: the list didn't come, but it
+            // may be only late, so a longer wait.
+            if (top && focused && since > if (away) COMES_MS else NEVER_CAME_MS) return show()
             all.forEach { w ->
                 val how = w.layoutParams as? LayoutParams
-                if (w === main || w in others || how == null || !w.isAttachedToWindow) return@forEach
-                others[w] = Was(w.alpha, how.alpha, how.flags and LayoutParams.FLAG_NOT_TOUCHABLE == 0, w.importantForAccessibility)
+                if (w === main || w === lid || w in others || how == null || !w.isAttachedToWindow) return@forEach
+                others[w] = Was(w.alpha, how.flags and LayoutParams.FLAG_NOT_TOUCHABLE == 0, w.importantForAccessibility)
+                // The view, not the window: Android gives no focus to a window with an alpha of 0, and before 14 the focus is what tells of the return.
                 w.alpha = 0f; w.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                // The window itself too: one that closes now draws no more, but Android keeps its last picture on the card.
-                // A touch goes to the main window, which takes none: [eats].
-                how.alpha = 0f; how.flags = how.flags or LayoutParams.FLAG_NOT_TOUCHABLE; activity.windowManager.updateViewLayout(w, how)
+                if (others.getValue(w).touchable) touchable(w, false) // a touch goes to the main window, which takes none: [eats]
             }
             main.removeCallbacks(this); main.postDelayed(this, if (since < 1_000) 16 else 100)
         }
+    }
+
+    private fun touchable(w: View, yes: Boolean) {
+        if (!w.isAttachedToWindow) return
+        val how = w.layoutParams as LayoutParams; how.flags = if (yes) how.flags and LayoutParams.FLAG_NOT_TOUCHABLE.inv() else how.flags or LayoutParams.FLAG_NOT_TOUCHABLE
+        activity.windowManager.updateViewLayout(w, how)
     }
 
     /** In front again: all is where it was. */
     fun show() {
         if (!covered) return
         covered = false; val now = SystemClock.uptimeMillis(); eatsUntil = now + SETTLES_MS; main.removeCallbacks(hideOthers)
-        others.forEach { (w, was) ->
-            w.alpha = was.alpha; w.importantForAccessibility = was.read
-            if (w.isAttachedToWindow) { val how = w.layoutParams as LayoutParams; how.alpha = was.window; activity.windowManager.updateViewLayout(w, how) }
-        }
-        val touchable = others.filterValues { it.touchable }.keys.toList()
-        if (touchable.isNotEmpty()) touchesBack = Runnable {
-            touchesBack = null; eatsUntil = SystemClock.uptimeMillis() + TAKES_MS
-            touchable.forEach { w -> if (w.isAttachedToWindow) { val how = w.layoutParams as LayoutParams; how.flags = how.flags and LayoutParams.FLAG_NOT_TOUCHABLE.inv(); activity.windowManager.updateViewLayout(w, how) } }
-        }.also { main.postDelayed(it, SETTLES_MS) }
+        others.forEach { (w, was) -> w.alpha = was.alpha; w.importantForAccessibility = was.read }; lidOff(false)
+        val again = others.filterValues { it.touchable }.keys.toList()
+        if (again.isNotEmpty()) touchesBack = Runnable { touchesBack = null; eatsUntil = SystemClock.uptimeMillis() + TAKES_MS; again.forEach { touchable(it, true) } }.also { main.postDelayed(it, SETTLES_MS) }
         // Another window first, then what is under it: else the chat would flash up before the picture that is open over it.
         if (others.isEmpty()) showMain.run() else main.postDelayed(showMain, UNDER_LATER_MS)
         others.clear()
@@ -146,6 +183,7 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
     companion object {
         const val LIST = "recentapps"
         const val COMES_MS = 1_500L
+        const val NEVER_CAME_MS = 4_000L
         const val UNDER_LATER_MS = 150L
         const val SETTLES_MS = 300L
         /** Until Android has given a window its touches again: before that they would go to what is under it. */

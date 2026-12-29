@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager.LayoutParams
+import android.view.inspector.WindowInspector
 import android.widget.FrameLayout
 import android.widget.PopupWindow
 import androidx.test.core.app.ApplicationProvider
@@ -83,10 +84,10 @@ class RecentsCoverTest {
         val d = dialog.window!!.decorView; val m = menu.contentView.rootView
         fun untouchable(v: View) = (v.layoutParams as LayoutParams).flags and LayoutParams.FLAG_NOT_TOUCHABLE != 0
         val read = listOf(d, m).map { it.importantForAccessibility }; c.toTheList()
-        for (v in listOf(d, m)) { assertEquals(0f, v.alpha); assertEquals("the window itself, also when it closes now", 0f, (v.layoutParams as LayoutParams).alpha); assertTrue(untouchable(v)); assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, v.importantForAccessibility) }
+        for (v in listOf(d, m)) { assertEquals(0f, v.alpha); assertEquals("an unseen window would get no focus", 1f, (v.layoutParams as LayoutParams).alpha); assertTrue(untouchable(v)); assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, v.importantForAccessibility) }
         val late = Dialog(a).apply { setContentView(FrameLayout(a)); show() }; idle(); assertEquals("one that opens meanwhile", 0f, late.window!!.decorView.alpha)
         c.back()
-        for (v in listOf(d, m, late.window!!.decorView)) { assertEquals(1f, v.alpha); assertEquals(1f, (v.layoutParams as LayoutParams).alpha); assertTrue("a second tap on the card", untouchable(v)); assertNotEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, v.importantForAccessibility) }
+        for (v in listOf(d, m, late.window!!.decorView)) { assertEquals(1f, v.alpha); assertTrue("a second tap on the card", untouchable(v)); assertNotEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, v.importantForAccessibility) }
         assertTrue("nor what is under them", a.tap()); c.toTheList(); c.back() // to the list again before they take touches again: not dead afterwards
         assertTrue("the chat under them a moment later", a.cover.on)
         idle(330); assertTrue("until they surely take it", a.tap()); idle(400); assertFalse(a.tap())
@@ -95,6 +96,18 @@ class RecentsCoverTest {
         assertTrue("still open", dialog.isShowing && menu.isShowing)
         assertFalse(a.cover.on)
         late.dismiss(); menu.dismiss(); dialog.dismiss()
+    }
+
+    /** What a menu that closed just before leaves on the card is under it: our own window is the last one, over all. */
+    @Test fun aWindowOfOurOwnLiesOverThemAll() {
+        lock(true); val c = open(); val a = c.get(); val dialog = Dialog(a).apply { setContentView(FrameLayout(a)); show() }; idle()
+        fun windows() = WindowInspector.getGlobalWindowViews().filter { it.isAttachedToWindow }
+        val before = windows(); c.toTheList(); val lid = (windows() - before).single(); val how = lid.layoutParams as LayoutParams
+        assertEquals(LayoutParams.TYPE_APPLICATION, how.type); assertEquals(1f, lid.alpha); assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, lid.importantForAccessibility)
+        for (f in listOf(LayoutParams.FLAG_NOT_FOCUSABLE, LayoutParams.FLAG_NOT_TOUCHABLE, LayoutParams.FLAG_SECURE)) assertTrue("$f", how.flags and f != 0)
+        c.back(); assertEquals("seen through at once", 0f, lid.alpha); idle(400); assertEquals("and away", before, windows())
+        c.toTheList(); c.back(); c.toTheList(); idle(400); assertEquals("once, also at once again", 1, (windows() - before).size)
+        c.pause().stop(); assertEquals("not left behind", before, windows()); dialog.dismiss()
     }
 
     /** A second tap on the card reaches the app: nothing that couldn't be seen yet takes it. */
@@ -116,7 +129,9 @@ class RecentsCoverTest {
     /** The list may not come at all: then the app stays on top. */
     @Test fun itNeverStaysCovered() {
         lock(true); val c = open(); val a = c.get(); c.windowFocusChanged(true)
-        says("recentapps"); idle(1_000); assertTrue(a.cover.on); idle(1_000); assertFalse("still on top, with the focus", a.cover.on)
+        says("recentapps"); idle(3_500); assertTrue("it may be late", a.cover.on); idle(1_000); assertFalse("still on top, with the focus", a.cover.on)
+        says("recentapps"); idle(); c.windowFocusChanged(false); idle(8_000); assertTrue("before Android 14: the list is there, and the app on top", a.cover.on)
+        c.windowFocusChanged(true); idle(200); assertFalse("and gone again", a.cover.on)
         c.toTheList(); c.pause().stop(); c.start().resume(); assertFalse("really left, and back", a.cover.on)
     }
 
