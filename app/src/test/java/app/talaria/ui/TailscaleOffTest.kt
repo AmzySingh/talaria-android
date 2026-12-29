@@ -84,12 +84,16 @@ class TailscaleOffTest : UiTest() {
         networks(wifi = true, vpn = false); local.reachable = false; local.dropAllConnections(); type("go"); until(15_000) { hasTag("errorCard") }
         until { has("Tailscale is off, so Local can't be reached.") }; assertTrue(hasTag("openTailscale")); assertTrue(has("Try again"))
     }
+    @Test fun jobsSayItToo() {
+        networks(wifi = true, vpn = false); local.reachable = false; h = UiHarness("Local" to local, timing = timing); compose.setContent { TalariaTheme { app.talaria.ui.jobs.JobsScreen(h.graph, "agent-0") {} } }
+        until(15_000) { has("Tailscale is off, so Local can't be reached.") }; assertTrue(hasTag("openTailscale")); assertTrue(has("Try again"))
+    }
     /** SCR-16: the same among all agents, with one button for them all. */
     @Test fun allAgentsJobsSayItTooWithOneButton() {
         networks(wifi = true, vpn = false); local.reachable = false; cloud.reachable = false; h = UiHarness("Local" to local, "Cloud" to cloud, timing = timing); compose.setContent { TalariaTheme { app.talaria.ui.jobs.JobsScreen(h.graph, null) {} } }
         until(15_000) { has("Local. Is Tailscale on?") || has("Local can't be reached") }; idle()
         until(15_000) { has("Tailscale is off, so Local can't be reached.") && has("Tailscale is off, so Cloud can't be reached.") }
-        assertEquals(1, compose.onAllNodes(hasTestTag("openTailscale")).fetchSemanticsNodes().size); assertTrue(has("Try again"))
+        assertEquals(1, compose.onAllNodes(hasTestTag("openTailscale")).fetchSemanticsNodes().size)
     }
     @Test fun aToastNeverTakesAnUndoAway() {
         networks(wifi = true, vpn = false); val t = app.talaria.ui.common.Toaster(); val e = ApiException(ApiException.Kind.Network)

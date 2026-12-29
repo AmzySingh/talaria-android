@@ -134,7 +134,7 @@ class ClosedAnswerTest : UiTest() {
         until { local.answers.isNotEmpty() && m.ownWords.closedAnswers(emptyList()).isNotEmpty() && t.state.value.prompts.isEmpty() }
         until { h.graph.drafts["agent-0/${run.sessionId}"].answers.map { it.text to it.sending } == listOf("second" to false) }
         assertEquals(listOf("first"), local.answers.map { it.third })
-        nothingSent()
+        assertTrue("nothing else sent", local.steers.isEmpty() && local.runs.size == 1)
     }
 
     @Test fun aBuiltInCommandTypedAsAnAnswerIsAnAnswer() {

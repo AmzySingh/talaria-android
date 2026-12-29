@@ -81,10 +81,11 @@ class BoxEdgeTest : UiTest() {
         still("nothing works, or something waits for the owner", { working = false }, { working = true })
         still("out of sight", { sight = false }, { sight = true })
         still("under a sheet", { model.covered = true }, { model.covered = false })
-        still("it stops", { stopping = true }, { stopping = false })
         still("locked", { locked = true }, { locked = false })
         still("the lock screen still going", { covered = true }, { covered = false })
     }
+    /** Frames are still asked for: Stop has its own ring, which goes round. */
+    @Test fun whileItStopsItIsStill() { stopping = true; box(); assertFalse(moves()) }
     @Test fun withAnimationsRemovedItIsBrightAndStill() {
         animations(false); box(); assertFalse(moves()); assertFalse(asksForFrames()); val works = rim()
         now { working = false }; assertNotEquals("still told apart from a quiet box", works, rim())

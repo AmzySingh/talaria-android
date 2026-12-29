@@ -51,7 +51,7 @@ class AnswerCardSendTest : UiTest() {
     private fun type(text: String) { compose.onNodeWithTag("composer").performTextInput(text); compose.waitForIdle() }
     private fun says(label: String) = compose.onAllNodes(hasContentDescription(label, substring = true)).fetchSemanticsNodes().isNotEmpty()
     /** Well past the wait, and the send it would have started. */
-    private fun nothingWent() { passes(5200); assertEquals("nothing was sent", emptyList<String>(), inputs()) }
+    private fun nothingWent() { passes(h.graph.undoMs + 500); assertEquals("nothing was sent", emptyList<String>(), inputs()) }
 
     // ---- the send ----
 
