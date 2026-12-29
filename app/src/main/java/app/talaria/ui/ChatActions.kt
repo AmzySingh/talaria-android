@@ -36,6 +36,23 @@ class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
     suspend fun setPinned(agent: AgentConfig, s: SessionDto, pinned: Boolean): SessionDto? =
         change(agent, s) { it.patchSession(s.id, pinned = pinned) }?.also { toaster.show(if (pinned) "Pinned" else "Unpinned") }
 
+    /**
+     * #193: "Mark as read" on the list: what opening the chat does to its mark, to how it ended and to what was said of that end, and nothing else: what
+     * waits for the owner in it still waits, with its notice.
+     */
+    fun markRead(agentId: String, sessionId: String) {
+        val key = app.talaria.data.chatKey(agentId, sessionId)
+        val asks = graph.runs.forChat(agentId, sessionId).any { t -> t.state.value.let { it.outcome == null && (it.prompts.isNotEmpty() || app.talaria.run.waitsForOwner(it) || it.runId != null && it.lastSeq < 0 && it.generation == null) } } // the last: not read again since the app started
+        app.talaria.notify.Notifier.cancelFinished(graph.context, agentId, sessionId, asks)
+        graph.scope.launchSafe {
+            graph.store.setUnread(key, false)
+            // It ended a moment ago, and storage gets that only now: that end is read too, not a later one.
+            val told = graph.runs.justEnded.value[key] ?: return@launchSafe
+            graph.runs.justEnded.first { it[key] !== told }
+            if (graph.runs.justEnded.value[key] == null && graph.store.news.first().endings[key]?.atMs == told.atMs) graph.store.setUnread(key, false)
+        }
+    }
+
     /** Archive. Returns true when the chat has left the agent's list; the toast offers Undo (`archived: false`), unless it was already gone. */
     suspend fun close(agent: AgentConfig, s: SessionDto, onUndone: (SessionDto) -> Unit): Boolean {
         val ok = try { graph.client(agent.id)?.patchSession(s.id, archived = true) != null } catch (e: ApiException) {

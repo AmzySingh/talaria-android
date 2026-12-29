@@ -67,6 +67,12 @@ class HelperEndTest : AwayPhone() {
         assertEquals(emptyList<String>(), saidTitles())
     }
 
+    /** #193: archived meanwhile, nobody can read it: the news is said, and its mark waits until the chat is on the list again. */
+    @Test fun aReportForAnArchivedChatLeavesNoMark() {
+        away(); val f = sentOff(); h.graph.runs.archived(key); f.finishes(f.one, "Copied."); check()
+        assertEquals(listOf("Helper reported back · Photo backup"), saidTitles()); assertFalse(key in unread()); assertTrue(h.graph.runs.unarchived(key))
+    }
+
     /** A new chat, left before the list was looked at again: the phone doesn't know its name, the agent does. */
     @Test fun aChatTheListHasNotSeenYetHasItsNameToo() {
         away(); val f = sentOff(); h.graph.cache.putSessions("agent-0", emptyList()); f.finishes(f.one, "Copied."); check()

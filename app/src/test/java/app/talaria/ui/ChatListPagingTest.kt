@@ -76,6 +76,30 @@ class ChatListPagingTest {
         val n = reads(); local.sessions.remove(all[50].id); refresh(); until { words() == setOf(key(3), key(55)) }; assertEquals(n + 1, reads())
     }
 
+    /** #193: nor an unread mark: the widget, the tile and the tasks sheet would say "1 to read" of a chat nobody can open. */
+    @Test fun aChatDeletedOrArchivedElsewhereIsntUnreadAnyMore() {
+        val all = many(60); all.forEachIndexed { i, s -> s.lastActive = 100_000.0 + i * 100 }; open()
+        fun key(i: Int) = app.talaria.data.chatKey("agent-0", all[i].id)
+        fun unread() = (0 until 60).filter { key(it) in h.graph.news.value.unread }.toSet()
+        fun ends() = (0 until 60).filter { key(it) in h.graph.news.value.endings }.toSet()
+        h.write { for (i in listOf(3, 4, 50, 52, 55)) setEnded(key(i), app.talaria.data.Ending(app.talaria.data.Ending.How.Finished, (100_000L + i * 100) * 1000)); setUnread(key(5), true); setUnread(key(56), true) }
+        until { unread() == setOf(3, 4, 5, 50, 52, 55, 56) }; refresh(); Quiet.pass(500); assertEquals("all are there, or further down", setOf(3, 4, 5, 50, 52, 55, 56), unread())
+        // 3, 4 and 5 may only be further down, 56 has no end to tell the time by: theirs stay, until the whole list is known.
+        listOf(3, 5, 50, 56).forEach { local.sessions.remove(all[it].id) }; all[52].archived = true
+        refresh(); until { unread() == setOf(3, 4, 5, 55, 56) }; assertEquals(setOf(3, 4, 55), ends())
+        toTheEnd(); refresh(); until { unread() == setOf(4, 55) }; assertEquals(setOf(4, 55), ends())
+        assertEquals("on the widget", 2, app.talaria.home.homeFace(emptyList(), h.graph.news.value.unread, setOf("agent-0"), lockOn = false).toRead)
+    }
+
+    /** The list was asked for before its task ended: that says nothing of the chat. */
+    @Test fun whatEndedWhileTheListWasOnItsWayIsStillToRead() {
+        val s = many(3)[1]; open(); val key = app.talaria.data.chatKey("agent-0", s.id); local.sessions.remove(s.id)
+        fun reads() = local.requests.count { it.path == "/api/sessions" }
+        val n = reads(); local.listDelayMs = 800; m.refresh(withHealth = false); until { reads() > n }
+        h.write { setEnded(key, app.talaria.data.Ending(app.talaria.data.Ending.How.Finished, System.currentTimeMillis() + 60_000)) }; until { !m.refreshing }; Quiet.pass(500)
+        assertTrue(key in h.graph.news.value.unread)
+    }
+
     /** The list moved twice while older chats loaded: it says so and offers another try; asked again, they come. */
     @Test fun aListThatKeepsMovingSaysSoAndCanBeTriedAgain() {
         many(60); open(); local.newSession("New 1").lastActive = 5_000.0
