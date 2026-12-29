@@ -1193,6 +1193,16 @@ class ChatModel(
             else turns.lastOrNull()?.takeIf { t -> serverSynced && !showingSaved && t.endsWithAnswer && !t.cut && !t.goesOn && t.notice.isBlank() && meta[t.key].let { it == null || it.error == null && !it.stopped && it.restartedAfter == null } && offers(asRead(t.answer.trim())) && agentHasIt(t) }?.answer
         return reply?.trim()?.takeIf { it.isNotEmpty() && offers(asRead(it)) }
     }
+    /** #193: nothing in this chat runs, waits, asks, or came back unsent: the next chat to read may be offered under it. A send that can still be undone is no reason: leaving takes it back. */
+    fun restsHere(live: List<Pair<RunTracker, RunUi>>): Boolean {
+        val sid = sessionId ?: return false
+        if (agent == null || moving || loadError != null || live.any { (_, s) -> s.outcome == null || s.sendFailed || s.prompts.isNotEmpty() } || graph.runs.running(agentId, sid) != null) return false
+        // Of a missed request it may not be known yet whether it was dismissed: until then it counts.
+        if (missedHere.isNotEmpty() && (missedSeen?.first != chatKey(agentId, sid) || missed != null)) return false
+        return undelivered == null && heldBack == null && closedAnswers(emptyList()).isEmpty() && maybeAdded().isEmpty() && looseAdded(live.map { it.second.localId }).isEmpty()
+    }
+    /** The agent has sent the chat's newest messages: this is its end. */
+    val endHere: Boolean get() = serverSynced && !showingSaved && loadError == null
     /** The last one is remembered: it is asked again and again while one waits, and each time the chat is drawn. */
     private var lastRead: Pair<String, CardedReply>? = null
     private fun asRead(reply: String): CardedReply = lastRead?.takeIf { it.first == reply }?.second ?: AnswerCards.read(reply).also { lastRead = reply to it }

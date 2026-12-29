@@ -259,9 +259,34 @@ class ArchiveTest : UiTest() {
     @Test fun deleteIsNotEvenSentWhileATaskRuns() {
         start()
         val ways: List<() -> Unit> = listOf({ swipe("swipeDelete") }, { longPress("Delete…") }, { screenReader(1) }, { fromChat("Delete…") })
-        for (w in ways) { w(); waitFor("Stop the task first"); assertFalse(has("Delete this chat?")); compose.mainClock.advanceTimeBy(6000); settle() }
+        for (w in ways.dropLast(1)) { // #193: on the list it says what to do; nothing was stopped or deleted by it
+            w(); until { busy() }; assertFalse(has("Delete this chat?")); assertFalse(has("Stop the task first")); compose.onNodeWithTag("busyCancel").performClick(); settle(); assertFalse(busy()); assertTrue(hasTag("row-${s.id}"))
+        }
+        ways.last()(); waitFor("Stop the task first"); assertFalse(busy()); assertFalse(has("Delete this chat?")); compose.mainClock.advanceTimeBy(6000); settle() // in the chat Stop is there
+        assertEquals(0, posts("/stop"))
         apart { assertFalse(ChatActions(h.graph, app.talaria.ui.common.Toaster()).delete(h.graph.agents.value.single(), app.talaria.api.SessionDto(s.id))) }
         assertTrue(local.requests.none { it.method == "DELETE" })
+    }
+
+    private fun busy() = has("This task is still running") && has("A chat can be deleted once its task has ended. Open it to stop the task, or wait until it is done.") && hasTag("busyOpen")
+
+    @Test fun fromThatBoxTheChatOpensWithItsStop() {
+        start(); longPress("Delete…"); until { busy() }; compose.onNodeWithTag("busyOpen").performClick()
+        until { hasTag("composer") && hasTag("stop") }; assertFalse(busy()); assertEquals(null, t.state.value.outcome)
+    }
+
+    /** The task ends while the box is open: nothing is deleted by it, and it still opens the chat. */
+    @Test fun aTaskThatEndsUnderThatBoxDoesNoHarm() {
+        start(); longPress("Delete…"); until { busy() }
+        run().finish(output = "ok"); until { h.graph.runs.running("agent-0", s.id) == null }; settle(); assertTrue(busy()); assertFalse(has("Delete this chat?"))
+        compose.onNodeWithTag("busyOpen").performClick(); until { hasTag("composer") }; assertTrue(local.requests.none { it.method == "DELETE" })
+    }
+
+    /** ... and one that begins while "Delete this chat?" is open. */
+    @Test fun aTaskThatBeganMeanwhileIsSaidThereToo() {
+        start(running = false); longPress("Delete…"); waitFor("Delete this chat?")
+        t = h.graph.runs.send(h.graph.agents.value.single(), s.id, "long job", ModelChoice(null, null, null)); until { t.state.value.runId != null }
+        compose.onNodeWithText("Delete").performClick(); until { busy() }; assertTrue(local.requests.none { it.method == "DELETE" })
     }
 
     @Test fun ifHermesSaysNothingWasDeletedTheChatAndItsDraftStay() {

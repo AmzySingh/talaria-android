@@ -7,7 +7,8 @@ How to install Talaria and connect an agent is in the [README](../README.md). Pi
 - **New chat** opens ready to type, with your agents just above the box: one tap switches. **Carry on** opens that agent's latest chat instead. If the list is filtered on an agent, that one is chosen.
 - **What needs you comes first.** Chats that wait for you, have just finished or are still working stand at the top, under **Now**.
 - The wing beside **Chats** is open when an agent is working or something waits for you, and folded when nothing is new. The widget's wing means the same.
-- Swipe a chat left for **Archive** and **Delete**. Press and hold for **Rename** and **Pin**.
+- Swipe a chat left for **Archive** and **Delete**. Press and hold for **Rename**, **Pin** and **Mark as read** (or **unread**).
+- **Next to read** at the end of a chat opens the next one in which a task finished and you haven't looked yet.
 - Not sure what an icon does? Hold it: its name shows, and letting go does nothing.
 - Text you haven't sent stays on the phone, per chat, until you send it, delete the chat or remove the agent.
 - The mic button opens your phone's own speech service, which receives the audio. Talaria only gets the words, and doesn't send them until you do.
