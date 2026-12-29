@@ -48,7 +48,7 @@ class MissedCardTest {
     private fun ended(result: String, tool: String = "terminal", command: String = "rm -rf build") {
         local.newSession("Web server"); app.value = UiHarness("Homelab" to local, timing = timing)
         compose.setContent { app.value?.let { a -> key(a) { TalariaTheme { TalariaRoot(a.graph) } } } }; open()
-        val run = ask(); val rows = local.heldRows(command, result, "All the rest is done.")
+        val run = ask(); val rows = local.heldRows(command, result, "All the rest is done.", tool = tool)
         run.toolStart("call-held", tool, command); run.toolDone("call-held", tool, error = true); run.finish(output = "All the rest is done.", transcript = rows)
         until { has("All the rest is done.") && app.value!!.graph.runs.trackers.value.isEmpty() }; idle()
     }
@@ -58,6 +58,13 @@ class MissedCardTest {
         assertTrue(has("You missed this request. It wasn't run.")); assertTrue(nodes(hasAnyAncestor(hasTestTag("missedCard")) and hasText("rm -rf build")).isNotEmpty())
         assertTrue("both ways out", hasTag("askAgain") && hasTag("dismissMissed")); assertFalse("no Allow", has("Allow"))
         tap("logHeader"); until { has("Timed out, not run") }
+    }
+    /** #22: it was told as "Done". */
+    @Test fun aBrowserScriptThatRanOutIsSaidToo() {
+        ended(local.heldBrowser(missed = true), "browser_exec", "print(page_text())"); until { hasTag("missedCard") }
+        assertTrue(nodes(hasAnyAncestor(hasTestTag("missedCard")) and hasText("print(page_text())")).isNotEmpty()); assertFalse("no Allow", has("Allow"))
+        tap("logHeader"); until { has("Timed out, not run") }
+        tap("askAgain"); assertEquals("A command you asked me to approve timed out while I was away. If it's still needed, ask me again now.", box().trim()); assertEquals("nothing sent", 1, local.runs.size)
     }
     /** Only its start is shown: that is said, and it isn't called the exact command. */
     @Test fun aLongCommandSaysThatItIsCut() {
