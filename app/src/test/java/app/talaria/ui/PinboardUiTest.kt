@@ -102,6 +102,15 @@ class PinboardUiTest : UiTest() {
         assertEquals("keep my typed words", h.graph.drafts[app.talaria.data.chatKey("agent-0", sid)].text)
     }
 
+    /** 0.0.10 (KEEP-8): in the chat's own sheet too; what was done is said on the card, where a toast would lie under the sheet. */
+    @Test fun stillRightIsInTheChatsSheetToo() {
+        open(); val p = onePin().let { it.copy(savedAtMs = it.savedAtMs - 40 * app.talaria.data.BoardPin.DAY_MS, days = 30) }; kotlinx.coroutines.runBlocking { h.graph.pins.remove("agent-0", p.id); h.graph.pins.save("agent-0", p) }; boards()
+        compose.onNodeWithContentDescription("Still right: First saved note").performScrollTo().performClick(); until { has("Checked. Due again on ") }; settle(); val c = pins().single(); assertEquals(p, c.copy(checkedAtMs = null)); assertNotNull(c.checkedAtMs)
+        assertTrue(has("Check again in 30 days from checking") && has(" · checked ")); assertFalse(has("Prepare follow-up request") || has("Time to check again"))
+        compose.onNodeWithText("Undo").performScrollTo().performClick(); until { pins() == listOf(p) && has("Time to check again") }; settle(); assertFalse(has("Checked.")); assertTrue(fake.runs.isEmpty())
+        val dir = java.io.File(h.folder, "pinboards"); java.io.File(dir.listFiles()!!.single().path + ".tmp/in").mkdirs(); compose.onNodeWithContentDescription("Still right: First saved note").performScrollTo().performClick(); until { has("Couldn't save that change. Is the phone full?") }; assertEquals(listOf(p), pins()); assertTrue(has("Time to check again"))
+    }
+
     @Test fun theCopyStillReadsWhenItsSourceIsGone() {
         open()
         val pin = app.talaria.data.BoardPin(board = "Home", sessionId = "missing-source", turn = "missing-turn", text = "A reference whose source was deleted", savedAtMs = System.currentTimeMillis())
@@ -225,6 +234,14 @@ class PinboardUiTest : UiTest() {
         kotlinx.coroutines.runBlocking { h.graph.pins.remove("agent-0", p.id); h.graph.pins.save("agent-0", old) }
         saveAnswer().performClick(); openDetails(); field("pinDays").performTextInput("30"); settle()
         assertTrue(has("has passed, so Saved says so at once.")); field("pinDays").performTextClearance(); field("pinDays").performTextInput("50"); settle(); assertFalse(has("has passed"))
+    }
+    /** 0.0.10: one that was checked counts its days from then, here too. */
+    @Test fun theDateCountsFromTheCheck() {
+        open(); saveAnswer().performClick(); until { pins().size == 1 && has("Add details") }; until(20_000) { compose.mainClock.advanceTimeBy(1_000); !has("Add details") }
+        val day = app.talaria.data.BoardPin.DAY_MS; val p = pins().single(); val now = System.currentTimeMillis(); val old = p.copy(savedAtMs = p.savedAtMs - 40 * day, checkedAtMs = now)
+        kotlinx.coroutines.runBlocking { h.graph.pins.remove("agent-0", p.id); h.graph.pins.save("agent-0", old) }
+        saveAnswer().performClick(); openDetails(); field("pinDays").performTextInput("30"); settle()
+        assertTrue(has("On ${savedDay(now + 30 * day)}, Saved says so.")); assertFalse(has("has passed"))
     }
     /** Review r1: an Undo still showing is worth more than the offer. */
     @Test fun aSaveLeavesAnUndoThatStillShows() {

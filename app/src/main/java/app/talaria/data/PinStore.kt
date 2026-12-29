@@ -29,8 +29,12 @@ data class BoardPin(
     val text: String,
     val savedAtMs: Long,
     val days: Int? = null,
+    /** 0.0.10 (KEEP-8): when the owner last said "Still right". Null: never, or saved by an older version. The days count from here then. */
+    val checkedAtMs: Long? = null,
 ) {
-    fun due(now: Long) = days?.let { now >= savedAtMs + it * DAY_MS } ?: false
+    /** When it is time for another look; null: no reminder. A check from the future (the clock was wrong, and was set back since) isn't believed: it would keep quiet until then. */
+    fun dueAt(now: Long): Long? = days?.let { (checkedAtMs?.takeIf { at -> at <= now + DAY_MS } ?: savedAtMs) + it * DAY_MS }
+    fun due(now: Long) = dueAt(now)?.let { now >= it } ?: false
     /** #185: as it reads. Pins are copies of the agent's answers: one saved before markers were taken out may still hold them. Stored as it is. */
     fun shown(): BoardPin = app.talaria.history.ReplyMarkers.clean(text).let { if (it === text) this else copy(text = it) }
     /** Review r1: what two copies of one reply share: under a live reply it is as streamed, from the history trimmed, and an old copy may hold markers. */
@@ -105,6 +109,27 @@ class PinStore(private val dir: File, private val cipher: SecretCipher, private 
         detailsFit(board, days)
         require(all.any { it.id == id }) { "This saved answer has been removed." }
         all.map { if (it.id == id) it.copy(board = board.trim(), days = days) else it }
+    }
+    /** What [stillRight] did to one: as it [was], as it is [now]. */
+    class Checked(val was: BoardPin, val now: BoardPin)
+    /**
+     * 0.0.10 (KEEP-8): the owner says that it is still right: its days count from [now]. [seen]: what they looked at. Null: that isn't there any more,
+     * or was checked meanwhile (a second tap): nothing is written.
+     */
+    suspend fun stillRight(agent: String, seen: BoardPin, now: Long = System.currentTimeMillis()): Checked? {
+        var done: Checked? = null
+        edit(agent) { all ->
+            val was = all.firstOrNull { it.id == seen.id && it.days != null && it.checkedAtMs == seen.checkedAtMs } ?: return@edit all
+            val after = was.copy(checkedAtMs = now); done = Checked(was, after)
+            all.map { if (it === was) after else it }
+        }
+        return done
+    }
+    /** Exactly what it was, if nothing has changed it since. False: something has, or it was removed, and it stays as it is. */
+    suspend fun undo(agent: String, c: Checked): Boolean {
+        var done = false
+        edit(agent) { all -> done = c.now in all; if (done) all.map { if (it == c.now) c.was else it } else all }
+        return done
     }
     suspend fun remove(agent: String, id: String) = edit(agent) { all -> all.filterNot { it.id == id } }
     suspend fun moveUp(agent: String, id: String) = edit(agent) { all ->

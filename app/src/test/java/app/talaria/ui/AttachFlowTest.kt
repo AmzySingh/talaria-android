@@ -187,7 +187,7 @@ class AttachFlowTest : UiTest() {
     @Test fun backIsAnAnswerToWhichPages() { val d = asked(); compose.runOnUiThread { @Suppress("DEPRECATION") d.onBackPressed() }; gone() }
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun whichPagesFitsASmallScreenWithHugeText() {
         harness(); compose.setContent { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(2f, 2f)) { TalariaTheme { TalariaRoot(h.graph) } } }
-        val a = app.talaria.attach.Importer.Ask("long.pdf", 12); compose.runOnUiThread { ask(a) }; until { hasTag("pdfAttach") }; compose.onNodeWithTag("pdfTo").performScrollTo(); compose.onNodeWithTag("pdfAttach").assertIsDisplayed().performClick(); until { h.graph.importer.ask == null }
+        val a = app.talaria.attach.Importer.Ask("long.pdf", 12); compose.runOnUiThread { ask(a) }; until { hasTag("pdfAttach") }; compose.onNodeWithTag("pdfOther").performScrollTo().performClick(); compose.onNodeWithTag("pdfTo").performScrollTo(); compose.onNodeWithTag("pdfAttach").assertIsDisplayed().performClick(); until { h.graph.importer.ask == null }
     }
     /** #216: a window only as tall as the box is moved by Android for the keyboard, and told only the part of the keyboard over it: the two could settle with Attach under it. */
     @Test fun whichPagesHasAWindowOfTheWholeScreenThatStaysThatSize() {
@@ -247,6 +247,91 @@ class AttachFlowTest : UiTest() {
         val s = opened(); pdfs(said, said); add(key(s), pdf(), uri("x".toByteArray(), "n.txt")); until { files(s).size == 2 && h.graph.importer.idle }; idle(); compose.onNodeWithTag("asPictures").performScrollTo().performClick(); until { files(s).size == 3 && h.graph.importer.idle }; idle()
         assertEquals("in its place", listOf("guide.pdf, page 1", "guide.pdf, page 2", "n.txt"), files(s).map { it.name }); assertFalse(hasTag("asPictures") || hasTag("attachWords")); until { onDisk() == 3 }; send(); until { local.runs.size == 1 }; assertEquals(2, local.latestRun().pictures.size); assertFalse(said in local.latestRun().input)
     }
+    // ---- 0.0.10: the pages chosen are kept (#20), one chip for a PDF, and choices instead of numbers ----
+    /** Room for text left for one page only of three. */
+    private fun tight(s: FakeHermes.Session) { add(key(s), uri(ByteArray(Limits.TEXT_BYTES - 400) { 'x'.code.toByte() }, "n.txt")); until { files(s).size == 1 && h.graph.importer.idle }; idle() }
+    private fun drawnPages(): MutableList<IntRange> { val drawn = java.util.concurrent.CopyOnWriteArrayList<IntRange>(); val draw = h.graph.importer.pdfPictures; h.graph.importer.pdfPictures = { f, r, beat -> drawn += r; draw(f, r, beat) }; return drawn }
+    @Test fun onlyTheChosenPageGoesAsAPicture() {
+        val s = opened(); pdfs(*Array(3) { "$said ".repeat(3) }); val drawn = drawnPages(); tight(s); question(s, pdf()); answered(2..2, true); compose.mainClock.autoAdvance = true; idle(); assertEquals("guide.pdf, page 2", files(s).last().name)
+        compose.onNodeWithTag("asPictures").performScrollTo().performClick(); until { files(s).none { it.words } && h.graph.importer.idle }
+        assertEquals("page 2 and no other", listOf("n.txt", "guide.pdf, page 2"), files(s).map { it.name }); assertEquals(listOf(1..1), drawn)
+    }
+    /** The file has other pages by now: page 2 may be another one. */
+    @Test fun aChosenPageOfAFileThatHasChangedIsNotTaken() {
+        val s = opened(); pdfs(*Array(3) { "$said ".repeat(3) }); val drawn = drawnPages(); tight(s); question(s, pdf()); answered(2..2, true); compose.mainClock.autoAdvance = true; idle(); val before = files(s); h.graph.importer.pdfPages = { 2 }
+        compose.onNodeWithTag("asPictures").performScrollTo().performClick(); until { has("isn't the same file any more") }; assertEquals(before, files(s)); assertTrue(drawn.isEmpty())
+    }
+    /** Seven pages chosen as words: which of those goes as pictures is asked, never cut in silence. */
+    @Test fun moreThanFiveChosenAskAmongThem() {
+        val s = opened(); pdfs(said, said, *Array(18) { "" }); val a = question(s, pdf()); answered(8..14, true); compose.mainClock.autoAdvance = true; idle(); assertEquals("guide.pdf, pages 8 to 14", files(s).single().name)
+        compose.mainClock.autoAdvance = false; compose.runOnUiThread { h.graph.importer.asPictures(key(s), files(s).single()) }; val again = nextQuestion(a); assertEquals(8..12, again.from..again.to); assertEquals(20, again.pages); assertEquals("nothing has gone yet", 1, files(s).size)
+        answered(10..14, false); assertEquals((10..14).map { "guide.pdf, page $it" }, files(s).map { it.name })
+    }
+    private fun scan(n: Int = 3, name: String = "scan.pdf"): Uri { pdfs(*Array(n) { "" }); return uri("%PDF-1.4".toByteArray(), name) }
+    /** What each says, whether a tap on it does something (its words are then its own) or not. */
+    private fun chips(): List<List<String>> {
+        fun words(n: androidx.compose.ui.semantics.SemanticsNode): List<String> = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().map { it.text } + n.children.flatMap(::words)
+        return compose.onAllNodes(hasTestTag("attached"), useUnmergedTree = true).fetchSemanticsNodes().map(::words)
+    }
+    @Test fun aPdfIsOneChipAndGoesAsItDid() {
+        val s = opened(); add(key(s), uri(jpg(), "cat.jpg"), scan(), uri("x".toByteArray(), "n.txt")); until { files(s).size == 5 && h.graph.importer.idle }; idle()
+        assertEquals(listOf(listOf("cat.jpg", "Goes as a picture"), listOf("scan.pdf", "3 pages"), listOf("n.txt", "Text, 1 bytes")), chips())
+        val before = files(s); val bytes = before.map { h.graph.attached.get(it)!!.toList() }; local.reachable = false; local.dropAllConnections(); send("Later"); until(15_000) { hasTag("takeBack") }; compose.onNodeWithTag("takeBack").performScrollTo().performClick(); until { hasTag("attachBar") }; idle()
+        assertEquals("put back, it is one chip again", before, files(s)); assertEquals("3 pages", chips()[1][1])
+        local.reachable = true; send(); until { local.runs.size == 1 }; assertEquals("each page, in its order", bytes.filterIndexed { i, _ -> before[i].kind == Attached.Kind.Picture }, local.latestRun().pictures.map { it.toList() })
+    }
+    @Test fun itsCrossTakesTheWholeFileOff() {
+        val s = opened(); add(key(s), scan(), uri("x".toByteArray(), "n.txt")); until { files(s).size == 4 && h.graph.importer.idle }; idle(); compose.onNodeWithContentDescription("Remove scan.pdf").performClick(); until { files(s).map { it.name } == listOf("n.txt") && onDisk() == 1 }
+    }
+    @Test fun twoFilesOfOneNameAreTwoChips() { val s = opened(); add(key(s), scan(), scan(2)); until { files(s).size == 4 && h.graph.importer.idle }; idle(); assertEquals(2, chips().size); compose.onAllNodes(hasContentDescription("Remove scan.pdf"))[0].performClick(); until { files(s).size == 2 }; idle(); assertEquals(1, chips().size) }
+    /** Tapped, it shows its pages; each can be taken off, and what is left is said. The last one gone, the list and the chip go. */
+    @Test fun itsPagesCanBeSeenAndTakenOffOneByOne() {
+        val s = opened(); add(key(s), scan(), uri("x".toByteArray(), "n.txt")); until { files(s).size == 4 && h.graph.importer.idle }; idle(); compose.onAllNodes(hasTestTag("attached"))[0].performClick(); until { hasTag("pdfSheet") }; idle()
+        assertTrue(texts(), has("All 3 pages go with your message.") && has("Page 1") && has("Page 3"))
+        compose.onNodeWithContentDescription("Remove page 2").performScrollTo().performClick(); until { files(s).size == 3 }; idle(); assertTrue(texts(), has("These 2 of its 3 pages go with your message.") && has("Pages 1, 3 of 3")); assertFalse(hasTag("pdfPage-2")); assertEquals(listOf("scan.pdf, page 1", "scan.pdf, page 3", "n.txt"), files(s).map { it.name })
+        compose.onNodeWithContentDescription("Remove page 1").performScrollTo().performClick(); until { files(s).size == 2 }; idle(); assertTrue(texts(), has("Page 3 of 3"))
+        compose.onNodeWithContentDescription("Remove page 3").performScrollTo().performClick(); until { files(s).size == 1 && !hasTag("pdfSheet") }; idle(); assertEquals(listOf(listOf("n.txt", "Text, 1 bytes")), chips())
+    }
+    /** What 0.0.9 kept of a PDF's pages doesn't say what they are: each stays by itself, as it was. */
+    @Test fun pagesKeptByAnOlderAppKeepTheirChips() {
+        val s = opened(); add(key(s), scan(2)); until { files(s).size == 2 && h.graph.importer.idle }; val id = files(s).map { it.id }
+        val old = id.mapIndexed { i, it -> app.talaria.api.HermesJson.decodeFromString<Attached>("""{"id":"$it","name":"scan.pdf, page ${i + 1}","kind":"Picture","bytes":${files(s)[i].bytes},"left":"Comments are left out.","hash":"${"0".repeat(64)}","w":60,"h":40}""") }
+        compose.runOnUiThread { h.graph.drafts.update(key(s)) { it.copy(files = old) } }; idle(); assertEquals(listOf(listOf("scan.pdf, page 1", "Goes as a picture"), listOf("scan.pdf, page 2", "Goes as a picture")), chips()); assertEquals("said once", 1, texts().split("Comments are left out.").size - 1)
+        compose.onNodeWithContentDescription("Remove scan.pdf, page 1").performClick(); until { files(s) == listOf(old[1]) }; send(); until { local.runs.size == 1 }; assertEquals(1, local.latestRun().pictures.size)
+    }
+    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun itsPagesFitASmallScreenWithHugeText() {
+        named(); harness(); val s = chat(); show(2f); open(s); add(key(s), scan(5)); until { files(s).size == 5 && h.graph.importer.idle }; idle(); compose.onNodeWithTag("attached").performClick(); until { hasTag("pdfSheet") }; idle()
+        for (p in 1..5) { val x = compose.onNodeWithContentDescription("Remove page $p").performScrollTo().assertIsDisplayed().fetchSemanticsNode(); assertTrue("$p ${x.boundsInRoot}", x.boundsInRoot.right <= 640 && x.boundsInRoot.width >= 96 && x.boundsInRoot.height >= 96); compose.onNodeWithText("Page $p").assertIsDisplayed() }
+        // The chip says which pages in full, on as many lines as that needs.
+        compose.onNodeWithContentDescription("Remove page 3").performScrollTo().performClick(); until { files(s).size == 4 }; idle()
+        val said = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNode(hasText("Pages 1, 2, 4, 5 of 5"), useUnmergedTree = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(said); assertFalse(said.single().hasVisualOverflow)
+    }
+    /** One tap and Attach. */
+    @Test fun aChoiceIsOneTap() { val d = asked(); val a = h.graph.importer.ask!!; tap(d, "8 to 12"); frames(); tap(d, "Attach"); gone(); assertEquals(7..11, runBlocking { a.answer.await() }) }
+    private fun frames() = repeat(20) { compose.mainClock.advanceTimeByFrame(); ShadowLooper.idleMainLooper() }
+    private fun says(d: android.app.Dialog, words: String) = runCatching { node(d) { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.any { it.text == words } == true } }.isSuccess
+    private fun isChosen(d: android.app.Dialog, words: String) = node(d) { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.any { it.text == words } == true }.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected) == true
+    private fun opens(a: app.talaria.attach.Importer.Ask): android.app.Dialog {
+        harness(); show(); compose.mainClock.autoAdvance = false; compose.runOnUiThread { ask(a) }
+        for (i in 1..100) { compose.mainClock.advanceTimeByFrame(); ShadowLooper.idleMainLooper(); org.robolectric.shadows.ShadowDialog.getLatestDialog()?.let { if (it.isShowing) { frames(); return it } } }
+        error("nothing asked")
+    }
+    /** The other pages: the two numbers, with what was chosen in them. */
+    @Test fun otherPagesAreTyped() {
+        val d = opens(app.talaria.attach.Importer.Ask("long.pdf", 12)); assertTrue(isChosen(d, "1 to 5")); assertFalse("no numbers to type first", says(d, "FROM")); tap(d, "6 to 10"); frames(); tap(d, "Other pages…"); frames()
+        assertTrue(isChosen(d, "Other pages…") && says(d, "FROM") && says(d, "TO")); val a = h.graph.importer.ask!!; tap(d, "Attach"); gone(); assertEquals(5..9, runBlocking { a.answer.await() })
+    }
+    /** Asked again: what was asked for is shown, as the choice it is or as the numbers, and why it couldn't be. Switched to pictures, pictures' own choices. */
+    @Test fun askedAgainItShowsWhatWasAsked() {
+        val why = "Pages 42 to 62 have too much text for one message."
+        val d = opens(app.talaria.attach.Importer.Ask("h.pdf", 62, words = true, fits = 41, from = 42, to = 62, wrong = why)); assertTrue(isChosen(d, "42 to 62") && says(d, "1 to 41") && says(d, why)); assertFalse(says(d, "FROM"))
+        tap(d, "As pictures"); frames(); assertTrue(isChosen(d, "1 to 5") && says(d, "58 to 62")); assertFalse(says(d, "42 to 62")); tap(d, "As words"); frames(); assertTrue(isChosen(d, "1 to 41")); tap(d, "Cancel"); gone()
+    }
+    @Test fun askedAgainForOtherPagesTheirNumbersShow() {
+        val d = opens(app.talaria.attach.Importer.Ask("h.pdf", 62, words = true, fits = 41, from = 3, to = 60, wrong = "Pages 3 to 60 have too much text for one message.")); val a = h.graph.importer.ask!!; assertTrue(isChosen(d, "Other pages…") && says(d, "FROM"))
+        tap(d, "Attach"); gone(); assertEquals(2..59, runBlocking { a.answer.await() })
+    }
     /** Its pictures were asked for, and it was taken out before they were drawn: nothing arrives, on the phone neither. */
     @Test fun takenOutWhileItsPagesAreDrawnNothingArrives() {
         val s = opened(); pdfs(said, said); val drawing = java.util.concurrent.CountDownLatch(1); val go = java.util.concurrent.CountDownLatch(1); val draw = h.graph.importer.pdfPictures; h.graph.importer.pdfPictures = { f, r, beat -> drawing.countDown(); go.await(); draw(f, r, beat) }
@@ -302,7 +387,7 @@ class AttachFlowTest : UiTest() {
     @Test fun whereNeitherShowsWhatIsFilledInBothSayIt() {
         val s = opened(); h.graph.importer.drawn = emptySet(); pdfs(said, said, filled = setOf(0)); add(key(s), pdf("/Subtype/Widget")); until { files(s).size == 1 && h.graph.importer.idle }; idle(); assertEquals(onTop, files(s).single().left)
         compose.onNodeWithTag("asPictures").performScrollTo().performClick(); until { files(s).size == 2 && h.graph.importer.idle }; idle(); assertEquals(listOf(onTop, onTop), files(s).map { it.left }); assertEquals("said once", 1, texts().split(onTop).size - 1)
-        compose.runOnUiThread { h.graph.importer.remove(key(s), files(s).first()) }; until { files(s).size == 1 }; idle(); assertTrue("and still, when that page is taken out", has("guide.pdf, page 2: $onTop")); assertFalse(texts(), has("Only the words of a document go"))
+        compose.runOnUiThread { h.graph.importer.remove(key(s), files(s).first()) }; until { files(s).size == 1 }; idle(); assertTrue("and still, when that page is taken out", has("guide.pdf: $onTop") && has("Page 2 of 2")); assertFalse(texts(), has("Only the words of a document go"))
         send(); until { local.runs.size == 1 }
     }
     @Test fun aNoteTypedOnAPageAndAnEmptyForm() {

@@ -643,7 +643,7 @@ fun ChatScreen(
                     keyboard?.show()
                 }
                 val voice = rememberVoiceTyping(onText = { target, text -> spoken(graph, model, target, text) }, onMissing = { toaster.show("No voice typing app. Try your keyboard's mic.") })
-                if (!find.open && !onDesk && model.answering == null && (model.files.isNotEmpty() || model.attaching > 0)) Box(Modifier.piece(ChatPiece.Strip)) { AttachBar(model, busy = active != null && active.error !is app.talaria.run.RunError.Compressing) }
+                if (!find.open && !onDesk && model.answering == null && (model.files.isNotEmpty() || model.attaching > 0)) Box(Modifier.piece(ChatPiece.Strip)) { AttachBar(model, busy = active != null && active.error !is app.talaria.run.RunError.Compressing) { keyboard?.hide(); overlay = ChatOverlay.PdfPages(it) } }
                 val sharing = graph.shared.collectAsState().value != null // the root's own sheet, over the chat: only the box's light is told, nothing waits or is taken back for it
                 if (!find.open && !onDesk) Composer(
                     model = model, agentName = agent?.name ?: "your agent", busy = active != null && active.phase.active && !active.lost && active.error !is app.talaria.run.RunError.Compressing,
@@ -756,6 +756,7 @@ fun ChatScreen(
         })
         ChatOverlay.Attach -> AttachSheet(onDismiss = { overlay = null }, onPhotos = { overlay = null; pickers.photos() }, onCamera = { overlay = null; pickers.camera() }, onFiles = { overlay = null; pickers.files() },
             onSaved = { ticks.value = app.talaria.ui.SavedTicks(graph.savedTab); overlay = ChatOverlay.FromSaved })
+        is ChatOverlay.PdfPages -> (overlay as? ChatOverlay.PdfPages)?.let { PagesSheet(model, it.key) { overlay = null } }
         ChatOverlay.Menu -> Sheet(onDismiss = { overlay = null }, padding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 26.dp), scrolls = true) {
             val s = model.session
             SheetItem("Rename") { overlay = ChatOverlay.Rename }
@@ -912,6 +913,8 @@ internal sealed interface ChatOverlay {
     data object Picker : ChatOverlay
     data object Menu : ChatOverlay
     data object Attach : ChatOverlay
+    /** 0.0.10: the pages of a PDF above the box. */
+    data class PdfPages(val key: String) : ChatOverlay
     /** KEEP-6: "Add from Saved", from the "+" sheet. */
     data object FromSaved : ChatOverlay
     /** #110: with Find's [words]; [from]: back to the list of matches when closed. */

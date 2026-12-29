@@ -268,6 +268,11 @@ class ChatListNowTest : UiTest() {
         back(); until { hasTag("row-${two.id}") && !says(two).startsWith("You") }; settle(); assertTrue("the other is still to be read", says(asked).startsWith("You"))
     }
 
+    @Test fun aBrowserScriptThatRanOutIsSaidOnTheRow() {
+        val s = chat("Status page"); show(); task(s).finish(output = "Left as it was.", transcript = local.heldRows("print(page_text())", local.heldBrowser(missed = true), "Left as it was.", tool = "browser_exec"))
+        until { says(s).isNotEmpty() && !says(s).startsWith("Working") }; settle(); assertEquals("You missed an approval · Left as it was.", says(s))
+    }
+
     private fun closed(old: UiHarness) { old.graph.runs.trackers.value.forEach { it.cancel() }; old.graph.runScope.cancel(); old.scope.cancel() }
 
     /** Mine ended well with the app closed; then another client asked the same words, and that one missed an approval. */

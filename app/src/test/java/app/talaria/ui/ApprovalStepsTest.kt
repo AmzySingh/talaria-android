@@ -106,6 +106,9 @@ class ApprovalStepsTest {
         "Flagged as: pipe remote content to shell; upload a secret or credential file via curl/wget (possible exfiltration)", several)
     @Test fun aScript() = row("execute_code <<'PY'\nprint('one')\nPY", "execute_code script execution. The script can spawn subprocesses or mutate files without passing through terminal command approval; approval is one-shot for this run.",
         "Flagged as: running a script", "Local could then run any script it writes, whatever it does, without asking you.", "Local will run any script without asking, everywhere, even in scheduled jobs.")
+    private val browser = "browser_exec <<'PY'\nnew_tab(\"https://status.example\")\nprint(page_text())\nPY"
+    private val browserSays = listOf("Flagged as: running a browser script", "Local could then run any browser script it writes, whatever it does on its computer, without asking you.")
+    @Test fun aBrowserScript() = row(browser, FakeHermes.flagged(browser), browserSays[0], browserSays[1], "Local will run any browser script without asking, everywhere, even in scheduled jobs.")
     @Test fun aShellStartupFile() = row("<write to /home/agent/.bashrc>", "Write to shell startup file(s): /home/agent/.bashrc. Shell startup files run their commands in every new login shell, so writes require your approval.", other, otherBody)
     @Test fun sshSettings() = row("<write to /home/agent/.ssh/config>", "Write to SSH client config file(s): /home/agent/.ssh/config. The SSH config can carry ProxyCommand / Match exec directives that run commands, so writes require your approval.", other, otherBody)
     @Test fun anAddOnsRule() = row("<terminal> (plugin approval rule)", "House rule: check with the owner before one", other, otherBody)
@@ -157,6 +160,14 @@ class ApprovalStepsTest {
         run.approval("a4", script, "execute_code script execution. It can."); until { hasTag("approvalCard") }; idle(); tap("stopAsking"); tap("choice-always"); tap("confirmAlways"); until { local.answers.size == 4 }
         until { log().size == 4 }
         assertEquals(listOf("You allowed this kind in this chat", "You chose to always allow this kind on Local", "You allowed any script in this chat", "You chose to always allow any script on Local"), log())
+    }
+
+    @Test fun theLogSaysItOfABrowserScriptToo() {
+        val run = waiting(browser, FakeHermes.flagged(browser)); tap("deskOpen"); until { hasTag("approvalDesk") }; tap("stopAsking"); assertEquals("the full view", browserSays, said("widerSays"))
+        tap("choice-session"); until { log().size == 1 }
+        run.approval("a2", browser); until { hasTag("approvalCard") }; idle(); tap("stopAsking"); tap("choice-always"); assertEquals("asked once more", 1, local.answers.size); tap("confirmAlways"); until { log().size == 2 }
+        run.approval("a3", browser); until { hasTag("approvalCard") }; idle(); tap("choice-deny"); until { log().size == 3 }
+        assertEquals(listOf("You allowed any browser script in this chat", "You chose to always allow any browser script on Local", "You denied it"), log()); assertEquals(listOf("session", "always", "deny"), posted())
     }
 
     /** Each time other Allow buttons come up, a tap that came with them allows nothing. */
@@ -277,8 +288,8 @@ class ApprovalStepsTest {
     /** Longer than any Hermes sends, and one joined from its own reasons. */
     private val endless = (1..40).joinToString("; ") { "reason number $it with some more words" }
     /** In every step: what it says is in view when it opens, every button is at least 48 dp and can be reached, and Deny whole and taken. */
-    private fun reachable(description: String, desk: Boolean) {
-        waiting(description = description, scale = 2f); if (desk) { tap("deskOpen"); until { hasTag("approvalDesk") } }
+    private fun reachable(description: String, desk: Boolean, command: String = "rm -rf build") {
+        waiting(command, description, scale = 2f); if (desk) { tap("deskOpen"); until { hasTag("approvalDesk") } }
         val height = compose.onAllNodes(isRoot())[0].fetchSemanticsNode().size.height
         fun whole(tag: String) { node(tag).performScrollTo(); idle(); val b = node(tag).fetchSemanticsNode(); assertEquals("$tag whole", b.size.height.toFloat(), b.boundsInRoot.height, 1f); assertTrue("$tag on screen", b.boundsInRoot.bottom <= height); assertTrue("$tag 48 dp", b.size.height >= 95) }
         whole("choice-once"); whole("choice-deny"); whole("stopAsking")
@@ -295,6 +306,7 @@ class ApprovalStepsTest {
         assertEquals("whole: ${deny.boundsInRoot} of ${deny.positionInRoot} ${deny.size}, the box $box", deny.size.height.toFloat(), deny.boundsInRoot.height, 1f); assertTrue("above the box", deny.boundsInRoot.bottom <= box.top)
     }
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun largeTextOnASmallPhone() = reachable("recursive delete", desk = false)
+    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun aBrowserScriptInLargeTextOnASmallPhone() = reachable(FakeHermes.flagged(browser), desk = false, command = browser)
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun aLongDescriptionDoesntPushDenyAway() = reachable(endless, desk = false)
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun norOnTheDesk() = reachable(endless, desk = true)
     @Test @Config(qualifiers = "w640dp-h320dp-land-night-xhdpi") fun norSideways() = reachable(endless, desk = false)
