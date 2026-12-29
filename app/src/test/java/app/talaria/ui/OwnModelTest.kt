@@ -75,6 +75,17 @@ class OwnModelTest : UiTest() {
         until { agent().lastModel == claude } // as with every message sent
     }
 
+    @Test fun whatIsQueuedBehindItGoesWithItToo() {
+        val s = chat(); val m = sentEarly(s); say(m, "then"); until { state().queued == "then" }
+        accepted(); local.latestRun().finish(output = "Done."); until(15_000) { bodies().size == 2 }
+        assertEquals(listOf("go" to claude, "then" to claude), bodies().map { it.str("input") to it.str("model") })
+    }
+    @Test fun leftAtOnceItStillGoes() {
+        val s = chat(); val own = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate); local.sessionDelayMs = 1_500; val m = byId(s, own)
+        say(m, "go"); until { trackers().size == 1 }; ui { m.close() }; own.cancel()
+        accepted(); assertEquals(claude, bodies().single().str("model"))
+    }
+
     /** The effort picked while the model isn't known is the owner's, the model stays the chat's. */
     @Test fun anEffortPickedMeanwhileGoesWithTheNextOneAndTheChatsModel() {
         val s = chat(); val m = sentEarly(s); ui { m.pickEffort("high"); m.mode = ComposeMode.Queue }; say(m, "then"); until { state().queued == "then" }

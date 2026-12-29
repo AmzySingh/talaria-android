@@ -120,6 +120,11 @@ class LevelPerChatTest : UiTest() {
         val c = screen(null as SessionDto?); assertEquals("low", c.choice.effort); ui { c.retrySend(trackers().first { it.state.value.userText == "one" }) }; until(15_000) { trackers().any { it.state.value.runId != null } }; val b = bodies().last(); assertEquals(listOf(haiku, "high"), listOf((b["model"] as? JsonPrimitive)?.content, level(b)))
         until { c.sessionId != null }; settle(); assertEquals("the bar", listOf(haiku, "high"), listOf(c.choice.model, c.choice.effort)); assertEquals("high", agent().levels[c.sessionId])
     }
+    /** Something picked in that new chat counts for it, and the chat it makes keeps that. */
+    @Test fun aFailedFirstMessageGoesWithWhatIsPickedSince() {
+        harness(); val m = screen(null as SessionDto?); ui { m.pickEffort("high") }; local.refuseAll = 401; say(m, "go"); until(20_000) { trackers().singleOrNull()?.state?.value?.sendFailed == true }; ui { m.close() }; local.refuseAll = null
+        val again = screen(null as SessionDto?); ui { again.pickEffort("low"); again.retrySend(trackers().single()) }; assertEquals("low", level(sent(1))); until { again.sessionId?.let { agent().levels[it] } == "low" }
+    }
     /** Another model picked in the new chat that shows one, and the phone closes the app behind the camera: the pick is still there. */
     @Test fun whatWasPickedBesideAFailedFirstMessageComesBack() {
         harness(); val a = screen(null as SessionDto?); ui { a.pickModel(haiku, "openrouter"); a.pickEffort("high") }; local.refuseAll = 401; say(a, "one"); until(20_000) { trackers().singleOrNull()?.state?.value?.sendFailed == true }; settle(); ui { a.close() }; local.refuseAll = null

@@ -126,7 +126,7 @@ class PinStoreTest {
         assertEquals(setOf(one, two), pins.watch("a").first().toSet())
         val same = pin("Same")
         coroutineScope { launch { pins.save("a", same) }; launch { pins.save("a", same) } }
-        assertEquals(1, pins.cards("a").count { it == same })
+        assertEquals(3, pins.cards("a").size); assertEquals(1, pins.cards("a").count { it == same })
     }
     @Test fun unreadableAgentListDoesNotDeletePinboards() = runBlocking {
         setup(); pins.save("a", pin())

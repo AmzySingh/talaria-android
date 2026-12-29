@@ -80,6 +80,10 @@ class MarkdownParserTest {
         assertEquals("Run df -h then check this and docs or https://a.b/c.", InlineParser.plain(n))
     }
 
+    @Test fun unsafeLinksBecomeText() {
+        assertEquals(listOf(Inline.Text("x")), InlineParser.parse("[x](javascript:alert(1))").filter { it !is Inline.Text || (it as Inline.Text).text.isNotBlank() }.take(1))
+    }
+
     /** 1.9.3: each `>` was another level of parsing and drawing; past 8 they are plain text. */
     @Test fun deepQuotesStopNesting() {
         var b = MarkdownParser.parse(">".repeat(5_000) + " deep").single()

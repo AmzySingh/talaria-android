@@ -276,6 +276,10 @@ class FastTest : UiTest() {
         harness(); val s = chat(); val m = model(s); ui { m.pickFast(true) }; until { s.id in agent().fastChats }; ui { m.pickFast(false) }; settle()
         assertEquals(ModelChoice(claude, "openrouter", "high"), ChatModel(h.graph, h.scope, Toaster(), "agent-0", SessionDto(s.id, model = claude), chosen = ModelChoice(claude, "openrouter", "high", fast = true)).choice)
     }
+    @Test fun aChatWhoseModelWasChangedElsewhereIsNotFast() {
+        local.fastModels = setOf(claude, haiku); harness(); val s = chat(); val m = model(s); ui { m.pickFast(true) }; until { s.id in agent().fastChats }; ui { m.close() }
+        s.model = haiku; assertFalse(model(s).choice.fast)
+    }
     /** Changed elsewhere since Fast was on here: what the phone put away is that newer model, and the older record doesn't undo it. */
     @Test fun aModelChangedElsewhereStaysWhenThePhoneClosedTheApp() {
         harness(); val s = chat(); val m = model(s); ui { m.pickFast(true) }; until { s.id in agent().fastChats }; ui { m.close() }

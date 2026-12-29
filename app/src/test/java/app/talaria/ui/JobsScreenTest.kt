@@ -62,6 +62,14 @@ class JobsScreenTest : UiTest() {
         listOf("pause", "resume", "run").forEach { assertTrue(!hasTag("$it-aaaaaaaaaaa4")) } // finished
     }
 
+    @Test fun pauseIsOneTapAndTheScreenFollowsTheAgent() {
+        sample(); open()
+        compose.openJob("aaaaaaaaaaa1")
+        compose.onNodeWithTag("pause-aaaaaaaaaaa1").performClick()
+        until { hasTag("resume-aaaaaaaaaaa1") }
+        assertEquals(listOf("aaaaaaaaaaa1" to "pause"), local.jobActions.toList())
+    }
+
     /** What a job does: its words (two lines until a tap, and all of a long one), a script, what it watches, skills, a script first. */
     @Test fun aJobSaysWhatItDoes() {
         local.addJob("aaaaaaaaaab1", "Disk check", extra = buildJsonObject { put("prompt", "Check the free space on every disk.\nWarn me under 10%.\nList the biggest folders.") })

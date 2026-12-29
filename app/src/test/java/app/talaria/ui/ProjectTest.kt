@@ -350,8 +350,9 @@ class ProjectTest : UiTest() {
         until { !canReach("projectDecisionEdit") && has("Keep the old disks until Friday") }
         val target = chatKey("agent-1", b.id)
         compose.runOnUiThread { h.graph.drafts.setText(target, "My existing draft") }
-        val before = other.requests.size
+        val before = other.requests.size; val n = posts()
         tap("Send to AtomGPU…")
+        assertTrue("the preview says where to", has("AtomGPU") && has("Drive quotes"))
         compose.onNodeWithTag("projectPassEdit").performTextInput("Private details")
         tap("Cancel"); tap("Discard")
         assertEquals("My existing draft", h.graph.drafts[target].text)
@@ -361,6 +362,7 @@ class ProjectTest : UiTest() {
         until { h.graph.drafts[target].text == "My existing draft\n\nApproved excerpt only" }
         until { has("The quoted price is 400.") }
         chosen(compose.onNodeWithTag("projectTab-1"), true)
+        assertEquals("only Send sends", n, posts())
         compose.onNodeWithTag("send").performClick()
         until { other.runs.isNotEmpty() }
         assertEquals("My existing draft\n\nApproved excerpt only", other.runs.values.single().input)
@@ -422,16 +424,16 @@ class ProjectTest : UiTest() {
         val third = FakeHermes(); with(third) { newSession("Cloud chat").addMessage(msg("user", "F")) }
         try {
             picker("Homelab" to local, "AtomGPU" to other, "Cloud" to third) { has("Storage check") && has("Second local chat") && has("Drive quotes") && has("Cloud chat") }
+            compose.onNodeWithTag("projectName").performTextInput("Three"); compose.waitForIdle()
             tap("Homelab · Storage check"); assertEquals(true, picked("Homelab · Storage check"))
             tap("Homelab · Second local chat")
             assertEquals("the new choice", true, picked("Homelab · Second local chat")); assertEquals("instead of the first", false, picked("Homelab · Storage check"))
-            assertTrue(has("Choose one more chat, on another agent"))
+            assertTrue(has("Choose one more chat, on another agent")); compose.onNodeWithText("Create project").assertIsNotEnabled()
             assertEquals(androidx.compose.ui.semantics.Role.Checkbox, compose.onNodeWithText("Homelab · Storage check").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Role])
             tap("AtomGPU · Drive quotes"); assertEquals(true, picked("AtomGPU · Drive quotes"))
             tap("Cloud · Cloud chat"); assertEquals(false, picked("Cloud · Cloud chat")); assertTrue(has("Two chats at most"))
             tap("AtomGPU · Drive quotes"); assertFalse(has("Two chats at most"))
             tap("Cloud · Cloud chat"); assertEquals(true, picked("Cloud · Cloud chat"))
-            compose.onNodeWithTag("projectName").performTextInput("Three"); compose.waitForIdle()
             compose.onNodeWithText("Create project").assertIsEnabled()
         } finally { third.close() }
     }

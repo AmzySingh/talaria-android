@@ -28,6 +28,13 @@ class LinksTest {
         assertEquals(listOf("https://news.com/a?x=a&y=b"), links("see news.com/a?x=a&y=b ok", pages)) // its own page, not the step's
     }
 
+    /** Drawn as well as read. */
+    @Test fun hostileTextStaysFastAndHarmless() {
+        val t = System.nanoTime()
+        listOf("[".repeat(3000), "**".repeat(3000), "_a".repeat(3000), "(".repeat(5000) + "https://a.com/" + ")".repeat(5000), "a.b.".repeat(3000) + "com/x", "[x](".repeat(2000), "https://".repeat(2000), "<".repeat(4000)).forEach { inline(it); Sources.read("text\n\nSources: $it", Pages.None) }
+        assertTrue("${(System.nanoTime() - t) / 1_000_000} ms", (System.nanoTime() - t) / 1_000_000 < 6000)
+    }
+
     @Test fun veryLongHostileTextIsStillQuick() {
         val n = 40_000
         listOf("https://a.com/" + ")".repeat(n), "https://a.com/" + "(".repeat(n) + ")".repeat(n), "a.com/" + "]".repeat(n), "https://a.com/" + ".".repeat(n), "[".repeat(n), "`a".repeat(n), "*a ".repeat(n), "_a ".repeat(n), "**a".repeat(n), "~~a".repeat(n),

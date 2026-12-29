@@ -46,6 +46,12 @@ class ShareCapTest {
         }
     }
 
+    /** Ordinary words too: what is cut is said, and the emoji at the cut is left out whole. */
+    @Test fun whatIsCutIsSaid() {
+        assertEquals(SharedText("x".repeat(Share.MAX)), Share.clean("x".repeat(Share.MAX)))
+        val cut = Share.clean("x".repeat(Share.MAX - 1) + "😀 more"); assertTrue(cut.cut); assertEquals(Share.MAX - 1, cut.text.length)
+    }
+
     /** What fits is left as it was (only its commands switched off). */
     @Test fun whatFitsIsNotCut() {
         val text = "@file:x " + "y".repeat(Share.MAX - 9)

@@ -137,6 +137,10 @@ class PendingChatChangesTest : UiTest() {
         harness(); val s = chat("x"); val a = screen(s); recordIn(a); line = gate(); ui { a.model.pickModel(haiku, "openrouter") }; until { inLine.get() == 1 }; leave(a)
         val b = screen(s); recordIn(b); ui { b.model.pickEffort("high") }; line!!.countDown(); until { agent().lastModel == haiku }; until { picks().size == 2 }; assertEquals(listOf(haiku, haiku), picks()); shows(b, haiku, level = "high")
     }
+    @Test fun aModelChangedElsewhereIsWhatTheNextMessageGoesWith() {
+        harness(); val m = screen(chat("x", model = haiku)); recordIn(m)
+        assertEquals("the bar", haiku, m.model.choice.model); say(m, "go"); until { bodies().size == 1 }; assertEquals(haiku, bodies().single().str("model"))
+    }
     /** The list's row was out of date, and the model picked is refused: the chat's own, not the row's. */
     @Test fun aRefusedPickGoesBackToWhatTheAgentSays() {
         harness(); local.onLock = { false }; val m = screen(chat("x", model = haiku)); ui { m.model.pickModel("vendor/c", "openrouter") }
