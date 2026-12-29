@@ -96,8 +96,8 @@ def hold(title):
 
 
 def places():
-    """Every line of words of the reply and where it stands."""
-    return {n.get("text"): bounds(n) for n in nodes() if (n.get("text") or "").startswith("Line ")}
+    """Every paragraph of the reply and where it ends on the screen (the top one's start is cut off, at another place once a bar above it goes)."""
+    return {n.get("text"): bounds(n)[3] for n in nodes() if (n.get("text") or "").startswith("Line ")}
 
 
 def to_the_end():
@@ -158,7 +158,7 @@ check("found_below_the_end", has(contains=f"Next to read: {ACL}, with Local."), 
 tap(rid="composer"); time.sleep(3); check("with_the_keyboard_it_isnt_over_the_box", not has(rid="nextToRead") or bounds(find(rid="nextToRead"))[3] <= bounds(find(rid="composer"))[1]); hide_keyboard()
 
 # ---- a chat at work isn't deleted ----
-open_chat(ACL); send("one more thing"); to_list(); time.sleep(2); n = sum(" DELETE " in l for l in open(LOG).read().splitlines()); hold(ACL); tap(text="Delete"); time.sleep(2)
+open_chat(ACL); send("one more thing"); to_list(); time.sleep(2); n = sum(" DELETE " in l for l in open(LOG).read().splitlines()); hold(ACL); tap(text="Delete…"); time.sleep(2)
 check("says_why_not", has(text="This task is still running") and has(text="Open the chat") and has(text="Cancel")); screenshot(f"{OUT}/n0010-busy.png")
 tap(text="Open the chat"); check("and_opens_it", seen(rid="composer") and has(contains="one more thing")); check("nothing_deleted", sum(" DELETE " in l for l in open(LOG).read().splitlines()) == n)
 cmd("finish Done."); time.sleep(4)
