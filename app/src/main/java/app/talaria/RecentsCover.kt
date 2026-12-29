@@ -105,6 +105,8 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
         if (now) off.run() else main.postDelayed(off, SETTLES_MS)
     }
 
+    /** Not held up by the app's own drawing: while something moves, as a menu that closes, an ordinary message can wait for many frames. */
+    private val atOnce = Handler.createAsync(Looper.getMainLooper())
     private val listComes = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) { if (i.getStringExtra("reason") == LIST) hide() }
     }
@@ -112,8 +114,7 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
     /** Only while the app can be seen; once stopped, the card is Android's own picture of it, a blank one. */
     fun onStart() {
         if (stopped) { stopped = false; typing = null; show() } // really left, and back (beside another app it may not be told that it's on top)
-        // Not held up by the app's own drawing: while something moves, as a menu that closes, an ordinary message can wait for many frames.
-        ContextCompat.registerReceiver(activity, listComes, IntentFilter("android.intent.action.CLOSE_SYSTEM_DIALOGS"), null, Handler.createAsync(Looper.getMainLooper()), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(activity, listComes, IntentFilter("android.intent.action.CLOSE_SYSTEM_DIALOGS"), null, atOnce, ContextCompat.RECEIVER_NOT_EXPORTED)
         if (covered) hideOthers.run()
     }
     fun onStop() { stopped = true; activity.unregisterReceiver(listComes); main.removeCallbacks(hideOthers); lidOff(true) }

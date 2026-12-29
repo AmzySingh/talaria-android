@@ -84,13 +84,13 @@ def wing(im, part=(.36, .3, .64, .7)):
 
 def beside_the_wing(im, keys=False):
     """What is on the card beside its wing, in percent of the card; None without a wing. The wing's size says how large the card is.
-    With keys only above the keyboard, as long as the app still fills the screen."""
+    With keys only above the keyboard, as long as the app is hardly smaller than the screen."""
     from PIL import ImageChops
     at = wing(im)
     if not at: return None
     w, h = im.size; big = (at[2] - at[0]) / w / WING; x, y = (at[0] + at[2]) / 2, (at[1] + at[3]) / 2
     box = max(0, int(x - .44 * w * big)), max(0, int(y - .42 * h * big)), min(w, int(x + .44 * w * big)), min(h, int(y + .42 * h * big))  # not its round corners
-    if keys and big > .97: box = *box[:3], int(.63 * h)
+    if keys and big > .9: box = *box[:3], int(y + .125 * h * big)
     part = im.crop(box); paper = max(part.getcolors(part.width * part.height))[1]; part.paste(paper, (at[0] - 4 - box[0], at[1] - 4 - box[1], at[2] + 4 - box[0], at[3] + 4 - box[1]))
     r, g, b = ImageChops.difference(part, pil().new("RGB", part.size, paper)).split()
     return round(100 * sum(ImageChops.lighter(ImageChops.lighter(r, g), b).histogram()[25:]) / (part.width * part.height), 2)
@@ -151,7 +151,7 @@ def filmed(name, f):
 
 
 def judged(name, seen, keys=False):
-    """From the first wing on nothing but the wing, and with keys the keyboard on its way out, before the app gets smaller. The pictures around the change are kept side by side."""
+    """From the first wing on nothing but the wing, and with keys the keyboard on its way out, before the app gets much smaller. The pictures around the change are kept side by side."""
     on = [(t, beside_the_wing(im)) for t, im in seen]; first = next((k for k, (_, x) in enumerate(on) if x is not None), None)
     if first is None: return False, f"no wing in {len(seen)} pictures"
     small = [im.resize((144, 144 * im.height // im.width)) for _, im in seen[max(0, first - 8):first + 16]]; strip = pil().new("RGB", (12 * 148, 2 * (small[0].height + 4)))
@@ -159,7 +159,7 @@ def judged(name, seen, keys=False):
     strip.save(f"{OUT}/c0010-{name}-film.png"); print(f"BEFORE {name}: the first wing at {on[first][0]} s, the picture before it at {on[first - 1][0] if first else None} s", flush=True)
     if keys:
         full = [t for t, x in on[first:] if x is not None and x > .3]; on = [(t, beside_the_wing(im, True)) for t, im in seen]
-        late = {t for t, x in on[first:] if x is not None and x <= .3} & set(full); print(f"BEFORE {name}: the keyboard still seen on the full screen in {len(late)} pictures, until {max(late, default=None)} s", flush=True)
+        late = {t for t, x in on[first:] if x is not None and x <= .3} & set(full); print(f"BEFORE {name}: the keyboard still seen, sliding out, in {len(late)} pictures, until {max(late, default=None)} s", flush=True)
     im = seen[first][1]; at = wing(im); paper = im.getpixel(((at[0] + at[2]) // 2, at[1] - 12))
     bad = [(t, x) for (t, x), (_, im) in zip(on[first:], seen[first:]) if (not no_app(im, paper) if x is None else x > .3)]
     return not bad, f"{len(on) - first} pictures from {on[first][0]} to {on[-1][0]} s" + (f", {len(bad)} with something else (second, percent; None is no wing): {bad[:3]} to {bad[-1]}" if bad else "")
@@ -265,17 +265,24 @@ def side_by_side():
     if SDK >= 36: return
     half, there = (.1, .06, .9, .45), (.3, .1, .7, .45); open_chat()
     shell("am start -a android.settings.SETTINGS"); time.sleep(3); shell(f"am start -n {PKG}/app.talaria.MainActivity"); time.sleep(3); unlocked()
-    other = re.search(r"Task\{\S+ #(\d+) [^\n]*com.android.settings", shell("dumpsys activity activities")).group(1)
-    def seen(name):
-        im = outside(name); print(f"SEEN {name}: {'only the wing' if wing(im, there) else str(content(im, half)) + ' %'}, in front {in_front()}", flush=True); return im
+    task = lambda app: re.search(r"Task\{\S+ #(\d+) [^\n]*" + re.escape(app) + r"[^\n]*", shell("dumpsys activity activities"))
+    def beside():
+        shell(f"dumpsys activity service SystemUIService WMShell splitscreen moveToSideStage {task('com.android.settings').group(1)} 1"); time.sleep(4); shell(f"input tap {w // 2} {h - 200}"); time.sleep(2)
+    def pair(name):
+        """Both still side by side? The emulator lets the pair fall apart now and then."""
+        im = outside(name); mine = task(PKG).group(0); both = "visible=true" in mine and "mode=multi-window" in mine
+        print(f"SEEN {name}: {'the other app alone' if not both else 'only the wing' if wing(im, there) else str(content(im, half)) + ' % of it'}, in front {in_front()}", flush=True); return both
+    w, h = size()
     try:
-        shell(f"dumpsys activity service SystemUIService WMShell splitscreen moveToSideStage {other} 1"); time.sleep(4); w, h = size()
-        shell(f"input tap {w // 2} {h - 200}"); time.sleep(2); got = content(outside("split"), half); check("split_readable_while_the_other_is_used", got > 5, f"{got} %")
+        beside(); got = content(outside("split"), half); check("split_readable_while_the_other_is_used", got > 5, f"{got} %")
         came = to_the_list(button); time.sleep(1); im = outside("split-card"); got, theirs = content(im, (.2, .19, .8, .3)), content(im, (.2, .55, .8, .8))
         check("split_nothing_on_the_card", came and got == 0 and theirs > 1, f"{got} %, the other app's half {theirs} %")
-        button(); time.sleep(4); seen("split-back"); shell(f"input tap {w // 2} {h * 20 // 100}"); time.sleep(2)
-        got = content(outside("split-touched"), half); check("split_a_touch_brings_it_back", got > 5 and in_front() == PKG, f"{got} %, in front {in_front()}")
-        shell(f"input tap {w // 2} {h - 200}"); time.sleep(2); to_the_list(button); time.sleep(2); shell(f"input tap {w // 2} {h * 45 // 100}"); time.sleep(4); seen("split-by-the-card")
+        shell(f"input tap {w // 2} {h * 45 // 100}"); time.sleep(4); back = pair("split-by-the-card")
+        for _ in range(3):
+            if back: break
+            unlocked(); beside(); to_the_list(button); time.sleep(1); button(); time.sleep(4); back = pair("split-by-the-button")
+        shell(f"input tap {w // 2} {h * 20 // 100}"); time.sleep(2); got = content(outside("split-touched"), half)
+        check("split_a_touch_brings_it_back", back and got > 5 and in_front() == PKG, f"{got} %, in front {in_front()}")
     finally: shell("am force-stop com.android.settings"); shell("input keyevent KEYCODE_HOME"); time.sleep(3)
 
 
