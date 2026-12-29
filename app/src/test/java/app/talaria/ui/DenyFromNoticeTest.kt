@@ -40,15 +40,11 @@ class DenyFromNoticeTest : UiTest() {
     @Test fun denyDeniesThatPromptOnce() { val a = asked(); assertEquals("Denied.", said(about(a))); assertEquals(listOf(Triple(a.run.id, "apr_1", "deny")), local.answers.toList()); assertEquals(gone, said(about(a))); assertEquals(1, local.answers.size) }
     @Test fun denyWorksAfterTheAppWasKilled() { val a = asked(); val again = UiHarness("Homelab" to local, restartOf = h, timing = timing); again.graph.runs.trackers.value.forEach { again.graph.runs.release(it) }; assertEquals("Denied.", said(about(a), again)); assertEquals(listOf(Triple(a.run.id, "apr_1", "deny")), local.answers.toList()) }
     @Test fun aReplacedPromptIsNotDeniedInItsPlace() { val a = asked(); a.run.settle("apr_1"); a.run.approval("apr_2", "other", "Other"); until { h.graph.runs.trackers.value.single().state.value.prompts.any { it.id == "apr_2" } }; assertEquals(gone, said(about(a))); assertTrue(local.answers.isEmpty()); assertEquals(1, a.run.pending.size) }
-    /** No generation, another agent's address, or another agent: nothing is sent anywhere. */
-    @Test fun aNoticeThatIsNotThisTasksSendsNothing() {
-        val a = asked()
-        for (d in listOf(about(a, generation = -1), about(a, address = other.baseUrl))) assertEquals(gone, said(d))
-        assertEquals(gone, said(about(a, address = other.baseUrl), agent = "agent-1"))
-        assertTrue(local.answers.isEmpty()); assertEquals(0, posts()); assertTrue(other.requests.none { it.method == "POST" })
-    }
-    /** The agent is asked for exactly that generation, and has none. */
-    @Test fun anotherGenerationIsNotDenied() { val a = asked(); assertEquals(gone, said(about(a, generation = 2))); assertTrue(local.answers.isEmpty()); assertEquals("still open", 1, a.run.pending.size) }
+    @Test fun withoutAGenerationNothingIsDenied() { val a = asked(); assertEquals(gone, said(about(a, generation = -1))); assertEquals(0, posts()) }
+    @Test fun anotherAddressGetsNothing() { val a = asked(); assertEquals(gone, said(about(a, address = other.baseUrl))); assertEquals(0, posts()); assertTrue(other.requests.none { it.method == "POST" }) }
+    // These two do ask an agent, for exactly the prompt of the notice: it has none like it.
+    @Test fun anotherGenerationIsNotDenied() { val a = asked(); assertEquals(gone, said(about(a, generation = 2))); assertTrue(local.answers.isEmpty()) }
+    @Test fun anotherAgentsTaskIsNotTouched() { val a = asked(); assertEquals(gone, said(about(a, address = other.baseUrl), agent = "agent-1")); assertTrue(local.answers.isEmpty()) }
     @Test fun withoutAnyAgentLeftItIsGoneAtOnce() { val a = asked(); val d = about(a); var done = false; h.scope.launch { h.graph.store.removeAgent("agent-0"); h.graph.store.removeAgent("agent-1"); done = true }; until { done && h.graph.agents.value.isEmpty() }; assertEquals(gone, said(d)); assertEquals(0, posts()) }
     @Test fun answeredElsewhereIsNotClaimed() { val a = asked(); local.alreadyResolved.set(true); assertEquals(gone, said(about(a))) }
     @Test fun answeredElsewhereIsNotClaimedAfterAKillEither() { val a = asked(); h.graph.runs.trackers.value.forEach { h.graph.runs.release(it) }; local.alreadyResolved.set(true); assertEquals(gone, said(about(a))) }

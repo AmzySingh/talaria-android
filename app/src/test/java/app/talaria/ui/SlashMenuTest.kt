@@ -66,7 +66,7 @@ class SlashMenuTest : WriteBoxTest() {
         val held = java.util.concurrent.CountDownLatch(1); local.messagesHeld.set(held)
         chat { s -> with(local) { s.addMessage(msg("assistant", "Good morning.")) } }
         menu(); assertTrue("loading", "/retry" in listed())
-        local.reachable = false; held.countDown(); local.dropAllConnections(); until { !has("Good morning.") && has("Web server") }; settle(600)
+        local.reachable = false; local.dropAllConnections(); held.countDown(); until { !has("Good morning.") && has("Web server") }; settle(600)
         menu(); assertTrue("not read", "/retry" in listed()); menu("/retry"); assertFalse(has("Nothing to send again")); assertTrue(local.runs.isEmpty())
     }
 
@@ -127,7 +127,7 @@ class SlashMenuTest : WriteBoxTest() {
 
     /** /retry sends at once: by a key it is only put in the box, however often. Ctrl+Enter sends it, as ever. */
     @Test fun aKeyOnlyPutsRetryInTheBox() {
-        chat(prepare = asked); menu("/re"); assertEquals("a skill that only holds the letters is listed", listOf("/disk-report", "/retry"), listed()); press(KeyEvent.KEYCODE_ENTER); assertEquals("/retry", box()); press(KeyEvent.KEYCODE_ENTER); settle(500); assertEquals("/retry", box()); assertTrue(local.runs.isEmpty())
+        chat(prepare = asked); menu("/re"); lists(listOf("/disk-report", "/retry")) /* a skill that only holds the letters too */; press(KeyEvent.KEYCODE_ENTER); assertEquals("/retry", box()); press(KeyEvent.KEYCODE_ENTER); settle(500); assertEquals("/retry", box()); assertTrue(local.runs.isEmpty())
         press(KeyEvent.KEYCODE_ENTER, meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON); until { local.runs.isNotEmpty() }; assertEquals("Which disk is full?", local.latestRun().input)
     }
 

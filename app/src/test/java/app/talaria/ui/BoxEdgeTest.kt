@@ -46,6 +46,8 @@ import org.junit.Test
 
 /** 0.0.3: the light on the message box's edge. It goes round only while an agent works in the chat and somebody can see it; still, it costs nothing. */
 class BoxEdgeTest : UiTest() {
+    /** What test classes before this one left going in the same process. */
+    private val earlier = Recomposer.runningRecomposers.value
     private var working by mutableStateOf(true)
     private var stopping by mutableStateOf(false)
     private var sight by mutableStateOf(true)
@@ -70,7 +72,7 @@ class BoxEdgeTest : UiTest() {
     /** The edge alone: Stop's ring or a cursor isn't what is asked about. */
     private fun rim(): List<Int> { val p = compose.onNodeWithTag("boxEdge", useUnmergedTree = true).captureToImage().toPixelMap(); val low = p.height - 2; return (60 until p.width - 60).map { p[it, low].toArgb() } }
     private fun moves(): Boolean { val a = rim(); compose.mainClock.advanceTimeBy(500); return a != rim() }
-    private fun asksForFrames() = Recomposer.runningRecomposers.value.any { it.hasPendingWork }
+    private fun asksForFrames() = (Recomposer.runningRecomposers.value - earlier).any { it.hasPendingWork }
 
     @Test fun theLightGoesRoundOnlyWhileAnAgentWorksInSight() {
         val model = box(); assertTrue("it works", moves()); assertTrue(asksForFrames())

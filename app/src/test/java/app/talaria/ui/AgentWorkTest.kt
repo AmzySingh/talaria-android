@@ -145,10 +145,9 @@ class AgentWorkTest : UiTest() {
     @Test fun questionMultiSelectSubmitsChoices() {
         val run = startRun("Check the hosts")
         run.clarify("q1", "Which hosts should I check?", listOf("web-1", "db-1", "ci-1"), multi = true)
-        waitTag("questionCard"); steady("questionCard")
-        compose.mainClock.advanceTimeBy(700) // no prompt can be answered in its first moment
-        waitFor("LOCAL IS ASKING")
+        waitTag("questionCard"); waitFor("LOCAL IS ASKING"); steady("questionCard")
         shot("09-question")
+        idle() // no prompt can be answered in its first moment
         compose.onNodeWithText("web-1").performClick()
         compose.onNodeWithText("ci-1").performClick()
         compose.onNodeWithTag("submitAnswer").performClick()
