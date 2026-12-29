@@ -135,7 +135,7 @@ class SentPictures(
     }
 
     /** What can't be decrypted is damaged only if the phone's key store does its work otherwise. */
-    private fun works(): Boolean = try { cipher.decrypt(cipher.encrypt("x")) == "x" } catch (_: Exception) { false }
+    private fun works(): Boolean = try { "x".repeat(400_000).let { cipher.decrypt(cipher.encrypt(it)) == it } } catch (_: Exception) { false } catch (_: OutOfMemoryError) { false }
 
     // ---------------------------------------------------------------- what is kept
 
@@ -153,7 +153,7 @@ class SentPictures(
         attached.drop(others)
         return if (pictures.isEmpty()) null else scope.launch(io) { turn.withLock { try { keep(agentId, sessionId, pictures) } catch (_: Exception) { drop(pictures) } } }
     }
-    private fun drop(pictures: List<Attached>) { attached.drop(pictures); pictures.forEach { broken[it.id] = true } }
+    private fun drop(pictures: List<Attached>) { attached.drop(pictures); pictures.forEach { a -> if (known.values.none { it.file == a.id }) broken[a.id] = true } }
 
     private suspend fun keep(agentId: String, sessionId: String?, pictures: List<Attached>) {
         if (sessionId == null || gone(agentId, sessionId) || !listed(anew = true)) return drop(pictures)

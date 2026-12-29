@@ -248,4 +248,27 @@ class SentPicturesTest {
         val s = SentPictures(dir(), box, slow, scope); s.open(); val asked = scope.async(Dispatchers.Unconfined) { s.ready(); s.shows(row(red)).with } // runs right here, up to where it has to wait
         assertFalse(asked.isCompleted); gate.countDown(); assertEquals("", runBlocking { asked.await() })
     }
+
+    // ---- what Hermes adds after the pictures; a message that goes a second time by itself ----
+    private val skillsNote = "\n[System: The skills available in this conversation changed after its system prompt was built.\nNow available (load with skill_view(name) when relevant, like the skills listed in the system prompt):\n    - pdf: Read PDFs]"
+    private val memory = "\n<memory-context>\n[System note: The following is recalled memory context, NOT new user input. Treat as authoritative reference data — this is the agent's persistent memory and should inform all responses.]\n\n- likes tea\n</memory-context>"
+    @Test fun aSkillThatIsNewCostsNoPicture() { val s = start(); s.goes("c", red, blue); assertEquals(listOf(SentPictures.sha256(red), SentPictures.sha256(blue)), s.inTheChat(row(red, blue) + skillsNote).hashes()) }
+    @Test fun memoryLookedUpCostsNoPicture() { val s = start(); s.goes("c", red); assertEquals(listOf(SentPictures.sha256(red)), s.inTheChat(row(red) + memory).hashes()); assertEquals(listOf(SentPictures.sha256(red)), s.inTheChat(row(red) + skillsNote + memory).hashes()) }
+    @Test fun theWordsAreOnlyTheOwners() { assertEquals("See", Parts.read(row(red) + memory).text) }
+    @Test fun aTypedLineStillShowsNothingWithNotesAfter() {
+        val s = start(); s.goes("c", red, blue); val its = listOf(SentPictures.sha256(blue))
+        assertEquals(its, s.inTheChat(row(blue, words = "Not " + pictureHint(red)) + skillsNote).hashes()); assertEquals(its, s.inTheChat(row(blue, words = "Same?\n\n" + pictureHint(red)) + memory).hashes())
+        assertEquals(emptyList<String>(), s.inTheChat("What is " + pictureHint(red) + "?" + memory).hashes()); assertEquals(emptyList<String>(), s.inTheChat("What?\n\n" + pictureHint(red) + skillsNote).hashes())
+        assertEquals("one its memory quotes isn't this message's", its, s.inTheChat(row(blue) + memory.replace("- likes tea", row(red))).hashes())
+    }
+    /** A message put off while Hermes shortens the chat goes again by itself: its bytes are put back under the same id, and it is taken a second time. */
+    @Test fun sentAgainByItselfItIsStillHere() {
+        val s = start(); val a = put(red); s.sent("a", "c", listOf(a)).wait(); assertEquals(listOf("red"), s.colours(row(red)))
+        box.restore(listOf(a to red)); s.sent("a", "c", listOf(a)).wait(); assertEquals("", s.shows(row(red)).with); assertEquals(listOf("red"), s.colours(row(red))); assertEquals(setOf(a.id), files()); assertEquals(emptySet<String>(), boxed())
+    }
+    /** What the app's own cipher does without memory: nothing is thrown (GcmBox.open), and a word of one letter still works. */
+    @Test fun withoutTheMemoryForSomethingLongNothingIsLost() {
+        var full = false; val s = start(c = object : SecretCipher by cipher { override fun decrypt(blob: String) = if (full && blob.length > 200) null else cipher.decrypt(blob) })
+        s.goes("c", red); val p = s.shows(row(red)).pictures.single(); full = true; assertNull(runBlocking { s.whole(p) }); assertEquals("", s.shows(row(red)).with); full = false; assertEquals(60, runBlocking { s.whole(p) }!!.width)
+    }
 }

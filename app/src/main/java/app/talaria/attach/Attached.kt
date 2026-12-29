@@ -99,10 +99,17 @@ object Parts {
     private val named = Regex("""\[Image attached(?: at)?: .+]""")
 
     /**
+     * All of what Hermes puts under the words for the pictures, and then something of its own (`agent/turn_context.py`): a note
+     * ("The skills available in this conversation changed…") or what it looked up in its memory. None of that is the owner's.
+     */
+    private val added = Regex("""\n\n(?:\[Image attached(?: at)?: [^\n]+]\n)+(?:\[screenshot(?: detail=\w+)?]\n)+(?=\[System: |<memory-context>\n)""")
+
+    /**
      * [images]: the pictures the row holds as data, if it does. Hermes puts its lines last, one for each picture, and in a row without data
      * one `[screenshot]` for each after them. Only that many of the last lines are names: one the owner typed or pasted is words.
      */
     fun read(row: String, images: Int = 0): Read {
+        added.findAll(row).singleOrNull()?.let { return read(row.substring(0, it.range.last), images) }
         if ("===== attached file " !in row && "[Image attached at: " !in row && !row.trimEnd().endsWith("]")) return Read(row, emptyList(), 0)
         var rest = row
         var n = 0

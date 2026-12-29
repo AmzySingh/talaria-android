@@ -60,7 +60,7 @@ class SentPicturesFlowTest : UiTest() {
     @get:Rule override val compose = mainThreadComposeRule()
     private val local = FakeHermes(); private val other = FakeHermes()
     private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50), confirmGapsMs = listOf(50, 50))
+    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50), confirmGapsMs = listOf(50, 50), compressRetryMs = listOf(200L))
     @After fun tearDown() { gate?.countDown(); listGate?.countDown(); local.close(); other.close() }
 
     /** While it is there, no picture's file can be read: they are the only long ones. */
@@ -277,4 +277,15 @@ class SentPicturesFlowTest : UiTest() {
     }
 
     private companion object { const val LONG = 20_000 }
+
+    @Test fun putOffWhileTheChatIsShortenedItStaysVisible() {
+        val s = start(); val first = send(s, "See", red); drawn("red"); until { kept() == 1 && attached() == 0 }
+        first.finish(status = "failed", output = CompressingRetryTest.COMPRESSING_MSG, usage = null, error = null, transcript = emptyList(), partial = true)
+        until(15_000) { local.runs.size == 2 }; until { kept() == 1 && attached() == 0 }; settled(); idle(); assertFalse(has("not on this phone any more")); drawn("red")
+    }
+    @Test fun aSkillThatIsNewCostsNoPictureInTheChat() {
+        val s = start(); send(s, "See", red).done(); drawn("red")
+        s.messages.replaceAll { m -> if ("native-inputs" in m.toString()) kotlinx.serialization.json.JsonObject(m + ("content" to kotlinx.serialization.json.JsonPrimitive(m["content"].str() + "\n[System: The skills available in this conversation changed after its system prompt was built.\nNo longer available: pdf]"))) else m }
+        val asked = local.requests("GET", "/api/sessions/${s.id}/messages").size; restart(s); until { local.requests("GET", "/api/sessions/${s.id}/messages").size > asked }; Quiet.pass(800) { compose.waitForIdle() }; assertFalse(has("[1 picture")); assertFalse(has("[screenshot]")); drawn("red")
+    }
 }
