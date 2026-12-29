@@ -73,6 +73,8 @@ internal class Held {
     var times = 0
     /** READ-1: the list is being kept at the start of a new reply: [LandOnReply] alone moves it. */
     var landing: () -> Boolean = { false }
+    /** 0.0.9: the chat is out of sight ([LocalAway]): a reply that outgrows it there isn't held at its start, as nobody saw that; for a reader at the end the end is there again. */
+    var away = false
     /** By task: where its steps and its reply stand. */
     private val stands = HashMap<String, Stand>()
     fun stand(task: String) = stands.getOrPut(task) { Stand() }
@@ -340,7 +342,7 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
                 !firstRow(state, key) -> h // another row is the list's anchor: this one grows away from it, nothing moves
                 else -> {
                     // Only as its start goes out of view: one whose start was already out of view is followed.
-                    crosses = atBottom.value && was <= room(state) && h > held.roomLeft(state) && key !in held.keys
+                    crosses = atBottom.value && was <= room(state) && h > held.roomLeft(state) && key !in held.keys && !held.away
                     if (atBottom.value && !crosses) h
                     else { ask = !scrolling; was }
                 }

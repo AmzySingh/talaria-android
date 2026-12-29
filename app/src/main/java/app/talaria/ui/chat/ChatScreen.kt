@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -43,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -397,17 +399,23 @@ fun ChatScreen(
     val mayStandBeside = overlay == null && !find.open && prompts.isEmpty() && model.answering == null && !onDesk && desk != Writing.Full
     androidx.compose.runtime.SideEffect { model.mayStandBeside = mayStandBeside }
     val sideBySide = lowRoom && model.typedIn && mayStandBeside
+    // The writing desk has the screen: the chat stays as it stood, out of sight ([LocalAway]). One that wasn't there yet comes when it is seen.
+    val full = desk == Writing.Full; val stood = remember { BooleanArray(2) } // whether it was there, and beside the box
+    if (!onDesk && !full) { stood[0] = true; stood[1] = sideBySide }
+    held.away = full
+    val inChat = remember { booleanArrayOf(false) } // a button or chosen words in the chat have the focus
+    LaunchedEffect(full) { if (full) { if (inChat[0]) focusManager.clearFocus(); if (listState.isScrollInProgress && !atBottom.value) listState.stopScroll() } } // as when it was taken away: a fling ends
 
     val pickers = rememberPickers(onUris = model::attach, onPhoto = model::attachPhoto, onMissing = { toaster.show(it) })
 
     Box(Modifier.fillMaxSize().background(T.bg)) {
         ChatAndBox(sideBySide, Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().then(if (outlineOpen) Modifier else Modifier.imePadding()).then(if (desk == Writing.Full) Modifier.belowThePhones() else Modifier).then(if (outlineOpen || playbookOpen || helpersOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
             // #117: an approval on the decision desk has the whole screen: no top bar, conversation or message box meanwhile.
-            if (!onDesk && desk != Writing.Full) { // nor while the writing desk has the screen
+            if (!onDesk && (!full || stood[0])) {
                 // #191: sideways with the keyboard up there is no room for a bar and a whole message box: the bar and the lines under it
                 // step aside, as a project's do. Back closes the keyboard, and they are there again. (Find has no message box.)
                 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                val bare = (sideBySide || androidx.compose.foundation.layout.WindowInsets.isImeVisible) && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480 && !find.open && !outlineOpen
+                val bare = full || (sideBySide || androidx.compose.foundation.layout.WindowInsets.isImeVisible) && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480 && !find.open && !outlineOpen
                 // ---- top bar ----
                 if (!bare) Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconTap(onClick = onBack, label = backLabel) { StrokeIcon(Ico.back, T.text, 22.dp) }
@@ -427,33 +435,33 @@ fun ChatScreen(
                         .wrapContentHeight().padding(horizontal = 6.dp).testTag("returnTo"))
                 val thisChat = model.sessionId?.let { app.talaria.data.chatKey(model.agentId, it) }
                 // One that waits for the owner is always said: no notice comes while the app is open.
-                if (!besideList && (!bare || app.talaria.ui.common.needsYou(otherStates, thisChat) != null)) app.talaria.ui.common.TasksBar(otherStates, thisChat, "needsYou", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), onTasks)
+                if (!besideList && !full && (!bare || app.talaria.ui.common.needsYou(otherStates, thisChat) != null)) app.talaria.ui.common.TasksBar(otherStates, thisChat, "needsYou", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), onTasks)
                 // #64's "new steps" lines of tasks no longer shown as working: the first rows of the list, before the live turns.
                 val doneNewSince = newStepsLines(model, live)
                 if (find.open) FindBar(find, matches.spots(live.map { it.second }, turns, find.text, above = doneNewSince.size), listState, model, countMessages(live.map { it.second }, turns),
                     onSummarised = { overlay = ChatOverlay.Whole(find.text) }, onPlaced = { atBottom.value = !listState.canScrollBackward })
 
                 // ---- conversation ----
-                Column(Modifier.piece(ChatPiece.Chat).fillMaxWidth().then(if (sideBySide) Modifier.semantics { isTraversalGroup = true } else Modifier)) {
+                Column(Modifier.piece(if (full) ChatPiece.Away else ChatPiece.Chat).fillMaxWidth().onFocusChanged { inChat[0] = it.hasFocus }.then(if (full) Modifier.outOfReach() else if (sideBySide) Modifier.semantics { isTraversalGroup = true } else Modifier)) {
                 Box(Modifier.weight(1f).fillMaxWidth().pinch(onIn = { if (overlay == null) openOutline() })) {
-                    if (model.isNew && live.isEmpty()) {
+                    if (model.isNew && live.isEmpty()) { if (!full) {
                         app.talaria.ui.agents.ShowsReach(graph, agents.map { it.id }) // the line, and the agent buttons
                         EmptyState(agent?.name ?: "Your agent", reach, fixReach, mark, agent?.let { T.agent(it.color) } ?: T.grey, agent?.takeIf { !besideList }?.let { a -> list?.recent(a, 1)?.firstOrNull() }, otherStates, onOpenRecent,
-                            playbooks = playbooks.filter { it.agentId == model.agentId }, onPlaybook = { overlay = ChatOverlay.PlaybookOpen(it.id) })
+                            playbooks = playbooks.filter { it.agentId == model.agentId }, onPlaybook = { overlay = ChatOverlay.PlaybookOpen(it.id) }) }
                     } else {
                         // #55: selected words of a reply can be asked about (not while the box answers a question)
                         val waiting = model.holding != null // #57: the box can't change while a send waits
                         val ask: ((String) -> Unit)? = remember(model, model.answering, find.open, waiting) {
                             if (model.answering == null && !find.open && !waiting) { q -> model.askAbout(q); runCatching { focus.requestFocus() } } else null // Find hides the box
                         }
-                        androidx.compose.runtime.CompositionLocalProvider(app.talaria.markdown.LocalFindWords provides (if (find.open) find.text else ""), app.talaria.ui.common.LocalAsk provides ask, app.talaria.ui.common.LocalCovering provides covering, app.talaria.ui.common.LocalWaiting provides waitingOver, LocalClockFace provides rememberClockFace(), LocalHelperActions provides helperActs, app.talaria.markdown.LocalOpenTable provides openTable) { // #56: matches marked
+                        androidx.compose.runtime.CompositionLocalProvider(LocalAway provides full, app.talaria.markdown.LocalFindWords provides (if (find.open) find.text else ""), app.talaria.ui.common.LocalAsk provides ask, app.talaria.ui.common.LocalCovering provides covering, app.talaria.ui.common.LocalWaiting provides waitingOver, LocalClockFace provides rememberClockFace(), LocalHelperActions provides helperActs, app.talaria.markdown.LocalOpenTable provides openTable) { // #56: matches marked
                         ChatTable(openTable, model, live.map { it.second }, turns) { toaster.show("Copied") }
                         val askOther = askWords(agents.filter { it.id != model.agentId }) // READ-6, KEEP-3
                         LazyColumn(
                             state = listState, reverseLayout = true,
-                            contentPadding = chatEdge().let { if (sideBySide) PaddingValues(start = it, end = 0.dp, top = 8.dp, bottom = 8.dp) else PaddingValues(start = it, end = it, top = 8.dp, bottom = 24.dp) },
+                            contentPadding = chatEdge().let { if (stood[1]) PaddingValues(start = it, end = 0.dp, top = 8.dp, bottom = 8.dp) else PaddingValues(start = it, end = it, top = 8.dp, bottom = 24.dp) },
                             verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom),
-                            modifier = Modifier.fillMaxSize().testTag("conversation").endsLanding(model),
+                            modifier = Modifier.fillMaxSize().testTag(if (full) "conversationAway" else "conversation").endsLanding(model),
                         ) {
                             // reverseLayout: the first item sits at the bottom.
                             // What may have been added to a task, under that task; under none, at the bottom.
@@ -527,7 +535,7 @@ fun ChatScreen(
                     val away by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 400 } }
                     // The steps line under the task says it better than "Back online · caught up".
                     val noticeConn = if (conn is Conn.CaughtUp && model.lookedSteps.keys.any { model.newSince(it, allTrackers) > 0 }) Conn.Live else conn
-                    LatestNavigation(away && cardWait == null, active, // it would lie on a waiting card's Undo
+                    if (!full) LatestNavigation(away && cardWait == null, active, // it would lie on a waiting card's Undo
                         prompts.isNotEmpty() || model.answering != null, find.open, noticeConn,
                         model.showingSaved, model.refreshing, model::refreshLatest, agentName = agent?.name ?: "The agent", onOutline = if (away && live.map { it.second }.let { l -> remember(turns, l) { Outline.worthIt(turns, l) } }) (::openOutline) else null, onJump = {
                         model.readerMoved(); held.letGo(); atBottom.value = true

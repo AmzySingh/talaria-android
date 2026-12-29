@@ -7,9 +7,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsActions
@@ -23,6 +29,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -63,6 +70,8 @@ class SidewaysTest : UiTest() {
     private lateinit var h: UiHarness
     private lateinit var s: FakeHermes.Session
     private val nav = Navigator(Screen.List)
+    private lateinit var focus: FocusManager
+    private lateinit var keys: InputModeManager
     /** The window, where a test turns or resizes it. */
     private val window = mutableStateOf<DpSize?>(null)
     @After fun tearDown() { local.close() }
@@ -82,7 +91,7 @@ class SidewaysTest : UiTest() {
         s = with(local) { newSession(title).also { it.addMessage(msg("user", "How is it?")); it.addMessage(msg("assistant", reply)) } }
         h = UiHarness("Local" to local); if (unread) h.write { setUnread(chatKey("agent-0", s.id), true) }
         compose.setContent {
-            val d = LocalDensity.current; val real = LocalWindowInfo.current; val phone = LocalConfiguration.current; val at = window.value
+            focus = LocalFocusManager.current; keys = LocalInputModeManager.current; val d = LocalDensity.current; val real = LocalWindowInfo.current; val phone = LocalConfiguration.current; val at = window.value
             CompositionLocalProvider(LocalDensity provides Density(d.density, scale)) {
                 if (at == null) TalariaTheme { TalariaRoot(h.graph, nav = nav) } else CompositionLocalProvider(
                     LocalWindowInfo provides object : WindowInfo by real { override val containerSize = with(d) { IntSize(at.width.roundToPx(), at.height.roundToPx()) } },
@@ -170,6 +179,10 @@ class SidewaysTest : UiTest() {
         compose.onNodeWithTag("composer").performTextInput("old "); idle(); assertEquals("Which old images are large", box())
         keyboard(0); assertEquals(TextRange(10), nodes("composer").single().config[SemanticsProperties.TextSelectionRange]); assertEquals("the same box", field, nodes("composer").single().id); assertTrue(focused())
         assertEquals("Which old images are large", h.graph.drafts[chatKey("agent-0", s.id)].text)
+        // Undone after two changes of place: what was typed before them goes, and comes back beside the chat.
+        fun ctrl(code: Int) { compose.onNodeWithTag("composer").performKeyPress(androidx.compose.ui.input.key.KeyEvent(object : android.view.KeyEvent(0, 0, ACTION_DOWN, code, 0, META_CTRL_ON or META_CTRL_LEFT_ON) { override fun getUnicodeChar() = 0 })); idle() }
+        ctrl(android.view.KeyEvent.KEYCODE_Z); assertEquals("Which images are large", box())
+        keyboard(200); ctrl(android.view.KeyEvent.KEYCODE_Y); assertEquals("Which old images are large", box())
     }
     @Test fun aLongTextGrowsUpwardsInItsHalf() {
         open(); type("One"); keyboard(200); val one = rect("composerSurface"); val chat = rect("conversation")
@@ -269,6 +282,57 @@ class SidewaysTest : UiTest() {
         keyboard(0); assertInSight(read); say(21); assertInSight(read)
         keyboard(200); run.finish(output = (11..21).joinToString("\n\n") { para(it) }); until { h.graph.runs.trackers.value.isEmpty() }; idle(); assertInSight(read)
         keyboard(0); assertTrue("another row by now, which began with its own last line: a line further up at most", bottom(read) in edge() - 96f..edge() + 2f)
+    }
+
+    // ---- the full writing space over it: the chat is out of sight, and where it was after ----
+
+    private fun back() { compose.runOnUiThread { (view.context as androidx.activity.ComponentActivity).onBackPressedDispatcher.onBackPressed() }; idle() }
+    private fun full() { repeat(2) { compose.onNodeWithTag("deskGrip", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); idle() }; assertFalse("out of sight", hasTag("conversation")); assertTrue(hasTag("writingDesk")) }
+    /** Reads in the middle, types, the whole screen for the words; [inside]; Back (the space). */
+    private fun overAndBack(inside: (closes: () -> Unit) -> Unit) {
+        open(); type("half typed"); keyboard(0); toMiddle(); val read = lastLine(); val at = bottom(read) - edge()
+        var shut = false; keyboard(200); val then = bottom(read) - edge(); full(); inside { keyboard(0); shut = true }; back(); assertTrue(hasTag("conversation"))
+        assertEquals("the keyboard ${if (shut) "closed" else "open"}", if (shut) at else then, bottom(read) - edge(), 2f)
+        keyboard(0); assertEquals("where it was", at, bottom(read) - edge(), 2f); assertEquals("half typed", box())
+    }
+    @Test fun theFullSpaceKeepsTheLine() = overAndBack { it() }
+    @Test fun alsoWithTheKeyboardOpenAllAlong() = overAndBack { }
+    @Test @Config(qualifiers = "w800dp-h390dp-land-night-xhdpi") fun alsoInOnePane() = overAndBack { it() }
+    @Test @Config(qualifiers = "w800dp-h390dp-land-night-xhdpi") fun alsoInOnePaneWithTheKeyboard() = overAndBack { }
+    @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi") fun alsoUpright() = overAndBack { it() }
+    /** Right at the start of the chat there is nothing over it that a higher list could show. */
+    @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi") fun alsoAtTheVeryStart() {
+        open(); type("half typed"); keyboard(300); repeat(20) { up(420f) }; fun first() = compose.onNodeWithText("How is it?", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+        val was = first(); assertTrue(was > 0); full(); keyboard(0); keyboard(300); back(); assertEquals(was, first(), 1f)
+    }
+
+    /** A task whose reply is as long as [n] pieces, and words begun for it. */
+    private fun answering(n: IntRange): FakeHermes.Run { open(); val run = ask("go"); type("x"); n.forEach { say(run, it) }; toTheEnd(); return run }
+    /** Told to the app, whether it can be seen or not. */
+    private fun say(run: FakeHermes.Run, n: Int) { run.delta("\n\n" + para(n)); until { h.graph.runs.trackers.value.any { "w$n.38" in it.state.value.answer } }; idle() }
+    @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi") fun aReplyThatGrowsUnderItStaysWhereItIsRead() {
+        val run = answering(11..14); up(400f); up(300f); val read = lastLine(); val at = bottom(read) - edge()
+        full(); say(run, 15); say(run, 16); back(); assertEquals("where it was", at, bottom(read) - edge(), 2f); assertTrue(hasTag("jumpLatest"))
+        full(); run.finish(output = (11..16).joinToString("\n\n") { para(it) }); until { h.graph.runs.trackers.value.isEmpty() }; idle(); back(); assertEquals("nor as it ended", at, bottom(read) - edge(), 2f)
+    }
+    /** For a reader at the end it is followed there too, also one that outgrew the chat meanwhile: nobody saw its start go. */
+    @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi") fun aReplyThatIsFollowedIsFollowedUnderItToo() {
+        val run = answering(11..11); full(); (12..18).forEach { say(run, it) }; back(); assertFalse(hasTag("jumpLatest"))
+        fun atEnd(n: Int) { val y = pieces().single { name(it).startsWith("w$n.") }.let { it.positionInRoot.y + it.size.height }; val c = rect("conversation"); assertTrue("w$n ends at $y in $c", y in c.top..c.bottom) }
+        atEnd(18); say(run, 19); atEnd(19); assertFalse(hasTag("jumpLatest"))
+    }
+    /** Nothing of it is read out, and a keyboard's Tab or arrows never go to what can't be seen. */
+    @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi") fun whatIsUnderItCantBeReached() {
+        open("Begins here. " + para(1)); type("half typed")
+        fun toRead(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
+        assertTrue(toRead("copyAnswer"))
+        fun seen() = compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes()
+        fun move(d: FocusDirection) { compose.runOnUiThread { focus.moveFocus(d) }; compose.waitForIdle() }
+        compose.runOnUiThread { assertTrue(keys.requestInputMode(InputMode.Keyboard)) }; idle() // buttons take the focus only then
+        full(); assertFalse(toRead("copyAnswer") || toRead("picker")); assertFalse(has("Begins here."))
+        for (d in listOf(FocusDirection.Next, FocusDirection.Previous, FocusDirection.Down, FocusDirection.Up)) repeat(12) { move(d); assertTrue("$d $it: what has the focus can be seen", seen().isNotEmpty()) }
+        back(); assertTrue(toRead("copyAnswer")); val all = mutableSetOf<String?>(); repeat(25) { move(FocusDirection.Next); all += seen().map { it.config.getOrNull(SemanticsProperties.TestTag) } }
+        assertTrue("and there again after: $all", "copyAnswer" in all)
     }
 
     // ---- for a screen reader ----

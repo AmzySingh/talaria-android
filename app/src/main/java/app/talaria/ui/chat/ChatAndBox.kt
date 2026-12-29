@@ -2,6 +2,7 @@ package app.talaria.ui.chat
 
 // 0.0.9: the chat and the message box, one below the other or side by side.
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.Placeable
@@ -18,15 +20,25 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 
 /**
  * What a child of [ChatAndBox] is; one without a part is a bar over the chat. [Above]: the cards over the box, which get the room the others leave;
- * [Strip]: a line over it, as high as it is; [Floor]: draws nothing, it lies under all that stands over the chat's lower edge (toasts stay above it).
+ * [Strip]: a line over it, as high as it is; [Away]: the chat, out of sight ([LocalAway]); [Floor]: draws nothing, it lies under all that stands over the chat's lower edge (toasts stay above it).
  */
-internal enum class ChatPiece { Chat, Slash, Above, Strip, Box, Floor }
+internal enum class ChatPiece { Chat, Away, Slash, Above, Strip, Box, Floor }
 internal fun Modifier.piece(p: ChatPiece) = layoutId(p)
+
+/**
+ * The writing desk has the whole screen (§7.20). The chat under it stays laid out as it last was, out of the window: the list knows its place in pixels
+ * only, and what is read is found by the text ([keepsItsLine]) if the chat comes back in another width. Nobody sees it: nothing in it counts as seen.
+ */
+internal val LocalAway = androidx.compose.runtime.compositionLocalOf { false }
+
+/** Not to be tapped (it stands outside the window), read out, or reached by a keyboard's Tab. */
+internal fun Modifier.outOfReach(): Modifier = clearAndSetSemantics { }.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
 
 /** Lower than this between the phone's bar and the keyboard, a box over the whole width leaves no more than a few lines of the chat. */
 private val LOW = 240.dp
@@ -56,7 +68,8 @@ internal fun rememberLowRoom(): Boolean {
  * same places of the tree either way, only measured and placed otherwise: the box keeps its words, its cursor and the keyboard.
  */
 @Composable
-internal fun ChatAndBox(beside: Boolean, modifier: Modifier, content: @Composable () -> Unit) = Layout(content, modifier) { all, room ->
+internal fun ChatAndBox(beside: Boolean, modifier: Modifier, content: @Composable () -> Unit) { val stood = remember { arrayOf<Constraints?>(null) } // the chat's room, as it last was
+    Layout(content, modifier) { all, room ->
     val wide = room.maxWidth; val high = room.maxHeight
     val left = if (beside) wide / 2 else wide
     var free = high // what is left of the chat's own height
@@ -80,7 +93,8 @@ internal fun ChatAndBox(beside: Boolean, modifier: Modifier, content: @Composabl
     // Over the box, as always, where two of its lines have room there; else under the chat, where there is more.
     val menuRight = beside && high - boxHigh >= MENU.roundToPx()
     val menu = piece(ChatPiece.Slash).map { m -> if (menuRight) m.measure(take(wide - left, high - boxHigh)) else m.measure(take()).also { free -= it.height } }
-    val chats = chat.map { it.measure(take(least = free)) }
+    val chats = chat.map { it.measure(take(least = free).also { c -> stood[0] = c }) }
+    val away = piece(ChatPiece.Away).map { it.measure(stood[0] ?: Constraints.fixed(wide, high)) }
     val lines = cards + strips
     val leftHigh = under + lines.sumOf { it.height }
     val floorHigh = if (beside) maxOf(leftHigh, boxHigh) else leftHigh + boxHigh
@@ -89,6 +103,7 @@ internal fun ChatAndBox(beside: Boolean, modifier: Modifier, content: @Composabl
         var y = 0
         fun stack(l: List<Placeable>, z: Float) = l.forEach { it.placeRelative(0, y, z); y += it.height }
         stack(bars, 0f); stack(chats, 0f)
+        away.forEach { it.placeRelative(0, 4 * high, -4f) } // below all there is to see or to touch
         if (!menuRight) stack(menu, -1f)
         floor.forEach { it.placeRelative(0, if (beside) high - it.height else y, -3f) }
         // The grip's target reaches above the box's border. What stands over the box keeps its own taps and scrolls.
@@ -100,7 +115,7 @@ internal fun ChatAndBox(beside: Boolean, modifier: Modifier, content: @Composabl
             if (menuRight) menu.forEach { it.placeRelative(left, up, -1f); up += it.height }
         }
     }
-}
+} }
 
 private val UNDER = 6.dp // as the box's own on the keyboard
 private val MENU = 112.dp
