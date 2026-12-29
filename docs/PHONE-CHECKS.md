@@ -35,6 +35,7 @@ Checks on real Android, in an emulator, with a fake agent. Each script runs on A
 | `project1111` | Projects: two agents' chats, and words sent across |
 | `colours17` | Every look, on a light and a dark phone, and no other colour at the start (Android 14 only for now) |
 | `docs1123` | PDFs, Word and Excel, shared and picked |
+| `next0010` | Next to read, Mark as read, a chat at work isn't deleted, "Still right", and what the release before left on the phone |
 
 `scripts/phone-checks/list.txt` says which scripts run, and on which Android.
 
