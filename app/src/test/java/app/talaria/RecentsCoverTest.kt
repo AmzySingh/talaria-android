@@ -110,6 +110,13 @@ class RecentsCoverTest {
         c.pause().stop(); assertEquals("not left behind", before, windows()); dialog.dismiss()
     }
 
+    /** A busy phone: the app is stopped before the new window was ever drawn, and Android doesn't call it attached yet. */
+    @Test fun stoppedBeforeOurWindowWasDrawnLeavesNoneBehind() {
+        lock(true); val c = open(); val before = WindowInspector.getGlobalWindowViews().toList()
+        c.get().cover.hide(); assertEquals("it is there", 1, (WindowInspector.getGlobalWindowViews() - before).size)
+        c.pause().stop(); idle(1_000); assertEquals("not left behind", before, WindowInspector.getGlobalWindowViews().toList())
+    }
+
     /** A second tap on the card reaches the app: nothing that couldn't be seen yet takes it. */
     @Test fun theFirstMomentBackTakesNoTouch() {
         lock(true); val c = open(); val a = c.get(); assertFalse(a.tap())

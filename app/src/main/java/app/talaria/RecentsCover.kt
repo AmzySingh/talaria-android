@@ -98,10 +98,10 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
         // Without it the rest still covers: only what a closing window left behind could be seen.
         runCatching { activity.windowManager.addView(page, how); lid = page }
     }
-    /** Seen through at once, and away once Android moves nothing any more: it would keep this window's last picture too. */
+    /** Seen through at once, and away once Android moves nothing any more: it would keep this window's last picture too. "Attached" only from its first drawing. */
     private fun lidOff(now: Boolean) {
         val page = lid ?: return; lid = null; page.alpha = 0f
-        val off = Runnable { if (page.isAttachedToWindow) activity.windowManager.removeViewImmediate(page) }
+        val off = Runnable { if (page.parent != null) activity.windowManager.removeViewImmediate(page) }
         if (now) off.run() else main.postDelayed(off, SETTLES_MS)
     }
 
