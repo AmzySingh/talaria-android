@@ -32,8 +32,7 @@ class MainActivity : FragmentActivity() {
 
     /** App lock on: nothing of the app on its card in the list of recent apps (§9). */
     internal val cover by lazy { RecentsCover(this) { graph.lock.mayBeOn } }
-    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) { super.onTopResumedActivityChanged(isTopResumedActivity); if (isTopResumedActivity) cover.show() }
-    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) cover.show() }
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) { super.onTopResumedActivityChanged(isTopResumedActivity); cover.onTop(isTopResumedActivity) }
     override fun dispatchTouchEvent(ev: android.view.MotionEvent) = cover.takes(ev) || super.dispatchTouchEvent(ev)
 
     // #56: the app lock counts time away from the screen's own stop and start (the process's are debounced ~0.7 s, so a

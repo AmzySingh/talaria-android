@@ -45,7 +45,7 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
     /** From Android's word until the app is in front again. */
     var covered = false; private set
 
-    private class Was(val alpha: Float, val touchable: Boolean, val read: Int)
+    private class Was(val alpha: Float, val window: Float, val touchable: Boolean, val read: Int)
     private val others = LinkedHashMap<View, Was>()
     private val main get() = activity.window.decorView
     private val content get() = activity.findViewById<View>(android.R.id.content)
@@ -53,9 +53,19 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
     /** The box the keyboard was up for. */
     private var typing: View? = null
     private var hiddenAt = 0L
-    private var showsAt = 0L
+    /** Until then a touch reaches nothing. */
+    private var eatsUntil = 0L
     private var eats = false
     private var stopped = false
+    /** The other windows take touches again. */
+    private var touchesBack: Runnable? = null
+
+    /**
+     * On top of the screen, as Android tells it: "no more" comes with its word that the list is coming. The focus alone says nothing: it may go
+     * seconds later (a slow phone, the finger still on the card), and a menu that closes under the swipe hands it to the main window.
+     */
+    private var top = false
+    fun onTop(yes: Boolean) { top = yes; if (yes) show() }
 
     private val listComes = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) { if (i.getStringExtra("reason") == LIST) hide() }
@@ -72,6 +82,7 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
     /** The list is coming. Also for a screen made again while it is there. */
     fun hide() {
         if (covered || !mayBeOn()) return
+        touchesBack?.let { main.removeCallbacks(it); it.run() } // before each window's own setting is read
         covered = true; hiddenAt = SystemClock.uptimeMillis(); main.removeCallbacks(showMain); on = true
         content.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         // The keyboard is on the card too, and offers words by what is being typed.
@@ -85,35 +96,39 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
         override fun run() {
             if (!covered) return
             val all = WindowInspector.getGlobalWindowViews()
-            // The list never came, or is gone without a word: a window of the app has the focus, which goes within a second when the list is there.
-            if (SystemClock.uptimeMillis() > hiddenAt + COMES_MS && all.any { it.hasWindowFocus() }) return show()
+            val since = SystemClock.uptimeMillis() - hiddenAt
+            // The list never came: still on top, and a window of the app has the focus.
+            if (top && since > COMES_MS && all.any { it.hasWindowFocus() }) return show()
             all.forEach { w ->
                 val how = w.layoutParams as? LayoutParams
                 if (w === main || w in others || how == null || !w.isAttachedToWindow) return@forEach
-                others[w] = Was(w.alpha, how.flags and LayoutParams.FLAG_NOT_TOUCHABLE == 0, w.importantForAccessibility)
+                others[w] = Was(w.alpha, how.alpha, how.flags and LayoutParams.FLAG_NOT_TOUCHABLE == 0, w.importantForAccessibility)
                 w.alpha = 0f; w.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                if (others.getValue(w).touchable) touchable(w, how, false) // a touch goes to the main window, which takes none: [eats]
+                // The window itself too: one that closes now draws no more, but Android keeps its last picture on the card.
+                // A touch goes to the main window, which takes none: [eats].
+                how.alpha = 0f; how.flags = how.flags or LayoutParams.FLAG_NOT_TOUCHABLE; activity.windowManager.updateViewLayout(w, how)
             }
-            main.removeCallbacks(this); main.postDelayed(this, 16)
+            main.removeCallbacks(this); main.postDelayed(this, if (since < 1_000) 16 else 100)
         }
-    }
-    private fun touchable(w: View, how: LayoutParams, yes: Boolean) {
-        how.flags = if (yes) how.flags and LayoutParams.FLAG_NOT_TOUCHABLE.inv() else how.flags or LayoutParams.FLAG_NOT_TOUCHABLE
-        activity.windowManager.updateViewLayout(w, how)
     }
 
     /** In front again: all is where it was. */
     fun show() {
         if (!covered) return
-        covered = false; showsAt = SystemClock.uptimeMillis(); main.removeCallbacks(hideOthers)
+        covered = false; val now = SystemClock.uptimeMillis(); eatsUntil = now + SETTLES_MS; main.removeCallbacks(hideOthers)
         others.forEach { (w, was) ->
             w.alpha = was.alpha; w.importantForAccessibility = was.read
-            if (was.touchable && w.isAttachedToWindow) touchable(w, w.layoutParams as LayoutParams, true)
+            if (w.isAttachedToWindow) { val how = w.layoutParams as LayoutParams; how.alpha = was.window; activity.windowManager.updateViewLayout(w, how) }
         }
+        val touchable = others.filterValues { it.touchable }.keys.toList()
+        if (touchable.isNotEmpty()) touchesBack = Runnable {
+            touchesBack = null; eatsUntil = SystemClock.uptimeMillis() + TAKES_MS
+            touchable.forEach { w -> if (w.isAttachedToWindow) { val how = w.layoutParams as LayoutParams; how.flags = how.flags and LayoutParams.FLAG_NOT_TOUCHABLE.inv(); activity.windowManager.updateViewLayout(w, how) } }
+        }.also { main.postDelayed(it, SETTLES_MS) }
         // Another window first, then what is under it: else the chat would flash up before the picture that is open over it.
         if (others.isEmpty()) showMain.run() else main.postDelayed(showMain, UNDER_LATER_MS)
         others.clear()
-        typing?.let { typing = null; keyboardBack(it, showsAt) }
+        typing?.let { typing = null; keyboardBack(it, now) }
     }
     /** Android takes this only from a window that has the focus, which comes a moment later. */
     private fun keyboardBack(box: View, since: Long) {
@@ -124,7 +139,7 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
 
     /** A touch on the main window that began on the cover, or before what is under it could be seen: nothing gets it. */
     fun takes(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) eats = covered || showsAt > 0 && e.eventTime < showsAt + SETTLES_MS
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) eats = covered || touchesBack != null || e.eventTime < eatsUntil
         return eats
     }
 
@@ -133,6 +148,8 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
         const val COMES_MS = 1_500L
         const val UNDER_LATER_MS = 150L
         const val SETTLES_MS = 300L
+        /** Until Android has given a window its touches again: before that they would go to what is under it. */
+        const val TAKES_MS = 100L
     }
 }
 
