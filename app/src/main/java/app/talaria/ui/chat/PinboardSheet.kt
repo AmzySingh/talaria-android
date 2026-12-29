@@ -9,7 +9,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -20,7 +22,9 @@ import app.talaria.markdown.MarkdownView
 import app.talaria.ui.common.*
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Only the answer under this provider may be pinned, with its own source reference. */
 val LocalPin = compositionLocalOf<((String) -> Unit)?> { null }
@@ -50,7 +54,7 @@ internal fun PinDetailsSheet(pins: PinStore, agent: String, pin: BoardPin, onDis
         }
         Spacer(Modifier.height(12.dp))
         val n = days.trim().toIntOrNull()?.takeIf { it in 1..3650 }
-        val at = n?.let { pin.savedAtMs + it * BoardPin.DAY_MS } // counted from when it was saved, so the day is said
+        val at = n?.let { pin.copy(days = it).dueAt(System.currentTimeMillis()) } // counted from when it was saved or last checked, so the day is said
         val whenDue = when { at == null -> "When it's time, Saved says so."; at > System.currentTimeMillis() -> "On ${app.talaria.ui.savedDay(at)}, Saved says so."; else -> "${app.talaria.ui.savedDay(at)} has passed, so Saved says so at once." }
         Field("Check again after how many days? (optional)", days, { if (!saving) days = it }, Modifier.testTag("pinDays"), keyboard = KeyboardType.Number, hint = "$whenDue Nothing is checked or sent automatically.")
         error?.let { Text(it, color = T.fail, fontFamily = Inter, modifier = Modifier.padding(vertical = 8.dp)) }
@@ -97,6 +101,14 @@ internal fun PinboardsSheet(pins: PinStore, agent: String, onDismiss: () -> Unit
         busy = true
         scope.launch { try { work(); if (undone != null) { undone = null; error = null; retry++ } } catch (e: java.io.IOException) { undone = work; error = e.message } finally { busy = false } }
     }
+    // KEEP-8: said on the card itself: a toast would lie under this sheet. By the card: what was done; and why something wasn't (true: it failed).
+    val checked = remember { mutableStateMapOf<String, PinStore.Checked>() }
+    val said = remember { mutableStateMapOf<String, Pair<String, Boolean>>() }
+    fun tell(id: String, work: suspend () -> Unit) {
+        if (busy) return
+        busy = true; said.remove(id)
+        scope.launch { try { withContext(NonCancellable) { work() } } catch (e: java.io.IOException) { said[id] = (e.message ?: "Couldn't save that change.") to true } finally { busy = false } }
+    }
     var removing by remember { mutableStateOf<String?>(null) }
     // The copy may be all that is left of its chat.
     removing?.let { id -> ConfirmDialog("Remove this saved answer?", "This saved copy goes for good. This can't be undone.", "Remove",
@@ -119,17 +131,22 @@ internal fun PinboardsSheet(pins: PinStore, agent: String, onDismiss: () -> Unit
             val due = card.due(now)
             val preview = pinPreview(card.text)
             Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).background(T.surface, T.card).border(1.dp, T.lineCard, T.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Saved copy · ${java.text.DateFormat.getDateInstance().format(java.util.Date(card.savedAtMs))}", color = T.text3, fontFamily = Inter, fontSize = 12.sp)
+                Text("Saved copy · ${java.text.DateFormat.getDateInstance().format(java.util.Date(card.savedAtMs))}${card.checkedAtMs?.let { " · checked ${java.text.DateFormat.getDateInstance().format(java.util.Date(it))}" }.orEmpty()}", color = T.text3, fontFamily = Inter, fontSize = 12.sp)
                 // Fade only the copy, so its explanation and buttons remain clear and usable.
                 Box(Modifier.alpha(copyAlpha(due)).testTag("boardCopy-${card.id}")) { MarkdownView(card.text) }
                 Text("Source may have changed or become unavailable", color = T.text3, fontFamily = Inter, fontSize = 12.sp)
-                card.days?.let { d -> Text(if (due) "Time to check again" else "Check again in $d ${if (d == 1) "day" else "days"} from saving", color = if (due) T.amber else T.text3, fontFamily = Inter, fontSize = 13.sp) }
+                card.days?.let { d -> Text(if (due) "Time to check again" else "Check again in $d ${if (d == 1) "day" else "days"} from ${if (card.checkedAtMs == null) "saving" else "checking"}", color = if (due) T.amber else T.text3, fontFamily = Inter, fontSize = 13.sp) }
                 ButtonRow {
                     PillButton("Open its chat", { onSource(card.sessionId) })
+                    if (due) PillButton("Still right", { tell(card.id) { pins.stillRight(agent, card)?.let { checked[card.id] = it } } }, Modifier.semantics { contentDescription = "Still right: $preview" }.testTag("stillRight-${card.id}"), enabled = !busy, height = 48.dp)
                     if (due) PillButton("Prepare follow-up request", { onFollowUp(card.followUp()) }, enabled = !busy)
                     if (i > 0) PillButton("Move up", { change { pins.moveUp(agent, card.id) } }, Modifier.semantics { contentDescription = "Move up: $preview" }, enabled = !busy)
                     PillButton("Remove answer", { removing = card.id }, Modifier.semantics { contentDescription = "Remove answer: $preview" }, enabled = !busy)
                 }
+                val done = checked[card.id]?.takeIf { !due }
+                val words = said[card.id] ?: done?.let { app.talaria.ui.checkedWords(it) to false }
+                words?.let { (text, bad) -> Text(text, color = if (bad) T.fail else T.text2, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                if (done != null) PillButton("Undo", { tell(card.id) { if (!pins.undo(agent, done)) said[card.id] = app.talaria.ui.CHANGED_SINCE to false; checked.remove(card.id) } }, enabled = !busy, height = 48.dp, modifier = Modifier.testTag("undoRight-${card.id}"))
             }
         } }
     }
