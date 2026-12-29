@@ -67,7 +67,7 @@ If it can't connect, check that Tailscale is on and that the address opens in yo
 ## Privacy and security
 
 - **No middleman.** The app talks only to the agents you add. No analytics, no ads, no crash reporting.
-- **Your chats live on your agents.** The phone keeps your settings, a copy of recent chats, and what you make in the app.
+- **Your chats live on your agents.** The phone keeps your settings, a copy of recent chats, the pictures you sent (up to 100 MB), and what you make in the app.
 - **Keys are encrypted** with a key held by the phone's own key store, and sent only to the agent they belong to.
 - **HTTPS only** in released versions. Nothing goes into Android's cloud backup.
 - **App lock** with your fingerprint or screen lock, if you want it.

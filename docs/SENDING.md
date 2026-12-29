@@ -168,6 +168,6 @@ They are part of the box (`ChatDraft.files`) and of the message (`ActiveRun.file
 | a task is running | not sent, added or queued: they stay in the box, and it says so (a task drops them without a word; the queue carries words only) |
 | one is gone from the phone | nothing is sent, and it says which. In a message that was saved: certain if it has never left, else it may have arrived |
 | 202 for a repeat | the run is looked up first: it can be one that was then refused. Not there: may have arrived |
-| the bytes go | once the run id is saved; if that couldn't be saved, when the task is over (also if a queued message takes its place); when it's thrown away; with the chat or the agent |
+| the bytes go (a picture's file is moved to the pictures kept for the chat instead, since 0.0.9: SPEC 7.16; whether that works changes nothing here) | once the run id is saved; if that couldn't be saved, when the task is over (also if a queued message takes its place); when it's thrown away; with the chat or the agent |
 | leftovers of a kill | swept at the next start: what neither a draft nor a message refers to, both seen in one snapshot of the storage, and only what is older than that start. A draft or a message that can't be read (damaged, or saved by a newer version) keeps what it names in a `files` list; one that isn't JSON at all names nothing (1.9.4) |
 | put back | they come along |

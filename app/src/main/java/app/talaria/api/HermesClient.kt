@@ -42,6 +42,9 @@ class ApiException(
     /** Hermes's own answer: its JSON error was in it. Something in between can send the same number. */
     val fromAgent: Boolean get() = said != null && status != 0
 
+    /** Hermes's own word that it has no such chat. Any other 404 can be about something else, or come from something in between. */
+    val noSuchChat: Boolean get() = kind == Kind.NotFound && fromAgent && code == "session_not_found"
+
     /** The phone's key store wouldn't give the saved key: nothing was asked, and it may work a moment later. */
     val keyUnreadable: Boolean get() = code == KEY_UNREADABLE
 

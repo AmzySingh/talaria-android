@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -74,6 +75,11 @@ object T {
     val glow get() = palette.glow
     val reply get() = palette.reply
     val askBorder get() = palette.askBorder
+
+    /** Pictures, the same in every look: what is behind one full screen, words on one, and the shade under those. */
+    val behindPicture = Color.Black
+    val onPicture = Color.White
+    val pictureShade = Color.Black.copy(alpha = 0.67f)
 
     /** An agent's own colour, as it is shown in this look. */
     fun agent(stored: Long) = palette.agent(stored)

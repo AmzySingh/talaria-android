@@ -329,13 +329,24 @@ class ChatModel(
         if (other != null) { if (copied) { pages.fromCache(other.history); if (other.serverSynced) serverSynced = true }; other.details.forEach { (k, d) -> details.putIfAbsent(k, d) }; savedRead = true }
         scope.launch {
             val (rows, kept) = kotlinx.coroutines.withContext(graph.cacheIo) { graph.cache.messages(a, sid) to graph.cache.details(a, sid) }
+            graph.sent.ready()
             savedRead = true
             if (agent == null || agentId != a || sessionId != sid) return@launch // another chat by now, or its agent gone
             // Only before the agent's own rows are in: those are newer than anything saved. A failed ask then shows what was saved.
             if ((copied || rows != null && pages.fromCache(rows)) && history.isNotEmpty() && loadError != null) { loadError = null; showingSaved = true }
             kept.forEach { (k, d) -> if (k !in details) details[k] = d }
+            picturesHere()
         }
     }
+
+    /** 0.0.9: the pictures the messages loaded name are this chat's too, also in a copy of the chat they were sent in: they stay as long as it does. */
+    private fun picturesHere() {
+        val sid = sessionId ?: return
+        if (goneThere || graph.sent.known.isEmpty()) return
+        graph.sent.seen(agentId, sid, history.filter { it.role == "user" }.flatMap { Parts.read(it.text, it.imageCount).hashes })
+    }
+    /** The agent has no such chat any more. */
+    private var goneThere = false
 
     /** The last read got no answer from the agent; [cameBack]: how often it had come back when that began. */
     private var unread = false
@@ -357,6 +368,7 @@ class ChatModel(
                 val info = try { client.getSession(sid) } catch (_: ApiException) { null } // before the rows: what comes after them isn't seen yet
                 pages.pageLock.withLock {
                     val page = client.messages(sid, PAGE).data
+                    graph.sent.ready()
                     applyLatest(page)
                     if (page.size >= PAGE) pages.hasOlder = true
                     pages.offerCompacted(client, sid) // all of the live rows in one page
@@ -366,6 +378,12 @@ class ChatModel(
                 info?.let { chatInfo = it; recordIn = true; learnTitle(it, look); graph.seen(agentId, sid, it.message_count) }
             } catch (e: ApiException) {
                 unread = e.kind == ApiException.Kind.Network
+                if (e.noSuchChat) { // deleted elsewhere: its pictures go here too, also those sent before Hermes shortened it (only the saved list names its first part)
+                    goneThere = true
+                    val a = agentId
+                    val first = kotlinx.coroutines.withContext(graph.cacheIo) { graph.cache.sessions(a) }?.firstOrNull { it.id == sid }?.lineageRootId
+                    graph.sent.forgetChats(a, listOfNotNull(sid, first))
+                }
                 if (history.isEmpty()) loadError = agent?.let { errors.text(it, e) } else showingSaved = true
             } finally {
                 loadingFirst = false
@@ -382,6 +400,7 @@ class ChatModel(
         serverSynced = true
         showingSaved = false
         sessionId?.let { sid -> val a = agentId; val rows = history; graph.scope.launch(graph.cacheIo) { graph.cache.putMessages(a, sid, rows) } }
+        goneThere = false; picturesHere()
         settleKept(); settleAdded()
         olderThanTasks = false
         findAgain()
@@ -408,7 +427,7 @@ class ChatModel(
         loadingOlder = true
         scope.launch {
             try { olderFailed = !loadOlderNow(TRANSCRIPT_WINDOW) } finally { loadingOlder = false }
-            if (!olderFailed) findAgain()
+            if (!olderFailed) { picturesHere(); findAgain() }
         }
     }
 

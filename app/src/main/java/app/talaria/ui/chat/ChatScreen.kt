@@ -313,6 +313,7 @@ fun ChatScreen(
     var tables by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val covering = remember { { open: Boolean -> tables += if (open) 1 else -1 } }
     val openTable = app.talaria.markdown.rememberOpenTable()
+    val openPictures = rememberOpenPictures(graph.sent)
     /** KEEP-9: a saved answer (its agent, the copy) whose group and reminder are being given. */
     var pinning by remember { mutableStateOf<Pair<String, app.talaria.data.BoardPin>?>(null) }
     var boardsOpen by remember { mutableStateOf(false) }
@@ -454,7 +455,8 @@ fun ChatScreen(
                         val ask: ((String) -> Unit)? = remember(model, model.answering, find.open, waiting) {
                             if (model.answering == null && !find.open && !waiting) { q -> model.askAbout(q); runCatching { focus.requestFocus() } } else null // Find hides the box
                         }
-                        androidx.compose.runtime.CompositionLocalProvider(LocalAway provides full, app.talaria.markdown.LocalFindWords provides (if (find.open) find.text else ""), app.talaria.ui.common.LocalAsk provides ask, app.talaria.ui.common.LocalCovering provides covering, app.talaria.ui.common.LocalWaiting provides waitingOver, LocalClockFace provides rememberClockFace(), LocalHelperActions provides helperActs, app.talaria.markdown.LocalOpenTable provides openTable) { // #56: matches marked
+                        androidx.compose.runtime.CompositionLocalProvider(LocalAway provides full, app.talaria.markdown.LocalFindWords provides (if (find.open) find.text else ""), app.talaria.ui.common.LocalAsk provides ask, app.talaria.ui.common.LocalCovering provides covering, app.talaria.ui.common.LocalWaiting provides waitingOver, LocalClockFace provides rememberClockFace(), LocalHelperActions provides helperActs, app.talaria.markdown.LocalOpenTable provides openTable, LocalOpenPictures provides openPictures) { // #56: matches marked
+                        FullScreenPictures(openPictures)
                         ChatTable(openTable, model, live.map { it.second }, turns) { toaster.show("Copied") }
                         val askOther = askWords(agents.filter { it.id != model.agentId }) // READ-6, KEEP-3
                         LazyColumn(
@@ -543,8 +545,8 @@ fun ChatScreen(
                     })
                 }
                 // #203: in the conversation's own room, so it can't push the cards, the box or Send off the screen.
-                if (agent != null && health[model.agentId]?.reach == app.talaria.ui.agents.Reach.Unreachable && !(model.isNew && live.isEmpty()) && !find.open && !bare) {
-                    app.talaria.ui.agents.ShowsReach(graph, listOf(model.agentId)) // here, or in what says it above
+                if (agent != null && health[model.agentId]?.reach == app.talaria.ui.agents.Reach.Unreachable && !(model.isNew && live.isEmpty()) && !find.open && (full || !bare)) { // out of sight it keeps its room: without it the list is higher there
+                    if (!full) app.talaria.ui.agents.ShowsReach(graph, listOf(model.agentId)) // here, or in what says it above
                     if (!saidAbove) app.talaria.ui.agents.ReachStrip(reach, fixReach)
                 }
                 }
@@ -841,7 +843,7 @@ internal fun branch(graph: AppGraph, model: ChatModel, toaster: app.talaria.ui.c
     val client = graph.client(agent.id) ?: return
     graph.scope.launch {
         when (val r = graph.forks.branch(client, agent.id, sid)) {
-            is app.talaria.chat.Forks.Outcome.Made -> { toaster.show(if (r.earlier) "Found the copy made earlier." else "Chat copied. The original is marked ended."); if (here.value && model.sessionId == sid) open(agent.id, r.fork) }
+            is app.talaria.chat.Forks.Outcome.Made -> { graph.sent.branched(agent.id, sid, r.fork.id); toaster.show(if (r.earlier) "Found the copy made earlier." else "Chat copied. The original is marked ended."); if (here.value && model.sessionId == sid) open(agent.id, r.fork) }
             app.talaria.chat.Forks.Outcome.Busy -> toaster.show("A copy of this chat is already being made.")
             app.talaria.chat.Forks.Outcome.Unsaved -> toaster.show("Nothing was copied: the phone's storage is full.")
             app.talaria.chat.Forks.Outcome.Unread -> toaster.explain("A copy of this chat was made, but it couldn't be opened. Look for it in the list.")

@@ -148,6 +148,7 @@ class AppGraph(
         helpers.forget("$id/")
         forgetKey(id)
         kotlinx.coroutines.withContext(cacheIo) { cache.forgetAgent(id) }
+        sent.forgetAgent(id) // only now is it gone for one still on its way there
         kotlinx.coroutines.withTimeoutOrNull(2_000) { agents.first { l -> l.none { it.id == id } } } // only then is it known to be gone
         app.talaria.home.Shortcuts.agentRemoved(context, id) // after that: a list from before can't bring it back
     }
@@ -232,6 +233,8 @@ class AppGraph(
     /** Runs follow their streams off the main thread; the UI observes their StateFlows. */
     val runScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> /* never crash the app over one run */ })
     val attached = app.talaria.attach.AttachStore(attachDir, cipher)
+    /** 0.0.9: the pictures that were sent, for the chats to show. */
+    val sent = app.talaria.attach.SentPictures(File(attachDir.parentFile, "sent"), attached, cipher, scope, gone = { a, s -> cache.gone(a, s) }).also { it.open() }
     val keptReplies = app.talaria.data.KeptReplies(store, scope)
     val deferredRows = app.talaria.data.DeferredRows(store, scope)
     /** #223: what was added to running tasks. */
@@ -242,7 +245,7 @@ class AppGraph(
     val openHelpers = app.talaria.helpers.OpenHelpers(store, scope, ::client, helpers, away = { !foreground.value },
         isUp = { app.talaria.notify.Notifier.isUp(context, app.talaria.notify.Notifier.reportAbout(it.key)) }, tell = { s, end, words -> helpersEnded(s, end, words) })
     init { scope.launch { openHelpers.any.collect { if (it != null) app.talaria.notify.HelperJob.keep(context, it) } } }
-    val runs = RunRegistry(runScope, store, ::client, followAllowed, timing = timing, agents = { agents.value }, visible = foreground, kept = keptReplies, deferred = deferredRows, added = added, locked = { locked }, attached = attached, bootNow = bootNow ?: { app.talaria.run.Boot(bootId, android.os.SystemClock.elapsedRealtime()) }, cards = { answerCards.value }, suggests = { suggestNext.value })
+    val runs = RunRegistry(runScope, store, ::client, followAllowed, timing = timing, agents = { agents.value }, visible = foreground, kept = keptReplies, deferred = deferredRows, added = added, locked = { locked }, attached = attached, sent = sent, bootNow = bootNow ?: { app.talaria.run.Boot(bootId, android.os.SystemClock.elapsedRealtime()) }, cards = { answerCards.value }, suggests = { suggestNext.value })
     val health = AgentHealth(::client, scope, tailscaleOff = { Tailscale.off(context) }, now = android.os.SystemClock::elapsedRealtime)
     /** #203: the network changed, or the app came back to the front. Away, nothing is asked: coming back asks. */
     private fun checkAgents() { if (foreground.value) health.checkAgain({ agents.value.map { it.id } }) { foreground.value } }
@@ -454,6 +457,8 @@ class AppGraph(
         scope.launch(Dispatchers.IO) {
             // Left over from a kill: what no draft and no message refers to, both seen at one moment.
             runCatching { attached.sweep(store.attachedIds(), started - 2_000) }
+            runCatching { sent.onlyOf(store::agentIdsOrNull) } // killed while one was removed
+            runCatching { sent.sweep(store.attachedIds(), started - 2_000) }
             runCatching { context.noBackupFilesDir.listFiles()?.filter { it.name.startsWith("pdf") && it.name.endsWith(".tmp") && it.lastModified() < started - 60_000 }?.forEach { it.delete() } }
             runCatching { app.talaria.attach.CameraFiles.sweep(context.cacheDir, started) } // never a photo the camera hasn't answered yet (1.11.1 r2)
         }

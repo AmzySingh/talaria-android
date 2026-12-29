@@ -41,6 +41,8 @@ class RunRegistry(
     private val added: app.talaria.data.AddedMessages? = null,
     private val locked: () -> StateFlow<Boolean> = { MutableStateFlow(false) },
     private val attached: app.talaria.attach.AttachStore? = null,
+    /** 0.0.9: where the pictures of a message stay once the agent has it. */
+    private val sent: app.talaria.attach.SentPictures? = null,
     private val bootNow: () -> Boot = { Boot("", System.nanoTime() / 1_000_000) },
     /** Whether agents are told of answer cards, for what is sent from now on. */
     private val cards: () -> Boolean = { false },
@@ -114,7 +116,7 @@ class RunRegistry(
     override suspend fun input(state: RunUi): kotlinx.serialization.json.JsonElement? {
         if (state.files.isEmpty()) return kotlinx.serialization.json.JsonPrimitive(state.userText)
         val a = attached ?: return null
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { a.all(state.files)?.let { app.talaria.attach.Parts.input(state.userText, it) } }
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { a.all(state.files)?.let { sent?.going(it); app.talaria.attach.Parts.input(state.userText, it) } }
     }
     override suspend fun readAttachments(state: RunUi): List<Pair<app.talaria.attach.Attached, ByteArray>>? {
         if (state.files.isEmpty()) return emptyList()
@@ -126,7 +128,7 @@ class RunRegistry(
         val a = attached ?: return
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { a.restore(items) }
     }
-    override fun delivered(state: RunUi) { if (state.files.isNotEmpty()) attached?.drop(state.files) }
+    override fun delivered(state: RunUi) { if (state.files.isNotEmpty()) if (sent != null && state.runId != null) sent.sent(state.agentId, state.sessionId, state.files) else attached?.drop(state.files) }
     override fun boot(): Boot = bootNow()
 
     /** A message as it will be saved. Nobody sees it, and nothing happens with it, until it is ([app.talaria.data.Drafts.move], then [begin]). */
@@ -432,12 +434,12 @@ class RunRegistry(
                 val next = newTracker(agent, sid, queued, goes ?: t.choice, boundary = nextBoundary, after = t.localId, asksModel = goes != null && goes.model == null).also { n -> if (t.address != null) n.address = t.address } // what was queued for one machine never goes to another
                 // Storage that can't be written must not swallow the message: the successor still goes out, and
                 // if its own save fails too it stays on screen as "Not sent".
-                try { recordOf(next.state.value, next)?.let { r -> withAdded(state) { store.replaceRun(state.localId, r, undelivered, it) }; attached?.drop(state.files) } } catch (_: java.io.IOException) { unreplaced[next.localId] = Unreplaced(state.localId, undelivered) }
+                try { recordOf(next.state.value, next)?.let { r -> withAdded(state) { store.replaceRun(state.localId, r, undelivered, it) }; delivered(state) } } catch (_: java.io.IOException) { unreplaced[next.localId] = Unreplaced(state.localId, undelivered) }
                 nextRun[state.localId] = next
                 handedOn = true
             } else {
                 // A full phone: its record stays, and the next start rebuilds the words with it (docs/SENDING.md).
-                try { withAdded(state) { store.removeRun(state.localId, undelivered, held, it) }; attached?.drop(state.files) } catch (_: java.io.IOException) { }
+                try { withAdded(state) { store.removeRun(state.localId, undelivered, held, it) }; delivered(state) } catch (_: java.io.IOException) { }
             }
         } finally {
             if (!handedOn) handoffs.remove(state.localId)

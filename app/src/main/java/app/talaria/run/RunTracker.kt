@@ -46,7 +46,7 @@ interface RunHost {
     suspend fun readAttachments(state: RunUi): List<Pair<app.talaria.attach.Attached, ByteArray>>? = emptyList()
     /** #181: re-persists exact attachment bytes to disk before an automatic retry posts, so lost responses and restarts remain recoverable. */
     suspend fun restoreAttachments(items: List<Pair<app.talaria.attach.Attached, ByteArray>>) {}
-    /** The agent has it, and that is saved: what was attached needn't be kept any longer. */
+    /** The agent has it, and that is saved: what was attached needn't be kept any longer to send it. */
     fun delivered(state: RunUi) {}
     /** #204: what a message goes out with in a chat whose own model wasn't known when it was sent; [ask] gets that from the agent (null: it names none). */
     suspend fun ownChoice(state: RunUi, effort: String?, ask: suspend () -> String?): ModelChoice = ModelChoice(ask(), null, effort)
@@ -599,7 +599,7 @@ class RunTracker(
                 stopAfterStart
             }
             // The agent has it: a full phone doesn't change that. What was attached stays until it can be saved.
-            if (try { save(); true } catch (_: java.io.IOException) { false }) host.delivered(s0)
+            if (try { save(); true } catch (_: java.io.IOException) { false }) host.delivered(state.value)
             if (stopNow) stopUnattended()
             host.leftAdded(state.value).takeIf { it.isNotEmpty() }?.let { left -> set { it.copy(added = left + it.added) } }
             return true

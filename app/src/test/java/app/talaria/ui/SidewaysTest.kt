@@ -48,6 +48,7 @@ import app.talaria.chat.ChatModel
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -304,6 +305,13 @@ class SidewaysTest : UiTest() {
     @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi") fun alsoAtTheVeryStart() {
         open(); type("half typed"); keyboard(300); repeat(20) { up(420f) }; fun first() = compose.onNodeWithText("How is it?", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
         val was = first(); assertTrue(was > 0); full(); keyboard(0); keyboard(300); back(); assertEquals(was, first(), 1f)
+    }
+    /** The same with the agent out of reach, and one long pull straight to the whole screen: the line that says so keeps its room. */
+    @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi") fun alsoAtTheVeryStartOutOfReach() {
+        open(); type("half typed"); keyboard(0); local.reachable = false; local.dropAllConnections(); h.graph.scope.launch { h.graph.health.refresh(listOf("agent-0")) }
+        until { hasTag("reachStrip") }; idle(); repeat(24) { up(420f) }; fun first() = compose.onNodeWithText("How is it?", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+        val was = first(); assertTrue(was > 0); compose.onNodeWithTag("deskGrip", useUnmergedTree = true).performTouchInput { down(center); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(0f, -60f), 16) }; up() }; idle(); assertFalse(hasTag("conversation"))
+        back(); assertEquals(was, first(), 1f)
     }
 
     /** A task whose reply is as long as [n] pieces, and words begun for it. */
