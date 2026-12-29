@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -669,6 +670,14 @@ class EndOfReplyTest : UiTest() {
         val run = withBothInSight(cut = false); stays(1_000, QUESTION, ADDED, STEP, end = done(run)); val at = listOf(QUESTION, ADDED, STEP).associateWith { y(it) }; val under = y(START)
         fun tap() { compose.onAllNodes(hasTestTag("stepChevron"), useUnmergedTree = true)[0].performClick(); settle(2_000); at.forEach { (t, was) -> assertEquals("'$t' stays", was, y(t), 4f) } }
         tap(); assertTrue("it opened: $under, ${y(START)}", y(START) > under + 20f); tap(); assertTrue("closed again", y(START) <= under + 4f)
+    }
+    /** Nor as the message box gets the whole screen after, and gives it back: the chat was there all along. */
+    @Test fun norAsTheBoxHadTheWholeScreen() {
+        val run = withBothInSight(); stays(300, ADDED, STEP, end = done(run)); settle(2_000); val was = listOf(ADDED, STEP).associateWith { y(it) }
+        fun tap(t: String) { compose.onNodeWithTag(t, useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle(2_000) }
+        tap("deskGrip"); tap("deskGrip"); assertFalse(hasTag("conversation")); tap("writingHalf"); assertTrue(hasTag("conversation"))
+        val view = (compose.onAllNodes(androidx.compose.ui.test.isRoot())[0].fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view
+        compose.runOnUiThread { (view.context as androidx.activity.ComponentActivity).onBackPressedDispatcher.onBackPressed() }; settle(2_000); assertFalse(hasTag("writingDesk")); was.forEach { (t, y) -> assertEquals("'$t'", y, y(t), 1f) }; assertFalse("as they were", hasTag("chapter"))
     }
     /** At the end of the chat nobody reads them: they have their headings at once, as before. */
     @Test fun atTheEndTheyHaveTheirHeadingsAtOnce() {

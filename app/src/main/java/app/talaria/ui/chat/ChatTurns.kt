@@ -247,7 +247,7 @@ internal fun NewSince(model: ChatModel, localId: String, n: Int, settled: Boolea
     val locked = app.talaria.ui.common.LocalLocked.current // behind the lock nobody sees it: it waits
     // Scrolled out of view it isn't seen either: the time counts only while the line itself is on screen (with nothing to say, at once).
     var onScreen by remember(localId) { mutableStateOf(false) }
-    val covered = model.covered // under a sheet or dialog it isn't seen either
+    val covered = model.covered || LocalAway.current // under a sheet or dialog it isn't seen either, nor under the writing desk
     LaunchedEffect(localId, settled, locked, covered, onScreen || n == 0) {
         if (settled && !locked && !covered && (onScreen || n == 0)) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { kotlinx.coroutines.delay(NEW_SINCE_HOLD_MS); model.seenSince(localId) }
     }
@@ -265,10 +265,10 @@ const val NEW_SINCE_HOLD_MS = 4_000L
 internal fun Silence(model: ChatModel, s: RunUi, limit: app.talaria.run.ModelLimit?, onStop: () -> Unit) {
     // Anything that arrives, a step that runs, a question that waits or a lost connection ends the silence.
     val waiting = s.runId != null && s.conn == Conn.Live && s.prompts.isEmpty() && s.currentStep == null && s.statusTool == null && !s.stopping && s.phase == RunPhase.Running
-    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(s.localId, waiting, s.answer.length, s.log.size, s.toolCount) {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current; val away = LocalAway.current
+    LaunchedEffect(s.localId, waiting, s.answer.length, s.log.size, s.toolCount, away) {
         model.endSilence(s.localId)
-        if (waiting) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { model.watchSilence(s.localId) }
+        if (waiting && !away) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { model.watchSilence(s.localId) }
     }
     val words = if (waiting) model.silenceWords(s.localId, limit) else null
     if (words != null) Row(Modifier.besideCards().testTag("silence"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -338,7 +338,7 @@ internal fun LiveTurn(
         var loading by remember(s.localId) { mutableStateOf<String?>(null) }
         val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
         // Review r1: behind the lock, or under a sheet, the outline or a table (model.covered), nobody sees it: nothing is asked.
-        val unseen = app.talaria.ui.common.LocalLocked.current || model.covered
+        val unseen = app.talaria.ui.common.LocalLocked.current || model.covered || LocalAway.current
         LaunchedEffect(s.localId, thinking, switchable, unseen) {
             loading = null
             if (thinking && switchable && !unseen) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { model.watchLoad(s.requestedProvider) { loading = it } }

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -115,6 +116,17 @@ class NewStepsTest : UiTest() {
         run.toolStart("c1", "terminal", "ls"); run.toolStart("c2", "terminal", "pwd"); Thread.sleep(800)
         back(); compose.mainClock.advanceTimeBy(6_000); ShadowLooper.idleMainLooper() // longer than the hold, menu open
         compose.onNodeWithText("Copy whole chat").performClick()
+        until { has("2 new steps since you looked") }
+    }
+
+    /** Under the full writing space nobody sees it: what comes after is still new, though nothing was as the owner came back. */
+    @Test fun itWaitsUnderTheFullWritingSpace() {
+        val run = working(); compose.onNodeWithTag("composer").performTextInput("half typed")
+        fun grip() { compose.onNodeWithTag("deskGrip", useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); compose.waitForIdle() }
+        grip(); grip(); assertFalse(hasTag("conversation"))
+        away(); Thread.sleep(300); back(); repeat(3) { compose.mainClock.advanceTimeBy(2_000); ShadowLooper.idleMainLooper(6, java.util.concurrent.TimeUnit.SECONDS); compose.waitForIdle() } // longer than the hold
+        run.toolStart("c1", "terminal", "ls"); run.toolStart("c2", "terminal", "pwd"); Thread.sleep(800)
+        compose.onNodeWithTag("writingHalf", useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         until { has("2 new steps since you looked") }
     }
 
