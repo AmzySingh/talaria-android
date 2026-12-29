@@ -10,17 +10,10 @@ import app.talaria.ui.theme.TalariaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /** Every Copy goes through the one guarded copy: what the clipboard can't take is said, not a crash. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class CopyTest {
-    @get:Rule val compose = mainThreadComposeRule()
+class CopyTest : UiTest() {
 
     private fun copyAnswer(text: String): Pair<Boolean, Toaster> {
         val toaster = Toaster(); var copied = false

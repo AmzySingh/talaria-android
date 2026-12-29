@@ -16,13 +16,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.printToString
 import app.talaria.fake.FakeHermes
 import app.talaria.notify.Notifier
 import app.talaria.notify.denyAndSay
 import app.talaria.run.ModelChoice
 import app.talaria.run.RunPhase
-import app.talaria.run.Timing
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
@@ -34,22 +32,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** #115: a second AI's plain-English explanation above the command on an approval, and nowhere else. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE) // real text measuring: how many lines a row takes, and where the command lands
-class ExplainTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50))
+class ExplainTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
     @After fun tearDown() { Notifier.private = false; local.close() }
 
     private val words = FakeHermes.explanation()
@@ -60,11 +49,6 @@ class ExplainTest {
     private val LONG = ("This changes many things on the server and may take a while. ".repeat(6)).take(300)
     private val CAPTION = "Homelab's AI says (it may be wrong):"
 
-    private fun has(t: String) = compose.onAllNodes(hasText(t, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun texts() = compose.onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true).printToString(maxDepth = 60).lines().filter { "Text = " in it }.joinToString(" | ") { it.trim() }
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) = try { compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() } } catch (e: androidx.compose.ui.test.ComposeTimeoutException) { throw AssertionError("SCREEN " + texts(), e) }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun top(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
     /** Every piece of text in the approval card, top to bottom, as a screen reader meets it. */
     private fun cardTexts(): List<String> = compose.onAllNodes(hasAnyAncestor(hasTestTag("approvalCard")) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)

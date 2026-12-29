@@ -29,30 +29,16 @@ import app.talaria.ui.chat.UserBubble
 import app.talaria.ui.chat.WorkLog
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.flow.first
-import org.junit.After
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** 1.12.2 (#194), reading a reply: where it opens, chapters, a long question, the two-part button, the full-screen table, short code. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ReadingReplyTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
     private val fake = FakeHermes()
-    private lateinit var h: UiHarness
     private val fontScale = mutableStateOf(1f)
     private val size = mutableStateOf<DpSize?>(null)
-    @After fun close() = fake.close()
 
-    private fun tag(t: String) = compose.onAllNodesWithTag(t, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun shown(text: String) = compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
 
     // ---- READ-1: a new long reply opens at its start ----
 
@@ -78,30 +64,30 @@ class ReadingReplyTest : UiTest() {
         until { has("Servers") }; idle()
     }
     private fun unread(s: FakeHermes.Session, byHand: Boolean = false) = h.write { setUnread(chatKey("agent-0", s.id), true, marked = byHand) }
-    private fun open() { compose.onNodeWithText("Servers").performClick(); until { tag("conversation") && tag("answer") }; idle() }
+    private fun open() { compose.onNodeWithText("Servers").performClick(); until { hasTag("conversation") && hasTag("answer") }; idle() }
     private fun list() = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot
     /** How far under the top of the conversation the newest reply's "Worked for" line is, in dp. */
     private fun lineAt(): Float = compose.onAllNodesWithTag("logHeader", useUnmergedTree = true).fetchSemanticsNodes().maxOf { it.positionInRoot.y }.let { (it - list().top) / 2f }
-    private fun atItsStart() = tag("logHeader") && lineAt() in -1f..24f
+    private fun atItsStart() = hasTag("logHeader") && lineAt() in -1f..24f
     private fun assertAtItsStart(name: String) {
         runCatching { until(5_000) { atItsStart() } }; idle()
-        assertTrue("the worked line is at the top: ${if (tag("logHeader")) lineAt() else null} dp under it", atItsStart())
+        assertTrue("the worked line is at the top: ${if (hasTag("logHeader")) lineAt() else null} dp under it", atItsStart())
         compose.onNodeWithText("$name begins here.", substring = true).assertIsDisplayed()
         compose.onNodeWithText("$name ends here.", substring = true).assertIsNotDisplayed()
     }
-    private fun assertAtItsEnd(name: String) { idle(); compose.onNodeWithText("$name ends here.", substring = true).assertIsDisplayed(); assertFalse(tag("jumpLatest")) }
+    private fun assertAtItsEnd(name: String) { idle(); compose.onNodeWithText("$name ends here.", substring = true).assertIsDisplayed(); assertFalse(hasTag("jumpLatest")) }
 
     @Test fun anUnreadLongReplyOpensAtItsWorkedLine() {
         val s = chat(long("Two")); app(); unread(s); open()
         assertAtItsStart("Two")
-        assertTrue("the way to its end", tag("jumpLatest"))
+        assertTrue("the way to its end", hasTag("jumpLatest"))
         var left = setOf(""); h.write { left = unread.first() }; assertFalse("and it is read", chatKey("agent-0", s.id) in left)
     }
 
     @Test fun fromANoticeToo() {
         val s = chat(long("Two")); app(); unread(s)
         compose.runOnUiThread { h.graph.openRequest.value = app.talaria.AppGraph.OpenRequest("agent-0", s.id) }
-        until { tag("conversation") && tag("answer") }
+        until { hasTag("conversation") && hasTag("answer") }
         assertAtItsStart("Two")
     }
 
@@ -197,7 +183,7 @@ class ReadingReplyTest : UiTest() {
         compose.onNodeWithTag("composer").performTextInput("And now?"); compose.onNodeWithTag("send").performClick()
         until { fake.runs.isNotEmpty() }; idle()
         compose.onNode(hasText("And now?") and hasTestTag("userBubble"), useUnmergedTree = true).assertIsDisplayed()
-        assertFalse(tag("jumpLatest"))
+        assertFalse(hasTag("jumpLatest"))
     }
 
     @Test fun anApprovalWaitingOpensAtTheBottom() {
@@ -205,7 +191,7 @@ class ReadingReplyTest : UiTest() {
         h.graph.runs.send(h.graph.agents.value.single(), s.id, "Clean up", app.talaria.run.ModelChoice(null, null, null))
         until { fake.runs.isNotEmpty() }; fake.latestRun().delta(long("Live")); fake.latestRun().approval("a1", "rm -rf /srv/old", timeoutS = 300)
         until { h.graph.runs.trackers.value.any { it.state.value.prompts.isNotEmpty() } }
-        unread(s); open(); until { tag("approvalCard") }; idle()
+        unread(s); open(); until { hasTag("approvalCard") }; idle()
         compose.onNodeWithTag("approvalCard", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Live begins here.", substring = true).assertIsNotDisplayed()
     }
@@ -222,7 +208,7 @@ class ReadingReplyTest : UiTest() {
         val s = chat(long("Two")); app(); unread(s); open(); assertAtItsStart("Two")
         repeat(2) { compose.onNodeWithTag("conversation").performTouchInput { swipeUp(durationMillis = 400) }; idle() }
         assertFalse(atItsStart())
-        for (turned in listOf(DpSize(390.dp, 330.dp), DpSize(300.dp, 700.dp))) { size.value = turned; idle(); assertFalse(atItsStart()); assertTrue("nor to its end", tag("jumpLatest")) }
+        for (turned in listOf(DpSize(390.dp, 330.dp), DpSize(300.dp, 700.dp))) { size.value = turned; idle(); assertFalse(atItsStart()); assertTrue("nor to its end", hasTag("jumpLatest")) }
     }
 
     /** The app was away with the chat open, its reader at the end: the reply that ended meanwhile starts at the top on return. */
@@ -285,8 +271,8 @@ class ReadingReplyTest : UiTest() {
     private fun arrives() = repeat(10) { Thread.sleep(100); idle() }
     private fun assertThreeCame() { compose.onNodeWithTag("jumpLatest").performClick(); idle(); assertAtItsEnd("Three") }
 
-    private fun lineAtOrNull() = if (tag("logHeader")) lineAt() else null
-    private fun back() { compose.onNodeWithContentDescription("Back", substring = true).performClick(); until { has("Servers") && !tag("conversation") }; idle() }
+    private fun lineAtOrNull() = if (hasTag("logHeader")) lineAt() else null
+    private fun back() { compose.onNodeWithContentDescription("Back", substring = true).performClick(); until { has("Servers") && !hasTag("conversation") }; idle() }
 
     // ---- READ-5: chapters ----
 
@@ -395,7 +381,7 @@ class ReadingReplyTest : UiTest() {
         compose.onNodeWithTag("logHeader", useUnmergedTree = true).performClick(); idle()
         val rows = with(fake) { listOf("Looking first.", "Now the upgrade.").flatMap { p -> listOf(toolCallMsg(p, "terminal", """{"command": "run $p"}""", p), toolResultMsg(p, "terminal", """{"output": "x", "exit_code": 0}""")) } + msg("assistant", "All done.") }
         run.finish(output = "All done.", transcript = rows)
-        until { h.graph.runs.trackers.value.isEmpty() || h.graph.runs.trackers.value.all { it.state.value.synced } }; until { tag("chapter") }; idle()
+        until { h.graph.runs.trackers.value.isEmpty() || h.graph.runs.trackers.value.all { it.state.value.synced } }; until { hasTag("chapter") }; idle()
         for (p in listOf("run Looking first.", "run Now the upgrade.")) assertTrue(p, shown(p))
     }
 
@@ -461,19 +447,19 @@ class ReadingReplyTest : UiTest() {
 
     @Test fun scrolledUpTheOutlineIsOneTapAway() {
         chat(long("Two")); app(); open()
-        compose.onNodeWithTag("conversation").performTouchInput { swipeDown(durationMillis = 400) }; until { tag("jumpLatest") }; idle()
+        compose.onNodeWithTag("conversation").performTouchInput { swipeDown(durationMillis = 400) }; until { hasTag("jumpLatest") }; idle()
         for (t in listOf("jumpOutline", "jumpLatest")) compose.onNodeWithTag(t).assertHasClickAction().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("jumpOutline").assertTextEquals("Outline")
         val (o, j) = listOf("jumpOutline", "jumpLatest").map { compose.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
         assertEquals("side by side", o.top, j.top); assertTrue(o.right <= j.left + 3)
-        compose.onNodeWithTag("jumpOutline").performClick(); until { tag("outline") }
+        compose.onNodeWithTag("jumpOutline").performClick(); until { hasTag("outline") }
     }
 
     @Test fun withNothingToOutlineOnlyTheJumpIsThere() {
         fake.newSession("Servers").turn("one", long("One"))
         app(); open()
-        compose.onNodeWithTag("conversation").performTouchInput { swipeDown(durationMillis = 400) }; until { tag("jumpLatest") }; idle()
-        assertFalse(tag("jumpOutline"))
+        compose.onNodeWithTag("conversation").performTouchInput { swipeDown(durationMillis = 400) }; until { hasTag("jumpLatest") }; idle()
+        assertFalse(hasTag("jumpOutline"))
     }
 
     // ---- READ-15, EYES-13: the full-screen table ----
@@ -488,14 +474,14 @@ class ReadingReplyTest : UiTest() {
     @Test fun aSmallTableFullScreenSaysItsSizeAndWhatATapDoes() {
         table(5)
         assertTrue(has("5 rows · 6 columns")); assertTrue(has("Tap a heading to sort, a row to read it."))
-        assertFalse(tag("tableFilter"))
-        assertTrue("there is more to the right", tag("tableFade"))
+        assertFalse(hasTag("tableFilter"))
+        assertTrue("there is more to the right", hasTag("tableFade"))
         repeat(4) { compose.onNodeWithTag("ptRow-1").performTouchInput { swipeLeft() }; idle() }
-        assertFalse("nothing more to the right", tag("tableFade"))
-        compose.onNodeWithTag("ptRow-1").performClick(); idle(); assertTrue(tag("record-1"))
+        assertFalse("nothing more to the right", hasTag("tableFade"))
+        compose.onNodeWithTag("ptRow-1").performClick(); idle(); assertTrue(hasTag("record-1"))
     }
 
-    @Test fun aTableOfEightRowsKeepsItsFilter() { table(8); assertTrue(tag("tableFilter")); assertTrue(has("8 rows · 6 columns")) }
+    @Test fun aTableOfEightRowsKeepsItsFilter() { table(8); assertTrue(hasTag("tableFilter")); assertTrue(has("8 rows · 6 columns")) }
 
     // ---- READ-13: short code ----
 
@@ -515,13 +501,13 @@ class ReadingReplyTest : UiTest() {
     @Test fun longerOrWiderCodeKeepsItsHeader() {
         code("```bash\none\ntwo\nthree\n```"); assertTrue(shown("bash"))
     }
-    @Test fun oneWideLineKeepsItsHeader() { code("```bash\n${"docker run ".repeat(12)}\n```"); assertTrue(shown("bash")); assertTrue(tag("wrapCode")) }
+    @Test fun oneWideLineKeepsItsHeader() { code("```bash\n${"docker run ".repeat(12)}\n```"); assertTrue(shown("bash")); assertTrue(hasTag("wrapCode")) }
 
     /** While it streams in, and as it ends, what is read above and in the block stays where it is. */
     @Test fun codeStreamingInNeverJumps() {
         code("Run:\n\n```bash\n", complete = false)
         val tops = mutableListOf<Float>(); val heights = mutableListOf<Float>()
-        fun look() { idle(); if (tag("codeText")) { tops += box(hasTestTag("codeText")).top; heights += compose.onRoot().fetchSemanticsNode().children.first().boundsInRoot.height } }
+        fun look() { idle(); if (hasTag("codeText")) { tops += box(hasTestTag("codeText")).top; heights += compose.onRoot().fetchSemanticsNode().children.first().boundsInRoot.height } }
         var text = "Run:\n\n```bash\n"
         for (more in listOf("ls", " -la", "\ncd /srv", "\ndf -h", "\nuptime", "\n```", "\n\nThen ", "wait.")) { text += more; reply.value = text; look() }
         whole.value = true; look()

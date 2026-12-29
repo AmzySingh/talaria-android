@@ -28,27 +28,15 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** VIS-14: one wing everywhere. Open: an agent works or something waits; folded: nothing new, or locked. A ring is the phone fetching something. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class WingTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
     @After fun tearDown() { animations(true); local.close() }
 
     private fun animations(on: Boolean) = android.provider.Settings.Global.putFloat(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, if (on) 1f else 0f)
-    private fun nodes(m: SemanticsMatcher) = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes()
-    private fun hasTag(t: String) = nodes(hasTestTag(t)).isNotEmpty()
     /** As a screen reader has it: without what lies under the lock. */
     private fun told(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes()
     private fun list(locked: Boolean = false, onUnlock: () -> Unit = {}) {

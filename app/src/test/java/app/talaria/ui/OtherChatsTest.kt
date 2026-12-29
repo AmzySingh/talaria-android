@@ -19,30 +19,17 @@ import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.jsonPrimitive
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** #159: job results and other apps' chats: lists of their own, read only, and "Continue in Talaria", which never ends an original unsaid. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class OtherChatsTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var nav: Navigator
     private lateinit var backs: androidx.activity.OnBackPressedDispatcher
-    @After fun tearDown() { local.close(); cloud.close() }
 
     private fun now() = System.currentTimeMillis() / 1000.0
     private var ids = 0
@@ -69,7 +56,6 @@ class OtherChatsTest : UiTest() {
         h = UiHarness(*agents, restartOf = h); nav = Navigator(Screen.List)
         compose.runOnUiThread { started = h to nav }; until { hasTag("newChat") }
     }
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun back() { compose.runOnUiThread { backs.onBackPressed() }; compose.waitForIdle() }
     private fun jobs() = compose.fromListMenu("Job results")
     private fun others() = compose.fromListMenu("Other Hermes chats")

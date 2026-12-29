@@ -33,35 +33,20 @@ import app.talaria.data.BoardPin
 import app.talaria.data.Collected
 import app.talaria.data.Drafts
 import app.talaria.data.chatKey
-import app.talaria.fake.FakeHermes
 import app.talaria.run.send
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 
 /** 1.12.1 (#195, KEEP-6): "+" in a chat, then "From Saved": what is ticked goes in the box and is attached. Nothing is ever sent from there. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class FromSavedUiTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var backs: androidx.activity.OnBackPressedDispatcher
-    @After fun tearDown() { local.close(); cloud.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun settle(ms: Long = 200) { compose.mainClock.advanceTimeBy(800); compose.quiet(ms) }
     private fun tapTag(t: String) { compose.onNodeWithTag(t).performClick(); settle(100) }
     private fun back() { compose.runOnUiThread { backs.onBackPressed() }; settle(100) }

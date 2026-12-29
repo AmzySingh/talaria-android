@@ -16,17 +16,12 @@ import app.talaria.ui.theme.TalariaTheme
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** Stable state-by-state notice checks alongside LongTaskJumpTest's real chat flows. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w320dp-h900dp-mdpi", application = TestApp::class)
-class LongTaskNavigationTest {
-    @get:Rule val compose = createComposeRule()
+@Config(qualifiers = "w320dp-h900dp-mdpi")
+class LongTaskNavigationTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
     private val conn = mutableStateOf<Conn>(Conn.Live)
     private val saved = mutableStateOf(false)
     private val away = mutableStateOf(true)

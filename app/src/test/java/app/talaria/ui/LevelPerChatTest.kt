@@ -8,7 +8,6 @@ import app.talaria.chat.ComposeMode
 import app.talaria.data.AgentConfig
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
-import app.talaria.run.Timing
 import app.talaria.ui.common.Toaster
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -21,24 +20,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 import java.util.concurrent.TimeUnit
 
 /** #196, WRITE-3: a thinking level belongs to the chat it was picked in, and what the chat shows is what it sends. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class LevelPerChatTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
     private val claude = "anthropic/claude-sonnet-5-5"
     private val haiku = "anthropic/claude-haiku-5-5"
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50))
     @After fun tearDown() { local.runRepliesHeld = false; local.close() }
 
     private fun settle(ms: Long = 400) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS); Thread.sleep(10) } }

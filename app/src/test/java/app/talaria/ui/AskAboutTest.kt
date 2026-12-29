@@ -4,7 +4,6 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -21,48 +20,36 @@ import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMen
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.onNodeWithContentDescription
-import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** #55: select part of a reply, "Ask about this", and it goes in the box as a quote Hermes reads as reference, not an order. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 // The selection's magnifier can't be drawn here (its PixelCopy fails, then its dismiss crashes): it does nothing in these tests.
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class, shadows = [NoMagnifier::class])
-class AskAboutTest {
-    @get:Rule val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
+@Config(shadows = [NoMagnifier::class])
+class AskAboutTest : UiTest() {
     private val menu = FakeTextMenu()
-    @After fun tearDown() { local.close() }
 
-    private fun has(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
-    private fun until(ms: Long = 8000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun settle(ms: Long = 500) { compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
-    private lateinit var h: UiHarness
 
     private fun open(around: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
         with(local) { newSession("Web server").also { it.addMessage(msg("user", "Why is the disk full?")); it.addMessage(msg("assistant", "The logs grew.\n\nRestart nginx to free the old handles.")) } }
         h = UiHarness("Local" to local)
         compose.setContent { CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides menu) { androidx.compose.foundation.layout.Box(around) { TalariaTheme { TalariaRoot(h.graph) } } } }
-        until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { has("Restart nginx") }; settle()
+        until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { has("Restart nginx") }; idle()
     }
 
     /** The menu is Android's own floating one, which can't be tapped here: it is stood in for, and its items chosen as a tap would. */
     private fun menu(): List<Any> { until { menu.shown != null }; return compose.runOnUiThread { menu.shown!!.data().components.map { it.key } } }
-    private fun choose(key: Any) { menu(); compose.runOnUiThread { menu.choose(key) }; settle() }
-    private fun select(words: String) { compose.onNodeWithText(words, substring = true).performTouchInput { longClick() }; settle() }
+    private fun choose(key: Any) { menu(); compose.runOnUiThread { menu.choose(key) }; idle() }
+    private fun select(words: String) { compose.onNodeWithText(words, substring = true).performTouchInput { longClick() }; idle() }
     private fun selectAndAsk(words: String) { select(words); choose(AskItem) }
     private fun box() = h.graph.drafts[app.talaria.data.chatKey("agent-0", local.sessions.keys.single())].text
 
@@ -118,8 +105,8 @@ class AskAboutTest {
     @Test fun notOfferedWithFindOpen() {
         open()
         select("Restart nginx"); assertTrue("offered with Find closed", AskItem in menu())
-        compose.runOnUiThread { menu.close() }; settle()
-        compose.openFindBar("disk"); settle()
+        compose.runOnUiThread { menu.close() }; idle()
+        compose.openFindBar("disk"); idle()
         select("Restart nginx")
         assertFalse("the box is hidden while finding: no quote goes into it unseen", AskItem in menu())
     }
@@ -127,7 +114,7 @@ class AskAboutTest {
     @Test fun aQuoteAloneIsNotSent() {
         open()
         selectAndAsk("Restart nginx")
-        compose.onNodeWithTag("send").performClick(); settle(1500)
+        compose.onNodeWithTag("send").performClick(); idle(1500)
         assertTrue("nothing goes", local.runs.isEmpty())
         assertTrue("it says what's missing", has("Add your question about it."))
         assertTrue("the quote stays in the box", ReplyQuote.split(box()).first != null)
@@ -152,7 +139,7 @@ class AskAboutTest {
     @Test fun lockingClosesTheMenu() {
         open()
         select("Restart nginx"); menu()
-        compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = true }; settle()
+        compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = true }; idle()
         until { menu.shown == null }
     }
 

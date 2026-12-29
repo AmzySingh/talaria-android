@@ -1,8 +1,6 @@
 package app.talaria.ui
 
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,29 +13,19 @@ import androidx.compose.ui.test.swipeDown
 import androidx.lifecycle.Lifecycle
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
 /** #64: back in the app, "N new steps since you looked" under a task that was working when it was left. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class NewStepsTest : UiTest() {
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
     private fun away() { compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED) }
     private fun back() { compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED) }
 
-    private lateinit var h: UiHarness
 
     /** A chat with a task working, and the task. */
     private fun working(): FakeHermes.Run {

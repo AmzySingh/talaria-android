@@ -31,44 +31,19 @@ import app.talaria.api.Prompt
 import app.talaria.data.Drafts
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import com.github.takahirom.roborazzi.captureRoboImage
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.swipeUp
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** 1.1: full step output, safer approvals, protected typing, saved-messages notice, voice typing, reading comfort. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class QuickWinsTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    @After fun tearDown() { local.close(); cloud.close() }
 
-    private fun hasTag(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
-    private fun waitFor(text: String, ms: Long = 8000) = try { compose.waitUntil(ms) { has(text) } } catch (e: Throwable) {
-        System.err.println("SCREEN while waiting for '$text': " + compose.onRoot(useUnmergedTree = true).printToString(maxDepth = 40).lines().filter { "Text = " in it }.joinToString(" | ") { it.trim() })
-        throw e
-    }
-    private fun waitTag(tag: String, ms: Long = 8000) = compose.waitUntil(ms) { hasTag(tag) }
-    private fun waitGone(tag: String, ms: Long = 8000) = compose.waitUntil(ms) { !hasTag(tag) }
-    override fun until(ms: Long, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun shot(name: String) = compose.onRoot().captureRoboImage("../docs/screenshots/$name.png")
-    private fun settle(ms: Long) { compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
 
-    private lateinit var h: UiHarness
     private fun show(harness: UiHarness = UiHarness("Local" to local)) {
         h = harness
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
@@ -104,9 +79,9 @@ class QuickWinsTest : UiTest() {
         openChat()
         waitTag("logHeader")
         compose.onNodeWithTag("logHeader").performClick()
-        settle(500)
+        idle(500)
         compose.onNodeWithText("journalctl").performClick()
-        settle(500)
+        idle(500)
     }
 
     @Test fun aLongStepOpensInFullAndIsLaidOutLazily() {
@@ -116,7 +91,7 @@ class QuickWinsTest : UiTest() {
         shot("14-step-preview")
         compose.onNodeWithTag("showAll").performClick()
         waitTag("stepOutput")
-        settle(800)
+        idle(800)
         assertTrue(!has("log line number 7000") && !hasTag("shortened"))
         shot("15-step-output")
         compose.onNodeWithTag("copyOutput").performClick()
@@ -169,7 +144,7 @@ class QuickWinsTest : UiTest() {
     // ---- 3. safer approvals ----
 
     /** #192: the way to "Always", past the moment its buttons wait. */
-    private fun wider() { compose.onNodeWithTag("stopAsking").performClick(); waitTag("widerSays"); settle(700) }
+    private fun wider() { compose.onNodeWithTag("stopAsking").performClick(); waitTag("widerSays"); idle(700) }
 
     @Test fun theCardAlwaysNamesTheAgent() {
         startRun().approval("a", "sudo reboot", "This restarts the machine.")
@@ -181,7 +156,7 @@ class QuickWinsTest : UiTest() {
     @Test fun alwaysAllowNeedsASecondDeliberateTap() {
         val run = startRun()
         run.approval("a", "sudo reboot", "This restarts the machine.")
-        waitTag("approvalCard"); settle(700) // no prompt can be answered in its first moment
+        waitTag("approvalCard"); idle(700) // no prompt can be answered in its first moment
         wider(); compose.mainClock.autoAdvance = false
         compose.onNodeWithTag("choice-always").performClick(); compose.waitForIdle()
         compose.mainClock.advanceTimeBy(100)
@@ -190,7 +165,7 @@ class QuickWinsTest : UiTest() {
         compose.mainClock.advanceTimeBy(100)
         compose.mainClock.autoAdvance = true
         assertTrue(local.answers.isEmpty())
-        settle(700)
+        idle(700)
         shot("16-approval-always")
         compose.onNodeWithTag("confirmAlways").performClick()
         until { local.answers.isNotEmpty() }
@@ -200,7 +175,7 @@ class QuickWinsTest : UiTest() {
     @Test fun onceAndDenyStayOneTapEvenWhileConfirming() {
         val run = startRun()
         run.approval("a", "ls", "List files.")
-        waitTag("approvalCard"); settle(700)
+        waitTag("approvalCard"); idle(700)
         wider(); compose.onNodeWithTag("choice-always").performClick()
         waitTag("alwaysConfirm")
         compose.onNodeWithTag("choice-deny").performClick()
@@ -212,20 +187,20 @@ class QuickWinsTest : UiTest() {
         val run = startRun()
         run.approval("a", "ls", "First.")
         run.approval("b", "rm -rf /", "Second.")
-        waitFor("First."); settle(700)
+        waitFor("First."); idle(700)
         wider(); compose.onNodeWithTag("choice-always").performClick()
         waitTag("alwaysConfirm")
         run.settle("a") // answered elsewhere: the next prompt takes its place
         waitFor("Second.")
         waitGone("alwaysConfirm")
-        settle(1000)
+        idle(1000)
         assertTrue(local.answers.isEmpty())
     }
 
     @Test fun aConfirmationDiesWhenTheSameIdComesFromALaterExecution() {
         val run = startRun()
         run.approval("a", "ls", "First.")
-        waitFor("First."); settle(700)
+        waitFor("First."); idle(700)
         wider(); compose.onNodeWithTag("choice-always").performClick()
         waitTag("alwaysConfirm")
         run.generation = 2
@@ -238,9 +213,9 @@ class QuickWinsTest : UiTest() {
     @Test fun aConfirmationDiesWhenThePromptExpires() {
         val run = startRun()
         run.approval("a", "ls", "First.", timeoutS = 4)
-        waitTag("approvalCard"); settle(700)
+        waitTag("approvalCard"); idle(700)
         wider(); compose.onNodeWithTag("choice-always").performClick(); waitTag("alwaysConfirm")
-        settle(5000)
+        idle(5000)
         waitGone("alwaysConfirm")
         assertTrue(local.answers.isEmpty())
     }
@@ -278,12 +253,12 @@ class QuickWinsTest : UiTest() {
         waitFor("Local is ready")
         type("for the cloud")
         compose.onNodeWithTag("picker").performClick()
-        waitTag("agent-agent-1"); settle(600) // the sheet has stopped sliding: a tap on a moving row can miss it
+        waitTag("agent-agent-1"); idle(600) // the sheet has stopped sliding: a tap on a moving row can miss it
         compose.onNodeWithTag("agent-agent-1").performClick()
         waitFor("Cloud is ready")
         box("for the cloud")
         compose.onNodeWithText("Done").performClick()
-        settle(600)
+        idle(600)
         back()
         compose.onNodeWithTag("newChat").performClick()
         waitFor("Cloud is ready") // not silently moved to the agent used last
@@ -362,7 +337,7 @@ class QuickWinsTest : UiTest() {
         compose.onNodeWithTag("useAnswer").performClick()
         waitGone("closedAnswer")
         box("my ordinary draft\n\ndelete everything on port 22")
-        settle(1000)
+        idle(1000)
         nothingSent()
     }
 
@@ -385,7 +360,7 @@ class QuickWinsTest : UiTest() {
         answering(run, "q2", "Second?")
         box("")
         type("answer two")
-        settle(1000)
+        idle(1000)
         compose.onNodeWithTag("send").performClick()
         until { local.answers.isNotEmpty() }
         assertEquals(Triple(run.id, "q2", "answer two"), local.answers.single())
@@ -407,7 +382,7 @@ class QuickWinsTest : UiTest() {
         until { t.state.value.prompts.isEmpty() }
         m.sendAnswer(p) // the tap was already on its way
         m.setAnswer(p, "typed!") // and so was a keystroke
-        settle(500)
+        idle(500)
         nothingSent()
         assertEquals("ordinary", m.draft)
         assertEquals(listOf("typed!"), m.closedAnswers(emptyList()).map { it.text })
@@ -425,7 +400,7 @@ class QuickWinsTest : UiTest() {
         compose.onNodeWithTag("send").performClick()
         repeat(5) { ShadowLooper.idleMainLooper(); compose.mainClock.advanceTimeByFrame() }
         compose.mainClock.autoAdvance = true
-        settle(1000)
+        idle(1000)
         nothingSent()
         box("my ordinary draft")
     }
@@ -502,7 +477,7 @@ class QuickWinsTest : UiTest() {
     @Test fun aFailedRefreshSaysTheMessagesAreSavedOnes() {
         with(local) { newSession("Web server").also { it.addMessage(msg("user", "hi")); it.addMessage(msg("assistant", "hello there")) } }
         show(); openChat(); waitFor("hello there")
-        settle(500)
+        idle(500)
         assertTrue(!hasTag("savedPill"))
         back(); waitFor("Web server")
         local.messagesFail = true
@@ -522,7 +497,7 @@ class QuickWinsTest : UiTest() {
         waitFor("Running sleep 100")
         local.reachable = false
         local.dropAllConnections()
-        waitTag("connPill", 15000)
+        waitTag("connPill")
         assertTrue(!hasTag("savedPill"))
         local.reachable = true
     }
@@ -549,7 +524,7 @@ class QuickWinsTest : UiTest() {
         waitFor("check the disks")
         box("check the disks")
         assertEquals(RecognizerIntent.ACTION_RECOGNIZE_SPEECH, asked!!.action)
-        settle(500)
+        idle(500)
         assertTrue(local.runs.isEmpty())
     }
 
@@ -570,7 +545,7 @@ class QuickWinsTest : UiTest() {
         })
         openChat()
         compose.onNodeWithContentDescription("Voice input").performClick()
-        settle(500)
+        idle(500)
         box("")
     }
 
@@ -587,7 +562,7 @@ class QuickWinsTest : UiTest() {
 
     @Test fun jumpToLatestAppearsOnlyWhenScrolledUp() {
         longChat(); show(); openChat(); waitFor("Answer 11.")
-        settle(300)
+        idle(300)
         assertTrue(!hasTag("jumpLatest"))
         scrollUp()
         shot("19-jump-to-latest")
@@ -602,7 +577,7 @@ class QuickWinsTest : UiTest() {
         h.graph.runs.send(h.graph.agents.value.single(), s.id, "from elsewhere", app.talaria.run.ModelChoice(null, null, null))
         until { local.runs.isNotEmpty() }
         local.latestRun().delta("A long reply arriving. ".repeat(40))
-        settle(1500)
+        idle(1500)
         assertTrue(hasTag("jumpLatest") && !has("from elsewhere"))
     }
 
@@ -621,8 +596,8 @@ class QuickWinsTest : UiTest() {
         val run = local.runs.values.single()
         // in small pieces, as replies come: it outgrows the list by a few pixels at a time
         val parts = List(8) { i -> listOf("Part $i of the reply. ") + List(12) { "More words about the setup, piece $it. " } + "\n\n" }.flatten() + "The very end."
-        parts.forEach { run.delta(it); settle(40) }
-        waitFor("The very end."); settle(800)
+        parts.forEach { run.delta(it); idle(40) }
+        waitFor("The very end."); idle(800)
         val question = compose.onNode(hasText("Explain the whole setup") and hasTestTag("userBubble"), useUnmergedTree = true)
         question.assertIsDisplayed()
         val listTop = compose.onNodeWithTag("conversation").fetchSemanticsNode().boundsInRoot.top
@@ -631,7 +606,7 @@ class QuickWinsTest : UiTest() {
         compose.onNodeWithText("The very end.", substring = true).assertIsNotDisplayed()
         waitTag("jumpLatest")
         // and it stays there once the reply is finished
-        run.finish(output = parts.joinToString("")); until { h.graph.runs.trackers.value.all { it.state.value.synced } }; settle(1500)
+        run.finish(output = parts.joinToString("")); until { h.graph.runs.trackers.value.all { it.state.value.synced } }; idle(1500)
         // the finished reply takes the live one's place without moving what you read
         val after = compose.onNode(hasText("Explain the whole setup") and hasTestTag("userBubble"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
         assertTrue("moved by ${after - top}", kotlin.math.abs(after - top) <= 4f)
@@ -644,10 +619,10 @@ class QuickWinsTest : UiTest() {
         type("Explain the whole setup"); compose.onNodeWithTag("send").performClick()
         until { local.runs.isNotEmpty() }
         val run = local.runs.values.single()
-        repeat(8) { i -> run.delta("Part $i of the reply. " + "More words about the setup. ".repeat(25) + "\n\n"); settle(300) }
-        waitTag("jumpLatest"); compose.onNodeWithTag("jumpLatest").performClick(); waitGone("jumpLatest"); settle(500)
-        repeat(3) { i -> run.delta("Later part $i. " + "Still more about it. ".repeat(25) + "\n\n"); settle(300) }
-        run.delta("The very end."); waitFor("The very end."); settle(800)
+        repeat(8) { i -> run.delta("Part $i of the reply. " + "More words about the setup. ".repeat(25) + "\n\n"); idle(300) }
+        waitTag("jumpLatest"); compose.onNodeWithTag("jumpLatest").performClick(); waitGone("jumpLatest"); idle(500)
+        repeat(3) { i -> run.delta("Later part $i. " + "Still more about it. ".repeat(25) + "\n\n"); idle(300) }
+        run.delta("The very end."); waitFor("The very end."); idle(800)
         compose.onNodeWithText("The very end.", substring = true).assertIsDisplayed()
     }
 
@@ -657,14 +632,14 @@ class QuickWinsTest : UiTest() {
         type("Explain the whole setup"); compose.onNodeWithTag("send").performClick()
         until { local.runs.isNotEmpty() }
         val run = local.runs.values.single()
-        repeat(8) { i -> run.delta("Part $i of the reply. " + "More words about the setup. ".repeat(25) + "\n\n"); settle(300) }
+        repeat(8) { i -> run.delta("Part $i of the reply. " + "More words about the setup. ".repeat(25) + "\n\n"); idle(300) }
         // #83: left only once the reply is on screen. Under load the words can still be on their way; reopened, it would be drawn
         // short first and held at its start as it grew (§5.3: harmless, but not this case).
         waitFor("Part 7 of the reply")
         // reopened with the reply drawn in full
-        back(); waitFor("Web server"); openChat(); waitFor("Part 7 of the reply"); settle(800)
-        repeat(3) { i -> run.delta("Later part $i. " + "Still more about it. ".repeat(25) + "\n\n"); settle(300) }
-        run.delta("The very end."); waitFor("The very end."); settle(800)
+        back(); waitFor("Web server"); openChat(); waitFor("Part 7 of the reply"); idle(800)
+        repeat(3) { i -> run.delta("Later part $i. " + "Still more about it. ".repeat(25) + "\n\n"); idle(300) }
+        run.delta("The very end."); waitFor("The very end."); idle(800)
         compose.onNodeWithText("The very end.", substring = true).assertIsDisplayed()
     }
 
@@ -674,12 +649,12 @@ class QuickWinsTest : UiTest() {
         type("Explain the whole setup"); compose.onNodeWithTag("send").performClick()
         until { local.runs.isNotEmpty() }
         val run = local.runs.values.single()
-        repeat(8) { i -> run.delta("Part $i of the reply. " + "More words about the setup. ".repeat(25) + "\n\n"); settle(300) }
+        repeat(8) { i -> run.delta("Part $i of the reply. " + "More words about the setup. ".repeat(25) + "\n\n"); idle(300) }
         waitTag("jumpLatest")
-        repeat(6) { compose.onNodeWithTag("conversation").performTouchInput { swipeUp(durationMillis = 200) }; settle(300) }
-        waitGone("jumpLatest"); settle(500)
-        repeat(3) { i -> run.delta("Later part $i. " + "Still more about it. ".repeat(25) + "\n\n"); settle(300) }
-        run.delta("The very end."); waitFor("The very end."); settle(800)
+        repeat(6) { compose.onNodeWithTag("conversation").performTouchInput { swipeUp(durationMillis = 200) }; idle(300) }
+        waitGone("jumpLatest"); idle(500)
+        repeat(3) { i -> run.delta("Later part $i. " + "Still more about it. ".repeat(25) + "\n\n"); idle(300) }
+        run.delta("The very end."); waitFor("The very end."); idle(800)
         compose.onNodeWithText("The very end.", substring = true).assertIsDisplayed()
     }
 
@@ -689,12 +664,12 @@ class QuickWinsTest : UiTest() {
         type("Explain the whole setup"); compose.onNodeWithTag("send").performClick()
         until { local.runs.isNotEmpty() }
         val run = local.runs.values.single()
-        repeat(8) { i -> run.delta("Part $i of the reply. " + "More words about the setup. ".repeat(25) + "\n\n"); settle(300) }
+        repeat(8) { i -> run.delta("Part $i of the reply. " + "More words about the setup. ".repeat(25) + "\n\n"); idle(300) }
         waitTag("jumpLatest")
-        repeat(4) { compose.onNodeWithTag("conversation").performTouchInput { swipeDown(durationMillis = 200) }; settle(300) }
-        until { has("Answer 1.") }; settle(800)
+        repeat(4) { compose.onNodeWithTag("conversation").performTouchInput { swipeDown(durationMillis = 200) }; idle(300) }
+        until { has("Answer 1.") }; idle(800)
         val at = compose.onNodeWithText("Answer 1.", substring = true).fetchSemanticsNode().boundsInRoot.top
-        run.delta("A little more."); settle(800)
+        run.delta("A little more."); idle(800)
         val after = compose.onNodeWithText("Answer 1.", substring = true).fetchSemanticsNode().boundsInRoot.top
         assertTrue("moved by ${after - at}", kotlin.math.abs(after - at) <= 4f)
     }
@@ -704,7 +679,7 @@ class QuickWinsTest : UiTest() {
         longChat(); show(); openChat(); waitFor("Answer 11.")
         type("Quick one"); compose.onNodeWithTag("send").performClick()
         until { local.runs.isNotEmpty() }
-        local.runs.values.single().delta("Done, all fine."); waitFor("Done, all fine."); settle(800)
+        local.runs.values.single().delta("Done, all fine."); waitFor("Done, all fine."); idle(800)
         compose.onNodeWithText("Done, all fine.", substring = true).assertIsDisplayed()
         assertTrue(!hasTag("jumpLatest"))
     }
@@ -722,7 +697,7 @@ class QuickWinsTest : UiTest() {
         with(local) { newSession("Web server").also { it.addMessage(msg("user", "hi")); it.addMessage(msg("assistant", "Run this:\n\n```bash\nls -la\npwd\nid\n```")) } }
         show(); openChat()
         waitFor("bash")
-        compose.onNodeWithTag("answerMore").performClick(); settle(800)
+        compose.onNodeWithTag("answerMore").performClick(); idle(800)
         compose.waitUntil(3000) { compose.onAllNodes(hasContentDescription("Share answer")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Share answer").performClick()
         val chooser = Shadows.shadowOf(h.context).nextStartedActivity
@@ -741,7 +716,7 @@ class QuickWinsTest : UiTest() {
         compose.onNodeWithTag("chatList").performScrollToIndex(28)
         waitTag("moreFailed")
         val tries = local.requests.count { it.path == "/api/sessions" && (it.query["offset"]?.toInt() ?: 0) > 0 }
-        settle(1000)
+        idle(1000)
         assertEquals(tries, local.requests.count { it.path == "/api/sessions" && (it.query["offset"]?.toInt() ?: 0) > 0 }) // no hammering
         local.morePagesFail = false
         compose.onNodeWithTag("moreFailed").performClick()

@@ -14,13 +14,10 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
-import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,19 +26,10 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** #57: on a wide screen the list and the chat side by side; Ctrl+Enter sends. A phone is as before. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w1100dp-h800dp-land-night-xhdpi", application = TestApp::class)
+@Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi")
 @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
-class TabletTest {
-    @get:Rule val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
+class TabletTest : UiTest() {
 
-    private fun has(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
-    private fun hasTag(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
-    private fun until(ms: Long = 8000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private lateinit var h: UiHarness
 
     private fun show() {
         with(local) {
@@ -241,21 +229,15 @@ class TabletTest {
 }
 
 /** A phone is as before: one screen at a time. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class PhoneStaysOneScreenTest {
-    @get:Rule val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
+class PhoneStaysOneScreenTest : UiTest() {
     @Test fun aChatIsTheWholeScreen() {
         with(local) { newSession("Web server").also { it.addMessage(msg("user", "hi")); it.addMessage(msg("assistant", "Hello.")) } }
-        val h = UiHarness("Local" to local)
+        h = UiHarness("Local" to local)
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        compose.waitUntil(8000) { ShadowLooper.idleMainLooper(); compose.onAllNodes(hasText("Web server")).fetchSemanticsNodes().isNotEmpty() }
-        assertFalse(compose.onAllNodes(hasTestTag("chatPlaceholder")).fetchSemanticsNodes().isNotEmpty())
+        waitFor("Web server")
+        assertFalse(hasTag("chatPlaceholder"))
         compose.onNodeWithText("Web server").performClick()
-        compose.waitUntil(8000) { ShadowLooper.idleMainLooper(); compose.onAllNodes(hasText("Hello.")).fetchSemanticsNodes().isNotEmpty() }
-        assertFalse("no list beside it", compose.onAllNodes(hasTestTag("listPane")).fetchSemanticsNodes().isNotEmpty())
+        waitFor("Hello.")
+        assertFalse("no list beside it", hasTag("listPane"))
     }
 }

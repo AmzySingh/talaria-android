@@ -24,7 +24,6 @@ import app.talaria.chat.ModelCatalog
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.run.ModelChoice
-import app.talaria.run.Timing
 import app.talaria.ui.common.Toaster
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.CoroutineScope
@@ -39,26 +38,16 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** A chat's name, pin and model: changed in one place they are changed in all of them, also when the screen is left before the agent has answered. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class NamesAndModelsTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
     private val claude = "anthropic/claude-sonnet-5-5" // the agent's last-used one (UiHarness)
     private val haiku = "anthropic/claude-haiku-5-5"
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var nav: Navigator
     private val gates = mutableListOf<CountDownLatch>()
     @After fun tearDown() { gates.forEach { it.countDown() }; local.close() }
@@ -92,7 +81,7 @@ class NamesAndModelsTest : UiTest() {
     // ---- the chat's model ----
 
     private fun harness() {
-        h = UiHarness("Homelab" to local, timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50)), http = http)
+        h = UiHarness("Homelab" to local, timing = QUICK, http = http)
         until { h.graph.agents.value.size == 1 }; var ok = false; until { if (!ok) h.scope.launch { ok = h.graph.drafts.flush() }; ok }
     }
     private val said = mutableListOf<String>()
@@ -304,7 +293,7 @@ class NamesAndModelsTest : UiTest() {
     private fun opened(scope: CoroutineScope, row: SessionDto?, back: OpenChat?) = ChatModel(h.graph, scope, messages, "agent-0", row, chosen = back?.choice, chosenPicked = back?.picked != false, unanswered = back?.unanswered == true)
     private fun closed(n: Navigator): OpenChat {
         lateinit var kept: OpenChat; ui { val saved = with(Reopen.Saver) { androidx.compose.runtime.saveable.SaverScope { true }.save(Reopen().also { it.nav = n }) }!!; kept = Reopen.Saver.restore(saved)!!.waiting!! }
-        val old = h; h = UiHarness("Local" to local, restartOf = old, timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50)), http = http); until { h.graph.agents.value.size == 1 }
+        val old = h; h = UiHarness("Local" to local, restartOf = old, timing = QUICK, http = http); until { h.graph.agents.value.size == 1 }
         old.graph.runScope.cancel(); old.scope.cancel(); return kept
     }
     private fun ChatModel.shown() = Shown(this, h.scope)
@@ -517,7 +506,6 @@ class NamesAndModelsTest : UiTest() {
 
     // ---- the chat's name and pin ----
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun show() {
         h = UiHarness("Homelab" to local, http = http); nav = Navigator(Screen.List)
         compose.setContent { TalariaTheme { TalariaRoot(h.graph, nav = nav) } }; until { local.sessions.keys.all { hasTag("row-$it") } }; settle()

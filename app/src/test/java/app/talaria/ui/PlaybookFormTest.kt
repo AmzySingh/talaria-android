@@ -4,7 +4,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -18,21 +17,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** #118 review r1: the form and the editor for a screen reader, a small phone at twice the text size, and the lock note. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w320dp-h568dp-night-xhdpi", application = TestApp::class)
+@Config(qualifiers = "w320dp-h568dp-night-xhdpi")
 class PlaybookFormTest : UiTest() {
     @get:Rule override val compose = androidx.compose.ui.test.junit4.createComposeRule()
     private val pb = Playbook("pb1", "agent-0", "Slow service", listOf(Playbook.Part("Why is "), Playbook.Part("Plex", "Service", listOf("Plex", "Immich")), Playbook.Part(" slow?")))
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun node(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
-    private fun said(tag: String) = node(tag).config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }.orEmpty().joinToString(" ")
+    private fun laidOut(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+    private fun said(tag: String) = laidOut(tag).config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }.orEmpty().joinToString(" ")
     private fun tap(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); compose.mainClock.advanceTimeBy(500); compose.waitForIdle() }
 
     private fun show(fontScale: Float = 1f, content: @androidx.compose.runtime.Composable () -> Unit) = compose.setContent {
@@ -52,7 +45,7 @@ class PlaybookFormTest : UiTest() {
         tap("word-8")
         assertTrue(said("fieldName-0").contains("Name of field 1") && said("fieldName-0").contains("1"))
         assertTrue(said("fieldChoices-0").startsWith("Other choices for field 1"))
-        val one = node("word-8").boundsInRoot; val dp = compose.density.density
+        val one = laidOut("word-8").boundsInRoot; val dp = compose.density.density
         assertTrue("“1” is at least 44 dp each way: ${one.width / dp} x ${one.height / dp}", one.width / dp >= 43.9f && one.height / dp >= 43.9f)
     }
 
@@ -64,7 +57,7 @@ class PlaybookFormTest : UiTest() {
         show(3f) { PlaybookForm(pb, "Local", onReview = {}, onPin = {}, onDelete = {}, onClose = {}) }
         compose.onNodeWithTag("deletePlaybook", useUnmergedTree = true).performScrollTo(); compose.waitForIdle()
         val dp = compose.density.density
-        val del = node("deletePlaybook").boundsInRoot; val pin = node("pinPlaybook").boundsInRoot
+        val del = laidOut("deletePlaybook").boundsInRoot; val pin = laidOut("pinPlaybook").boundsInRoot
         assertTrue("Delete has room: ${del.width / dp} dp", del.width / dp >= 44f && del.right / dp <= 320.5f)
         assertTrue("Add to home screen has room: ${pin.width / dp} dp", pin.width / dp >= 44f && pin.right / dp <= 320.5f)
     }

@@ -7,7 +7,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
@@ -38,12 +37,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /**
@@ -51,20 +46,13 @@ import org.robolectric.shadows.ShadowLooper
  * the owner's. (How it is read from the reply: `NextWordsTest`; that nothing jumps as it comes: `EndOfReplyTest`.)
  */
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class SuggestionTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
 
     private val words = "Most of it is old build images."
     private val says = "Remove the old images"
     private val long = "Remove the images older than October, but keep the two test-runner ones"
     private fun reply(next: String = says, before: String = words, vararg more: String) = "$before\n\n```talaria-card\n${more.joinToString("") { "$it\n" }}next: $next\n```"
 
-    private lateinit var h: UiHarness
     private lateinit var sid: String
     private val nav = Navigator(Screen.List)
     private var keyboardShown = 0
@@ -72,12 +60,9 @@ class SuggestionTest : UiTest() {
     private val shown = mutableStateOf<UiHarness?>(null)
     private val model get() = h.graph.runs.shownBy(chatKey("agent-0", sid)).filterIsInstance<ChatModel>().first()
 
-    override fun until(ms: Long, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
     private fun passes(ms: Long) { val end = System.currentTimeMillis() + ms; until(ms + 5000) { System.currentTimeMillis() >= end } }
     private fun still() { compose.mainClock.advanceTimeBy(300); compose.waitForIdle(); passes(300); compose.waitForIdle() }
     private fun onMain(f: () -> Unit) { compose.runOnUiThread(f); compose.waitForIdle() }
-    private fun nodes(m: SemanticsMatcher): List<SemanticsNode> = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes()
-    private fun hasTag(t: String) = nodes(hasTestTag(t)).isNotEmpty()
     private fun rect(m: SemanticsMatcher) = nodes(m).single().boundsInRoot
     private fun inputs() = local.runs.values.map { it.input }
     private fun draft() = h.graph.drafts[chatKey("agent-0", sid)].text

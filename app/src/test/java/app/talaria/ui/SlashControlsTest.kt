@@ -23,16 +23,11 @@ import app.talaria.ui.theme.TalariaTheme
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w320dp-h568dp-mdpi", application = TestApp::class)
-class SlashControlsTest {
-    @get:Rule val compose = createComposeRule()
+@Config(qualifiers = "w320dp-h568dp-mdpi")
+class SlashControlsTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
 
     private fun readable(scale: Float) {
         val skill = SlashItem("/a-very-long-skill-name-that-cannot-take-the-whole-row", "Check every host and explain the result in full.", "Skill")

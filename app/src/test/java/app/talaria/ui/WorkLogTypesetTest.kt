@@ -27,13 +27,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /** 1.11.0 (#117): the Typeset Work Log. Repeated steps fold under their folder; failures and the owner's own lines never do. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class WorkLogTypesetTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
 

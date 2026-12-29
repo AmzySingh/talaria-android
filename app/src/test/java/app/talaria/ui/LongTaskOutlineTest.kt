@@ -19,16 +19,11 @@ import app.talaria.ui.theme.TalariaTheme
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w320dp-h900dp-mdpi", application = TestApp::class)
-class LongTaskOutlineTest {
-    @get:Rule val compose = createComposeRule()
+@Config(qualifiers = "w320dp-h900dp-mdpi")
+class LongTaskOutlineTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
     private fun turn() = Turn("1", "u1", "Fix the backup", log = emptyList(), answer = "Fixed", startedAt = null, endedAt = null)
     private fun tool(status: StepStatus) = LogItem.Tool("t", "terminal", "test", status, output = "error handling documentation")
     private fun show(turns: List<Turn> = emptyList(), live: List<RunUi> = emptyList(), metadata: Map<String, TurnMeta> = emptyMap(), go: (String, Float) -> Unit = { _, _ -> }) {

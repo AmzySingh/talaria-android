@@ -4,28 +4,17 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import app.talaria.api.SessionDto
 import app.talaria.chat.ChatModel
-import app.talaria.fake.FakeHermes
 import app.talaria.ui.common.Toaster
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Phone storage that is full, or can't be read: one thing isn't saved (and says so where it can); the app never goes down. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class FullPhoneTest {
-    @get:Rule val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
+class FullPhoneTest : UiTest() {
 
     private class Full(val inner: DataStore<Preferences>, val full: AtomicBoolean) : DataStore<Preferences> {
         override val data = inner.data

@@ -12,21 +12,16 @@ import app.talaria.api.MessageDto
 import app.talaria.api.SessionDto
 import app.talaria.chat.ChatModel
 import app.talaria.data.ChatCache
-import app.talaria.fake.FakeHermes
 import app.talaria.ui.common.Toaster
 import app.talaria.ui.list.ChatListModel
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicBoolean
@@ -36,12 +31,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * to replace what the agent has said meanwhile. The saved file is a pipe that gives nothing until the test lets it: read on
  * the main thread, the screen would stand still until then.
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class CacheOffMainTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
 
     /** A pipe where the cache keeps what [save] writes. It gives that only when [Pipe.release]d, or by itself after a few seconds. */
     private inner class Pipe(h: UiHarness, save: (ChatCache) -> Unit) {

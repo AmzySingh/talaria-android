@@ -6,31 +6,26 @@ import app.talaria.chat.ChatModel
 import app.talaria.chat.ComposeMode
 import app.talaria.chat.Goes
 import app.talaria.data.chatKey
-import app.talaria.fake.FakeHermes
 import app.talaria.run.RunTracker
 import app.talaria.run.Timing
 import app.talaria.ui.common.Toaster
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
 /**
  * #196, WRITE-2: every state a task can be in, times everything that can be chosen for the box. Where the words end up is what Send was drawn
  * to do ([ChatModel.Plan]), tapped as it is shown now and tapped as it was drawn before the task changed; and they are in one place only.
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestApp::class)
 class WriteTableTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    private val h by lazy { UiHarness("Homelab" to local, timing = Timing(answerGapsMs = listOf(20), endedGapsMs = listOf(20), reconnectBackoffMs = listOf(20, 40), sendBackoffMs = listOf(20, 20), undoMs = 2_000)).also { x -> until { x.graph.agents.value.size == 1 } } }
+    override val timing = Timing(answerGapsMs = listOf(20), endedGapsMs = listOf(20), reconnectBackoffMs = listOf(20, 40), sendBackoffMs = listOf(20, 20), undoMs = 2_000)
+    @Before fun open() { h = UiHarness("Homelab" to local, timing = timing); until { h.graph.agents.value.size == 1 } }
     @After fun tearDown() { local.runRepliesHeld = false; local.close() }
 
     /** What the task has come to by the tap. The choice is made while it runs, or (*) before it is accepted. */

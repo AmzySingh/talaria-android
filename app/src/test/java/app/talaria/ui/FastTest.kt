@@ -10,12 +10,10 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import app.talaria.api.HermesJson
 import app.talaria.api.ModelOptions
@@ -27,7 +25,6 @@ import app.talaria.chat.ModelCatalog
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.run.ModelChoice
-import app.talaria.run.Timing
 import app.talaria.ui.common.Toaster
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.CoroutineScope
@@ -47,24 +44,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** #159, Fast: off unless chosen, for one chat and one model, and it goes the way the model and the effort go (SPEC 5.4, 7.2). */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class FastTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
     private val claude = "anthropic/claude-sonnet-5-5"
     private val haiku = "anthropic/claude-haiku-5-5"
-    private val local = FakeHermes().also { it.fastModels = setOf(claude) }
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50))
+    override val local = FakeHermes().also { it.fastModels = setOf(claude) }
     private val gates = mutableListOf<CountDownLatch>()
     @After fun tearDown() { gates.forEach { it.countDown() }; local.runRepliesHeld = false; local.close() }
 
@@ -90,13 +79,12 @@ class FastTest : UiTest() {
 
     // ---- the switch ----
 
-    private fun tag(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
     private fun picker(m: ChatModel, font: Float = 1f) {
         compose.setContent {
             val d = LocalDensity.current; val agents by h.graph.agents.collectAsState(); val health by h.graph.health.status.collectAsState()
             CompositionLocalProvider(LocalDensity provides Density(d.density, font)) { TalariaTheme { app.talaria.ui.chat.PickerSheet(h.graph, m, agents, health, {}, {}) } }
         }
-        until { tag("model-$claude") }; compose.waitForIdle()
+        until { hasTag("model-$claude") }; compose.waitForIdle()
     }
 
     @Test fun theSwitchIsOffUntilTappedAndThenGoesAlong() {
@@ -108,12 +96,12 @@ class FastTest : UiTest() {
     }
     @Test fun onlyAModelThatOffersFastHasTheSwitch() {
         harness(); val m = model(chat()); picker(m); compose.onNodeWithTag("fastSwitch").performClick()
-        compose.onNodeWithTag("model-$haiku").performScrollTo().performClick(); compose.waitForIdle(); assertFalse(tag("fastSwitch"))
+        compose.onNodeWithTag("model-$haiku").performScrollTo().performClick(); compose.waitForIdle(); assertFalse(hasTag("fastSwitch"))
         compose.onNodeWithTag("model-$claude").performScrollTo().performClick(); compose.waitForIdle(); compose.onNodeWithTag("fastSwitch").assertIsOff()
     }
     /** The agent's default can become another model any day: Fast needs one that was chosen. */
     @Test fun theAgentsDefaultModelHasNoSwitch() {
-        harness(); edit { it.copy(lastModel = null, lastProvider = null) }; val m = model(null as SessionDto?); picker(m); assertFalse(tag("fastSwitch"))
+        harness(); edit { it.copy(lastModel = null, lastProvider = null) }; val m = model(null as SessionDto?); picker(m); assertFalse(hasTag("fastSwitch"))
         ui { m.pickFast(true) }; assertFalse(m.choice.fast)
         compose.onNodeWithTag("model-$claude").performScrollTo().performClick(); compose.waitForIdle(); compose.onNodeWithTag("fastSwitch").assertIsOff()
     }
@@ -154,15 +142,15 @@ class FastTest : UiTest() {
     /** Not offered any more: the switch says so and can still be turned off. Tapping the model again doesn't send it either. */
     @Test fun notOfferedAnyMoreItCanStillBeTurnedOff() {
         harness(); val m = model(chat()); ui { m.pickFast(true) }; until { locked() == listOf(fast) }; local.fastModels = emptySet(); reload(); until { ModelCatalog.fast(h.graph.models.options.value["agent-0"], claude, "openrouter") == false }
-        picker(m); assertTrue("the switch is there", tag("fastSwitch")); compose.onNodeWithTag("fastSwitch").assertIsOn().assertTextContains("Not offered for this model now, so it isn't sent.")
+        picker(m); assertTrue("the switch is there", hasTag("fastSwitch")); compose.onNodeWithTag("fastSwitch").assertIsOn().assertTextContains("Not offered for this model now, so it isn't sent.")
         ui { m.pickModel(claude, "openrouter") }; until { locked().size == 2 }; assertNull(locked().last())
-        compose.onNodeWithTag("fastSwitch").performClick(); compose.waitForIdle(); assertFalse(m.choice.fast); assertFalse(tag("fastSwitch"))
+        compose.onNodeWithTag("fastSwitch").performClick(); compose.waitForIdle(); assertFalse(m.choice.fast); assertFalse(hasTag("fastSwitch"))
     }
     private fun reload() { h.scope.launch { h.graph.models.load("agent-0", refresh = true) } }
     /** The list doesn't say, and Fast is on: the switch is there, to turn it off. */
     private fun picker2(m: ChatModel) {
         compose.setContent { val agents by h.graph.agents.collectAsState(); TalariaTheme { app.talaria.ui.chat.PickerSheet(h.graph, m, agents, emptyMap(), {}, {}) } }
-        until { tag("model-$haiku") }; compose.onNodeWithTag("fastSwitch").assertIsOn()
+        until { hasTag("model-$haiku") }; compose.onNodeWithTag("fastSwitch").assertIsOn()
     }
 
     // ---- another model ----
@@ -338,8 +326,8 @@ class FastTest : UiTest() {
     /** Until the chat's own model is known the app has only the agent's last one: nothing to turn on, and nothing said to the agent. */
     @Test fun notBeforeTheChatsModelIsKnown() {
         local.fastModels = setOf(claude, haiku); harness(); edit { it.copy(lastModel = haiku) }; val s = chat(); local.sessionDelayMs = 3_000; val m = model(s, null); picker(m); assertFalse(m.choiceKnown)
-        assertFalse(tag("fastSwitch")); ui { m.pickFast(true); m.pickEffort("high") }; assertFalse(m.choice.fast); settle(); assertTrue(locked().isEmpty()); assertEquals(claude, s.model)
-        until { m.choiceKnown }; assertEquals(claude, m.choice.model); until { tag("fastSwitch") }; compose.onNodeWithTag("fastSwitch").assertIsOff()
+        assertFalse(hasTag("fastSwitch")); ui { m.pickFast(true); m.pickEffort("high") }; assertFalse(m.choice.fast); settle(); assertTrue(locked().isEmpty()); assertEquals(claude, s.model)
+        until { m.choiceKnown }; assertEquals(claude, m.choice.model); until { hasTag("fastSwitch") }; compose.onNodeWithTag("fastSwitch").assertIsOff()
     }
     /** On and off at once: the agent's record ends up with the last one. */
     @Test fun onAndOffQuicklyArriveInThatOrder() {

@@ -19,29 +19,18 @@ import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.After
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** #193: at the end of a chat, the next one to read. What it offers and when; and that nothing that is read ever moves for it, to the pixel. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class NextToReadTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes(); private val pi = FakeHermes()
-    private lateinit var h: UiHarness
+    private val pi = FakeHermes()
     private val nav = Navigator(Screen.List)
     private val size = mutableStateOf<DpSize?>(null); private val fontScale = mutableStateOf(1f)
     private var ids = 0
     @After fun close() { local.close(); pi.close() }
 
     private fun nodes(t: String) = compose.onAllNodesWithTag(t, useUnmergedTree = true).fetchSemanticsNodes()
-    private fun tag(t: String) = nodes(t).isNotEmpty()
-    private fun idle(ms: Long = 1000) { compose.waitForIdle(); compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
     /** What an agent answers, and what is saved, has had its time. */
     private fun settle() { Quiet.pass(700); idle() }
 
@@ -55,22 +44,22 @@ class NextToReadTest : UiTest() {
     private fun read(s: FakeHermes.Session) { h.write { setUnread(key(s), false) }; idle() }
 
     private fun app(wait: Boolean = true) {
-        h = UiHarness("Local" to local, "Pi" to pi, timing = app.talaria.run.Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(100, 200, 400)))
+        h = UiHarness("Local" to local, "Pi" to pi, timing = QUICK.copy(sendBackoffMs = listOf(100, 200, 400)))
         compose.setContent {
             val d = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale.value)) { TalariaTheme { Box(size.value?.let { Modifier.size(it) } ?: Modifier) { TalariaRoot(h.graph, nav = nav) } } }
         }
-        if (wait) { until { tag("chatList") && (local.sessions.values + pi.sessions.values).filter { !it.archived }.all { tag("row-${it.id}") } }; settle() }
+        if (wait) { until { hasTag("chatList") && (local.sessions.values + pi.sessions.values).filter { !it.archived }.all { hasTag("row-${it.id}") } }; settle() }
     }
-    private fun open(s: FakeHermes.Session) { compose.onNodeWithTag("row-${s.id}").performClick(); until { tag("conversation") && has("${s.title} ends here.") }; settle() }
+    private fun open(s: FakeHermes.Session) { compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("conversation") && has("${s.title} ends here.") }; settle() }
 
     private fun room() = nodes("conversation").single().let { it.positionInRoot.y.let { y -> y..y + it.size.height } }
     /** How much of it can be seen, in px. */
     private fun seen() = nodes("nextToRead").singleOrNull()?.boundsInRoot?.height ?: 0f
     private fun whole() = nodes("nextToRead").single().size.height.toFloat()
-    private fun allInSight() = tag("nextToRead") && seen() == whole()
+    private fun allInSight() = hasTag("nextToRead") && seen() == whole()
     private fun offered(title: String) = spoken()?.startsWith("Next to read: $title,") == true
-    private fun back() { compose.onNodeWithContentDescription("Back to chats").performClick(); until { tag("chatList") && !tag("composer") }; settle() }
+    private fun back() { compose.onNodeWithContentDescription("Back to chats").performClick(); until { hasTag("chatList") && !hasTag("composer") }; settle() }
     private fun spoken() = compose.onAllNodesWithTag("nextToRead").fetchSemanticsNodes().singleOrNull()?.config?.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
     /** Every text of the conversation that can be seen, and where it is, to the pixel. */
     private fun lines(): Map<String, Float> = compose.onAllNodes(hasAnyAncestor(hasTestTag("conversation")) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes()
@@ -90,7 +79,7 @@ class NextToReadTest : UiTest() {
         assertTrue(spoken().orEmpty(), spoken()!!.startsWith("Next to read: ${order[0].title}, with ${if (order[0] === b) "Pi" else "Local"}. 2 more after this."))
         read(order[0]); assertTrue(spoken()!!, spoken()!!.startsWith("Next to read: ${order[1].title},") && "1 more after this" in spoken()!!)
         read(order[1]); assertFalse(spoken()!!, "more after this" in spoken()!!); assertTrue(offered(order[2].title!!))
-        read(order[2]); assertFalse(tag("nextToRead"))
+        read(order[2]); assertFalse(hasTag("nextToRead"))
     }
 
     @Test fun notWhatTheOwnerMarkedNorWhatWorksNorWhatIsGone() {
@@ -98,18 +87,18 @@ class NextToReadTest : UiTest() {
         app(); h.write { setUnread(key(mine), true, marked = true) }; ended(here, away, gone, busy); settle()
         compose.runOnUiThread { h.graph.runs.begin(h.graph.runs.prepare(h.graph.agents.value.first(), busy.id, "go", app.talaria.run.ModelChoice(null, null, null))) }; until { local.runs.isNotEmpty() }
         away.archived = true; local.sessions.remove(gone.id); open(here); back(); ended(here); settle() // the list is read again
-        open(here); assertFalse("nothing to offer: ${spoken()}", tag("nextToRead"))
+        open(here); assertFalse("nothing to offer: ${spoken()}", hasTag("nextToRead"))
     }
 
     // ---- when ----
 
     @Test fun notWhileSomethingRunsOrWaitsHere() {
         val here = chat("Servers"); val other = chat("Alpha"); app(); ended(other); settle(); open(here); assertTrue(allInSight())
-        compose.onNodeWithTag("composer").performTextInput("go"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() && tag("liveLine") }; idle()
-        assertFalse(tag("nextToRead"))
-        val run = local.latestRun(); run.approval("a1", "rm -rf /srv/tmp", "Delete old files", timeoutS = 600); until { tag("approvalCard") }; idle(); assertFalse(tag("nextToRead"))
+        compose.onNodeWithTag("composer").performTextInput("go"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() && hasTag("liveLine") }; idle()
+        assertFalse(hasTag("nextToRead"))
+        val run = local.latestRun(); run.approval("a1", "rm -rf /srv/tmp", "Delete old files", timeoutS = 600); until { hasTag("approvalCard") }; idle(); assertFalse(hasTag("nextToRead"))
         run.settle("a1"); run.delta("All good."); until { has("All good.") }; idle()
-        run.finish(output = "All good."); var most = 0f; until { most = maxOf(most, seen()); tag("nextToRead") && !tag("liveLine") }; Quiet.pass(700) { most = maxOf(most, seen()) }; idle()
+        run.finish(output = "All good."); var most = 0f; until { most = maxOf(most, seen()); hasTag("nextToRead") && !hasTag("liveLine") }; Quiet.pass(700) { most = maxOf(most, seen()) }; idle()
         assertEquals("not in sight by itself", 0f, seen()); assertEquals("nor for a moment", 0f, most); toTheCard(); assertTrue(has("All good."))
     }
 
@@ -117,38 +106,38 @@ class NextToReadTest : UiTest() {
     private fun ends(parts: Int) {
         val one = chat("Servers"); val two = chat("Servers"); val other = chat("Alpha"); app()
         fun run(s: FakeHermes.Session): Map<String, Float> {
-            open(s); val n = local.runs.size; compose.onNodeWithTag("composer").performTextInput("go"); compose.onNodeWithTag("send").performClick(); until { local.runs.size > n && tag("liveLine") }
+            open(s); val n = local.runs.size; compose.onNodeWithTag("composer").performTextInput("go"); compose.onNodeWithTag("send").performClick(); until { local.runs.size > n && hasTag("liveLine") }
             val words = words("Report", parts); val run = local.latestRun(); run.delta(words); until { has("Report begins here.") }; settle()
-            run.finish(output = words); until { h.graph.runs.trackers.value.isEmpty() && !tag("liveLine") }; settle()
+            run.finish(output = words); until { h.graph.runs.trackers.value.isEmpty() && !hasTag("liveLine") }; settle()
             return lines().filterKeys { "Work" !in it && ":" !in it } // the times differ
         }
-        val without = run(one); assertFalse(tag("nextToRead")); assertTrue("$without", without.keys.any { "Report" in it || "Part" in it }); back(); read(one); ended(other); settle()
-        val with = run(two); assertTrue(tag("nextToRead")); assertEquals(0f, seen()); assertEquals(without, with)
+        val without = run(one); assertFalse(hasTag("nextToRead")); assertTrue("$without", without.keys.any { "Report" in it || "Part" in it }); back(); read(one); ended(other); settle()
+        val with = run(two); assertTrue(hasTag("nextToRead")); assertEquals(0f, seen()); assertEquals(without, with)
     }
     @Test fun aShortReplyThatEndsIsWhereItWouldBe() = ends(0)
     @Test fun aLongReplyThatEndsIsWhereItWouldBe() = ends(14)
 
     @Test fun notUnderAMissedRequestOrAMessageThatWasNotSent() {
         val here = chat("Servers", parts = 1); val other = chat("Alpha"); with(local) { heldRows("rm -rf build", heldTerminal(FakeHermes.Held.Missed), "All the rest is done.").forEach { here.addMessage(it) } }
-        app(); ended(other); settle(); compose.onNodeWithTag("row-${here.id}").performClick(); until { tag("missedCard") }; settle(); assertFalse(tag("nextToRead"))
-        compose.onNodeWithTag("dismissMissed", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); until { !tag("missedCard") }; until { tag("nextToRead") }; settle(); assertTrue(offered("Alpha"))
-        local.reachable = false; compose.onNodeWithTag("composer").performTextInput("go"); compose.onNodeWithTag("send").performClick(); until(30_000) { h.graph.runs.trackers.value.any { it.state.value.sendFailed } }; settle(); assertFalse(tag("nextToRead"))
+        app(); ended(other); settle(); compose.onNodeWithTag("row-${here.id}").performClick(); until { hasTag("missedCard") }; settle(); assertFalse(hasTag("nextToRead"))
+        compose.onNodeWithTag("dismissMissed", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); until { !hasTag("missedCard") }; until { hasTag("nextToRead") }; settle(); assertTrue(offered("Alpha"))
+        local.reachable = false; compose.onNodeWithTag("composer").performTextInput("go"); compose.onNodeWithTag("send").performClick(); until(30_000) { h.graph.runs.trackers.value.any { it.state.value.sendFailed } }; settle(); assertFalse(hasTag("nextToRead"))
     }
 
     @Test fun findPutsItAway() {
         val here = chat("Servers"); val other = chat("Alpha"); app(); ended(other); settle(); open(here); assertTrue(allInSight())
-        compose.openFindBar("Part 3 of"); idle(); assertFalse(tag("nextToRead"))
+        compose.openFindBar("Part 3 of"); idle(); assertFalse(hasTag("nextToRead"))
     }
 
     @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun notBesideTheList() {
-        val here = chat("Servers"); val other = chat("Alpha"); app(); ended(other); settle(); open(here); assertFalse(tag("nextToRead"))
+        val here = chat("Servers"); val other = chat("Alpha"); app(); ended(other); settle(); open(here); assertFalse(hasTag("nextToRead"))
     }
 
     @Test fun nothingOfItBehindTheLock() {
         val here = chat("Servers"); val other = chat("Alpha"); app(); ended(other); settle()
         compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = true; h.graph.openRequest.value = app.talaria.AppGraph.OpenRequest("agent-0", here.id) }; settle()
-        assertFalse(tag("nextToRead")); assertNull(spoken())
-        compose.runOnUiThread { h.graph.lock.unlocked() }; until { tag("conversation") && has("Servers ends here.") }; settle(); assertTrue(allInSight() && offered("Alpha"))
+        assertFalse(hasTag("nextToRead")); assertNull(spoken())
+        compose.runOnUiThread { h.graph.lock.unlocked() }; until { hasTag("conversation") && has("Servers ends here.") }; settle(); assertTrue(allInSight() && offered("Alpha"))
     }
 
     /** From a notice, before the list was read: the list is asked for once, and one that is gone meanwhile is never named. */
@@ -167,7 +156,7 @@ class NextToReadTest : UiTest() {
         compose.onNodeWithTag("composer").performTextInput("half a thought"); idle()
         compose.onNodeWithTag("nextToRead").performClick(); until { has("Alpha begins here.") }; settle()
         compose.onNodeWithText("Alpha begins here.", substring = true).assertIsDisplayed() // new and long: at its start, as from the list
-        until { h.graph.news.value.unread.isEmpty() }; assertFalse(tag("nextToRead"))
+        until { h.graph.news.value.unread.isEmpty() }; assertFalse(hasTag("nextToRead"))
         back(); assertTrue(nav.current is Screen.List)
         open(here); compose.onNodeWithTag("composer").assertTextContains("half a thought")
     }
@@ -195,9 +184,9 @@ class NextToReadTest : UiTest() {
 
     private fun another(where: String, get: () -> Unit) {
         val here = chat("Servers"); val other = chat("Alpha"); val third = chat("Beta"); app(); open(here); get()
-        stays("$where: one ends") { ended(other, ago = 5); settle() }; assertEquals("below the edge", 0f, seen()); assertTrue(tag("nextToRead"))
+        stays("$where: one ends") { ended(other, ago = 5); settle() }; assertEquals("below the edge", 0f, seen()); assertTrue(hasTag("nextToRead"))
         stays("$where: another does") { ended(third); settle() }
-        stays("$where: both were read elsewhere") { read(other); read(third); settle() }; assertFalse(tag("nextToRead"))
+        stays("$where: both were read elsewhere") { read(other); read(third); settle() }; assertFalse(hasTag("nextToRead"))
     }
     @Test fun atTheEndNothingMovesAsOthersEnd() = another("at the end") {}
     @Test fun scrolledUpNothingMovesAsOthersEnd() = another("scrolled up") { on(-700f) }
@@ -208,10 +197,10 @@ class NextToReadTest : UiTest() {
         val first = if (offered("Alpha")) other else third; val then = if (first === other) third else other
         // A finger is on the chat: not another name under it. Lifted, a tap has to be meant for the new one.
         compose.onNodeWithTag("conversation").performTouchInput { down(androidx.compose.ui.geometry.Offset(4f, centerY)) }; idle(50)
-        stays("held") { read(first); settle() }; assertFalse("no other name under a finger", tag("nextToRead"))
+        stays("held") { read(first); settle() }; assertFalse("no other name under a finger", hasTag("nextToRead"))
         stays("let go") { compose.onNodeWithTag("conversation").performTouchInput { up() }; settle() }
         assertTrue(offered(then.title!!)); assertTrue(allInSight())
-        stays("it goes") { read(then); settle() }; assertFalse(tag("nextToRead"))
+        stays("it goes") { read(then); settle() }; assertFalse(hasTag("nextToRead"))
         on(-400f); on(900f); atItsEnd(here); val end = lines(); back(); open(here); assertEquals("its room is given back as the reader moves", lines(), end)
     }
 
@@ -230,8 +219,8 @@ class NextToReadTest : UiTest() {
     }
     @Test fun withLargeTextOnASmallPhone() {
         size.value = DpSize(320.dp, 640.dp); fontScale.value = 2f
-        val here = chat("Servers", parts = 1); val other = chat("A rather long name for a chat about the servers"); val third = chat("Beta"); app(wait = false); until { tag("chatList") && has("Servers") }; ended(third, other); settle()
-        compose.runOnUiThread { nav.push(Screen.Chat("agent-0", app.talaria.api.SessionDto(id = here.id, title = "Servers"))) }; until { tag("conversation") && has("Servers ends here.") }; settle()
+        val here = chat("Servers", parts = 1); val other = chat("A rather long name for a chat about the servers"); val third = chat("Beta"); app(wait = false); until { hasTag("chatList") && has("Servers") }; ended(third, other); settle()
+        compose.runOnUiThread { nav.push(Screen.Chat("agent-0", app.talaria.api.SessionDto(id = here.id, title = "Servers"))) }; until { hasTag("conversation") && has("Servers ends here.") }; settle()
         toTheCard(); atItsEnd(here)
     }
 

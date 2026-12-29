@@ -19,32 +19,21 @@ import app.talaria.ui.theme.T
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.time.OffsetDateTime
 
 /** 1.12.3 (OUT-3, OUT-8, OUT-11): Scheduled, two lines a job. Tall, so every row is drawn. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h1600dp-night-xhdpi", application = TestApp::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE) // real letters: without it everything fits
+@Config(qualifiers = "w390dp-h1600dp-night-xhdpi")
 class JobRowsTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
-    @After fun tearDown() { local.close(); cloud.close() }
 
     private fun nodes(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes()
-    private fun hasTag(t: String) = nodes(t).isNotEmpty()
     private fun top(t: String) = nodes(t).single().boundsInRoot.top
     private fun text(t: String) = nodes(t).single().config[SemanticsProperties.Text].joinToString { it.text }
     private fun layout(t: String) = mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { nodes(t).single().config[SemanticsActions.GetTextLayoutResult].action!!(it) }.single()

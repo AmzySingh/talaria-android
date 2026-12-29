@@ -3,7 +3,6 @@ package app.talaria.ui
 import androidx.compose.ui.test.hasTestTag
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -20,28 +19,18 @@ import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** #142: while AtomGPU's switcher loads another model, the live line says "Loading <model>…" in place of "Thinking…". */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ModelLoadTest : UiTest() {
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    private val local = FakeHermes()
 
-    @After fun tearDown() { local.close() }
 
     private val base = RunUi("l", "a", "s", runId = "r", userText = "go", phase = RunPhase.Running)
 
@@ -75,7 +64,6 @@ class ModelLoadTest : UiTest() {
         assertEquals("https://gpu.example.ts.net:8443/switch/status", app.talaria.api.HermesClient.switchStatusUrl("https://gpu.example.ts.net:8443".toHttpUrl()).toString())
     }
 
-    private lateinit var h: UiHarness
 
     private fun open() {
         val s = local.newSession("Web server")

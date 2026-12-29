@@ -10,8 +10,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -37,7 +35,6 @@ import app.talaria.run.Timing
 import app.talaria.run.Why
 import app.talaria.ui.chat.ErrorCard
 import app.talaria.ui.chat.Fix
-import app.talaria.ui.chat.errorWords
 import app.talaria.ui.chat.fixFor
 import app.talaria.ui.theme.Palettes
 import app.talaria.ui.theme.T
@@ -56,15 +53,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
@@ -74,13 +67,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * #181: concurrent context compression gets its own calm handling — quiet automatic retry with Cancel,
  * then a clean "Send again" fallback (never "New chat with this", never redundant raw text).
  */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class CompressingRetryTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
 
     @After fun tearDown() {
         Notifier.private = false
@@ -88,8 +76,6 @@ class CompressingRetryTest : UiTest() {
         local.close()
     }
 
-    private fun hasTag(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun jpg(): ByteArray = ByteArrayOutputStream().also {
         Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
     }.toByteArray()

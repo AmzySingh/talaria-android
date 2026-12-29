@@ -35,37 +35,25 @@ import okhttp3.mockwebserver.MockWebServer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowNetwork
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.security.ProviderException
 
 /** Adding and editing an agent, the first screen, the lock screen and the switches: what is typed, tested, saved and read out. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h1600dp-night-xhdpi", application = TestApp::class)
+@Config(qualifiers = "w390dp-h1600dp-night-xhdpi")
 class FormsTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
     private val other = FakeHermes()
-    private lateinit var h: UiHarness
     private val toaster = Toaster()
     private var done = false
     private var formShown by androidx.compose.runtime.mutableStateOf(true)
-    @After fun close() { local.close(); other.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
     private fun config(t: String) = compose.onNodeWithTag(t).fetchSemanticsNode().config
     private fun settle(ms: Long) { compose.quiet(ms) }
     private fun field(tag: String) = compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(tag)))

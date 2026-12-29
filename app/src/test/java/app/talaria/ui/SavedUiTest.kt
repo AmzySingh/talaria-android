@@ -16,7 +16,6 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -32,35 +31,22 @@ import app.talaria.data.Drafts
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.flow.first
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /** 1.12.0 (#195, KEEP-2 steps 1 and 2): Saved, one screen for notes, answers from every agent, and questions to ask again. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-xhdpi", application = TestApp::class)
+@Config(qualifiers = "w390dp-h844dp-xhdpi")
 class SavedUiTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var nav: Navigator
     private lateinit var backs: androidx.activity.OnBackPressedDispatcher
     private val shown = mutableStateOf<Pair<UiHarness, Navigator>?>(null)
-    @After fun tearDown() { local.close(); cloud.close() }
 
     private val day = BoardPin.DAY_MS
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun settle(ms: Long = 300) { compose.mainClock.advanceTimeBy(800); compose.quiet(ms) }
     private fun tapTag(t: String) { compose.onNodeWithTag(t).performClick(); settle(100) }
     private fun back() { compose.runOnUiThread { backs.onBackPressed() }; settle(100) }

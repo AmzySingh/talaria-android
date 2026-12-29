@@ -3,7 +3,6 @@ package app.talaria.ui
 import app.talaria.run.send
 import android.app.NotificationManager
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -18,29 +17,18 @@ import kotlinx.coroutines.flow.update
 import app.talaria.ui.chat.slashItems
 import app.talaria.ui.theme.TalariaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** Stage 3: slash menu, background notices, app lock. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ExtrasTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
 
-    @After fun tearDown() { local.close() }
 
-    private fun waitFor(text: String, ms: Long = 8000) = compose.waitUntil(ms) { has(text) }
 
     @Test fun slashFilter() {
         val skills = listOf(Skill("disk-report", "Disk usage across hosts"), Skill("deploy", "Ship it"))

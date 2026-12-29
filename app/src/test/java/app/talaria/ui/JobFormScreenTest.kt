@@ -23,31 +23,18 @@ import app.talaria.ui.theme.TalariaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** §5.8 (#159): a job made, changed and deleted from the Scheduled screen. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class JobFormScreenTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
     private val id = "aaaaaaaaaaa1"
-    @After fun tearDown() { local.close(); cloud.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
-    private fun node(t: String) = compose.onNodeWithTag(t)
     private fun text(t: String) = node(t).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text ?: node(t).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
     private fun tap(t: String) { node(t).performScrollTo().performClick(); compose.waitForIdle() }
     private fun say(word: String) { compose.onNodeWithText(word).performClick(); compose.waitForIdle() }

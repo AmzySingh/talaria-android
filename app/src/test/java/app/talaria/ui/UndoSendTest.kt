@@ -12,35 +12,19 @@ import app.talaria.data.Drafts
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /**
  * #57: undo send, per agent, off by default. Until the wait is over the words stay in the box (SENDING.md: one owner), so undo,
  * leaving or a killed app all leave them there, unsent; a box that changed meanwhile isn't sent.
  */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class UndoSendTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
 
-    private fun hasTag(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
-    override fun until(ms: Long, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun settle(ms: Long = 300) { compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
     /** Real time passes (the wait is timed by it), the screen keeps up. */
     private fun passes(ms: Long) { val end = System.currentTimeMillis() + ms; compose.waitUntil(ms + 5000) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); System.currentTimeMillis() >= end } }
-    private lateinit var h: UiHarness
     private lateinit var sid: String
 
     private fun open(undo: Boolean, undoMs: Long = 1500) {
@@ -49,7 +33,7 @@ class UndoSendTest : UiTest() {
         h.write { updateAgent("agent-0") { it.copy(undoSend = undo) } }
         until { h.graph.agents.value.single().undoSend == undo }
         compose.setContent { TalariaTheme { TalariaRoot(h.graph, nav = nav) } }
-        until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { has("Hello.") }; settle()
+        until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { has("Hello.") }; idle()
     }
     private lateinit var nav: Navigator
     private fun send(text: String) {
@@ -169,16 +153,16 @@ class UndoSendTest : UiTest() {
 
     @Test fun itIsAnAgentSetting() {
         open(undo = false)
-        compose.onNodeWithContentDescription("Back to chats").performClick(); settle()
+        compose.onNodeWithContentDescription("Back to chats").performClick(); idle()
         until { compose.onAllNodes(androidx.compose.ui.test.hasTestTag("listMenu")).fetchSemanticsNodes().isNotEmpty() }
-        compose.fromListMenu("Agents"); settle()
+        compose.fromListMenu("Agents"); idle()
         until { compose.onAllNodes(hasText("Local", substring = true) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodes(hasText("Local", substring = true) and androidx.compose.ui.test.hasClickAction())[0].performClick(); settle()
-        until { hasTag("undoSendSwitch") }; compose.onNodeWithTag("undoSendSwitch").performClick(); settle()
-        compose.onNodeWithTag("saveAgent").performClick(); settle(); until { h.graph.agents.value.single().undoSend }
+        compose.onAllNodes(hasText("Local", substring = true) and androidx.compose.ui.test.hasClickAction())[0].performClick(); idle()
+        until { hasTag("undoSendSwitch") }; compose.onNodeWithTag("undoSendSwitch").performClick(); idle()
+        compose.onNodeWithTag("saveAgent").performClick(); idle(); until { h.graph.agents.value.single().undoSend }
         // and then, as on a phone: back to the chat, and Send waits
-        repeat(4) { if (!has("Web server")) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Back")).fetchSemanticsNodes().takeIf { it.isNotEmpty() }?.let { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Back"))[0].performClick() }; settle() } }
-        until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { has("Hello.") }; settle()
+        repeat(4) { if (!has("Web server")) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Back")).fetchSemanticsNodes().takeIf { it.isNotEmpty() }?.let { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Back"))[0].performClick() }; idle() } }
+        until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { has("Hello.") }; idle()
         send("restart nginx")
         assertTrue("Undo is offered", hasTag("undoSend"))
         assertTrue("nothing has left yet", local.runs.isEmpty())

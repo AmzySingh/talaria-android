@@ -23,33 +23,21 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.time.LocalDateTime
 import java.time.ZoneId
 
 /** #223: a message added to a running task is a message of its own, says whether the agent has read it, and stands where it read it. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h1600dp-night-xhdpi", application = TestApp::class)
+@Config(qualifiers = "w390dp-h1600dp-night-xhdpi")
 class AddedMessageTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var s: FakeHermes.Session
     private val graph = mutableStateOf<app.talaria.AppGraph?>(null)
     /** Everything the screen reader was told, in order. */
     private val spoken = mutableListOf<String>()
     @Before fun hours() { Settings.System.putString(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>().contentResolver, Settings.System.TIME_12_24, "24") }
-    @After fun tearDown() { local.close() }
 
     private val MAY = "The agent may still get this with your next message."
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun quiet() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun texts(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().sortedBy { it.positionInRoot.y }.map { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString("") { it.text } }
     private fun bubbles() = texts("userBubble")
     private fun top(text: String) = compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().map { it.positionInRoot.y }.also { assertEquals("'$text' once", 1, it.size) }.single()
@@ -57,7 +45,7 @@ class AddedMessageTest : UiTest() {
     private fun listen() { compose.onAllNodes(hasTestTag("announcer")).fetchSemanticsNodes().firstOrNull()?.config?.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()?.takeIf { it.isNotBlank() && it != spoken.lastOrNull() }?.let { spoken += it } }
     private fun wait(ms: Long = 15_000, cond: () -> Boolean) = until(ms) { listen(); cond() }
 
-    private fun open() { until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; quiet() }
+    private fun open() { until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle() }
     private fun start(q: String = "Check the disks", rows: Boolean = true): FakeHermes.Run {
         s = local.newSession("Web server"); if (rows) with(local) { s.addMessage(msg("user", "Is it up?", JsonObject(mapOf("display_kind" to JsonPrimitive("internal_notification"))))); s.addMessage(msg("assistant", "Yes.")) }
         h = UiHarness("Homelab" to local); graph.value = h.graph
@@ -67,23 +55,23 @@ class AddedMessageTest : UiTest() {
     private fun ask(q: String): FakeHermes.Run {
         val n = local.runs.size
         compose.onNodeWithTag("composer").performTextInput(q); compose.onNodeWithTag("send").performClick()
-        until(15_000) { local.runs.size > n && h.graph.runs.trackers.value.any { it.state.value.runId == local.latestRun().id } }; quiet(); return local.latestRun()
+        until(15_000) { local.runs.size > n && h.graph.runs.trackers.value.any { it.state.value.runId == local.latestRun().id } }; idle(); return local.latestRun()
     }
     private fun add(text: String) {
         val n = local.steers.size
         compose.onNodeWithTag("composer").performTextInput(text); compose.onNodeWithTag("send").performClick()
-        until { local.steers.size == n + 1 }; wait { text in bubbles() }; quiet()
+        until { local.steers.size == n + 1 }; wait { text in bubbles() }; idle()
     }
     /** Hermes takes it, and its answer is lost. */
     private fun addUnsure(text: String) {
         local.dropSteerAfterAccept.set(1)
-        compose.onNodeWithTag("composer").performTextInput(text); compose.onNodeWithTag("send").performClick(); until(15_000) { hasTag("maybeAdded") }; quiet()
+        compose.onNodeWithTag("composer").performTextInput(text); compose.onNodeWithTag("send").performClick(); until(15_000) { hasTag("maybeAdded") }; idle()
     }
-    private fun ended() { wait(20_000) { h.graph.runs.trackers.value.isEmpty() }; quiet() }
+    private fun ended() { wait(20_000) { h.graph.runs.trackers.value.isEmpty() }; idle() }
     /** Its question is only in the summarised part: the phone's own copy of the task stays on the screen, as before. */
-    private fun endedAndKept() { wait(20_000) { h.graph.runs.trackers.value.all { it.state.value.synced } && hasTag("copyAnswer") && has("All fine.") }; quiet() }
+    private fun endedAndKept() { wait(20_000) { h.graph.runs.trackers.value.all { it.state.value.synced } && hasTag("copyAnswer") && has("All fine.") }; idle() }
     /** The app was closed and is opened again on the same phone. */
-    private fun reopen(atOnce: Boolean = false) { restart(atOnce); until { "Is it up?" in bubbles() }; quiet() }
+    private fun reopen(atOnce: Boolean = false) { restart(atOnce); until { "Is it up?" in bubbles() }; idle() }
     /**
      * Another app on the same phone: nothing of the old one runs or writes any more. What the screen shows is saved a moment later, so that is waited
      * for ([atOnce]: not), and then until the new one has its tasks and has read the chat from the agent.
@@ -115,8 +103,8 @@ class AddedMessageTest : UiTest() {
         assertEquals(listOf("Is it up?", "Check the disks", "Also check /var"), bubbles())
         assertEquals(listOf("Not read yet"), texts("notRead")); clean()
         // The step is over: the model hasn't got the words yet, and nothing says it has.
-        run.stepDone("c1"); quiet(); Quiet.pass(300); quiet(); assertTrue(has("Not read yet")); assertEquals("nothing was asked meanwhile", 0, looks())
-        run.step("c2", "du -sh /var"); wait { !has("Not read yet") }; quiet()
+        run.stepDone("c1"); idle(); Quiet.pass(300); idle(); assertTrue(has("Not read yet")); assertEquals("nothing was asked meanwhile", 0, looks())
+        run.step("c2", "du -sh /var"); wait { !has("Not read yet") }; idle()
         assertEquals(listOf("Is it up?", "Check the disks", "Also check /var"), bubbles()); clean()
         val at = top("Also check /var"); val logs = topsOf("logHeader").takeLast(2)
         assertTrue("between what was done before it and after it: $logs, $at", logs[0] < at && at < logs[1])
@@ -181,7 +169,7 @@ class AddedMessageTest : UiTest() {
     /** The same, while it is still shown live: the history can't be read yet. */
     @Test fun addedDuringTheAnswerIsSettledWhileStillLive() {
         val run = start(); run.delta("The disks are fine."); wait { has("The disks are fine.") }; add("Which one is the fullest?")
-        run.answeredAndGoesOn("The disks are fine."); run.step("c9", "df -h", say = "Let me see."); wait { !has("Not read yet") }; quiet()
+        run.answeredAndGoesOn("The disks are fine."); run.step("c9", "df -h", say = "Let me see."); wait { !has("Not read yet") }; idle()
         val y = listOf("The disks are fine.", "Which one is the fullest?").map(::top); assertTrue("$y", y[0] < y[1] && y[1] < topsOf("logHeader").last())
         assertFalse("the two answers aren't run together", texts("answer").any { "fine." in it && "Let me see" in it })
         run.stepDone("c9"); run.delta("The blue one."); run.finish(output = "The blue one."); ended()
@@ -192,7 +180,7 @@ class AddedMessageTest : UiTest() {
 
     @Test fun aTaskThatEndedWithoutItOffersToSendIt() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var")
-        run.waiting.clear(); run.stepDone("c1"); run.finish(output = "Fine."); ended(); until(15_000) { hasTag("undeliveredChip") }; quiet()
+        run.waiting.clear(); run.stepDone("c1"); run.finish(output = "Fine."); ended(); until(15_000) { hasTag("undeliveredChip") }; idle()
         assertTrue(has("Didn't reach the agent in time. Send now?")); assertFalse(has("Not read yet"))
         assertEquals("the words stand once: on the card", listOf("Is it up?", "Check the disks"), bubbles()); top("Also check /var")
         reopen(); until { hasTag("undeliveredChip") }; assertEquals(listOf("Is it up?", "Check the disks"), bubbles())
@@ -200,14 +188,14 @@ class AddedMessageTest : UiTest() {
 
     @Test fun whatHermesHandsBackIsSaidOnce() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var")
-        run.waiting.clear(); run.pendingSteer = "Also check /var"; run.finish(output = "Fine."); ended(); until { hasTag("undeliveredChip") }; quiet()
+        run.waiting.clear(); run.pendingSteer = "Also check /var"; run.finish(output = "Fine."); ended(); until { hasTag("undeliveredChip") }; idle()
         assertEquals(listOf("Is it up?", "Check the disks"), bubbles()); top("Also check /var")
         assertEquals("the words once", "Also check /var", kotlinx.coroutines.runBlocking { h.rawStore.undelivered(chatKey("agent-0", run.sessionId)) })
     }
 
     @Test fun stoppedBeforeItWasReadOffersToSendIt() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var")
-        run.finish("cancelled", output = "", usage = null, transcript = emptyList()); ended(); until(15_000) { hasTag("undeliveredChip") }; quiet()
+        run.finish("cancelled", output = "", usage = null, transcript = emptyList()); ended(); until(15_000) { hasTag("undeliveredChip") }; idle()
         assertEquals(listOf("Is it up?", "Check the disks"), bubbles())
     }
 
@@ -226,11 +214,11 @@ class AddedMessageTest : UiTest() {
     /** The task failed before it was read: Hermes may give it to the next one by itself, so it is never offered to be sent again. */
     @Test fun aFailedTaskMayStillHandItOn() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var"); run.stepDone("c1")
-        run.finish("failed", output = "", usage = null, error = "HTTP 401: Unauthorized", transcript = run.failedTurn()); ended(); until(15_000) { has("The agent may still get this with your next message.") }; quiet()
+        run.finish("failed", output = "", usage = null, error = "HTTP 401: Unauthorized", transcript = run.failedTurn()); ended(); until(15_000) { has("The agent may still get this with your next message.") }; idle()
         assertFalse(hasTag("undeliveredChip")); assertEquals(listOf("Is it up?", "Check the disks", "Also check /var"), bubbles())
         reopen(atOnce = true); wait { texts("notRead") == listOf("The agent may still get this with your next message.") }; assertFalse(hasTag("undeliveredChip")); assertEquals(1, bubbles().count { it == "Also check /var" }) // whatever of its end was saved by then
         val next = ask("Go on"); assertEquals("still where it was sent", listOf("Is it up?", "Check the disks", "Also check /var", "Go on"), bubbles()); wait { texts("notRead") == listOf("Not read yet") } // once the new task has taken it over, which is written first
-        next.step("d1", "df -h"); next.stepDone("d1"); next.step("d2", "du -sh /var"); wait { !hasTag("notRead") }; quiet()
+        next.step("d1", "df -h"); next.stepDone("d1"); next.step("d2", "du -sh /var"); wait { !hasTag("notRead") }; idle()
         assertEquals("once, where it was read", listOf("Is it up?", "Check the disks", "Go on", "Also check /var"), bubbles())
         next.stepDone("d2"); next.finish(output = "Both fine."); ended()
         repeat(2) { assertEquals(listOf("Is it up?", "Check the disks", "Go on", "Also check /var"), bubbles()); assertFalse(hasTag("notRead")); assertFalse(hasTag("undeliveredChip")); reopen() }
@@ -250,7 +238,7 @@ class AddedMessageTest : UiTest() {
     /** The answer to the first was lost, and the owner added the same again: Hermes has both, in one row. */
     @Test fun theSameWordsAfterALostAnswerAreNeverOffered() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; addUnsure("Also check /var"); add("Also check /var"); run.stepDone("c1")
-        run.step("c2", "du -sh /var"); wait { !has("Not read yet") }; run.stepDone("c2"); run.finish(output = "All fine."); ended(); Quiet.pass(1_000); quiet()
+        run.step("c2", "du -sh /var"); wait { !has("Not read yet") }; run.stepDone("c2"); run.finish(output = "All fine."); ended(); Quiet.pass(1_000); idle()
         repeat(2) {
             assertFalse(hasTag("undeliveredChip")); assertEquals(listOf("Is it up?", "Check the disks", "Also check /var", "Also check /var"), bubbles())
             assertFalse("both are there", hasTag("maybeAdded")); reopen()
@@ -261,13 +249,13 @@ class AddedMessageTest : UiTest() {
     /** Two during the last answer, the first unsure: Hermes's row has no mark, so it proves the one that was accepted, and not the other. */
     @Test fun twoInTheLastAnswerOneUnsure() {
         val run = start(); run.delta("All fine."); wait { has("All fine.") }; addUnsure("Which one?"); add("And why?")
-        run.answeredAndGoesOn("All fine."); run.delta("The blue one."); run.finish(output = "The blue one."); ended(); Quiet.pass(1_000); quiet()
+        run.answeredAndGoesOn("All fine."); run.delta("The blue one."); run.finish(output = "The blue one."); ended(); Quiet.pass(1_000); idle()
         repeat(2) { assertFalse(hasTag("undeliveredChip")); assertFalse(hasTag("notRead")); assertTrue(hasTag("maybeAdded")); assertEquals(listOf("Is it up?", "Check the disks", "Which one?", "And why?"), bubbles()); reopen() }
     }
 
     @Test fun anotherDeviceAddedDuringTheSameAnswer() {
         val run = start(); run.delta("All fine."); wait { has("All fine.") }; add("Which one?"); run.waiting += "From the desk"
-        run.answeredAndGoesOn("All fine."); run.delta("The blue one."); run.finish(output = "The blue one."); ended(); Quiet.pass(1_000); quiet()
+        run.answeredAndGoesOn("All fine."); run.delta("The blue one."); run.finish(output = "The blue one."); ended(); Quiet.pass(1_000); idle()
         repeat(2) { assertFalse(hasTag("undeliveredChip")); assertFalse(hasTag("notRead")); assertEquals(listOf("Is it up?", "Check the disks", "Which one?", "From the desk"), bubbles()); reopen() }
     }
 
@@ -275,7 +263,7 @@ class AddedMessageTest : UiTest() {
     @Test fun theSameWordsAsAMessageAreNoProof() {
         local.questionsMarked = false
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; addUnsure("Also check /var"); run.waiting.clear(); run.stepDone("c1"); run.finish(output = "All fine."); ended()
-        val next = ask("Also check /var"); next.delta("Fine too."); next.finish(output = "Fine too."); ended(); Quiet.pass(500); quiet()
+        val next = ask("Also check /var"); next.delta("Fine too."); next.finish(output = "Fine too."); ended(); Quiet.pass(500); idle()
         repeat(2) { assertTrue("still not known", hasTag("maybeAdded")); assertEquals(listOf("Is it up?", "Check the disks", "Also check /var"), bubbles()); reopen() }
         assertEquals("a question of its own", emptyList<Any>(), h.graph.added.of(chatKey("agent-0", run.sessionId)))
     }
@@ -293,7 +281,7 @@ class AddedMessageTest : UiTest() {
     @Test fun aFailedFirstTaskKeepsIt() {
         local.persistRunUserMessage = { false }
         val run = start(rows = false); run.toolStart("c1", "terminal", "df -h"); wait { has("Running df -h") }; add("Also check /var")
-        run.finish("failed", output = "", usage = null, error = "HTTP 401: Unauthorized", transcript = emptyList()); wait(20_000) { has("The agent may still get this with your next message.") }; quiet()
+        run.finish("failed", output = "", usage = null, error = "HTTP 401: Unauthorized", transcript = emptyList()); wait(20_000) { has("The agent may still get this with your next message.") }; idle()
         assertTrue(top("Check the disks") < top("Also check /var"))
         restart(); wait { "Also check /var" in bubbles() }
         assertEquals(listOf("The agent may still get this with your next message."), texts("notRead"))
@@ -302,28 +290,28 @@ class AddedMessageTest : UiTest() {
     @Test fun itStandsUnderItsOwnQuestion() {
         local.persistRunUserMessage = { false }
         val run = start(); run.toolStart("c1", "terminal", "df -h"); wait { has("Running df -h") }; add("Also check /var")
-        run.finish("failed", output = "", usage = null, error = "HTTP 401: Unauthorized", transcript = emptyList()); wait(20_000) { has("The agent may still get this with your next message.") }; quiet()
+        run.finish("failed", output = "", usage = null, error = "HTTP 401: Unauthorized", transcript = emptyList()); wait(20_000) { has("The agent may still get this with your next message.") }; idle()
         assertEquals(listOf("Is it up?", "Check the disks", "Also check /var"), bubbles())
     }
 
     /** Behind the app lock nothing is asked; once, when it is unlocked. */
     @Test fun itDoesNotLookBehindTheLock() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var"); run.stepDone("c1")
-        compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = true }; quiet()
-        run.step("c2", "du -sh /var"); run.stepDone("c2"); run.step("c3", "date"); steps(3); Quiet.pass(2_500); quiet(); assertEquals(0, looks())
+        compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = true }; idle()
+        run.step("c2", "du -sh /var"); run.stepDone("c2"); run.step("c3", "date"); steps(3); Quiet.pass(2_500); idle(); assertEquals(0, looks())
         compose.runOnUiThread { h.graph.lock.unlocked() }; wait { looks() == 1 }; wait { bubbles().isNotEmpty() && !has("Not read yet") }; assertEquals(1, looks())
         run.stepDone("c3"); run.finish(output = "Done."); ended()
     }
 
-    private fun lock() { compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = true }; quiet() }
-    private fun unlock() { compose.runOnUiThread { h.graph.lock.unlocked(); h.graph.returns.value += 1 }; wait { hasTag("composer") }; quiet() }
+    private fun lock() { compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = true }; idle() }
+    private fun unlock() { compose.runOnUiThread { h.graph.lock.unlocked(); h.graph.returns.value += 1 }; wait { hasTag("composer") }; idle() }
 
     /** Left by a failed task and never handed on (Hermes was restarted between them): once the next task is over it surely didn't arrive. */
     private fun leftThenEnds(locked: Boolean) {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var"); run.stepDone("c1")
-        run.finish("failed", output = "", usage = null, error = "HTTP 401: Unauthorized", transcript = run.failedTurn()); ended(); until(15_000) { has(MAY) }; quiet()
+        run.finish("failed", output = "", usage = null, error = "HTTP 401: Unauthorized", transcript = run.failedTurn()); ended(); until(15_000) { has(MAY) }; idle()
         val next = ask("Go on"); next.waiting.clear(); if (locked) lock()
-        next.finish(output = "Everything is fine."); ended(); if (locked) unlock(); wait { hasTag("undeliveredChip") }; quiet()
+        next.finish(output = "Everything is fine."); ended(); if (locked) unlock(); wait { hasTag("undeliveredChip") }; idle()
         assertFalse(has(MAY)); assertFalse("Also check /var" in bubbles())
     }
     @Test fun leftAndTheNextTaskEndsInFront() = leftThenEnds(false)
@@ -334,9 +322,9 @@ class AddedMessageTest : UiTest() {
         local.persistRunUserMessage = { false }
         val run = start(); run.toolStart("c1", "terminal", "df -h"); wait { has("Running df -h") }; add("Also check /var"); if (locked) lock()
         run.finish("failed", output = "", usage = null, error = "HTTP 401: Unauthorized", transcript = emptyList()); wait(20_000) { h.graph.runs.trackers.value.all { it.state.value.outcome != null } }; if (locked) { Thread.sleep(1_500); unlock() }
-        wait { has(MAY) }; quiet(); assertEquals(listOf(MAY), texts("notRead")); assertEquals(1, bubbles().count { it == "Also check /var" })
-        local.persistRunUserMessage = { true }; val next = ask("Go on"); Quiet.pass(500); quiet(); assertEquals(1, bubbles().count { it == "Also check /var" })
-        next.step("d1", "df -h"); next.stepDone("d1"); next.step("d2", "du"); wait { texts("notRead").isEmpty() }; next.stepDone("d2"); next.finish(output = "Fine."); wait { has("Fine.") }; Quiet.pass(2_000); quiet()
+        wait { has(MAY) }; idle(); assertEquals(listOf(MAY), texts("notRead")); assertEquals(1, bubbles().count { it == "Also check /var" })
+        local.persistRunUserMessage = { true }; val next = ask("Go on"); Quiet.pass(500); idle(); assertEquals(1, bubbles().count { it == "Also check /var" })
+        next.step("d1", "df -h"); next.stepDone("d1"); next.step("d2", "du"); wait { texts("notRead").isEmpty() }; next.stepDone("d2"); next.finish(output = "Fine."); wait { has("Fine.") }; Quiet.pass(2_000); idle()
         assertEquals(1, bubbles().count { it == "Also check /var" }); assertEquals(emptyList<String>(), texts("notRead"))
     }
     @Test fun aCardThatStaysHasItOnce() = keptCard(false)
@@ -345,12 +333,12 @@ class AddedMessageTest : UiTest() {
     /** Shortened while it works: the question is only in the summary, the message and what follows it stay. Then it fails, and the app comes back. */
     @Test fun aShortenedChatAndACardHaveItOnce() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var"); run.stepDone("c1"); run.step("c2", "du -sh /var"); wait { !has("Not read yet") }; run.stepDone("c2"); steps(2)
-        local.compact(s, 3); run.finish("failed", output = "", usage = null, error = "HTTP 503: Service unavailable.", transcript = emptyList()); until(20_000) { hasTag("errorCard") && has("Continue from here") }; Quiet.pass(1_500); quiet()
+        local.compact(s, 3); run.finish("failed", output = "", usage = null, error = "HTTP 503: Service unavailable.", transcript = emptyList()); until(20_000) { hasTag("errorCard") && has("Continue from here") }; Quiet.pass(1_500); idle()
         assertEquals(1, bubbles().count { it == "Also check /var" })
         // Read again, the chat's rows from the task stand beside its card.
         fun reads() = local.requests.count { it.path.endsWith("/messages") }
         val before = reads()
-        compose.runOnUiThread { h.graph.returns.value += 1 }; wait { reads() > before }; Quiet.pass(1_500); quiet(); wait { hasTag("errorCard") }
+        compose.runOnUiThread { h.graph.returns.value += 1 }; wait { reads() > before }; Quiet.pass(1_500); idle(); wait { hasTag("errorCard") }
         assertEquals(1, bubbles().count { it == "Also check /var" })
     }
 
@@ -358,7 +346,7 @@ class AddedMessageTest : UiTest() {
     private fun atClock(ms: Long) {
         local.clockAheadMs = ms; val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var"); run.stepDone("c1"); run.step("c2", "du -sh /var"); wait { !has("Not read yet") }; run.stepDone("c2")
         run.delta("The disks are fine."); wait { has("The disks are fine.") }; add("Which one is the fullest?")
-        run.answeredAndGoesOn("The disks are fine."); run.delta("The blue one."); run.finish(output = "The blue one."); ended(); Quiet.pass(1_500); quiet()
+        run.answeredAndGoesOn("The disks are fine."); run.delta("The blue one."); run.finish(output = "The blue one."); ended(); Quiet.pass(1_500); idle()
         assertFalse(hasTag("undeliveredChip")); assertFalse(hasTag("maybeAdded")); assertEquals(listOf("Is it up?", "Check the disks", "Also check /var", "Which one is the fullest?"), bubbles())
     }
     @Test fun theAgentsClockBehind() = atClock(-300_000)
@@ -366,9 +354,9 @@ class AddedMessageTest : UiTest() {
 
     /** In the last answer, the same words as the task's own question: it can't be told, so it is never offered. */
     @Test fun theQuestionsOwnWordsInTheLastAnswer() {
-        val run = start("Go on"); run.delta("The disks are fine."); wait { has("The disks are fine.") }; compose.onNodeWithTag("composer").performTextInput("Go on"); compose.onNodeWithTag("send").performClick(); until { local.steers.size == 1 }; quiet()
-        run.answeredAndGoesOn("The disks are fine."); run.delta("The blue one."); run.finish(output = "The blue one."); ended(); Quiet.pass(1_500); quiet()
-        assertFalse(hasTag("undeliveredChip")); reopen(); Quiet.pass(1_500); quiet(); assertFalse(hasTag("undeliveredChip"))
+        val run = start("Go on"); run.delta("The disks are fine."); wait { has("The disks are fine.") }; compose.onNodeWithTag("composer").performTextInput("Go on"); compose.onNodeWithTag("send").performClick(); until { local.steers.size == 1 }; idle()
+        run.answeredAndGoesOn("The disks are fine."); run.delta("The blue one."); run.finish(output = "The blue one."); ended(); Quiet.pass(1_500); idle()
+        assertFalse(hasTag("undeliveredChip")); reopen(); Quiet.pass(1_500); idle(); assertFalse(hasTag("undeliveredChip"))
     }
 
     // ---- the app away, other phones, a shortened chat ----
@@ -389,8 +377,8 @@ class AddedMessageTest : UiTest() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }
         fun shown() = compose.onAllNodes(hasText("Also check /var", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size
         compose.onNodeWithTag("composer").performTextInput("Also check /var"); compose.onNodeWithTag("send").performClick(); until { local.steers.size == 1 }
-        restart(atOnce = true); wait { shown() == 1 }; quiet(); assertEquals(1, shown())
-        run.stepDone("c1"); run.step("c2", "du -sh /var"); run.stepDone("c2"); run.finish(output = "Both are fine."); ended(); wait { !hasTag("maybeAdded") && !hasTag("notRead") }; quiet()
+        restart(atOnce = true); wait { shown() == 1 }; idle(); assertEquals(1, shown())
+        run.stepDone("c1"); run.step("c2", "du -sh /var"); run.stepDone("c2"); run.finish(output = "Both are fine."); ended(); wait { !hasTag("maybeAdded") && !hasTag("notRead") }; idle()
         assertEquals(listOf("Is it up?", "Check the disks", "Also check /var"), bubbles()); assertFalse(hasTag("undeliveredChip")); assertEquals(listOf("Also check /var"), local.steers.toList())
     }
 
@@ -400,7 +388,7 @@ class AddedMessageTest : UiTest() {
         fun JsonObject.sent(t: Long) = JsonObject(this + ("timestamp" to JsonPrimitive(t)))
         s = local.newSession("Web server"); with(local) { listOf(msg("user", "Is it up?").sent(at), toolCallMsg("c1", "terminal", "{\"command\":\"uptime\"}").sent(at + 60), toolResultMsg("c1", "terminal", "ok").sent(at + 60), steerRow("And the disks?").sent(at + 120), msg("assistant", "Yes, and they are fine.").sent(at + 180)).forEach { s.addMessage(it) } }
         h = UiHarness("Homelab" to local); graph.value = h.graph
-        compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }; open(); until { has("Yes, and they are fine.") }; quiet()
+        compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }; open(); until { has("Yes, and they are fine.") }; idle()
         assertEquals(listOf("Is it up?", "And the disks?"), bubbles()); clean(); assertFalse(hasTag("notRead"))
         assertEquals(listOf("Sent 22 Dec 2020, 14:05", "Sent 22 Dec 2020, 14:07"), texts("sentAt"))
     }
@@ -410,21 +398,21 @@ class AddedMessageTest : UiTest() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var"); run.stepDone("c1"); run.step("c2", "du -sh /var"); wait { !has("Not read yet") }
         local.compact(s, 1); run.stepDone("c2"); run.finish(output = "All fine."); endedAndKept()
         // After the restart it is only in the summarised part.
-        for (n in listOf(1, 0)) { wait { bubbles().count { it == "Also check /var" } == n }; assertFalse(has("Not read yet")); assertFalse(hasTag("undeliveredChip")); restart(); until { has("All fine.") }; quiet() }
+        for (n in listOf(1, 0)) { wait { bubbles().count { it == "Also check /var" } == n }; assertFalse(has("Not read yet")); assertFalse(hasTag("undeliveredChip")); restart(); until { has("All fine.") }; idle() }
     }
 
     /** Shortened before anybody could look: it is found in the whole view, so it isn't offered to be sent a second time. */
     @Test fun readAndSummarisedBeforeALookIsRead() {
         val run = start(); run.delta("One moment."); wait { has("One moment.") }; add("Also check /var")
         with(local) { s.addMessage(steerRow("Also check /var")); s.addMessage(msg("assistant", "Will do.")) }; run.waiting.clear(); local.compact(s, 0)
-        run.delta(" All fine."); run.finish(output = "One moment. All fine."); endedAndKept(); Quiet.pass(1_500); quiet()
+        run.delta(" All fine."); run.finish(output = "One moment. All fine."); endedAndKept(); Quiet.pass(1_500); idle()
         assertFalse(hasTag("undeliveredChip")); assertFalse(has("Not read yet"))
     }
 
     /** The answer to "added" was lost: it stays unsure, as before, and isn't said to be unread. */
     @Test fun unsureStaysUnsure() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; local.dropSteerAfterAccept.set(1)
-        compose.onNodeWithTag("composer").performTextInput("Also check /var"); compose.onNodeWithTag("send").performClick(); until(15_000) { hasTag("maybeAdded") }; quiet()
+        compose.onNodeWithTag("composer").performTextInput("Also check /var"); compose.onNodeWithTag("send").performClick(); until(15_000) { hasTag("maybeAdded") }; idle()
         assertTrue(has("This may have been added to the task. Check its answer.")); assertFalse(has("Not read yet")); assertEquals(1, local.steers.size)
     }
 
@@ -432,21 +420,21 @@ class AddedMessageTest : UiTest() {
     @Test fun unsureUntilItIsInTheChat() {
         val run = start(); run.step("c1", "df -h"); wait { has("Running df -h") }; local.dropSteerAfterAccept.set(1)
         compose.onNodeWithTag("composer").performTextInput("Also check /var"); compose.onNodeWithTag("send").performClick(); until(15_000) { hasTag("maybeAdded") }
-        run.stepDone("c1"); run.finish(output = "Both are fine."); ended(); wait { !hasTag("maybeAdded") }; quiet()
+        run.stepDone("c1"); run.finish(output = "Both are fine."); ended(); wait { !hasTag("maybeAdded") }; idle()
         // The first time it closes before all of that is saved: the new app finds it out again.
-        repeat(2) { assertEquals(listOf("Is it up?", "Check the disks", "Also check /var"), bubbles()); assertFalse(hasTag("maybeAdded")); assertFalse(hasTag("undeliveredChip")); clean(); reopen(atOnce = it == 0); wait { !hasTag("maybeAdded") }; quiet() }
+        repeat(2) { assertEquals(listOf("Is it up?", "Check the disks", "Also check /var"), bubbles()); assertFalse(hasTag("maybeAdded")); assertFalse(hasTag("undeliveredChip")); clean(); reopen(atOnce = it == 0); wait { !hasTag("maybeAdded") }; idle() }
         assertEquals(1, local.steers.size)
     }
 
     /** What becomes of it is asked for only when a step begins, two seconds apart, and not at all once it is read. */
     @Test fun itLooksOnlyWhenAStepBegins() {
         val run = start(); run.step("c0", "true"); run.stepDone("c0"); run.step("c1", "df -h"); wait { has("Running df -h") }; assertEquals("nothing was added", 0, looks())
-        val held = "Also check /var"; add(held); Quiet.pass(2_500); quiet(); assertEquals("no timer", 0, looks())
+        val held = "Also check /var"; add(held); Quiet.pass(2_500); idle(); assertEquals("no timer", 0, looks())
         run.toolDone("c1", "terminal"); run.waiting.clear() // the model doesn't get it for a while
         val from = System.nanoTime(); for (n in 2..9) { run.toolStart("q$n", "terminal", "ls $n"); run.toolDone("q$n", "terminal"); steps(n + 1); Thread.sleep(100) }
         val secs = (System.nanoTime() - from) / 1_000_000_000.0; assertTrue("${looks()} looks in $secs s", looks() in 1..(secs / 2).toInt() + 1)
         with(local) { s.addMessage(steerRow(held)); s.addMessage(toolCallMsg("c2", "terminal", "{}")) }; run.toolStart("c2", "terminal", "uptime"); wait { !has("Not read yet") }
-        val n = looks(); Thread.sleep(2_200); run.toolStart("c3", "terminal", "date"); steps(12); Quiet.pass(500); quiet(); assertEquals(n, looks())
+        val n = looks(); Thread.sleep(2_200); run.toolStart("c3", "terminal", "date"); steps(12); Quiet.pass(500); idle(); assertEquals(n, looks())
         run.finish(output = "Done."); ended()
     }
 
@@ -455,10 +443,10 @@ class AddedMessageTest : UiTest() {
     private fun late(row: JsonObject, ms: Long) = JsonObject(row + ("timestamp" to JsonPrimitive((System.currentTimeMillis() + ms) / 1000.0)))
     private fun model() = h.graph.runs.shownBy(chatKey("agent-0", s.id)).filterIsInstance<app.talaria.chat.ChatModel>().single()
     /** The chat can be read again, but not further back than its newest page. */
-    private fun reads() { local.olderFail = true; local.messagesFail = false; val from = local.requests.count { it.path.endsWith("/messages") }; compose.runOnUiThread { model().refreshLatest() }; wait { local.requests.count { it.path.endsWith("/messages") } > from && read() }; quiet(); quiet() }
+    private fun reads() { local.olderFail = true; local.messagesFail = false; val from = local.requests.count { it.path.endsWith("/messages") }; compose.runOnUiThread { model().refreshLatest() }; wait { local.requests.count { it.path.endsWith("/messages") } > from && read() }; idle(); idle() }
     /** It can be found in the chat, by scrolling up as a finger does (a chat that opens at a new reply takes itself back there until then), with nothing more loaded. */
     private fun found(text: String): Boolean {
-        for (n in 0..40) { if (text in bubbles()) return true; compose.onNodeWithTag("conversation").performTouchInput { swipeDown(durationMillis = 200) }; quiet() }
+        for (n in 0..40) { if (text in bubbles()) return true; compose.onNodeWithTag("conversation").performTouchInput { swipeDown(durationMillis = 200) }; idle() }
         return false
     }
     private fun unread(): FakeHermes.Run {
@@ -466,20 +454,20 @@ class AddedMessageTest : UiTest() {
         h = UiHarness("Local" to local); graph.value = h.graph; compose.setContent { TalariaTheme { androidx.compose.runtime.key(graph.value) { TalariaRoot(graph.value!!) } } }
         open(); val run = ask("Check the disks"); run.step("c1", "df -h"); wait { has("Running df -h") }; add("Also check /var"); return run
     }
-    private fun failsUnread(run: FakeHermes.Run) { run.stepDone("c1"); run.finish("failed", output = "", usage = null, error = "HTTP 401: Unauthorized", transcript = run.failedTurn()); wait(20_000) { h.graph.runs.trackers.value.all { it.state.value.outcome != null } }; quiet() }
+    private fun failsUnread(run: FakeHermes.Run) { run.stepDone("c1"); run.finish("failed", output = "", usage = null, error = "HTTP 401: Unauthorized", transcript = run.failedTurn()); wait(20_000) { h.graph.runs.trackers.value.all { it.state.value.outcome != null } }; idle() }
 
     /** The task still runs, and its question is only in the summary by the time the chat can be read. */
     @Test fun addedBeforeTheChatWasReadAndShortenedWhileItRuns() {
         val run = unread(); run.stepDone("c1"); local.compact(s, 1); reads(); assertEquals("unread", 1, bubbles().count { it == "Also check /var" })
-        run.step("c2", "du -sh /var"); wait { !has("Not read yet") }; quiet(); assertEquals("read", 1, bubbles().count { it == "Also check /var" })
-        run.stepDone("c2"); local.compact(s, 1); run.finish(output = "All fine."); endedAndKept(); Quiet.pass(1_000); quiet(); assertEquals("over", 1, bubbles().count { it == "Also check /var" })
+        run.step("c2", "du -sh /var"); wait { !has("Not read yet") }; idle(); assertEquals("read", 1, bubbles().count { it == "Also check /var" })
+        run.stepDone("c2"); local.compact(s, 1); run.finish(output = "All fine."); endedAndKept(); Quiet.pass(1_000); idle(); assertEquals("over", 1, bubbles().count { it == "Also check /var" })
     }
     /**
      * The chat can be read again and the task's card has become part of it; then come rows from elsewhere, the agent shortens the chat to those, and the
      * app is opened: the message still waits for the next task, so it has to be there.
      */
     private fun shortenedAfterItsTask(run: FakeHermes.Run, rows: List<JsonObject>, last: String) {
-        failsUnread(run); local.messagesFail = false; compose.runOnUiThread { model().refreshLatest() }; restart(); wait { h.graph.runs.trackers.value.isEmpty() }; quiet(); assertEquals(1, bubbles().count { it == "Also check /var" })
+        failsUnread(run); local.messagesFail = false; compose.runOnUiThread { model().refreshLatest() }; restart(); wait { h.graph.runs.trackers.value.isEmpty() }; idle(); assertEquals(1, bubbles().count { it == "Also check /var" })
         wait { saved() }; local.messagesFail = true; restart(); with(local) { rows.forEach { s.addMessage(it) } }; local.compact(s, rows.size); reads()
         assertTrue(has(last)); assertTrue("it can still be found", found("Also check /var"))
     }

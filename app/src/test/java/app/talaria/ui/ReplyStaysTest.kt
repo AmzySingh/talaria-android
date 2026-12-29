@@ -2,7 +2,6 @@ package app.talaria.ui
 
 import app.talaria.run.send
 import android.os.Looper
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -13,31 +12,16 @@ import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.run.Timing
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** Text the owner has read never leaves the screen unless the same or newer text takes its place. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ReplyStaysTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(100, 200, 400, 600), endedGapsMs = listOf(100), reconnectBackoffMs = listOf(100, 200, 400))
-    @After fun tearDown() { local.close() }
-    private fun hasTag(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(1000); compose.waitForIdle() }
+    override val timing = Timing(answerGapsMs = listOf(100, 200, 400, 600), endedGapsMs = listOf(100), reconnectBackoffMs = listOf(100, 200, 400))
 
     private fun open(s: FakeHermes.Session = local.newSession("Web server")): FakeHermes.Session {
         h = UiHarness("AtomGPU Agent" to local, timing = timing)

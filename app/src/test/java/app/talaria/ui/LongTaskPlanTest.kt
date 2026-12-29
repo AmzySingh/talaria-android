@@ -17,16 +17,11 @@ import app.talaria.ui.theme.TalariaTheme
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w320dp-h900dp-mdpi", application = TestApp::class)
-class LongTaskPlanTest {
-    @get:Rule val compose = createComposeRule()
+@Config(qualifiers = "w320dp-h900dp-mdpi")
+class LongTaskPlanTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
     private fun check(still: Boolean) {
         Settings.Global.putFloat(ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, if (still) 0f else 1f)
         val plan = Plan(listOf(Plan.Item("Read the logs", "completed", false), Plan.Item("Check the backup again", "pending", false)), 1, 2)

@@ -28,11 +28,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import java.time.LocalDate
 import java.time.ZoneId
@@ -40,10 +36,7 @@ import java.time.ZonedDateTime
 import java.util.TimeZone
 
 /** #221: how a time is said, and which one. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestApp::class)
-class MessageTimeTest {
-    @get:Rule val compose = mainThreadComposeRule()
+class MessageTimeTest : UiTest() {
     private val app: Application = ApplicationProvider.getApplicationContext()
     private val zone = TimeZone.getDefault()
     @After fun tearDown() { ClockFace.now = System::currentTimeMillis; TimeZone.setDefault(zone) }

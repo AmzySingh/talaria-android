@@ -17,8 +17,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -39,14 +37,12 @@ import app.talaria.fake.FakeHermes
 import app.talaria.run.Conn
 import app.talaria.run.RunPhase
 import app.talaria.run.RunUi
-import app.talaria.run.Timing
 import app.talaria.run.asksOwner
 import app.talaria.run.rowWords
 import app.talaria.ui.chat.findWords
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -54,33 +50,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowNetworkCapabilities
 
 /** 1.5: what waits for you, share, search, Tailscale, drafts, edit and ask again, and what is hidden. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class OneFiveTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(100, 100))
     private val ctx get() = ApplicationProvider.getApplicationContext<Context>()
     @Before fun vpnOn() = networks(wifi = true, vpn = true)
-    @After fun tearDown() { local.close(); cloud.close() }
 
-    private fun hasTag(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun hasLabel(l: String) = compose.onAllNodes(hasContentDescription(l)).fetchSemanticsNodes().isNotEmpty()
-    override fun until(ms: Long, cond: () -> Boolean) = try { compose.waitUntil(ms) { ShadowLooper.idleMainLooper(); cond() } } catch (e: Throwable) { System.err.println("SCREEN " + texts()); throw e }
-    private fun texts() = compose.onRoot(useUnmergedTree = true).printToString(maxDepth = 60).lines().filter { "Text = " in it }.joinToString(" | ") { it.trim() }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun tap(text: String) { compose.onNodeWithText(text).performClick(); idle() }
     private fun tapTag(tag: String) { compose.onNodeWithTag(tag).performClick(); idle() }
 

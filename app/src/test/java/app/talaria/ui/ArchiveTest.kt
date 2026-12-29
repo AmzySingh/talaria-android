@@ -2,8 +2,6 @@ package app.talaria.ui
 
 import app.talaria.run.send
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -18,35 +16,18 @@ import app.talaria.run.ModelChoice
 import app.talaria.run.RunTracker
 import app.talaria.ui.theme.TalariaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
-import java.util.concurrent.TimeUnit
 
 /** §7.10: archiving or deleting a chat whose task is running. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ArchiveTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var s: FakeHermes.Session
     private lateinit var t: RunTracker
-    @After fun tearDown() { local.close() }
 
-    private fun hasTag(x: String) = compose.onAllNodes(hasTestTag(x)).fetchSemanticsNodes().isNotEmpty()
-    override fun until(ms: Long, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS); cond() }
-    private fun waitFor(x: String, ms: Long = 10_000) = until(ms) { has(x) }
-    private fun settle(ms: Long = 800) { compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
     private fun key() = "agent-0/${s.id}"
     private fun posts(end: String) = local.requests.count { it.method == "POST" && it.path.endsWith(end) }
     private fun run(): FakeHermes.Run = local.runs.values.minByOrNull { it.id }!!
@@ -57,17 +38,17 @@ class ArchiveTest : UiTest() {
         h = UiHarness("Local" to local)
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
         until { hasTag("row-${s.id}") && h.graph.health.status.value["agent-0"].let { it?.reach == app.talaria.ui.agents.Reach.Online && it.version != null } } // its check is done
-        settle()
+        idle()
         if (running) {
             t = h.graph.runs.send(h.graph.agents.value.single(), s.id, "long job", ModelChoice(null, null, null))
             until { t.state.value.runId != null }
         }
     }
 
-    private fun longPress(item: String) { compose.onNodeWithTag("row-${s.id}").performTouchInput { longClick() }; waitFor("Rename"); compose.onNodeWithText(item).performClick(); settle(300) }
-    private fun swipe(tag: String) { compose.onNodeWithTag("row-${s.id}").performTouchInput { swipeLeft(durationMillis = 300) }; settle(); compose.onNodeWithTag(tag).performClick(); settle(300) }
-    private fun screenReader(i: Int) { val a = compose.onNodeWithTag("row-${s.id}").fetchSemanticsNode().config[SemanticsActions.CustomActions]; compose.runOnUiThread { a[i].action() }; settle(300) }
-    private fun fromChat(item: String) { compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("composer") }; compose.onNodeWithContentDescription("Chat options").performClick(); waitFor("Rename"); compose.onNodeWithText(item).performClick(); settle(300) }
+    private fun longPress(item: String) { compose.onNodeWithTag("row-${s.id}").performTouchInput { longClick() }; waitFor("Rename"); compose.onNodeWithText(item).performClick(); idle(300) }
+    private fun swipe(tag: String) { compose.onNodeWithTag("row-${s.id}").performTouchInput { swipeLeft(durationMillis = 300) }; idle(); compose.onNodeWithTag(tag).performClick(); idle(300) }
+    private fun screenReader(i: Int) { val a = compose.onNodeWithTag("row-${s.id}").fetchSemanticsNode().config[SemanticsActions.CustomActions]; compose.runOnUiThread { a[i].action() }; idle(300) }
+    private fun fromChat(item: String) { compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("composer") }; compose.onNodeWithContentDescription("Chat options").performClick(); waitFor("Rename"); compose.onNodeWithText(item).performClick(); idle(300) }
     private fun asked() = hasTag("stopAndArchive") && hasTag("archiveAnyway") && hasTag("archiveCancel") && has("This task is still running")
 
     /** Its task ended while it was archived, and it is restored on another device: as with Undo, that is still to be read. */
@@ -120,7 +101,7 @@ class ArchiveTest : UiTest() {
     }
 
     @Test fun cancelChangesNothing() {
-        start(); longPress("Archive"); compose.onNodeWithTag("archiveCancel").performClick(); settle()
+        start(); longPress("Archive"); compose.onNodeWithTag("archiveCancel").performClick(); idle()
         assertFalse(asked()); assertFalse(s.archived)
         assertEquals(0, posts("/stop")); assertEquals(null, t.state.value.outcome); assertTrue(hasTag("row-${s.id}"))
     }
@@ -141,7 +122,7 @@ class ArchiveTest : UiTest() {
         val order = local.requests.filter { it.path.endsWith("/stop") || it.method == "PATCH" }.map { it.method + it.path.substringAfterLast('/') }
         assertEquals("POSTstop", order.first()); assertTrue(order.last().startsWith("PATCH"))
         waitFor("Undo"); compose.onNodeWithText("Undo").performClick(); until { !s.archived }
-        settle(1500); assertEquals(1, local.runs.size) // Undo brings the chat back, not the task
+        idle(1500); assertEquals(1, local.runs.size) // Undo brings the chat back, not the task
     }
 
     @Test fun undoAfterArchivingFromInsideTheChatBringsTheRowBackEvenAfterARefresh() {
@@ -167,7 +148,7 @@ class ArchiveTest : UiTest() {
         start(); longPress("Archive")
         local.reachable = false; local.dropAllConnections()
         compose.onNodeWithTag("stopAndArchive").performClick()
-        waitFor("Can't reach Local, so the task may still be running. The chat wasn't archived.", 20_000)
+        until(20_000) { has("Can't reach Local, so the task may still be running. The chat wasn't archived.") }
         assertFalse(s.archived); assertTrue(local.requests.none { it.method == "PATCH" })
         assertTrue(hasTag("row-${s.id}"))
     }
@@ -211,7 +192,7 @@ class ArchiveTest : UiTest() {
         compose.onRoot(); shot()
         compose.onNodeWithTag("stopAndArchive").performClick()
         until { s.archived }
-        settle(2000)
+        idle(2000)
         assertEquals(1, local.runs.size)
         assertEquals("half typed\n\nand then this", h.graph.drafts[key()].text)
         until { kotlinx.coroutines.runBlocking { h.graph.store.drafts()[key()]?.text?.contains("and then this") == true && h.graph.store.activeRuns().none { it.queued != null } } }
@@ -222,7 +203,7 @@ class ArchiveTest : UiTest() {
         start(); h.queue(t, "and then this"); longPress("Archive")
         local.reachable = false; local.dropAllConnections()
         compose.onNodeWithTag("stopAndArchive").performClick()
-        waitFor("Your queued message is in the message box.", 20_000)
+        until(20_000) { has("Your queued message is in the message box.") }
         assertEquals("and then this", h.graph.drafts[key()].text)
         assertEquals(null, t.state.value.queued)
     }
@@ -260,9 +241,9 @@ class ArchiveTest : UiTest() {
         start()
         val ways: List<() -> Unit> = listOf({ swipe("swipeDelete") }, { longPress("Delete…") }, { screenReader(1) }, { fromChat("Delete…") })
         for (w in ways.dropLast(1)) { // #193: on the list it says what to do; nothing was stopped or deleted by it
-            w(); until { busy() }; assertFalse(has("Delete this chat?")); assertFalse(has("Stop the task first")); compose.onNodeWithTag("busyCancel").performClick(); settle(); assertFalse(busy()); assertTrue(hasTag("row-${s.id}"))
+            w(); until { busy() }; assertFalse(has("Delete this chat?")); assertFalse(has("Stop the task first")); compose.onNodeWithTag("busyCancel").performClick(); idle(); assertFalse(busy()); assertTrue(hasTag("row-${s.id}"))
         }
-        ways.last()(); waitFor("Stop the task first"); assertFalse(busy()); assertFalse(has("Delete this chat?")); compose.mainClock.advanceTimeBy(6000); settle() // in the chat Stop is there
+        ways.last()(); waitFor("Stop the task first"); assertFalse(busy()); assertFalse(has("Delete this chat?")); compose.mainClock.advanceTimeBy(6000); idle() // in the chat Stop is there
         assertEquals(0, posts("/stop"))
         apart { assertFalse(ChatActions(h.graph, app.talaria.ui.common.Toaster()).delete(h.graph.agents.value.single(), app.talaria.api.SessionDto(s.id))) }
         assertTrue(local.requests.none { it.method == "DELETE" })
@@ -278,7 +259,7 @@ class ArchiveTest : UiTest() {
     /** The task ends while the box is open: nothing is deleted by it, and it still opens the chat. */
     @Test fun aTaskThatEndsUnderThatBoxDoesNoHarm() {
         start(); longPress("Delete…"); until { busy() }
-        run().finish(output = "ok"); until { h.graph.runs.running("agent-0", s.id) == null }; settle(); assertTrue(busy()); assertFalse(has("Delete this chat?"))
+        run().finish(output = "ok"); until { h.graph.runs.running("agent-0", s.id) == null }; idle(); assertTrue(busy()); assertFalse(has("Delete this chat?"))
         compose.onNodeWithTag("busyOpen").performClick(); until { hasTag("composer") }; assertTrue(local.requests.none { it.method == "DELETE" })
     }
 
@@ -294,7 +275,7 @@ class ArchiveTest : UiTest() {
         h.graph.drafts.setText(key(), "keep me")
         longPress("Delete…"); compose.onNodeWithText("Delete").performClick()
         waitFor("Local says nothing was deleted.")
-        settle()
+        idle()
         assertTrue(hasTag("row-${s.id}")); assertFalse(has("Chat deleted")); assertEquals("keep me", h.graph.drafts[key()].text)
         assertTrue(local.sessions.containsKey(s.id))
     }

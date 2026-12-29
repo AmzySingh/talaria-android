@@ -7,27 +7,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class, shadows = [NoMagnifier::class])
+@Config(shadows = [NoMagnifier::class])
 class PinboardUiTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
     private val fake = FakeHermes()
     private val menu = FakeTextMenu()
     private val toaster = app.talaria.ui.common.Toaster()
-    private lateinit var h: UiHarness
     private val shown = mutableStateOf<UiHarness?>(null)
     private val answer = "Backup goes to the blue drive.\n\n- [ ] Check the backup\n- [x] Keep two copies\n\n| Disk | Size |\n|---|---|\n| blue | 4 TB |"
-    @After fun close() { fake.close() }
     private fun settle() { compose.mainClock.advanceTimeBy(900); compose.waitForIdle() }
     private fun open(undoMs: Long = 5000) {
         with(fake) { newSession("Backup reference").also { it.addMessage(msg("user", "Where is my backup?")); it.addMessage(msg("assistant", answer)) } }
