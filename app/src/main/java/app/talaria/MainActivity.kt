@@ -30,10 +30,16 @@ class MainActivity : FragmentActivity() {
     private val graph get() = (application as TalariaApp).graph
     internal val toaster = app.talaria.ui.common.Toaster()
 
+    /** App lock on: nothing of the app on its card in the list of recent apps (§9). */
+    internal val cover by lazy { RecentsCover(this) { graph.lock.mayBeOn } }
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) { super.onTopResumedActivityChanged(isTopResumedActivity); if (isTopResumedActivity) cover.show() }
+    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) cover.show() }
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent) = cover.takes(ev) || super.dispatchTouchEvent(ev)
+
     // #56: the app lock counts time away from the screen's own stop and start (the process's are debounced ~0.7 s, so a
     // quick return would never count); a turn of the screen isn't leaving.
-    override fun onStart() { super.onStart(); graph.lock.back(android.os.SystemClock.elapsedRealtime()) }
-    override fun onStop() { super.onStop(); if (!isChangingConfigurations) { graph.lock.left(android.os.SystemClock.elapsedRealtime()); graph.leaving(true) } }
+    override fun onStart() { super.onStart(); graph.lock.back(android.os.SystemClock.elapsedRealtime()); cover.onStart() }
+    override fun onStop() { super.onStop(); cover.onStop(); if (!isChangingConfigurations) { graph.lock.left(android.os.SystemClock.elapsedRealtime()); graph.leaving(true) } }
 
     // A task that ends just after the owner left is still told of (the process's own stop comes 1-2 s later).
     override fun onResume() { super.onResume(); graph.leaving(false) }
@@ -48,13 +54,14 @@ class MainActivity : FragmentActivity() {
         // Before the first frame, and before any sheet or dialog can open (they take the window's flag when made): also when
         // the screen is made again unlocked (a turn, a theme change), while the setting is read again (#56).
         if (graph.locked.value || graph.lock.mayBeOn) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        // With app lock on, hide the app's content from screenshots and the recent-apps preview.
+        // With app lock on, hide the app's content from screenshots and the picture Android keeps for the recent apps ([cover]: the card before that).
         lifecycleScope.launch {
             graph.store.settings.collect { st ->
                 if (st.appLock) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
         }
+        if (savedInstanceState?.getBoolean(COVERED) == true) cover.hide() // made again while the list of recent apps was over it
         setContent {
             val look by graph.look.collectAsState()
             TalariaTheme(look) {
@@ -64,6 +71,7 @@ class MainActivity : FragmentActivity() {
                 // doesn't hand every app with accessibility access a map of its controls and the ids in them.
                 Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = BuildConfig.ALLOW_LOCAL_HTTP }) {
                     TalariaRoot(graph, onUnlock = ::unlock, onConfirm = ::confirm, toaster = toaster)
+                    RecentsCoverPage(cover)
                 }
             }
         }
@@ -77,6 +85,7 @@ class MainActivity : FragmentActivity() {
     /** A share the owner hasn't answered yet outlives the app being closed by the phone. Answered, it is gone. */
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putBoolean(COVERED, cover.covered)
         graph.shared.value?.let { outState.putString(SHARED, it.text); outState.putBoolean(SHARED_CUT, it.cut); outState.putBoolean(SHARED_DEFUSED, it.defused); outState.putStringArrayList(SHARED_FILES, ArrayList(it.files)); it.collected?.let { c -> outState.putStringArrayList(SHARED_COLLECTED, ArrayList(c)) } }
     }
 
@@ -96,7 +105,7 @@ class MainActivity : FragmentActivity() {
         graph.openRequest.value = app.talaria.AppGraph.OpenRequest(agent, session)
     }
 
-    private companion object { const val SHARED = "shared"; const val SHARED_CUT = "sharedCut"; const val SHARED_DEFUSED = "sharedDefused"; const val SHARED_FILES = "sharedFiles"; const val SHARED_COLLECTED = "sharedCollected" }
+    private companion object { const val SHARED = "shared"; const val SHARED_CUT = "sharedCut"; const val SHARED_DEFUSED = "sharedDefused"; const val SHARED_FILES = "sharedFiles"; const val SHARED_COLLECTED = "sharedCollected"; const val COVERED = "covered" }
 
     /** Before the app lock is turned off or made to wait longer: the phone's own lock, as for unlocking. A phone without one can't be asked (nor can the lock work), so it goes ahead. */
     fun confirm(then: () -> Unit) {
