@@ -14,8 +14,10 @@ Each has tests; keep them true in every change.
 - One message is sent once. If it isn't certain that it arrived, the app says so; it never says "not sent".
 - An answer to an approval goes to the exact prompt that was on screen. Deny is one tap. Nothing is ever allowed from a notification.
 - App lock covers content everywhere: screens, notifications, widget, tiles.
-- Keys and saved text are encrypted. Release builds speak HTTPS only. Nothing goes to a third party.
-- Agents differ in version: ask `/v1/capabilities`, never the version number or the agent's name.
+- Keys are always encrypted, and so is what [docs/SPEC.md](docs/SPEC.md) says is kept encrypted: attachments, pictures, collected notes, copies of saved answers. The cached chats, drafts and saved questions are not, on purpose: they are only left out of backups.
+- Release builds speak HTTPS only. Nothing goes to a third party.
+- Agents differ: ask `/v1/capabilities`, never the agent's name. A version number only where nothing else can tell, as `QuestionText.canSkip` does.
+- What is saved must still open after an update: a field of a stored class (`SessionDto`, `ActiveRun`, …) may look unused and still be kept on the phone.
 
 ## Where things are
 Packages under `app/src/main/java/app/talaria/`:

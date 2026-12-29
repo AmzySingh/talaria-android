@@ -119,6 +119,22 @@ class ClosedAnswerTest : UiTest() {
         assertTrue(local.steers.isEmpty() && local.runs.size == 1)
     }
 
+    @Test fun aSecondQuestionDoesNotGetTheFirstOnesAnswer() {
+        val run = startRun()
+        answering(run, "q1", "First?"); type("answer one")
+        run.settle("q1")
+        waitTag("closedAnswer")
+        answering(run, "q2", "Second?")
+        box("")
+        type("answer two")
+        idle(1000)
+        compose.onNodeWithTag("send").performClick()
+        until { local.answers.isNotEmpty() }
+        assertEquals(Triple(run.id, "q2", "answer two"), local.answers.single())
+        waitTag("closedAnswer"); waitFor("answer one")
+        assertTrue(local.steers.isEmpty())
+    }
+
     @Test fun aSecondAnswerWaitsForTheFirstOnesReply() {
         val run = startRun()
         val m = app.talaria.chat.ChatModel(h.graph, h.scope, app.talaria.ui.common.Toaster(), "agent-0", app.talaria.api.SessionDto(run.sessionId))

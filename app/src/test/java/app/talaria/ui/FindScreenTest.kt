@@ -217,7 +217,9 @@ class FindScreenTest : UiTest() {
     @Test fun aTypingFingerNeverDenies() = noTypingFingerAnswers("choice-deny", false, approval)
     @Test fun norWithAnimationsOff() = noTypingFingerAnswers("choice-deny", true, approval)
     @Test fun norAllows() = noTypingFingerAnswers("choice-once", false, approval)
+    @Test fun norAllowsWithAnimationsOff() = noTypingFingerAnswers("choice-once", true, approval)
     @Test fun norAnswersAQuestion() = noTypingFingerAnswers("web-1", false, question)
+    @Test fun norAnswersAQuestionWithAnimationsOff() = noTypingFingerAnswers("web-1", true, question)
 
     @Test fun aKeyboardThatNeverSaysItHasGoneHoldsNothingForEver() { asked("choice-deny", ask = approval); pass(4_200); touch("choice-deny"); until { frame(); local.answers.isNotEmpty() } }
     @Test fun aScreenReaderDeniesAtOnce() { asked("choice-deny", ask = approval); compose.onNodeWithTag("choice-deny").performSemanticsAction(SemanticsActions.OnClick); until { frame(); local.answers.isNotEmpty() } }

@@ -235,7 +235,8 @@ class ApprovalStepsTest : UiTest() {
         run.approval("a3", "chmod 777 b", "world/other-writable permissions"); run.settle("a2"); firstViewFor("chmod 777 b"); assertEquals(emptyList<String>(), posted())
     }
     @Test fun theSameIdFromALaterExecutionStartsAtTheFirstView() {
-        val run = waiting(); tap("stopAsking"); run.generation = 2; run.approval("a1", "chmod 777 b", "world/other-writable permissions"); firstViewFor("chmod 777 b"); assertEquals(emptyList<String>(), posted())
+        val run = waiting(); tap("stopAsking"); tap("choice-always"); until { hasTag("alwaysConfirm") }
+        run.generation = 2; run.approval("a1", "chmod 777 b", "world/other-writable permissions"); firstViewFor("chmod 777 b"); assertEquals(emptyList<String>(), posted())
     }
     @Test fun anotherCommandUnderTheSameIdStartsAtTheFirstView() {
         val run = waiting(); val p = run.pending.single(); tap("stopAsking")

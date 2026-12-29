@@ -509,6 +509,19 @@ class RunTrackerTest {
         assertTrue(done.log.filterIsInstance<LogItem.Tool>().all { it.status == StepStatus.Fail && it.output == "Stopped by you." })
     }
 
+    @Test fun stopWhileStillBeingAcceptedStopsOnceAccepted() {
+        val s = fake.newSession()
+        fake.runPostDelayMs = 600
+        val t = tracker(s.id)
+        t.startSend()
+        Thread.sleep(100)
+        assertEquals(RunTracker.Result.Ok, runBlocking { t.stop() })
+        assertTrue(t.state.value.stopping)
+        val done = t.await { it.synced }
+        assertEquals(RunPhase.Cancelled, done.phase)
+        assertTrue(fake.requests.any { it.path.endsWith("/stop") })
+    }
+
     @Test fun stopRacingAcceptanceAlwaysSendsExactlyOneStop() {
         fake.runPostDelayMs = 40
         repeat(12) { i ->

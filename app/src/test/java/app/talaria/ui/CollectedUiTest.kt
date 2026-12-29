@@ -142,6 +142,13 @@ class CollectedUiTest : UiTest() {
         compose.runOnUiThread { h.graph.captureRequest.value = Any() }
         until { h.graph.captureRequest.value == null }; idle()
         compose.onNodeWithTag("captureNote").assertIsFocused()
+        // Behind the app lock it waits, and is ready to type once unlocked.
+        compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = true }; settle(300)
+        compose.runOnUiThread { h.graph.captureRequest.value = Any() }; settle(500)
+        assertNotNull("not taken behind the lock", h.graph.captureRequest.value)
+        compose.runOnUiThread { h.graph.lock.unlocked() }
+        until { h.graph.captureRequest.value == null && hasTag("captureNote") }; idle()
+        compose.onNodeWithTag("captureNote").assertIsFocused()
     }
 
     /** A long note scrolls in its box and Save stays on the screen; Save tapped twice keeps it once. */

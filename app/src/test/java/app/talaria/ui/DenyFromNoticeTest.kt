@@ -63,6 +63,8 @@ class DenyFromNoticeTest : UiTest() {
     private fun posted(): List<Notification> = Shadows.shadowOf(h.context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).allNotifications
     private fun notice(deny: Notifier.Deny?) { harness(); Shadows.shadowOf(h.context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS); Notifier.channels(h.context); Notifier.notice(h.context, Notifier.CH_ATTENTION, "x needs your approval", "rm -rf ./build", "agent-0", "s1", deny) }
     @Test @Config(sdk = [30]) fun beforeAndroid12ThereIsNoDeny() { notice(Notifier.Deny("http://a", "r", "apr_1", 1)); assertEquals(listOf("Review"), posted().single().actions.map { it.title.toString() }) }
+    @Test fun theNoticeHasDenyAndReviewAndNeverAllow() { notice(Notifier.Deny("http://a", "r", "apr_1", 1)); val n = posted().single(); assertEquals(listOf("Deny", "Review"), n.actions.map { it.title.toString() }); assertTrue("not from a locked phone", n.actions[0].isAuthenticationRequired); assertEquals("rm -rf ./build", n.extras.getString(Notification.EXTRA_TEXT)) }
+    @Test fun withTheLockOnTheNoticeOnlyOpens() { Notifier.private = true; notice(Notifier.Deny("http://a", "r", "apr_1", 1)); val n = posted().single(); assertEquals(listOf("Review"), n.actions.map { it.title.toString() }); assertFalse("rm -rf" in n.extras.toString()) }
     @Test fun otherNoticesHaveNoButtons() { notice(null); assertTrue(posted().single().actions.isNullOrEmpty()) }
     @Test fun twoPromptsTwoDenies() {
         notice(Notifier.Deny("http://a", "r", "apr_1", 1)); val one = posted().single().actions[0].actionIntent

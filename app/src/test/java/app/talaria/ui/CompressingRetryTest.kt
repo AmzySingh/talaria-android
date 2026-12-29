@@ -584,6 +584,60 @@ class CompressingRetryTest : UiTest() {
     private fun onDisk(harness: UiHarness = h): Int =
         java.io.File(UiHarness::class.java.getDeclaredField("dir").apply { isAccessible = true }.get(harness) as java.io.File, "attached").list().orEmpty().size
 
+    @Test fun pictureRetryWithLostResponseRemainsRecoverableByManualSameKeyRetry() {
+        val fast = Timing(
+            sendBackoffMs = listOf(20L, 20L),
+            answerGapsMs = listOf(20),
+            endedGapsMs = listOf(20),
+            confirmGapsMs = listOf(20, 20),
+            compressRetryMs = listOf(40L, 40L),
+        )
+        val s = local.newSession("Pic recovery")
+        h = UiHarness("Local" to local, timing = fast)
+        until { h.graph.agents.value.isNotEmpty() }
+        val agent = h.graph.agents.value.single()
+        val imgBytes = jpg()
+        val pic = h.graph.attached.put("snap.png", Attached.Kind.Picture, imgBytes)
+
+        val attempt = AtomicInteger(0)
+        local.onRunStarted = { run ->
+            val n = attempt.incrementAndGet()
+            if (n == 1) {
+                Thread { defer(run) }.start()
+            } else if (n == 2) {
+                // Drop retry 1's HTTP acceptance response and fail automatic retries so failSend() runs.
+                local.dropRunPostAfterAdmit.set(1)
+                local.reachable = false
+            }
+        }
+
+        val t = h.graph.runs.prepare(agent, s.id, "Inspect photo", ModelChoice(null, null, null), listOf(pic))
+        h.graph.runs.begin(t)
+
+        until(15_000) { t.state.value.sendFailed }
+        assertTrue("retry 1 was admitted on server", local.runs.size == 2)
+        assertTrue("uncertain failed send", t.state.value.maybe)
+        assertEquals("attachment bytes re-persisted and kept while uncertain", 1, onDisk())
+        val retryKey = t.idempotencyKey
+        val retryRun = local.latestRun()
+        assertEquals("retry 1 carried the picture", 1, retryRun.pictures.size)
+
+        // Restore network and manually retry with the SAME key — must NOT fail with attachment_gone or 409!
+        local.dropRunPostAfterAdmit.set(0)
+        local.reachable = true
+        h.graph.runs.retry(t)
+        until(10_000) { t.state.value.runId == retryRun.id }
+        assertEquals("same idempotency key replayed, no 3rd run created", 2, local.runs.size)
+        assertEquals(retryKey, t.idempotencyKey)
+        until(10_000) { onDisk() == 0 }
+
+        retryRun.delta("Photo looks crisp.")
+        retryRun.finish(output = "Photo looks crisp.", transcript = listOf(local.msg("assistant", "Photo looks crisp.")))
+        until(10_000) { t.state.value.synced }
+        assertEquals(RunPhase.Done, t.state.value.phase)
+        assertEquals("Photo looks crisp.", t.state.value.finalText)
+    }
+
     @Test fun pictureRetryWithLostResponseIsRecoveredByTheSameKeyAfterARestart() {
         val fast = timingWith(40L, 40L).copy(sendBackoffMs = listOf(20L, 20L), confirmGapsMs = listOf(20, 20))
         val s = local.newSession("Pic restart")
