@@ -158,7 +158,7 @@ class BackgroundTest : UiTest() {
     @Test fun whatTheOwnerSeesIsNotNew() {
         h = UiHarness("Homelab" to local); val s = chat(); show(); open(s); away(); later(s); back(); until { hasTag("helperResult") }
         later(s) // and another while it's on screen: what the owner has in front of them isn't new either
-        val j = h.graph.counted("agent-0", listOf(app.talaria.api.SessionDto(s.id, message_count = s.messages.size))); until { j.isCompleted }
+        val j = h.graph.unread.counted("agent-0", listOf(app.talaria.api.SessionDto(s.id, message_count = s.messages.size))); until { j.isCompleted }
         assertFalse(chatKey("agent-0", s.id) in unread())
     }
 }

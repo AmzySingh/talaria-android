@@ -350,7 +350,7 @@ fun TalariaRoot(
                     // 0.0.9: typed in with little height, the chat stands beside its box and needs the width: the list steps aside, and is as it was after.
                     var shown by remember { mutableStateOf<ChatModel?>(null) }
                     val lowRoom = app.talaria.ui.chat.rememberLowRoom()
-                    val aside = lowRoom && chat != null && shown?.let { it.typedIn && it.mayStandBeside } == true
+                    val aside = lowRoom && chat != null && shown?.let { it.ownWords.typedIn && it.mayStandBeside } == true
                     if (beside || chat == null) Box((if (aside) Modifier.stepsAside() else Modifier).then(if (wide) Modifier.width(380.dp).testTag("listPane") else Modifier.weight(1f)).fillMaxHeight().semantics { isTraversalGroup = true }) { listPane() }
                     if (beside && !aside) Box(Modifier.width(1.dp).fillMaxHeight().background(T.line))
                     if (wide || chat != null) Box(Modifier.weight(1f).fillMaxHeight().semantics { isTraversalGroup = true }, contentAlignment = Alignment.TopCenter) {

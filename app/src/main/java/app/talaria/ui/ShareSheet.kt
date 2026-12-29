@@ -41,9 +41,11 @@ import app.talaria.data.Drafts
 import app.talaria.ui.common.ConfirmDialog
 import app.talaria.ui.common.LocalLocked
 import app.talaria.ui.common.LocalToaster
+import app.talaria.ui.common.Mark
 import app.talaria.ui.common.Sheet
 import app.talaria.ui.common.Signature
 import app.talaria.ui.common.Signatures
+import app.talaria.ui.list.ChatRow
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
 import kotlinx.coroutines.NonCancellable
@@ -56,7 +58,7 @@ import kotlinx.coroutines.withContext
  * #110: or any of the [loaded] chats, chosen from a list with a search. It lands in that box; the owner sends it. Nothing shows while locked.
  */
 @Composable
-fun ShareSheet(graph: AppGraph, recent: List<app.talaria.ui.list.ChatRow>, onOpen: (agentId: String) -> Unit, onOpenChat: (app.talaria.ui.list.ChatRow) -> Unit, loaded: List<app.talaria.ui.list.ChatRow> = emptyList()) {
+fun ShareSheet(graph: AppGraph, recent: List<ChatRow>, onOpen: (agentId: String) -> Unit, onOpenChat: (ChatRow) -> Unit, loaded: List<ChatRow> = emptyList()) {
     val shared = graph.shared.collectAsState().value
     // Before the lock's return: what was being chosen is still there after it, and after the question about a draft.
     var choosing by rememberSaveable(shared) { mutableStateOf(false) }
@@ -146,15 +148,7 @@ fun ShareSheet(graph: AppGraph, recent: List<app.talaria.ui.list.ChatRow>, onOpe
             if (offered.any { r -> agents.any { it.id == r.agent.id } }) {
                 Text("Or a chat you're having", color = T.text3, fontFamily = Inter, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp))
                 offered.filter { r -> agents.any { it.id == r.agent.id } }.forEach { r ->
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(T.small).clickable(role = Role.Button) { choose(targets.first { it.key == r.key }) }
-                            .padding(horizontal = 14.dp, vertical = 8.dp).testTag("share-chat-${r.agent.id}-${r.session.id}"),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Signature(marks[r.agent.id], T.agent(r.agent.color), 12.dp)
-                        Text(title(r), color = T.text, fontFamily = Inter, fontSize = 15.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        if (agents.size > 1) Text(r.agent.name, color = T.text3, fontFamily = Inter, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 110.dp))
-                    }
+                    ChatToPick(r, marks[r.agent.id], saysPinned = false, saysAgent = agents.size > 1, tag = "share-chat-${r.agent.id}-${r.session.id}") { choose(targets.first { it.key == r.key }) }
                 }
             }
             if (chats.isNotEmpty()) Text("Choose another chat…", color = T.gold, fontFamily = Inter, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
@@ -200,8 +194,8 @@ private fun SharedFiles(count: Int, name: String?, small: androidx.compose.ui.gr
  */
 @Composable
 private fun ChatChooser(
-    chats: List<app.talaria.ui.list.ChatRow>, agents: List<app.talaria.data.AgentConfig>, search: androidx.compose.runtime.MutableState<String>,
-    narrowed: androidx.compose.runtime.MutableState<String?>, onBack: () -> Unit, onPick: (app.talaria.ui.list.ChatRow) -> Unit,
+    chats: List<ChatRow>, agents: List<app.talaria.data.AgentConfig>, search: androidx.compose.runtime.MutableState<String>,
+    narrowed: androidx.compose.runtime.MutableState<String?>, onBack: () -> Unit, onPick: (ChatRow) -> Unit,
 ) {
     val marks = remember(agents) { Signatures.of(agents) }
     var words by search
@@ -227,25 +221,29 @@ private fun ChatChooser(
         }
         if (shown.isEmpty()) Text("No chat matches.", color = T.text3, fontFamily = Inter, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
         shown.forEach { r ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(T.small).clickable(role = Role.Button) { onPick(r) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp).testTag("share-pick-${r.agent.id}-${r.session.id}"),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Signature(marks[r.agent.id], T.agent(r.agent.color), 12.dp)
-                Text(title(r), color = T.text, fontFamily = Inter, fontSize = 15.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (r.session.pinned) Text("Pinned", color = T.text3, fontFamily = Inter, fontSize = 13.sp)
-                if (agents.size > 1) Text(r.agent.name, color = T.text3, fontFamily = Inter, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 110.dp))
-            }
+            ChatToPick(r, marks[r.agent.id], saysPinned = r.session.pinned, saysAgent = agents.size > 1, tag = "share-pick-${r.agent.id}-${r.session.id}") { onPick(r) }
         }
     }
 }
 
+/** A chat to put it in: a tap picks it. */
+@Composable
+private fun ChatToPick(r: ChatRow, mark: Mark?, saysPinned: Boolean, saysAgent: Boolean, tag: String, onPick: () -> Unit) =
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(T.small).clickable(role = Role.Button, onClick = onPick).padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Signature(mark, T.agent(r.agent.color), 12.dp)
+        Text(title(r), color = T.text, fontFamily = Inter, fontSize = 15.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (saysPinned) Text("Pinned", color = T.text3, fontFamily = Inter, fontSize = 13.sp)
+        if (saysAgent) Text(r.agent.name, color = T.text3, fontFamily = Inter, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 110.dp))
+    }
+
 /** Each agent's rows as they were when it first had some: an agent whose list comes later adds its own below, and nothing shown moves. */
 private class FirstOfEach(private val cap: Int) {
     private val agents = HashSet<String>()
-    private val rows = ArrayList<app.talaria.ui.list.ChatRow>()
-    fun take(more: List<app.talaria.ui.list.ChatRow>): List<app.talaria.ui.list.ChatRow> {
+    private val rows = ArrayList<ChatRow>()
+    fun take(more: List<ChatRow>): List<ChatRow> {
         val new = more.filter { it.agent.id !in agents }
         new.forEach { r -> if (rows.size < cap && rows.none { it.key == r.key }) rows += r }
         agents += new.map { it.agent.id }
@@ -254,4 +252,4 @@ private class FirstOfEach(private val cap: Int) {
 }
 
 /** A chat's title as shown: its address-free text, never blank (a title of only invisible characters). */
-private fun title(r: app.talaria.ui.list.ChatRow) = app.talaria.links.WebAddress.plain(r.title).trim().ifBlank { "New chat" }.take(80)
+private fun title(r: ChatRow) = app.talaria.links.WebAddress.plain(r.title).trim().ifBlank { "New chat" }.take(80)

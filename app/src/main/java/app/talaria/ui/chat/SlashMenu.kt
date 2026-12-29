@@ -58,6 +58,9 @@ import app.talaria.api.Skill
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.Mono
 import app.talaria.ui.theme.T
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import kotlin.math.roundToInt
 
 data class SlashItem(val cmd: String, val desc: String, val kind: String)
 
@@ -222,5 +225,24 @@ fun SlashMenu(items: List<SlashItem>, marked: String? = null, reason: String? = 
         }
         // The focus stays in the box. One spot that is always there, also as the rows scroll: a change in it is read out, a row that has only just been marked might not be.
         Box(Modifier.fillMaxWidth().height(1.dp).testTag("slashSaid").semantics { liveRegion = LiveRegionMode.Polite; if (said != null) contentDescription = said })
+    }
+}
+
+/**
+ * The menu over the message box, for the words in it. [look] is what it would show at this moment; null: none. [onPick]: also whether a key picked it. The keys are
+ * the box's, which hands them to [keys] first.
+ */
+@Composable
+internal fun SlashOverBox(draft: String, look: () -> SlashList?, keys: SlashKeys, rows: RowsStand, modifier: Modifier, onPick: (SlashItem, byKey: Boolean) -> Unit) {
+    val slash = look()
+    // What comes or goes by itself moves the rows under a finger: for the usual moment no tap counts, nor Enter. Another list, or the same one somewhere else.
+    val held by pausedAfter(slash?.items?.map { it.cmd } to slash?.reason, own = draft to (slash != null))
+    rows.Follow(slash?.draft)
+    fun moved() = held || rows.moved
+    keys.onWords(draft)
+    keys.look = look; keys.held = ::moved; keys.onPick = { onPick(it, true) }
+    // [ChatAndBox] measures the box and its controls first. A wrapped menu scrolls in the room left above them.
+    if (slash != null && !keys.isClosed(slash.draft)) Box(modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp).onGloballyPositioned { rows.onPlace(it.positionInWindow().y.roundToInt(), it.size.height) }) {
+        SlashMenu(slash.items, keys.marked(slash), slash.reason, moved(), keys.said(slash)) { if (!moved()) onPick(it, false) }
     }
 }

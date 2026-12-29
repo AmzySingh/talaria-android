@@ -222,7 +222,7 @@ class AwayNoticesTest {
     @Test @Config(application = app.talaria.TalariaApp::class)
     fun theScreenSaysWhenItIsLeftAndWhenItIsBack() {
         val g = androidx.test.core.app.ApplicationProvider.getApplicationContext<app.talaria.TalariaApp>().graph
-        fun leaving() = g.javaClass.getDeclaredField("leaving").apply { isAccessible = true }.getBoolean(g)
+        fun leaving() = g.notices.javaClass.getDeclaredField("leaving").apply { isAccessible = true }.getBoolean(g.notices)
         val a = org.robolectric.Robolectric.buildActivity(app.talaria.MainActivity::class.java).create().start().resume()
         assertFalse(leaving()); a.pause(); assertTrue(leaving()); a.resume(); assertFalse(leaving())
         a.pause().stop(); assertTrue(leaving()); a.destroy()

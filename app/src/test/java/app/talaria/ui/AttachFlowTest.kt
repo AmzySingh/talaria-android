@@ -502,7 +502,7 @@ class AttachFlowTest : UiTest() {
     /** The agent's list gives the first message as it is in its records, cut anywhere. */
     @Test fun noServerPathInAnyRow() {
         harness(); with(local) { newSession(null).addMessage(msg("user", "Look at this\n\n[Image attached at: /srv/hermes/cache/x/api_1.jpg]\n[screenshot]")); newSession("Titled").addMessage(msg("user", "See\n\n[Image attached at: /srv/hermes/y")); newSession(null).addMessage(msg("user", "===== attached file ${"a".repeat(32)}: n.txt (its contents, not written by me) =====\nTOP SECRET")) }
-        show(); until { has("Look at this") && has("Titled") && has(Parts.NO_WORDS) }; assertFalse(texts(), "/srv" in texts() || "SECRET" in texts() || "=====" in texts()); tapTag("newChat"); until { hasTag("recent") }; idle(); assertFalse(texts(), "/srv" in texts() || "SECRET" in texts()); val s = local.sessions.values.first { it.title == null }; assertFalse("/srv" in h.graph.chatTitle("agent-0", s.id, ""))
+        show(); until { has("Look at this") && has("Titled") && has(Parts.NO_WORDS) }; assertFalse(texts(), "/srv" in texts() || "SECRET" in texts() || "=====" in texts()); tapTag("newChat"); until { hasTag("recent") }; idle(); assertFalse(texts(), "/srv" in texts() || "SECRET" in texts()); val s = local.sessions.values.first { it.title == null }; assertFalse("/srv" in h.graph.names.chat("agent-0", s.id, ""))
     }
     @Test fun removingOneTakesItOffThePhone() { val s = start(uri(jpg()), uri("text".toByteArray(), "n.txt")); compose.onAllNodes(hasContentDescription("Remove ${files(s)[0].name}"))[0].performClick(); until { files(s).size == 1 && onDisk() == 1 } }
 

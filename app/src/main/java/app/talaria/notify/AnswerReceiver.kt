@@ -93,9 +93,9 @@ private const val ALL_MS = 8_000L
 /** Sends it and says what happened in the chat's notice. Typed words that didn't surely arrive are kept in the chat, as those typed there. */
 internal suspend fun answerAndSay(ctx: Context, graph: AppGraph, t: AnswerTap) {
     // A second tap: the first says what became of it. What was typed isn't lost.
-    if (!graph.answeringFromNotice(t.a.about)) { if (t.typed) { withTimeoutOrNull(1_000) { graph.drafts.loaded() }; keep(graph, t) }; return }
+    if (!graph.notices.answeringFromNotice(t.a.about)) { if (t.typed) { withTimeoutOrNull(1_000) { graph.drafts.loaded() }; keep(graph, t) }; return }
     val r = answerKeeping(graph, t)
-    if (gone(graph, t.agent, t.session)) { Notifier.withdraw(ctx, about = t.a.about); return }
+    if (graph.names.gone(t.agent, t.session)) { Notifier.withdraw(ctx, about = t.a.about); return }
     // The next question, or the task's end, is up already: that says it was sent.
     if (r == Answered.Sent && Notifier.replaced(ctx, t.agent, t.session, t.a.about)) return
     val run = graph.runs.trackers.value.firstOrNull { it.address == t.a.address && it.state.value.runId == t.a.runId }?.state?.value

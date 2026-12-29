@@ -242,11 +242,11 @@ class LiveUpdateTest {
     @Test fun aChatWithoutANameGoesByTheOwnersWords() {
         harness(); val g = h.graph
         fun quoting(words: String) = app.talaria.history.ReplyQuote.withQuote(words, "The disk is full.")
-        assertEquals("check disks", g.chatTitle("agent-0", "unknown", quoting("\n  check disks\nand say why")))
-        assertEquals("a".repeat(39), g.chatTitle("agent-0", "unknown", "a".repeat(39) + "\uD83D\uDE80 go"))
-        assertEquals("Your chat", g.chatTitle("agent-0", "unknown", ""))
+        assertEquals("check disks", g.names.chat("agent-0", "unknown", quoting("\n  check disks\nand say why")))
+        assertEquals("a".repeat(39), g.names.chat("agent-0", "unknown", "a".repeat(39) + "\uD83D\uDE80 go"))
+        assertEquals("Your chat", g.names.chat("agent-0", "unknown", ""))
         g.cache.putSessions("agent-0", listOf(app.talaria.api.SessionDto("untitled", rawPreview = "b".repeat(39) + "\uD83D\uDE80 go")))
-        assertEquals("b".repeat(39), g.chatTitle("agent-0", "untitled", "later words"))
+        assertEquals("b".repeat(39), g.names.chat("agent-0", "untitled", "later words"))
     }
 
     // ---- Stop ----

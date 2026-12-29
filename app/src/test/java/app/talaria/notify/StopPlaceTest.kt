@@ -14,10 +14,10 @@ class StopPlaceTest : AwayPhone() {
     /** The task's end came before what the tap had to say: "Stopping it." is never put over it. */
     @Test fun stoppingNeverComesAfterTheEnd() {
         away(); val g = h.graph; var said = 0
-        g.stopTapped("x"); g.sayStop("x", ends = true) { said++ }; assertEquals("the task goes on: it is said", 1, said)
-        val (t, run) = running(); g.stopTapped(t.localId)
+        g.notices.stopTapped("x"); g.notices.sayStop("x", ends = true) { said++ }; assertEquals("the task goes on: it is said", 1, said)
+        val (t, run) = running(); g.notices.stopTapped(t.localId)
         run.finish("cancelled", output = "", usage = null, transcript = emptyList()); until("stopped") { titles() == listOf("Stopped · check disks") }
-        g.sayStop(t.localId, ends = true) { said++ }; assertEquals("it has ended: it isn't", 1, said)
+        g.notices.sayStop(t.localId, ends = true) { said++ }; assertEquals("it has ended: it isn't", 1, said)
     }
 
     /** Its task ended with the app, and nobody follows it any more: no end is coming to take its place. */

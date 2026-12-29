@@ -141,14 +141,14 @@ class CacheOffMainTest : UiTest() {
         Thread { synchronized(h.graph.cache) { held.countDown(); done.await(5, java.util.concurrent.TimeUnit.SECONDS) } }.start()
         held.await()
         val t0 = System.nanoTime()
-        val title = h.graph.chatTitle("agent-0", s.id, "go")
+        val title = h.graph.names.chat("agent-0", s.id, "go")
         val gone = app.talaria.notify.gone(h.graph, "agent-0", s.id) // a Stop notice's
         val ms = (System.nanoTime() - t0) / 1_000_000
         done.countDown()
         assertTrue("waited $ms ms", ms < 1000); assertEquals("Web server", title); assertFalse(gone)
         // and after a restart the title is known again, read off the main thread
         val again = UiHarness("Local" to local, restartOf = h)
-        until { again.graph.chatTitle("agent-0", s.id, "go") == "Web server" }
+        until { again.graph.names.chat("agent-0", s.id, "go") == "Web server" }
     }
 
     /** Round 3: Delete is asked, the agent deletes, and the owner leaves the chat before its answer comes: it is forgotten here too. */

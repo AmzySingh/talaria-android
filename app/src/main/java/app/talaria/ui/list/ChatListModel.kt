@@ -207,7 +207,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
             failed.remove(a.id); readAt[a.id] = came
             moreFailed[a.id] = false
             graph.scope.launch(graph.cacheIo) { graph.cache.putSessions(a.id, page.data.filterIndexed { i, s -> i < PAGE || s.pinned }) }
-            graph.counted(a.id, page.data)
+            graph.unread.counted(a.id, page.data)
             forgetGone(a.id, page.data, before, askedAt, marked)
             graph.scope.launch { graph.forks.listed(a.id, page.data.map { it.id }) } // a /branch's copy listed is known to be there
         } catch (e: ApiException) {

@@ -257,7 +257,7 @@ class BetweenScreensTest : UiTest() {
         assertEquals("q" to 2, target?.let { it.id to it.generation })
         h = UiHarness("Local" to local); until { h.graph.agents.value.isNotEmpty() }
         val m = app.talaria.chat.ChatModel(h.graph, h.scope, app.talaria.ui.common.Toaster(), "agent-0", app.talaria.api.SessionDto(local.newSession("Web server").id))
-        compose.runOnUiThread { m.addSpoken(target, words) }; assertEquals("twenty two", m.answerText(question)); assertEquals("", m.draft)
+        compose.runOnUiThread { m.addSpoken(target, words) }; assertEquals("twenty two", m.ownWords.answerText(question)); assertEquals("", m.draft)
         speak(null, "for the message"); assertEquals(null to "for the message", heard.last())
     }
 

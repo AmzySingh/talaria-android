@@ -217,7 +217,7 @@ class AskFirstTest {
         val run = working(); val m = ChatModel(h.graph, h.scope, app.talaria.ui.common.Toaster(), "agent-0", app.talaria.api.SessionDto(sid))
         run.clarify("q1", "Which disk?", listOf("sda")); until { m.answering?.id == "q1" }
         compose.runOnUiThread { m.addSpoken(null, "and the logs") }; assertEquals(null, m.answering); assertEquals("and the logs", m.draft); compose.runOnUiThread { m.send() }; nothingWent(); assertEquals("and the logs", m.draft)
-        compose.runOnUiThread { m.answerInOwnWords(state().prompts.single()) }; assertEquals("tapped since", "q1", m.answering?.id)
+        compose.runOnUiThread { m.ownWords.answerInOwnWords(state().prompts.single()) }; assertEquals("tapped since", "q1", m.answering?.id)
         compose.runOnUiThread { m.addSpoken(null, "too") }; assertEquals("no answer begun: what was said shows", null, m.answering); assertEquals("and the logs too", m.draft)
     }
     @Test fun anotherAgentsChatIsLeftAlone() {

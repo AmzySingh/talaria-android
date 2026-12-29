@@ -35,6 +35,13 @@ import app.talaria.ui.common.Ico
 import app.talaria.ui.common.StrokeIcon
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import app.talaria.ui.common.Spinner
 
 /** The existing notices and Jump button share one priority rule (§7.21). No work is requested here. */
 @Composable
@@ -98,5 +105,41 @@ internal fun BoxScope.LatestNavigation(
                 jumpTo(Modifier.fillMaxHeight())
             }
         }
+    }
+}
+
+/** [waitsFor]: the agent whose prompt is open: it waits, it isn't working. */
+@Composable
+private fun ConnPill(conn: Conn, modifier: Modifier, waitsFor: String?) {
+    AnimatedVisibility(conn != Conn.Live, modifier, enter = fadeIn() + slideInVertically { -it / 2 }, exit = fadeOut()) {
+        Row(
+            Modifier.background(T.surface3, T.chip).border(1.dp, T.lineStrong, T.chip).padding(horizontal = 14.dp, vertical = 7.dp).testTag("connPill"),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when (conn) {
+                is Conn.CaughtUp -> {
+                    StrokeIcon(Ico.check, T.ok, 14.dp)
+                    Text(if (conn.steps == 0) "Back online" else "Back online · caught up ${conn.steps} ${if (conn.steps == 1) "step" else "steps"}", color = T.text, fontFamily = Inter, fontSize = 13.sp)
+                }
+                else -> {
+                    Spinner(T.text, 13.dp)
+                    Text(if (waitsFor != null) "Reconnecting… $waitsFor was waiting for your answer" else "Reconnecting… the agent is still working", color = T.text, fontFamily = Inter, fontSize = 13.sp)
+                }
+            }
+        }
+    }
+}
+
+/** §7.3: the refresh failed and the messages shown came from the phone. */
+@Composable
+private fun SavedPill(retrying: Boolean, modifier: Modifier, onRetry: () -> Unit) {
+    Row(
+        modifier.padding(horizontal = 12.dp).background(T.surface3, T.pill).border(1.dp, T.lineStrong, T.pill).padding(start = 14.dp, end = 4.dp).testTag("savedPill"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Showing saved messages.", color = T.text, fontFamily = Inter, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (retrying) Box(Modifier.padding(horizontal = 14.dp, vertical = 14.dp)) { Spinner(T.text, 13.dp) }
+        else Text("Retry", color = T.gold, fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clip(T.chip).clickable(role = Role.Button, onClick = onRetry).padding(horizontal = 10.dp, vertical = 13.dp).testTag("savedRetry"))
     }
 }

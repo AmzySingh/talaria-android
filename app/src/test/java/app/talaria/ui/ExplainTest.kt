@@ -224,7 +224,7 @@ class ExplainTest {
     /** The app's own "needs your approval" notice, as it is posted while the app is in the background. */
     private fun noticeWhileAway() {
         h.graph.foreground.value = false
-        h.graph.javaClass.getDeclaredField("promptNoticed").apply { isAccessible = true }.let { (it.get(h.graph) as MutableSet<*>).clear() }
+        h.graph.notices.javaClass.getDeclaredField("promptNoticed").apply { isAccessible = true }.let { (it.get(h.graph.notices) as MutableSet<*>).clear() }
         h.graph.javaClass.getDeclaredMethod("onRunStates", List::class.java).apply { isAccessible = true }.invoke(h.graph, h.graph.runs.states.value)
     }
 

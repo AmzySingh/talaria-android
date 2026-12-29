@@ -401,16 +401,16 @@ class QuickWinsTest : UiTest() {
         until { t.state.value.prompts.isNotEmpty() }
         val p: Prompt = t.state.value.prompts.single()
         m.draft = "ordinary"
-        m.answerInOwnWords(p)
-        m.setAnswer(p, "typed")
+        m.ownWords.answerInOwnWords(p)
+        m.ownWords.setAnswer(p, "typed")
         run.settle("q")
         until { t.state.value.prompts.isEmpty() }
-        m.sendAnswer(p) // the tap was already on its way
-        m.setAnswer(p, "typed!") // and so was a keystroke
+        m.ownWords.sendAnswer(p) // the tap was already on its way
+        m.ownWords.setAnswer(p, "typed!") // and so was a keystroke
         settle(500)
         nothingSent()
         assertEquals("ordinary", m.draft)
-        assertEquals(listOf("typed!"), m.closedAnswers(emptyList()).map { it.text })
+        assertEquals(listOf("typed!"), m.ownWords.closedAnswers(emptyList()).map { it.text })
     }
 
     @Test fun sendIsHeldForAMomentAfterTheBoxChangesBack() {
@@ -447,12 +447,12 @@ class QuickWinsTest : UiTest() {
         val t = h.graph.runs.trackers.value.single()
         until { t.state.value.prompts.isNotEmpty() }
         val p = t.state.value.prompts.single()
-        m.answerInOwnWords(p)
+        m.ownWords.answerInOwnWords(p)
         local.respondDelayMs = 1500
-        m.setAnswer(p, "first"); m.sendAnswer(p)
-        m.setAnswer(p, "second"); m.sendAnswer(p)
+        m.ownWords.setAnswer(p, "first"); m.ownWords.sendAnswer(p)
+        m.ownWords.setAnswer(p, "second"); m.ownWords.sendAnswer(p)
         assertEquals(listOf("first" to true, "second" to false), h.graph.drafts["agent-0/${run.sessionId}"].answers.map { it.text to it.sending })
-        until { local.answers.isNotEmpty() && m.closedAnswers(emptyList()).isNotEmpty() && t.state.value.prompts.isEmpty() }
+        until { local.answers.isNotEmpty() && m.ownWords.closedAnswers(emptyList()).isNotEmpty() && t.state.value.prompts.isEmpty() }
         until { h.graph.drafts["agent-0/${run.sessionId}"].answers.map { it.text to it.sending } == listOf("second" to false) }
         assertEquals(listOf("first"), local.answers.map { it.third })
         nothingElseSent()

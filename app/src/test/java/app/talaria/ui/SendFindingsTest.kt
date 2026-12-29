@@ -274,7 +274,7 @@ class SendFindingsTest : UiTest() {
         assertEquals("still awaited", 1, h.graph.drafts[k(s)].additions.size)
         answer.countDown(); return s
     }
-    private fun onlyThere(s: FakeHermes.Session, back: String = "and this", posts: Int = 1) { until { h.graph.drafts[k(s)].additions.isEmpty() }; settle(1500); assertEquals(back, apart { h.rawStore.undelivered(k(s)) }); assertEquals(back, m.undelivered); assertEquals(emptyList<Any>(), m.maybeAdded()); assertEquals("", h.graph.drafts[k(s)].text); assertEquals(posts, steerPosts()) }
+    private fun onlyThere(s: FakeHermes.Session, back: String = "and this", posts: Int = 1) { until { h.graph.drafts[k(s)].additions.isEmpty() }; settle(1500); assertEquals(back, apart { h.rawStore.undelivered(k(s)) }); assertEquals(back, m.undelivered); assertEquals(emptyList<Any>(), m.added.maybeAdded()); assertEquals("", h.graph.drafts[k(s)].text); assertEquals(posts, steerPosts()) }
     @Test fun anAnswerLostAfterTheEndLeavesTheWordsInOnePlace() = onlyThere(endsBeforeTheAnswer(lost = true))
     @Test fun anAnswerThatCameAfterTheEndLeavesTheWordsInOnePlace() = onlyThere(endsBeforeTheAnswer(lost = false))
     /** An earlier one, accepted in time, is given back with it. */

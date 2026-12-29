@@ -321,23 +321,23 @@ class ComposerControlsTest {
         setup()
         val question = Prompt(Prompt.Kind.Clarify, "q", 1, question = "Which port?")
         model.draft = "ordinary draft"
-        model.answerInOwnWords(question)
-        model.setAnswer(question, "/retry")
+        model.ownWords.answerInOwnWords(question)
+        model.ownWords.setAnswer(question, "/retry")
         show()
         safeControls(listOf("Send", "Voice input"))
         compose.onNodeWithContentDescription("Voice input").performClick()
         assertEquals(question, micTarget)
-        assertEquals("/retry and spoken words", model.answerText(question))
+        assertEquals("/retry and spoken words", model.ownWords.answerText(question))
         // The question has closed before Send: sendAnswer must keep this answer and send nothing.
-        compose.runOnUiThread { model.setAnswer(question, "/retry") }
+        compose.runOnUiThread { model.ownWords.setAnswer(question, "/retry") }
         compose.onNodeWithTag("send").performClick()
         assertTrue(fake.runs.isEmpty())
         assertTrue(fake.answers.isEmpty())
         assertEquals("ordinary draft", model.draft)
-        assertEquals(listOf("/retry"), model.closedAnswers(emptyList()).map { it.text })
+        assertEquals(listOf("/retry"), model.ownWords.closedAnswers(emptyList()).map { it.text })
         // A recognition result already in flight still belongs to that closed question.
         compose.runOnUiThread { model.addSpoken(micTarget, "late words") }
-        assertEquals("/retry late words", model.answerText(question))
+        assertEquals("/retry late words", model.ownWords.answerText(question))
         assertEquals("ordinary draft", model.draft)
     }
 

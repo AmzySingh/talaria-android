@@ -194,11 +194,11 @@ class PaletteTest {
     @Test fun goldWordsMeanOneThing() {
         val tap = """
             ChatListScreen.kt Show ${'$'}folded more
-            ChatScreen.kt returnTo
-            ChatScreen.kt Show the whole chat, with summarised messages
-            ChatScreen.kt Retry
+            TopLine.kt returnTo
+            Conversation.kt Show the whole chat, with summarised messages
+            LatestNavigation.kt Retry
             AgentScreens.kt Where do I find these?
-            Cards.kt MORE_BELOW
+            ApprovalDesk.kt MORE_BELOW
             CardView.kt Undo
             CollectedScreen.kt Keep it
             Composer.kt Undo
@@ -224,7 +224,7 @@ class PaletteTest {
             Widgets.kt confirm
         """
         val waits = """
-            Cards.kt val color = if (last)
+            ApprovalHeader.kt val color = if (last)
             ChatListScreen.kt val ink = when
             Composer.kt Waiting for you · tap to see
             Composer.kt Your answer

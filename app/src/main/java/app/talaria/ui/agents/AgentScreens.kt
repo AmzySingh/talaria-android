@@ -38,7 +38,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -61,9 +60,9 @@ import app.talaria.ui.common.ConfirmDialog
 import app.talaria.ui.common.Field
 import app.talaria.ui.common.GoldButton
 import app.talaria.ui.common.Ico
-import app.talaria.ui.common.IconTap
 import app.talaria.ui.common.LocalToaster
 import app.talaria.ui.common.PillButton
+import app.talaria.ui.common.ScreenTop
 import app.talaria.ui.common.SectionLabel
 import app.talaria.ui.common.Signature
 import app.talaria.ui.common.Signatures
@@ -80,14 +79,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
-@Composable
-private fun TopBar(title: String, onBack: (() -> Unit)?) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) IconTap(onClick = onBack, label = "Back") { StrokeIcon(Ico.back, T.text, 22.dp) } else Spacer(Modifier.size(12.dp))
-        Text(title, color = T.text, fontFamily = Inter, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp).semantics { heading() })
-    }
-}
-
 /** §5.6: the list of agents, with status and Add. */
 @Composable
 fun AgentsScreen(graph: AppGraph, onBack: () -> Unit, onEdit: (String?) -> Unit, onJobs: (String) -> Unit = {}) {
@@ -97,7 +88,7 @@ fun AgentsScreen(graph: AppGraph, onBack: () -> Unit, onEdit: (String?) -> Unit,
     LaunchedEffect(agents.map { it.id to it.baseUrl }) { graph.health.refresh(agents.map { it.id }) }
     ShowsReach(graph, agents.map { it.id }) // #203
     Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding()) {
-        TopBar("Agents", onBack)
+        ScreenTop("Agents", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             agents.forEach { a ->
                 Row(
@@ -273,7 +264,7 @@ internal fun AgentEditScreen(graph: AppGraph, agentId: String?, firstRun: Boolea
     val failed = connects && (test as? TestResult.Done)?.let { !it.ok && !it.form } == true
 
     Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
-        TopBar(if (firstRun) "Add your first agent" else if (existing == null) "Add an agent" else "Edit ${existing.name}", onBack)
+        ScreenTop(if (firstRun) "Add your first agent" else if (existing == null) "Add an agent" else "Edit ${existing.name}", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (firstRun) {
                 Text(

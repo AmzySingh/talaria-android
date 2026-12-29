@@ -109,7 +109,7 @@ class RunTrackerTest {
      */
     @Test fun aFloodOfWordsWhileThePhoneIsBusyStaysBoundedAndExact() {
         fake.backlogLimit = 10_000
-        val words = (1..3 * RunTracker.STREAM_QUEUE).map { "w$it " }
+        val words = (1..3 * EventStream.QUEUE).map { "w$it " }
         fake.onRunStarted = { run ->
             Thread {
                 val busy = java.util.concurrent.CountDownLatch(1)

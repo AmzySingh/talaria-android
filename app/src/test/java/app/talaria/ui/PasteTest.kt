@@ -222,7 +222,7 @@ class PasteTest : UiTest() {
     @Test fun aQuestionMeanwhileDoesNotGetIt() {
         open(); put("go"); tap("send"); until { h.graph.runs.trackers.value.any { it.state.value.runId != null } }; still(); touch(); keyboard(slowly()); until { hasTag("attachStop") }
         local.latestRun().clarify("q1", "Which port?", emptyList()); until { hasTag("ownWords") }; still(); tap("ownWords"); until { field()[SemanticsProperties.ContentDescription] == listOf("Your answer") }; still()
-        slow.countDown(); attached(); assertEquals("", box()); compose.runOnUiThread { model.setAnswer(model.answering!!, "8443") }; still(); tap("send"); until { local.answers.isNotEmpty() }
+        slow.countDown(); attached(); assertEquals("", box()); compose.runOnUiThread { model.ownWords.setAnswer(model.answering!!, "8443") }; still(); tap("send"); until { local.answers.isNotEmpty() }
         assertEquals("8443", local.answers.single().third); assertEquals("with the message, not with the answer", 1, files().size); assertEquals(0, Lent.out); assertEquals(1, local.runs.size)
     }
     @Test fun calledOffItIsGivenBack() { open(); keyboard(slowly()); until { hasTag("attachStop") }; tap("attachStop"); until { h.graph.importer.idle && Lent.out == 0 }; slow.countDown(); nothing() }

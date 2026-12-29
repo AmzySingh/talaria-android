@@ -7,7 +7,7 @@ import app.talaria.run.AnswerCheck
 
 /**
  * Where replies the agent's history doesn't hold go among the history's turns (§5.3), and when they are settled. Plain lists in,
- * plain lists out: [ChatModel] reads the kept replies and stores what [settle] says.
+ * plain lists out: [KeptHere] reads the kept replies and stores what [settle] says.
  *
  * [hasOlder]: the history has older rows that aren't loaded. [questionsSince]: what other tasks asked in this chat from a time
  * on, except the given task, as far as the app knows.

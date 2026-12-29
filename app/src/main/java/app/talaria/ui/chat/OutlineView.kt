@@ -175,13 +175,13 @@ internal const val ABOVE_ALL = ""
 
 /** #64's "new steps" lines of tasks no longer shown as working: the chat's first rows, before the live turns. */
 internal fun newStepsLines(model: app.talaria.chat.ChatModel, live: List<Pair<app.talaria.run.RunTracker, RunUi>>): List<String> =
-    model.lookedSteps.keys.filter { id -> live.none { it.second.localId == id } }
+    model.away.lookedSteps.keys.filter { id -> live.none { it.second.localId == id } }
 
 /** The conversation's row of an outline entry, counted as the chat lays its rows out. */
 internal fun outlineRow(key: String, model: app.talaria.chat.ChatModel, live: List<Pair<app.talaria.run.RunTracker, RunUi>>, turns: List<Turn>, findOpen: Boolean): Int? {
     val ids = live.map { it.second.localId }
-    val unsure = if (findOpen) emptyList() else model.maybeAdded() // as the chat: Find shows none
-    val under = (unsure.map { addedPlace(it, ids, turns) } + (if (findOpen) emptyList() else loosePlaces(model.looseAdded(ids), live.map { it.second }, turns, model.hasOlder)).map { it.second }).groupingBy { it }.eachCount()
+    val unsure = if (findOpen) emptyList() else model.added.maybeAdded() // as the chat: Find shows none
+    val under = (unsure.map { addedPlace(it, ids, turns) } + (if (findOpen) emptyList() else loosePlaces(model.added.loose(ids), live.map { it.second }, turns, model.hasOlder)).map { it.second }).groupingBy { it }.eachCount()
     return Outline.row(key, (under[null] ?: 0) + newStepsLines(model, live).size, ids, turns.map { it.key }) { under[it] ?: 0 }
 }
 

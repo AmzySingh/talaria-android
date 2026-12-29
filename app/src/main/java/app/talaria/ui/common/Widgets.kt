@@ -316,9 +316,22 @@ fun Field(
     }
 }
 
+/** The top of a screen with one name. [onBack]: null where there is nothing to go back to. */
+@Composable
+internal fun ScreenTop(title: String, onBack: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) IconTap(onClick = onBack, label = "Back") { StrokeIcon(Ico.back, T.text, 22.dp) } else Spacer(Modifier.size(12.dp))
+        Text(title, color = T.text, fontFamily = Inter, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp).semantics { heading() })
+    }
+}
+
 /** A setting that is on or off: the whole row is the switch, and its words are its name. [tag] is on the row. */
 @Composable
-fun SwitchRow(title: String, words: String, checked: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+fun SwitchRow(title: String, words: String, checked: Boolean, tag: String, onChange: (Boolean) -> Unit) = SwitchRow(title, words, checked, tag, null, onChange)
+
+/** The same, with a [warning] under its words while there is one: why it does nothing now, whatever it says. */
+@Composable
+internal fun SwitchRow(title: String, words: String, checked: Boolean, tag: String, warning: String?, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).background(T.surface, T.row).border(1.dp, T.lineSoft, T.row).clip(T.row)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChange).testTag(tag)
@@ -328,6 +341,7 @@ fun SwitchRow(title: String, words: String, checked: Boolean, tag: String, onCha
         Column(Modifier.weight(1f)) {
             Text(title, color = T.text, fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Text(words, color = T.text3, fontFamily = Inter, fontSize = 13.sp)
+            if (warning != null) Warning(warning)
         }
         Switch(
             checked = checked, onCheckedChange = null,

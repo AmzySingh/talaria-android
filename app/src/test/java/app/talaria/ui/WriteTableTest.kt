@@ -23,7 +23,7 @@ import org.robolectric.shadows.ShadowLooper
 
 /**
  * #196, WRITE-2: every state a task can be in, times everything that can be chosen for the box. Where the words end up is what Send was drawn
- * to do ([ChatModel.Plan]), tapped as it is shown now and tapped as it was drawn before the task changed; and they are in one place only.
+ * to do ([SendPlan]), tapped as it is shown now and tapped as it was drawn before the task changed; and they are in one place only.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = TestApp::class)

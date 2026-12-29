@@ -365,7 +365,7 @@ class AnswerNoticeTest {
 
     /** The phone's storage can't be read: the tap still ends, and the words are in the app. */
     @Test fun aSecondTapEndsAlsoWhenTheDraftsCantBeRead() {
-        val (t, _) = asked(); val reply = tapped("Reply", "Not on a Friday"); h.graph.answeringFromNotice(reply.a.about)
+        val (t, _) = asked(); val reply = tapped("Reply", "Not on a Friday"); h.graph.notices.answeringFromNotice(reply.a.about)
         h.graph.drafts.javaClass.getDeclaredField("ready").apply { isAccessible = true }.set(h.graph.drafts, kotlinx.coroutines.CompletableDeferred<Unit>())
         val j = send(reply); until("done") { j.isCompleted }
         assertEquals(listOf("q1" to "Not on a Friday"), kept(t)); assertEquals(0, posts())

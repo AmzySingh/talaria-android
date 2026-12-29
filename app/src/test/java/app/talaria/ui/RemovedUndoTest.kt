@@ -157,7 +157,7 @@ class RemovedUndoTest : UiTest() {
     @Test fun whatMayHaveArrivedHasNone() {
         harness(); val s = local.newSession("x"); m = model(s); val one = app.talaria.data.Addition("1", "perhaps", "l", "go", 1)
         h.graph.drafts.update(k(s)) { it.copy(additions = listOf(one)) }; flushed()
-        ui { m.dismissAddition(one) }; until { m.maybeAdded().isEmpty() }; settle(); assertNull(toaster.pending); assertEquals("", box(s))
+        ui { m.added.dismiss(one) }; until { m.added.maybeAdded().isEmpty() }; settle(); assertNull(toaster.pending); assertEquals("", box(s))
     }
 
     // ---- 2: one toast
@@ -216,8 +216,8 @@ class RemovedUndoTest : UiTest() {
     @Test fun afterWhatIsInTheBox() { val s = cards(late = null); ui { m.draft = "typed" }; ui { m.dismissHeld() }; until { toaster.pending != null }; undo(); until { box(s) == "typed\n\nheld" } }
     @Test fun neverIntoAnAnswer() {
         val (s, t) = waiting("then"); local.latestRun().clarify("q1", "Which disk?", listOf("sda")); until { m.answering?.id == "q1" }
-        ui { m.setAnswer(t.state.value.prompts.single(), "my answer") }; ui { m.removeQueued(t, "then") }; until { toaster.pending != null }; undo()
-        until { box(s) == "then" }; assertEquals("my answer", m.answerText(t.state.value.prompts.single())); assertEquals("q1", m.answering?.id)
+        ui { m.ownWords.setAnswer(t.state.value.prompts.single(), "my answer") }; ui { m.removeQueued(t, "then") }; until { toaster.pending != null }; undo()
+        until { box(s) == "then" }; assertEquals("my answer", m.ownWords.answerText(t.state.value.prompts.single())); assertEquals("q1", m.answering?.id)
         until { said() == "Back in the message box. It won't be sent by itself." }
     }
     /** The same on screen: the box shows the answer, so it is said where the words went. */

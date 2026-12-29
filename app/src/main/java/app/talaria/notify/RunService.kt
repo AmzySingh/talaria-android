@@ -8,7 +8,8 @@ import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.talaria.TalariaApp
-import app.talaria.pending
+import app.talaria.run.RunPhase
+import app.talaria.run.RunUi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -92,3 +93,13 @@ class RunService : Service() {
         fun start(ctx: Context): Boolean = runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, RunService::class.java)) }.isSuccess
     }
 }
+
+/**
+ * Start the service that keeps tasks followed: as soon as a send begins, also just after the app has left the screen (a send
+ * held for undo goes then). Not again after Android refused it or timed it out ([refused]): every word a task streams would ask.
+ */
+internal fun startsService(states: List<RunUi>, keepAlive: Boolean, refused: Boolean): Boolean =
+    !refused && !keepAlive && states.any(::pending)
+
+/** Something the service runs for: being sent, at work, or its reply being fetched. */
+internal fun pending(s: RunUi) = !s.synced && !s.sendFailed && !s.parked && s.phase != RunPhase.Unknown

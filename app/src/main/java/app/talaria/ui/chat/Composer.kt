@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.talaria.chat.ChatModel
+import app.talaria.chat.SendPlan
 import app.talaria.chat.Goes
 import app.talaria.ui.common.Ico
 import app.talaria.ui.common.IconTap
@@ -87,7 +88,7 @@ internal fun Composer(
     onStop: () -> Unit, onAttach: () -> Unit, onMic: (Prompt?) -> Unit, onCommand: (String) -> Unit,
     writing: Writing = Writing.Closed, onWriting: (Writing) -> Unit = {}, waiting: Boolean = false,
     /** WRITE-2: what Send does with a message now. */
-    plan: ChatModel.Plan = ChatModel.Plan(Goes.Message),
+    plan: SendPlan = SendPlan(Goes.Message),
     /** WRITE-1: the task Stop is for, while [busy]. */
     taskId: String? = null,
     /** 0.0.3: an agent works in this chat now ([atWork]): the edge is bright. Out of [sight] its light stands still. */
@@ -100,14 +101,14 @@ internal fun Composer(
     // Which question the box answers (null = the ordinary message). Typing and Send below are tied to this
     // value, so a question closing at that very moment can't turn an answer into a message, or the reverse.
     val target = model.answering
-    val draft = if (target != null) model.answerText(target) else model.draft
-    val setText: (String) -> Unit = { if (target != null) model.setAnswer(target, it) else model.draft = it }
+    val draft = if (target != null) model.ownWords.answerText(target) else model.draft
+    val setText: (String) -> Unit = { if (target != null) model.ownWords.setAnswer(target, it) else model.draft = it }
     // The field's own words, one with the draft ([BoxText]). Another question, or the message again, is another field.
     val words = remember(target?.id, target?.generation) { BoxText(draft) }
     val view = LocalView.current
     val settle = {
-        words.settle({ if (target != null) model.answerText(target) else model.draft }, { setText(it) }, closed = model.holding != null) {
-            if (model.boxInUse) view.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.restartInput(view)
+        words.settle({ if (target != null) model.ownWords.answerText(target) else model.draft }, { setText(it) }, closed = model.holding != null) {
+            if (model.ownWords.boxInUse) view.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.restartInput(view)
         }
     }
     val shown by remember(words) { androidx.compose.runtime.derivedStateOf { words.field.text.toString() } }
@@ -117,10 +118,10 @@ internal fun Composer(
     androidx.compose.runtime.DisposableEffect(words, model.agentId) { onDispose { words.field.undoState.clearHistory() } }
     // DEC-10: a question that takes the empty box by itself opens no keyboard, and closes none: the new field has the cursor if the old one was being typed in.
     val keyboardUp = WindowInsets.isImeVisible
-    val hadCursor = remember(target) { model.boxInUse && keyboardUp }
-    androidx.compose.runtime.DisposableEffect(model) { onDispose { model.boxInUse = false } }
+    val hadCursor = remember(target) { model.ownWords.boxInUse && keyboardUp }
+    androidx.compose.runtime.DisposableEffect(model) { onDispose { model.ownWords.boxInUse = false } }
     LaunchedEffect(target) { if (target != null && hadCursor) runCatching { focus.requestFocus() } }
-    val answerFirst = model.answerFirst
+    val answerFirst = model.ownWords.answerFirst
     val toaster = app.talaria.ui.common.LocalToaster.current
     // The box just changed back under the owner's finger: ignore Send for a moment.
     // Second review: each reason to wait has its own flag, so the end of an older wait never ends a newer one (Done just after a
@@ -145,7 +146,7 @@ internal fun Composer(
     val empty = draft.isBlank() && (target != null || model.files.isEmpty())
     // WRITE-2: what Send does with these words has changed by itself (its task was accepted, ended, failed to go, or is the next one).
     val goes = plan.goes
-    val planHold by pausedAfter(goes to plan.task.takeIf { goes != Goes.Message }, own = model.choices to empty, on = !empty && target == null)
+    val planHold by pausedAfter(goes to plan.task.takeIf { goes != Goes.Message }, own = model.plans.choices to empty, on = !empty && target == null)
     val cmd = draft.trim().split(' ').first().let { w -> BUILT_INS.firstOrNull { it.equals(w, ignoreCase = true) } } // phone keyboards like a capital
     // DEC-10: something else has to be answered first. A command of the app's own isn't for the task.
     val sendOff = answerFirst && (target != null || appCommand(draft) == null)
@@ -165,7 +166,7 @@ internal fun Composer(
         else if (sendOff) toaster.show("Answer $agentName first. Your words are kept.")
         else {
             stopHold = true; sendTaps++; sentOpen = open && model.cardWait == null // a card's words are on their way: this Send does nothing
-            if (target != null) model.sendAnswer(target)
+            if (target != null) model.ownWords.sendAnswer(target)
             else if (cmd != null && draft.trim().length == cmd.length) { model.draft = ""; onCommand(cmd) }
             else if (cmd == "/title") onCommand(cmd + " " + draft.trim().drop(cmd.length).trim().replace(Regex("\\s+"), " ")) // the name after it: the screen empties the box if it can be used
             else model.send(plan)
@@ -307,14 +308,14 @@ internal fun Composer(
                         key(target?.id, target?.generation) {
                             BasicTextField(
                                 state = words.field,
-                                inputTransformation = { words.typed(this, { if (target != null) model.answerText(target) else model.draft }, { sentOpen = false; setText(it) }, closed = model.holding != null) { typed ->
+                                inputTransformation = { words.typed(this, { if (target != null) model.ownWords.answerText(target) else model.draft }, { sentOpen = false; setText(it) }, closed = model.holding != null) { typed ->
                                     // One space alone, into the empty box: the words that are suggested there. Anything else is the owner's own, as typed.
                                     offered?.takeIf { typed == " " && model.useSuggestion(it) }
                                 } }, readOnly = holding != null,
                                 textStyle = style,
                                 cursorBrush = SolidColor(T.gold), lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = if (open) Int.MAX_VALUE else 6), scrollState = words.scroll,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                                modifier = Modifier.fillMaxWidth().then(if (open) Modifier.fillMaxHeight() else Modifier).focusRequester(focus).onFocusChanged { model.boxInUse = it.isFocused }
+                                modifier = Modifier.fillMaxWidth().then(if (open) Modifier.fillMaxHeight() else Modifier).focusRequester(focus).onFocusChanged { model.ownWords.boxInUse = it.isFocused }
                                     .pullsFromWords(words.scroll, writing, holding == null, onWriting)
                                     // HAND-13: before the keyboard app sees the key: that one may take a real key for itself, and what it sends of its own never comes by here.
                                     .onPreInterceptKeyBeforeSoftKeyboard { e -> holding == null && menuKeys(e).also { if (it) settle() } } // what it picked is in the box before the next letter comes

@@ -169,7 +169,7 @@ class MessageBoxTest : UiTest() {
         open(); writes("restart nginx"); fun inside() { keyboard { setSelection(3, 3) }; assertEquals(TextRange(3), cursor()) }
         inside(); put("restart nginx, please"); holds("restart nginx, please")
         inside(); onMain { model.addSpoken(null, "and the logs") }; holds("restart nginx, please and the logs")
-        inside(); onMain { h.graph.drafts.update(key) { it.copy(answers = listOf(SavedAnswer("gone", 1, "8443"))) }; model.useAsMessage(h.graph.drafts[key].answers.single()) }; holds("restart nginx, please and the logs\n\n8443")
+        inside(); onMain { h.graph.drafts.update(key) { it.copy(answers = listOf(SavedAnswer("gone", 1, "8443"))) }; model.ownWords.useAsMessage(h.graph.drafts[key].answers.single()) }; holds("restart nginx, please and the logs\n\n8443")
         inside(); onMain { model.continueFromHere() }; assertEquals(box(), draft()); assertEquals(TextRange(draft().length), cursor())
         val all = draft(); writes("!"); holds("$all!"); inside(); put(""); holds(""); writes("ok"); holds("ok")
     }
