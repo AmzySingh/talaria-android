@@ -66,7 +66,6 @@ class RecentsCover(private val activity: Activity, /** The lock is on, or not kn
     /** The list is coming. Also for a screen made again while it is there. */
     fun hide() {
         if (covered || !mayBeOn()) return
-        return // not yet: first its tests are seen to fail
         covered = true; hiddenAt = SystemClock.uptimeMillis(); main.removeCallbacks(showMain); on = true
         content.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         hideOthers.run()
