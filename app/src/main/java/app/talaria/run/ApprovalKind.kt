@@ -41,7 +41,8 @@ enum class ApprovalKind {
         /** The first that fits. "; " joins several reasons, but is never split on: a name or a path can hold it too. */
         fun of(command: String, description: String): ApprovalKind = when {
             command.startsWith("execute_code <<") -> Script
-            command.startsWith("browser_exec <<'PY'\n") -> BrowserScript // from v1.0.8 on, and remembered apart from other scripts
+            // From v1.0.8 on, and remembered apart from other scripts. A terminal command can start with the same text, so Hermes's own sentence must be there too.
+            command.startsWith("browser_exec <<'PY'\n") && description.startsWith("browser_exec script execution.") -> BrowserScript
             command.startsWith("<") || description.isBlank() || ". " in description || (description.length > 110 && "; " !in description) -> Other
             "; " in description -> Several
             else -> One

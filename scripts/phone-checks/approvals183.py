@@ -138,6 +138,9 @@ time.sleep(1); screenshot(f"{OUT}/approvals-browser.png"); tap(rid="choice-alway
 check("browser_script_always", seen(contains="will run any browser script without asking, everywhere, even in scheduled jobs."))
 time.sleep(1); before = reqs("/approval"); tap(rid="choice-deny"); time.sleep(3)
 check("browser_script_denied_once", reqs("/approval") == before + 1 and not has(rid="approvalCard"))
+# The card the Deny left ("Say what to do instead?") and the keyboard would hide the next one on a small screen.
+if has(rid="denyFollowUpDismiss"): tap(rid="denyFollowUpDismiss")
+hide_keyboard()
 cmd("missedbrowser print(page_text())")
 check("browser_script_missed", seen(timeout=40, rid="missedCard") and has(contains="You missed this request. It wasn't run.") and has(contains="print(page_text())"))
 screenshot(f"{OUT}/approvals-browser-missed.png"); before = runs(); tap(rid="askAgain")

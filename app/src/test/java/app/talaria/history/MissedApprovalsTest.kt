@@ -58,6 +58,21 @@ class MissedApprovalsTest {
         for (near in listOf("It said: $own", own.dropLast(1), own.lowercase(), own.replace("browser_exec", "execute_code"), own.replace("timed out", "was withdrawn"), "BLOCKED: browser_exec timed out without user response.", "browser_exec timed out after 120s")) assertFalse(near, missed("browser_exec", json("error" to near)))
         for (other in listOf("terminal", "execute_code", "read_file", "browser_navigate")) assertFalse(other, missed(other, json("error" to own)))
     }
+    /** Hermes stores what a browser tool returns inside a block. That block is taken off, for that tool alone, and nothing else is let through by it. */
+    @Test fun aBrowserScriptsResultIsReadInsideItsBlock() {
+        val own = "BLOCKED: browser_exec script timed out without user response."
+        fun json(vararg p: Pair<String, String>) = JsonObject(p.toMap().mapValues { JsonPrimitive(it.value) }).toString()
+        fun wrapped(inside: String, source: String = "browser_exec") = app.talaria.links.SampleReply.wrapped(source, inside)
+        assertTrue("the fake stores it as Hermes does", hermes.heldBrowser(missed = true).startsWith("<untrusted_tool_result source=\"browser_exec\">\n"))
+        assertTrue(missed("browser_exec", wrapped(json("error" to own))))
+        assertFalse("denied", missed("browser_exec", wrapped(json("error" to "BLOCKED: browser_exec script denied by user."))))
+        for (printed in listOf(own, json("error" to own), "\n\n" + json("error" to own))) assertFalse("printed", missed("browser_exec", wrapped(json("output" to printed))))
+        assertFalse("it ran", missed("browser_exec", wrapped(json("output" to "", "error" to own))))
+        assertFalse("another tool's block", missed("browser_exec", wrapped(json("error" to own), "browser_navigate")))
+        for (tool in listOf("terminal", "execute_code", "browser_navigate")) assertFalse(tool, missed(tool, wrapped(json("error" to own))))
+        assertFalse("words, not a result", missed("browser_exec", wrapped(own))); assertFalse("broken off", missed("browser_exec", wrapped(json("error" to own)).dropLast(4)))
+        assertFalse("something before it", missed("browser_exec", "x " + wrapped(json("error" to own))))
+    }
     private fun rows(vararg o: JsonObject) = o.map { row(it) }
     private fun held(command: String, how: Held, call: String) = hermes.heldRows(command, hermes.heldTerminal(how), "", call).take(2).toTypedArray()
 

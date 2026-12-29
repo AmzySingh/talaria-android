@@ -16,7 +16,8 @@ data class Missed(val id: String, val command: String)
  * CMP-1: which steps weren't run because an approval ran out. Told from Hermes's own words on the step itself, in the saved history:
  * the stream says the same of a timeout as of a Deny, and no clock of the phone's is asked. The words are only read at the start of the
  * result's own `error`, for the tools that ask; what a command printed is in another field, so the same words there mean nothing.
- * Proven on Hermes v1.0.0, and the same in 0.23.5's source; [BROWSER] from the source of v1.0.8.
+ * Proven on Hermes v1.0.0, and the same in 0.23.5's source; [BROWSER] from the source of v1.0.8,
+ * which puts all a browser tool returns inside a block ([WRAP]) that says it is data; only that very block is taken off, and only for that tool.
  */
 object MissedApprovals {
     /** What the log says of one, live and opened again, on the step and under it. */
@@ -25,13 +26,16 @@ object MissedApprovals {
     private const val COMMAND = "BLOCKED: Command timed out without user response."
     private const val SCRIPT = "BLOCKED: execute_code script timed out without user response."
     private const val BROWSER = "BLOCKED: browser_exec script timed out without user response."
+    private const val WRAP = "<untrusted_tool_result source=\"browser_exec\">\n"
+    private const val WRAP_END = "\n</untrusted_tool_result>"
     private const val GUARDED = "BLOCKED: write to protected agent-instruction file(s) ("
     private const val GUARDED_END = ") approval prompt timed out without a user response."
 
     /** [tool]: the step's. A shortened row (the phone's copy) doesn't read as a result any more, and says nothing. */
     fun says(m: MessageDto, tool: String?): Boolean {
         if (m.role != "tool" || m.talaria_cut != null) return false
-        val text = m.text.trim()
+        val raw = m.text.trim()
+        val text = if (tool == "browser_exec" && raw.startsWith(WRAP) && raw.endsWith(WRAP_END)) raw.substringAfter("\n\n", "").removeSuffix(WRAP_END).trim() else raw
         if (!text.startsWith("{") || "BLOCKED: " !in text) return false
         val o = runCatching { HermesJson.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return false
         val error = (o["error"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return false

@@ -733,11 +733,11 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
         put("status", "error"); put("error", if (missed) "BLOCKED: execute_code script timed out without user response. Silence is not consent." else "BLOCKED: execute_code script denied by user.")
         put("tool_calls_made", 0); put("duration_seconds", 0)
     }.toString()
-    /** `browser_exec`, from the source of v1.0.8 (v1.0.0 doesn't ask): no `output` key, as nothing ran. */
-    fun heldBrowser(missed: Boolean): String = buildJsonObject {
+    /** `browser_exec`, from the source of v1.0.8 (v1.0.0 doesn't ask): no `output` key, as nothing ran, and inside the block it puts around all a browser tool returns. */
+    fun heldBrowser(missed: Boolean): String = app.talaria.links.SampleReply.wrapped("browser_exec", buildJsonObject {
         put("error", "BLOCKED: browser_exec script " + (if (missed) "timed out without user response." else "denied by user.") + " The user has NOT consented to running this code. Do NOT retry, do NOT rephrase the script, and do NOT attempt the same outcome via a different tool." + if (missed) " Silence is not consent." else "")
         put("user_summary", if (missed) "No answer within 5 minutes — the code did not run." else "You denied this code — it did not run.")
-    }.toString()
+    }.toString())
     /** `write_file` or `patch`: an agent-instruction file ([guarded]), or any other that asks. */
     fun heldWrite(missed: Boolean, guarded: Boolean): String = buildJsonObject {
         put("error", when {

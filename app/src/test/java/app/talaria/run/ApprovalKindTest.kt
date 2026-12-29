@@ -13,8 +13,11 @@ class ApprovalKindTest {
         assertEquals("not one that only mentions it", ApprovalKind.One, of("echo execute_code <<'PY'", "script execution via heredoc"))
         // One of its own from Hermes v1.0.8 on. Only its exact start counts: anything else is as mild or as strong as it was.
         val browser = "browser_exec script execution. The script runs as Python on this host."
-        assertEquals("a browser script, whatever its sentence says", ApprovalKind.BrowserScript, of("browser_exec <<'PY'\nx\nPY", "recursive delete; b. c"))
-        assertEquals("also without a sentence", ApprovalKind.BrowserScript, of("browser_exec <<'PY'\n\nPY", ""))
+        assertEquals("a browser script", ApprovalKind.BrowserScript, of("browser_exec <<'PY'\nx\nPY", browser))
+        // A terminal command that starts with the same text: Hermes gives it another reason, and a wider answer covers that instead.
+        for ((why, kind) in listOf("recursive delete" to ApprovalKind.One, "recursive delete; b" to ApprovalKind.Several, "recursive delete; b. c" to ApprovalKind.Other, "" to ApprovalKind.Other, "recursive delete; $browser" to ApprovalKind.Other)) {
+            assertEquals("a command: $why", kind, of("browser_exec <<'PY'\nx\nPY\nrm -rf a", why))
+        }
         for (near in listOf(" browser_exec <<'PY'\nx\nPY", "Browser_exec <<'PY'\nx\nPY", "browser_exec <<PY\nx\nPY", "browser_exec <<'PY' x", "browser_exec x", "browser_execute <<'PY'\nx\nPY", "cd a && browser_exec <<'PY'\nx\nPY")) {
             assertEquals(near, ApprovalKind.Other, of(near, browser)); assertEquals(near, ApprovalKind.One, of(near, "recursive delete"))
         }
