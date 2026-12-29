@@ -25,6 +25,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
 
 /** §9: the real activity on its way to the list of recent apps, as Android tells it: its word, then not on top, still resumed. */
@@ -82,13 +83,17 @@ class RecentsCoverTest {
         val d = dialog.window!!.decorView; val m = menu.contentView.rootView
         fun untouchable(v: View) = (v.layoutParams as LayoutParams).flags and LayoutParams.FLAG_NOT_TOUCHABLE != 0
         val read = listOf(d, m).map { it.importantForAccessibility }; c.toTheList()
-        for (v in listOf(d, m)) { assertEquals(0f, v.alpha); assertTrue(untouchable(v)); assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, v.importantForAccessibility) }
+        for (v in listOf(d, m)) { assertEquals(0f, v.alpha); assertEquals("the window itself, also when it closes now", 0f, (v.layoutParams as LayoutParams).alpha); assertTrue(untouchable(v)); assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, v.importantForAccessibility) }
         val late = Dialog(a).apply { setContentView(FrameLayout(a)); show() }; idle(); assertEquals("one that opens meanwhile", 0f, late.window!!.decorView.alpha)
         c.back()
-        for (v in listOf(d, m, late.window!!.decorView)) { assertEquals(1f, v.alpha); assertFalse(untouchable(v)); assertNotEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, v.importantForAccessibility) }
+        for (v in listOf(d, m, late.window!!.decorView)) { assertEquals(1f, v.alpha); assertEquals(1f, (v.layoutParams as LayoutParams).alpha); assertTrue("a second tap on the card", untouchable(v)); assertNotEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, v.importantForAccessibility) }
+        assertTrue("nor what is under them", a.tap()); c.toTheList(); c.back() // to the list again before they take touches again: not dead afterwards
+        assertTrue("the chat under them a moment later", a.cover.on)
+        idle(330); assertTrue("until they surely take it", a.tap()); idle(400); assertFalse(a.tap())
+        for (v in listOf(d, m, late.window!!.decorView)) { assertFalse(untouchable(v)); assertNotEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, v.importantForAccessibility) }
         assertEquals("read as before", read, listOf(d, m).map { it.importantForAccessibility })
         assertTrue("still open", dialog.isShowing && menu.isShowing)
-        assertTrue("the chat under them a moment later", a.cover.on); idle(200); assertFalse(a.cover.on)
+        assertFalse(a.cover.on)
         late.dismiss(); menu.dismiss(); dialog.dismiss()
     }
 
@@ -104,14 +109,38 @@ class RecentsCoverTest {
         assertTrue("turned", c.get().cover.on)
         val kept = android.os.Bundle(); c.saveInstanceState(kept).pause().stop().destroy()
         val again = Robolectric.buildActivity(MainActivity::class.java).create(kept).start().restoreInstanceState(kept).resume(); idle(); assertTrue("made again", again.get().cover.on)
-        again.visible(); again.back(); assertFalse(again.get().cover.on)
+        again.visible(); again.windowFocusChanged(true); idle(3_000); assertTrue("not told that it's on top", again.get().cover.on)
+        again.back(); assertFalse(again.get().cover.on)
     }
 
-    /** Side by side Android doesn't always tell the app that it's on top; and the list may not come at all. */
+    /** The list may not come at all: then the app stays on top. */
     @Test fun itNeverStaysCovered() {
-        lock(true); val c = open(); val a = c.get()
-        says("recentapps"); assertTrue(a.cover.on); c.windowFocusChanged(true); assertFalse("the focus is back", a.cover.on)
+        lock(true); val c = open(); val a = c.get(); c.windowFocusChanged(true)
+        says("recentapps"); idle(1_000); assertTrue(a.cover.on); idle(1_000); assertFalse("still on top, with the focus", a.cover.on)
         c.toTheList(); c.pause().stop(); c.start().resume(); assertFalse("really left, and back", a.cover.on)
+    }
+
+    private fun focus(v: View) = ReflectionHelpers.callInstanceMethod<Any>(v.parent, "windowFocusChanged", ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, true))
+
+    /** Seen on Android 14: the finger held the card for 2 s before the focus went, and the picture was back on it. */
+    @Test fun aSlowPhonesLateFocusUncoversNothing() {
+        lock(true); val c = open(); val a = c.get(); c.windowFocusChanged(true)
+        val picture = Dialog(a).apply { setContentView(FrameLayout(a)); show() }; idle(); val v = picture.window!!.decorView; focus(v); idle(); assertTrue("the picture has the focus", v.hasWindowFocus())
+        says("recentapps"); c.topActivityResumed(false); assertEquals(0f, v.alpha)
+        idle(5_000); assertEquals("still held", 0f, v.alpha); assertTrue(a.cover.on)
+        c.back(); idle(200); assertEquals(1f, v.alpha); assertFalse(a.cover.on); picture.dismiss()
+    }
+
+    /** The swipe's first touch closes a menu, which hands the focus to the main window: before or after Android says that the app isn't on top. */
+    @Test fun aMenuThatClosesUnderTheSwipeUncoversNothing() {
+        lock(true); val c = open(); val a = c.get()
+        for (topGoesFirst in listOf(true, false)) {
+            c.windowFocusChanged(false); idle(); says("recentapps"); assertTrue(a.cover.on)
+            if (topGoesFirst) c.topActivityResumed(false)
+            c.windowFocusChanged(true); idle(); assertTrue("the list is coming, top goes first: $topGoesFirst", a.cover.on)
+            c.topActivityResumed(false); idle(5_000); assertTrue(a.cover.on); c.windowFocusChanged(false); idle(60_000); assertTrue(a.cover.on)
+            c.back(); assertFalse(a.cover.on); idle(400)
+        }
     }
 
     /** Home from the list, or another app: it was away, and locks by its time as before. */
