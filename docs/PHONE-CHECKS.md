@@ -26,6 +26,7 @@ Checks on real Android, in an emulator, with a fake agent. Each script runs on A
 | `quick1120` | A new chat from the held app icon, and a question answered from its notice |
 | `notices1123` | What a locked phone shows of a notice |
 | `backinfront1125` | Back in the app, a notice goes and the chat is read |
+| `cover0010` | App lock on: the card in the recent apps is empty, also straight from the app, and straight back all is as it was |
 | `helpers1125` | Helpers that work on after the reply, also with the app closed |
 | `sideways1125` | The phone on its side, with a helper out and words in the box (Android 14 only) |
 | `jobs1123` | Scheduled jobs, Get more from Talaria, and what the widget and the tile open |
