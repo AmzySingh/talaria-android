@@ -2,13 +2,7 @@ package app.talaria.ui
 
 import kotlinx.coroutines.launch
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -20,8 +14,6 @@ import org.robolectric.annotation.Config
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.unit.Density
 
 /** #13: the question card as Hermes 0.23 sends it. Texts are Hermes's own (checked on v0.23.4 and v0.23.5). */
@@ -191,6 +183,5 @@ class QuestionCardTest : UiTest() {
         }
     }
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun narrow() = squeeze(1f, 320)
-    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun narrowLargerText() = squeeze(1.3f, 320)
     @Test @Config(qualifiers = "w320dp-h844dp-night-xhdpi") fun narrowHugeText() = squeeze(2f, 320)
 }

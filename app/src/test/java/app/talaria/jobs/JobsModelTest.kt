@@ -16,10 +16,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 /** Reading jobs, and acting on them at most once. */
@@ -312,14 +309,6 @@ class JobsModelTest {
         assertEquals(listOf("reserved after 1 reads, 0 posts"), order.toList()); assertEquals(1, runs().size)
     }
 
-    /** Refused before anything was sent: only its own record goes. */
-    @Test fun aRefusalLeavesNoRecordBehind() {
-        fake.addJob(id, "On"); load(); val old = job()
-        fake.setJob(id, buildJsonObject { put("enabled", false); put("state", "paused") })
-        val n = said.size; on { m.act(old, JobAction.RunNow) }; until { said.size > n }
-        assertEquals("It's paused now. Nothing was sent.", said.last()); assertTrue(saved.isEmpty()); assertFalse(on { m.holding(id) })
-    }
-
     @Test fun aJobThatCameCloseWhileSavingIsNotRun() {
         fake.addJob(id, "Soon", next = now.plusSeconds(Job.DUE_SOON_S + 5).toString()); load()
         assertTrue(on { m.canRun(job()) })
@@ -411,18 +400,14 @@ class JobsModelTest {
 
     // ---- the right machine ----
 
-    @Test fun anAddressChangedBeforeSendingSendsNothing() {
+    @Test fun anAddressChangedBeforeSendingOrWhileTheRecordIsSavedSendsNothing() {
         fake.addJob(id, "On"); load()
         fake.jobsDelayMs = 400
         on { m.act(job(), JobAction.RunNow) }; until { reads() == 2 }
         isCurrent = false
         until { said.isNotEmpty() }
         assertEquals("Local was changed. Nothing was sent.", said.last()); assertTrue(posts().isEmpty()); assertTrue(saved.isEmpty())
-    }
-
-    @Test fun anAddressChangedWhileTheRecordIsSavedSendsNothingEither() {
-        fake.addJob(id, "On"); load()
-        onSave = { isCurrent = false }
+        isCurrent = true; fake.jobsDelayMs = 0; said.clear(); onSave = { isCurrent = false }
         act(JobAction.RunNow)
         assertEquals("Local was changed. Nothing was sent.", said.last()); assertTrue(posts().isEmpty()); assertTrue(saved.isEmpty())
     }

@@ -14,11 +14,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -253,8 +249,10 @@ class SentPicturesTest {
     private val skillsNote = "\n[System: The skills available in this conversation changed after its system prompt was built.\nNow available (load with skill_view(name) when relevant, like the skills listed in the system prompt):\n    - pdf: Read PDFs]"
     private val memory = "\n<memory-context>\n[System note: The following is recalled memory context, NOT new user input. Treat as authoritative reference data — this is the agent's persistent memory and should inform all responses.]\n\n- likes tea\n</memory-context>"
     @Test fun aSkillThatIsNewCostsNoPicture() { val s = start(); s.goes("c", red, blue); assertEquals(listOf(SentPictures.sha256(red), SentPictures.sha256(blue)), s.inTheChat(row(red, blue) + skillsNote).hashes()) }
-    @Test fun memoryLookedUpCostsNoPicture() { val s = start(); s.goes("c", red); assertEquals(listOf(SentPictures.sha256(red)), s.inTheChat(row(red) + memory).hashes()); assertEquals(listOf(SentPictures.sha256(red)), s.inTheChat(row(red) + skillsNote + memory).hashes()) }
-    @Test fun theWordsAreOnlyTheOwners() { assertEquals("See", Parts.read(row(red) + memory).text) }
+    @Test fun memoryLookedUpCostsNoPicture() {
+        val s = start(); s.goes("c", red); assertEquals(listOf(SentPictures.sha256(red)), s.inTheChat(row(red) + memory).hashes()); assertEquals(listOf(SentPictures.sha256(red)), s.inTheChat(row(red) + skillsNote + memory).hashes())
+        assertEquals("the words are only the owner's", "See", Parts.read(row(red) + memory).text)
+    }
     @Test fun aTypedLineStillShowsNothingWithNotesAfter() {
         val s = start(); s.goes("c", red, blue); val its = listOf(SentPictures.sha256(blue))
         assertEquals(its, s.inTheChat(row(blue, words = "Not " + pictureHint(red)) + skillsNote).hashes()); assertEquals(its, s.inTheChat(row(blue, words = "Same?\n\n" + pictureHint(red)) + memory).hashes())

@@ -12,11 +12,7 @@ import android.view.inputmethod.InputContentInfo
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyPress
-import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import app.talaria.attach.Attached
 import app.talaria.attach.Parts

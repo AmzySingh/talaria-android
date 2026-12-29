@@ -25,10 +25,7 @@ import app.talaria.ui.list.place
 import app.talaria.ui.list.rowLine
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 /** #193: which chats NOW gathers and in what order, when that order may change, and what a row says of its task. */

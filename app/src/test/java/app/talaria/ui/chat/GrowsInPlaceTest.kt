@@ -22,10 +22,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import app.talaria.ui.UiTest
 import kotlinx.coroutines.CompletableDeferred
@@ -42,7 +39,6 @@ import org.robolectric.annotation.Config
 /**
  * A reply coming in word by word doesn't move what you read. The test steps the screen one frame at a time and reads where the
  * reply's first line is after every frame, and keeps every place the list put it, layout by layout, not only where it settles.
- * Before, each new line pushed the reply up and the list moved it back a frame later (the text jumped).
  */
 @Config(qualifiers = "w390dp-h844dp-xhdpi")
 class GrowsInPlaceTest : UiTest() {

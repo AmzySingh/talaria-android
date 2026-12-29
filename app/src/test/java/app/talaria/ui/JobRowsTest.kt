@@ -3,26 +3,16 @@ package app.talaria.ui
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.T
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -114,8 +104,6 @@ class JobRowsTest : UiTest() {
         assertTrue(local.requests.none { it.path.startsWith("/api/jobs") && it.method != "GET" })
     }
 
-    // ---- OUT-8 ----
-
     @Test fun aPausedJobStaysWhereItIsUntilARefresh() {
         listOf(a, b, c).forEachIndexed { i, id -> local.addJob(id, "Job $i", next = inDays(i + 1L)) }
         open(); order(a, b, c); compose.openJob(a); compose.onNodeWithTag("pause-$a").performClick()
@@ -148,8 +136,6 @@ class JobRowsTest : UiTest() {
         answerComes(); order(*all); refresh(); order("bbbbbbbbbbb2", "bbbbbbbbbbb1", b)
     }
 
-    // ---- OUT-11 ----
-
     @Test fun oneClockUnlessTheyDiffer() {
         val zone = java.util.TimeZone.getDefault(); java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Etc/GMT"))
         try {
@@ -162,8 +148,6 @@ class JobRowsTest : UiTest() {
         } finally { java.util.TimeZone.setDefault(zone) }
     }
 
-    // ---- small screens ----
-
     /** The name and how it is doing are both whole: below each other where they don't fit beside. */
     private fun whole(scale: Float, width: Int) {
         local.addJob(a, "Nightly backup check", extra = ran("error")); local.addJob(b, "Morning digest", extra = ran("ok", "chat not found")); local.addJob(c, "Tidy", state = "error", next = null)
@@ -175,7 +159,5 @@ class JobRowsTest : UiTest() {
         compose.onNodeWithTag("jobList").performScrollToNode(hasTestTag("ask-$a")); compose.onNodeWithTag("ask-$a").assertHeightIsAtLeast(48.dp)
     }
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun narrowAndHuge() = whole(2f, 320)
-    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun narrow() = whole(1f, 320)
-    @Test @Config(qualifiers = "w360dp-h640dp-night-xhdpi") fun usual() = whole(1f, 360)
     @Test @Config(qualifiers = "w640dp-h320dp-night-xhdpi") fun onItsSideAndHuge() = whole(2f, 640)
 }

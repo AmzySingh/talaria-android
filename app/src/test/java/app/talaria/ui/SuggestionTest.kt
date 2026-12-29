@@ -7,21 +7,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
 import app.talaria.attach.Attached
@@ -100,8 +86,10 @@ class SuggestionTest : UiTest() {
         open(); compose.onNodeWithTag("composer").performClick(); compose.onNodeWithTag("composer").performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Spacebar) }; compose.waitForIdle()
         assertEquals(says, box()); assertEquals(TextRange(says.length), field()[SemanticsProperties.TextSelectionRange]); nothingWent()
     }
-    @Test fun aSecondSpaceIsOnlyASpace() { open(); type(" "); type(" "); assertEquals("$says ", box()); nothingWent() }
-    @Test fun twoSpacesAtOnceAreTheOwners() { open(); type("  "); assertEquals("  ", box()); assertEquals(null, offered) }
+    @Test fun twoSpacesAtOnceAreTheOwnersAndASecondSpaceIsOnlyASpace() {
+        open(); type("  "); assertEquals("  ", box()); assertEquals(null, offered)
+        compose.onNodeWithTag("composer").performTextClearance(); compose.waitForIdle(); assertEquals(says, offered); type(" "); type(" "); assertEquals("$says ", box()); nothingWent()
+    }
     @Test fun theLabelDoesTheSameAndOpensTheKeyboard() {
         open(); val r = rect(hasTestTag("useSuggestion")); assertTrue("48 dp: $r", r.height >= 96f && r.width >= 96f)
         rested(); keyboardShown = 0; tapLabel(); compose.waitForIdle(); assertEquals(says, box()); assertEquals(says, draft()); assertTrue("it asks for the keyboard", keyboardShown > 0)
@@ -137,6 +125,7 @@ class SuggestionTest : UiTest() {
     @Test fun anyOtherKeyStandsAndTheSuggestionGoes() {
         open(); for (own in listOf("r", "\n", ".", " hello from voice typing", " swiped", " ", "Remove")) { type(own); assertEquals(own, box()); assertEquals(own, draft()); assertEquals(null, offered)
             compose.onNodeWithTag("composer").performTextClearance(); compose.waitForIdle(); assertEquals("the box is empty again: so is it", says, offered); assertEquals("", draft()) }
+        onMain { model.addSpoken(null, " and the logs") }; assertEquals("what voice typing brings is the owner's", "and the logs", box().trim()); assertEquals(null, offered)
         nothingWent()
     }
     @Test fun wordsInTheBoxAreNeverReplaced() {
@@ -145,7 +134,6 @@ class SuggestionTest : UiTest() {
         onMain { assertFalse("nor by a tap that was on its way", model.useSuggestion(says)) }; assertEquals("half a thought", draft())
         type(" "); assertEquals("half a thought ", box()); compose.onNodeWithTag("composer").performTextClearance(); compose.waitForIdle(); assertEquals(says, offered)
     }
-    @Test fun whatVoiceTypingBringsIsTheOwners() { open(); onMain { model.addSpoken(null, " and the logs") }; assertEquals("and the logs", box().trim()); assertEquals(null, offered); nothingWent() }
 
     // ---- each condition alone ----
 

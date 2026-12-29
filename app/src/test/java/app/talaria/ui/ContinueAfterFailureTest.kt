@@ -11,6 +11,11 @@ import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import androidx.compose.ui.unit.dp
+import app.talaria.run.RunError
+import app.talaria.ui.chat.Fix
+import app.talaria.ui.chat.fixFor
+import app.talaria.ui.chat.unfinishedWhy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -174,5 +179,32 @@ class ContinueAfterFailureTest : UiTest() {
     @Test fun stepsAroundAnAdditionCount() {
         val run = working(); run.steps(2); with(local) { sessions[run.sessionId]!!.let { s -> for (n in 1..2) { s.addMessage(toolCallMsg("ok$n", "terminal", "{\"command\": \"step $n\"}")); s.addMessage(toolResultMsg("ok$n", "terminal", "{\"output\": \"fine\", \"exit_code\": 0}")); if (n == 1) s.addMessage(msg("user", "and the videos")) } } }
         run.fails(); assertTrue(has("2 steps were finished before this.")); assertTrue(button("Continue from here"))
+    }
+
+    @Test fun unfinishedSaysWhyInPlainWordsAndNeverShowsHermessLabel() {
+        assertEquals("It reached its limit of 90 rounds of work before it could finish.", unfinishedWhy(RunError.Unfinished("max_iterations_reached(90/90)")))
+        assertEquals("It used up its budget for this task before it could finish.", unfinishedWhy(RunError.Unfinished("budget_exhausted")))
+        assertEquals("A safety check on the agent stopped it partway.", unfinishedWhy(RunError.Unfinished("guardrail_halt")))
+        assertEquals("It stopped before it could finish.", unfinishedWhy(RunError.Unfinished("local_processing_error(/home/me/.hermes key=sk-123)")))
+        assertEquals(Fix.Continue, fixFor(RunError.Unfinished("budget_exhausted")))
+    }
+
+    /** The budget ran out: the card says so, the reply so far stays, and Continue only words a follow-up. Nothing is sent. */
+    @Test fun anUnfinishedTaskOffersToContinueWithoutSendingAnything() {
+        val run = working(words = "Check all five disks")
+        run.toolStart("c1", "terminal", "smartctl -a /dev/sda"); run.toolDone("c1", "terminal")
+        run.finish("failed", output = "Checked 3 of 5 disks so far.", exitReason = "max_iterations_reached(90/90)")
+        until { has("Unfinished") }
+        assertTrue(texts(), has("limit of 90 rounds") && has("Checked 3 of 5 disks so far."))
+        assertFalse("not an error", has("couldn't finish"))
+        compose.onNodeWithTag("fix").assertHeightIsAtLeast(48.dp).assertTextEquals("Continue from here")
+        compose.onNodeWithTag("composer").performTextInput("Also the NAS.")
+        fix(); until { box().contains("finish the rest") }
+        val typed = box(); assertTrue("after what was typed", typed.startsWith("Also the NAS.") && typed.endsWith(ChatModel.CONTINUE))
+        fix(); assertEquals("a second tap doesn't add it twice", typed, box())
+        settle(300); assertEquals("nothing sent", 1, local.runs.size)
+        // Still there once the finished turn is the history's.
+        until(15_000) { h.graph.runs.trackers.value.isEmpty() }; compose.waitForIdle()
+        assertTrue(has("Unfinished") && has("Checked 3 of 5 disks so far."))
     }
 }

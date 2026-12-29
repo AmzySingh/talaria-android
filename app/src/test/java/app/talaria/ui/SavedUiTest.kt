@@ -8,21 +8,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.talaria.chat.Playbook
@@ -31,10 +17,7 @@ import app.talaria.data.Drafts
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.flow.first
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import java.io.File
@@ -136,7 +119,7 @@ class SavedUiTest : UiTest() {
         assertEquals("still saved", listOf(p), saved("agent-1"))
     }
 
-    /** Review r1: only a word the agent would carry out is switched off, and that is said; a command to copy stays as it was saved. */
+    /** only a word the agent would carry out is switched off, and that is said; a command to copy stays as it was saved. */
     @Test fun ordinaryCommandsReachTheBoxAsTheyWereSaved() {
         app()
         val lines = listOf("scp b.tar root@web-1:/srv", "postgres://app:pw@db:5432/x", "git clone ssh://git@nas:2222/r.git", "mail me@example.org")
@@ -164,7 +147,6 @@ class SavedUiTest : UiTest() {
         assertEquals(0, posts())
     }
 
-    // ---- 0.0.10 (KEEP-8) ----
     private fun dayOf(ms: Long) = java.time.format.DateTimeFormatter.ofPattern("d MMM").format(java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()))
     @Test fun stillRightCountsItsDaysFromNowAndCanBeUndone() {
         app(); val p = answer("agent-0", "Backup is on the blue drive.", ageDays = 40, days = 30); val fresh = answer("agent-0", "Not due.", ageDays = 1, days = 30)
@@ -187,11 +169,6 @@ class SavedUiTest : UiTest() {
     @Test fun aCheckThatFailsSaysSoAndChangesNothing() {
         app(); val p = answer("agent-0", "Backup is on the blue drive.", ageDays = 40, days = 30); openAnswers(); open(p); val f = File(h.folder, "pinboards").listFiles()!!.single(); val raw = f.readText(); File(f.path + ".tmp/in").mkdirs()
         tapTag("savedStillRight"); until { has("Couldn't save that change. Is the phone full?") }; assertEquals(raw, f.readText()); assertTrue(hasTag("savedStillRight") && has("Time to check again")); assertFalse(has("Checked."))
-    }
-    @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun theDaysAreNeverCut() {
-        app(fontScale = 2f); val p = answer("agent-0", "Backup is on the blue drive.", board = "Home infrastructure in the cellar", ageDays = 400, days = 30); openAnswers(); open(p); reach("savedStillRight").performClick(); until { saved("agent-0").single().checkedAtMs != null }; settle()
-        val line = compose.onNode(hasText(" · checked ", substring = true)).fetchSemanticsNode(); val out = mutableListOf<androidx.compose.ui.text.TextLayoutResult>(); line.config[SemanticsActions.GetTextLayoutResult].action!!(out)
-        assertFalse("${line.boundsInRoot}", out.single().hasVisualOverflow); assertTrue(line.boundsInRoot.right <= 640)
     }
 
     @Test fun removingAsksFirst() {
@@ -255,7 +232,7 @@ class SavedUiTest : UiTest() {
         tapTag("savedTab-Questions"); assertTrue(hasTag("savedQuestion-q1"))
     }
 
-    /** Review r1: a copy, or a note, this version can't read is said and hides nothing; reading it again can't help, so that isn't offered. */
+    /** a copy, or a note, this version can't read is said and hides nothing; reading it again can't help, so that isn't offered. */
     @Test fun oneUnreadableRecordIsSaidAndHidesNothing() {
         var cipher: app.talaria.data.SecretCipher? = null
         app(harness = UiHarness("Local" to local, "Cloud" to cloud, wrapCipher = { c -> cipher = c; c }))
@@ -269,7 +246,7 @@ class SavedUiTest : UiTest() {
         assertTrue(has("Some answers saved from Local couldn't be read. They have been kept.")); assertFalse(hasTag("savedAgain"))
     }
 
-    /** Review r1: a question whose agent isn't there (a write cut short, an older version's) is left out, and the others show. */
+    /** a question whose agent isn't there (a write cut short, an older version's) is left out, and the others show. */
     @Test fun aQuestionWithoutItsAgentIsLeftOut() {
         var kept: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>? = null
         app(harness = UiHarness("Local" to local, "Cloud" to cloud, wrap = { d -> kept = d; d }))
@@ -333,6 +310,10 @@ class SavedUiTest : UiTest() {
             val b = reach(t).assertHeightIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot
             assertTrue("$t $b", b.right <= screen.right && b.bottom <= screen.bottom)
         }
+        // The days of a check are never cut.
+        reach("savedStillRight").performClick(); until { saved("agent-0").single().checkedAtMs != null }; settle()
+        val line = compose.onNode(hasText(" · checked ", substring = true)).fetchSemanticsNode(); val out = mutableListOf<androidx.compose.ui.text.TextLayoutResult>(); line.config[SemanticsActions.GetTextLayoutResult].action!!(out)
+        assertFalse("${line.boundsInRoot}", out.single().hasVisualOverflow); assertTrue(line.boundsInRoot.right <= 640)
     }
 
     /** Sideways with the keyboard up, the note and Save have the room; the tabs come back with it down. */

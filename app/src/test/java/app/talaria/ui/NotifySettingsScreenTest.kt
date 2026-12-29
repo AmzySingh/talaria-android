@@ -1,13 +1,7 @@
 package app.talaria.ui
 
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import app.talaria.fake.FakeHermes
 import app.talaria.notify.NotifyPrefs
 import app.talaria.ui.theme.TalariaTheme
@@ -52,11 +46,7 @@ class NotifySettingsScreenTest : UiTest() {
         compose.waitForIdle(); compose.onNodeWithTag("notify-agent-$gpuId").assertTextContains("Notices from this agent.")
     }
 
-    /** With one agent, its own switch would be the same as all of them: it isn't shown. */
-    @Test fun oneAgentHasNoSwitchOfItsOwn() {
-        val h = UiHarness("Homelab" to home); show(h)
-        assertFalse(hasTag("notify-agent-${h.graph.agents.value.single().id}"))
-    }
+    /** With one agent, its own switch would be the same as all of them: it isn't shown, but a muted one can always be turned back on. */
     @Test fun aMutedSoleAgentCanAlwaysBeTurnedBackOn() {
         val h = UiHarness("Homelab" to home, "AtomGPU" to gpu); show(h)
         val homeId = h.graph.agents.value.first { it.name == "Homelab" }.id

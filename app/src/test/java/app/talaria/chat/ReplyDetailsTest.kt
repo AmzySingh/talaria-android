@@ -95,10 +95,7 @@ class ReplyDetailsTest {
         assertNull(r["Timing"]!!["Tool time"])
         assertTrue(d.sections().all { it.rows.isNotEmpty() })
         assertEquals("$0.0123", rows(ReplyDetails.of(run(Usage(cost_usd = 0.0123, api_calls = 2)), Footer(null, false, null, null))!!)["Other"]!!["Estimated cost"])
-    }
-
-    @Test fun nothingToSayIsNoDetails() {
-        assertNull(ReplyDetails.of(RunUi("l", "a", "s", userText = "hi"), Footer(null, false, null, null)))
+        assertNull("nothing to say is no details", ReplyDetails.of(RunUi("l", "a", "s", userText = "hi"), Footer(null, false, null, null)))
     }
 
     /** Replayed after a restart, or followed by polling: the times it was seen at aren't when things happened. */

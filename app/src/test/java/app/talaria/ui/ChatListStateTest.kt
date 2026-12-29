@@ -1,26 +1,13 @@
 package app.talaria.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.*
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.agents.Reach
 import app.talaria.ui.chat.ClockFace
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 /** What the chat list keeps, says and gives back: its place, an agent that can't answer, archived chats. */
@@ -37,6 +24,7 @@ class ChatListStateTest : UiTest() {
     private fun lists() = local.requests.count { it.method == "GET" && it.path == "/api/sessions" }
     private fun row(s: FakeHermes.Session) = compose.onNodeWithTag("row-${s.id}")
     private fun scrollTo(vararg rows: Int) { for (i in rows) until(20_000) { runCatching { compose.onNodeWithTag("chatList").performScrollToIndex(i) }.isSuccess }; idle() }
+    private fun lookAgain() = compose.runOnUiThread { h.graph.returns.value += 1 }
     private fun archive(s: FakeHermes.Session) { row(s).performTouchInput { swipeLeft(durationMillis = 300) }; idle(); compose.onNodeWithTag("swipeArchive").performClick() }
 
     /** SCR-2 */
@@ -62,28 +50,18 @@ class ChatListStateTest : UiTest() {
         assertTrue(hasTag("row-${s.id}"))
     }
 
-    /** Guard: at the top it stays at the top, so what comes above the first row is seen. */
-    @Test fun atTheTopWhatComesAboveIsSeen() {
+    /** SCR-6: what is said of an agent that can't answer is what is the matter: unreachable, a rejected key, a restart. */
+    @Test fun anAgentThatCantAnswerIsSaidAsWhatIsTheMatter() {
         many(20); show(); online(); until { has("Chat 19") }
-        local.reachable = false; compose.runOnUiThread { h.graph.returns.value += 1 }
+        local.reachable = false; lookAgain()
         until { has("Local is unreachable. Showing saved chats.") }
         compose.onNodeWithText("Local is unreachable. Showing saved chats.").assertIsDisplayed()
-    }
-
-    /** SCR-6 */
-    @Test fun aRejectedKeyIsNotCalledUnreachable() {
-        local.newSession("Server"); show(); online(); until { has("Server") }
-        local.refuseAll = 401; compose.runOnUiThread { h.graph.returns.value += 1 }
-        until { has("Local rejected the key. Showing saved chats.") }; assertFalse(has("unreachable"))
-        compose.openListSearch(); compose.onNodeWithTag("search").performTextInput("zzz"); until { has("Searched 1 saved or loaded chat. Local rejected the key.") }
-        compose.onNodeWithTag("editAgent-Local").performClick(); until { hasTag("fieldName") }
-    }
-
-    /** SCR-6 */
-    @Test fun aRestartingAgentIsNotCalledUnreachable() {
-        local.newSession("Server"); show(); online(); until { has("Server") }
-        local.refuseAll = 503; compose.runOnUiThread { h.graph.returns.value += 1 }
+        local.reachable = true; local.refuseAll = 503; lookAgain()
         until { has("Local is restarting. Try again soon. Showing saved chats.") }; assertFalse(has("unreachable")); assertFalse(hasTag("editAgent-Local"))
+        local.refuseAll = 401; lookAgain()
+        until { has("Local rejected the key. Showing saved chats.") }; assertFalse(has("unreachable"))
+        compose.openListSearch(); compose.onNodeWithTag("search").performTextInput("zzz"); until { has("saved or loaded chats. Local rejected the key.") }
+        compose.onNodeWithTag("editAgent-Local").performClick(); until { hasTag("fieldName") }
     }
 
     /** SCR-9 (a): the list was read, so the agent is there: its dot says so without a pull. */
@@ -157,8 +135,6 @@ class ChatListStateTest : UiTest() {
         compose.onNodeWithTag("shareSearch").performTextInput("server backup")
         until { !hasTag("share-pick-agent-0-${o.id}") }; assertTrue(hasTag("share-pick-agent-0-${s.id}"))
     }
-
-    private fun lookAgain() = compose.runOnUiThread { h.graph.returns.value += 1 }
 
     /** Archived here, restored on another device: its row is back, and older chats still load to the last. */
     @Test fun aChatRestoredElsewhereComesBack() {

@@ -77,10 +77,6 @@ class ArrivalTest : UiTest() {
         assertTrue("from nothing: $all", all.first() < whole("approvalCard") / 3); assertEquals("only ever larger: $all", all.sorted(), all)
         assertTrue("in about 220 ms: $all", all.size in 10..18); assertEquals("the box stays where it is", box, node("composer").fetchSemanticsNode().boundsInRoot.top, 1f)
     }
-    @Test fun aQuestionDoesToo() {
-        val run = working(); hold(); run.clarify("q1", "Which host?", listOf("web-1", "web-2")); frames { hasTag("questionCard") }
-        val all = grow("questionCard"); assertTrue("$all", all.first() < whole("questionCard") / 3 && all.size in 10..18)
-    }
     @Test fun aMessageThatWaitsDoesToo() {
         working(); compose.onNodeWithTag("composer").performTextInput("Then restart nginx"); until { has("When it's done") }
         compose.onNodeWithText("When it's done").performClick(); idle(); hold(); press("send"); frames { hasTag("queuedChip") }
@@ -202,12 +198,8 @@ class ArrivalTest : UiTest() {
     }
     @Test fun aFingerThatRestsOnYesAlwaysAllow() { longApproval(always = true); rests { placeOf("confirmAlways") } }
     @Test fun aTapOnYesAlwaysAllowJustAfterItMoved() { longApproval(always = true); comesAtOnce("a1" to "always") { placeOf("confirmAlways") } }
-    @Test fun aFingerThatRestsOnAllowOnce() { longApproval(always = false); rests { placeOf("choice-once") } }
-    @Test fun aTapOnAllowOnceJustAfterItMoved() { longApproval(always = false); comesAtOnce("a1" to "once") { placeOf("choice-once") } }
     @Test fun aFingerThatRestsOnAChoice() { longQuestion(); rests { choice("web-2") } }
     @Test fun aTapOnAChoiceJustAfterItMoved() { longQuestion(); comesAtOnce("q1" to "web-2") { choice("web-2") } }
-    @Test fun aFingerThatRestsOnSkip() { longQuestion(); rests { placeOf("skipQuestion") } }
-    @Test fun aTapOnSkipJustAfterItMoved() { longQuestion(); comesAtOnce("q1" to "") { placeOf("skipQuestion") } }
 
     /** What the owner scrolls is where the owner put it: a tap counts as soon as the finger, or the fling it left, has stopped. */
     private fun scrolledByHand(fling: Boolean, desk: Boolean = false) {

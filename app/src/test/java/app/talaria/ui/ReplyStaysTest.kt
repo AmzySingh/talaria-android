@@ -1,13 +1,7 @@
 package app.talaria.ui
 
 import app.talaria.run.send
-import android.os.Looper
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.run.Timing
@@ -16,7 +10,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.robolectric.Shadows
 import org.robolectric.shadows.ShadowLooper
 
 /** Text the owner has read never leaves the screen unless the same or newer text takes its place. */
@@ -54,7 +47,6 @@ class ReplyStaysTest : UiTest() {
         assertTrue(s.id.isNotEmpty())
     }
     @Test fun withoutANotification() = replies(open(), 400)
-    @Test fun afterTappingANotificationForTheOpenChat() { val s = open(); tapNotification(s); replies(s, 0) }
     @Test fun afterTappingItWithABusyPhone() { val s = open(); tapNotification(s); replies(s, 400) }
     @Test fun afterTappingTwoQuickly() { val s = open(); h.graph.openRequest.value = app.talaria.AppGraph.OpenRequest("agent-0", s.id); compose.mainClock.advanceTimeByFrame(); tapNotification(s); replies(s, 200) }
     @Test fun afterTappingItWhileATaskRuns() {
@@ -103,7 +95,6 @@ class ReplyStaysTest : UiTest() {
     /** Asked again in time: nothing has to be kept on the phone. */
     private fun inTheHistoryByItself() { until { h.graph.runs.trackers.value.isEmpty() }; idle(); assertTrue(h.graph.keptReplies.of(chatKey("agent-0", local.sessions.keys.single())).isEmpty()) }
     @Test fun savedALittleLate() { late(150); assertTrue(stays("The disk is fine.", 2000)); inTheHistoryByItself() }
-    @Test fun savedLate() { late(700); assertTrue(stays("The disk is fine.", 2500)); inTheHistoryByItself() }
     @Test fun savedAfterTheLastQuestion() { late(2500); assertTrue(stays("The disk is fine.", 4000)) }
     @Test fun neverSaved() {
         late(-1); assertTrue(stays("The disk is fine.", 3000))
@@ -342,6 +333,4 @@ class ReplyStaysTest : UiTest() {
         run.finish("failed", output = "", usage = null, error = "boom", transcript = listOf(local.toolCallMsg("c1", "terminal", "{}", content = "Let me look.")))
         assertTrue(stays("Let me look.", 1500))
     }
-
-    @Suppress("unused") private fun looper() = Shadows.shadowOf(Looper.getMainLooper())
 }

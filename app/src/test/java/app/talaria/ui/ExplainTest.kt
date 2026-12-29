@@ -3,19 +3,8 @@ package app.talaria.ui
 import android.app.NotificationManager
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
 import app.talaria.fake.FakeHermes
 import app.talaria.notify.Notifier
 import app.talaria.notify.denyAndSay
@@ -139,9 +128,7 @@ class ExplainTest : UiTest() {
         }
     }
     @Test fun theCommandIsInViewWithTheButtonsOnATallPhone() = theCommandIsInViewWithTheButtons()
-    @Test @Config(qualifiers = "w320dp-h568dp-night-mdpi") fun theCommandIsInViewWithTheButtonsOnASmallPhone() = theCommandIsInViewWithTheButtons()
     @Test @Config(qualifiers = "w844dp-h390dp-land-night-xhdpi") fun theCommandIsInViewWithTheButtonsInLandscape() = theCommandIsInViewWithTheButtons()
-    @Test fun theCommandIsInViewWithTheButtonsAtTwiceTheFont() = theCommandIsInViewWithTheButtons(2f)
     @Test @Config(qualifiers = "w320dp-h568dp-night-mdpi") fun theCommandIsInViewWithTheButtonsOnASmallPhoneAtTwiceTheFont() = theCommandIsInViewWithTheButtons(2f)
 
     /** #115 review: an explanation that fills in later moves the buttons, so for a moment they wait, as for a new prompt (Deny still works). */

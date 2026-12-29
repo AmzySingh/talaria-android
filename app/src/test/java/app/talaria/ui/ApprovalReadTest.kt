@@ -217,6 +217,13 @@ class ApprovalReadTest : UiTest() {
         while (hasTag("deskMore") && n++ < 60) { assertFalse("still more below, tap $n", enabled("choice-once")); tap("deskMore") }
         assertTrue(n > 1); until { enabled("choice-once") }; assertEquals(emptyList<String>(), posted())
     }
+    @Test fun theDeskSaysThereIsMoreOfTheCommandAndATapScrollsToIt() {
+        waiting(); desk()
+        fun at() = node("deskMiddle").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        assertTrue(has("More of the command below")); node("deskMore").assertHeightIsAtLeast(48.dp)
+        val before = at(); tap("deskMore"); assertTrue(at() > before)
+        toTheEnd(); works("choice-once", "once")
+    }
     /** Read once, it stays read: back up to look again changes nothing. */
     @Test fun scrollingBackUpAfterTheEndKeepsIt() {
         waiting(); desk(); toTheEnd(); repeat(4) { node("deskMiddle").performTouchInput { swipeDown() }; idle() }
@@ -255,5 +262,5 @@ class ApprovalReadTest : UiTest() {
         waiting(); desk(); refused("choice-once"); node("choice-once").performScrollTo(); idle(); works("choice-once", "once")
     }
     /** Nothing to read: the card says that there is no command. */
-    @Test fun withNoCommandAtAllItStillAnswers() { waiting(""); works("choice-once", "once") }
+    @Test fun withNoCommandAtAllItStillAnswers() { waiting(""); assertTrue(has("The agent didn't send a command.")); works("choice-once", "once") }
 }

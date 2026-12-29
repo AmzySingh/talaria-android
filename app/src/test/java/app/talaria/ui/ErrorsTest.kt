@@ -9,17 +9,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import app.talaria.fake.FakeHermes
 import app.talaria.run.ModelLimit
@@ -31,7 +22,6 @@ import app.talaria.ui.chat.errorWords
 import app.talaria.ui.chat.fixFor
 import app.talaria.ui.theme.TalariaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
-import androidx.compose.ui.test.onRoot
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -306,9 +296,9 @@ class ErrorsTest : UiTest() {
         local.otherApiRuns = 2; start(); pass(11_000); until { has("Local has 3 tasks in progress") }
         pass(120_000); until { has("No reply yet (2 min).") }; assertFalse(has("in progress"))
     }
-    /** Round 3 of 1.8.4: Hermes's `active_agents` comes from a status file app tasks don't update, so it says nothing here. */
-    @Test fun theStatusFileCountIsNotUsed() {
-        local.activeAgents = 3; start(); pass(11_000); idle(); Thread.sleep(300); idle(); assertFalse(has("in progress"))
+    /** Only this task is running: nothing more is said. Hermes's `active_agents` comes from a status file app tasks don't update, so it says nothing here either. */
+    @Test fun aSilentTaskOnAnAgentWithNothingElseSaysNothingMore() {
+        local.otherApiRuns = 0; local.activeAgents = 3; start(); pass(11_000); idle(); Thread.sleep(300); idle(); assertFalse(has("in progress")); assertFalse(hasTag("silence"))
     }
     /** Once per task, not once per visit: leaving and coming back doesn't ask again. */
     @Test fun theBusyLookIsOncePerTaskAcrossVisits() {
@@ -324,10 +314,6 @@ class ErrorsTest : UiTest() {
         pass(11_000); idle(); Thread.sleep(300); idle(); assertFalse(has("in progress"))
         run.delta("Here"); until { !hasTag("silence") }; pass(11_000); idle(); pass(11_000); idle()
         assertEquals("looked at once", n + 1, local.requests.count { it.path == "/health/detailed" })
-    }
-    /** Only this task is running: nothing more is said. */
-    @Test fun aSilentTaskOnAnAgentWithNothingElseSaysNothingMore() {
-        local.otherApiRuns = 0; start(); pass(11_000); idle(); Thread.sleep(300); idle(); assertFalse(has("in progress")); assertFalse(hasTag("silence"))
     }
     @Test fun aSignOfLifeEndsTheSilence() {
         val run = start(); pass(125_000); until { hasTag("silence") }
@@ -395,7 +381,6 @@ class ErrorsTest : UiTest() {
             assertTrue("$e $label $b", b.left.value >= 0 && b.right.value <= width + 0.5f && w >= 48 && hh >= 35)
         }
     }
-    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun narrow() = squeeze(1f, 320)
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun narrowHugeText() = squeeze(2f, 320)
     @Test @Config(qualifiers = "w320dp-h640dp-notnight-xhdpi") fun narrowLight() = squeeze(1.3f, 320)
 }

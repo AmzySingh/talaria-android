@@ -7,20 +7,13 @@ import org.junit.Test
 class NoticeRulesTest {
     private val min = 60_000L
 
-    /** The defaults are what the app did before: every kind it posted is posted, at once and with sound; helpers weren't said. */
-    @Test fun theDefaultsAreTheOldBehaviour() {
-        val d = NotifyPrefs()
+    @Test fun whichNoticesArePostedByDefaultBySwitchAndForAMutedAgent() {
+        val d = NotifyPrefs() // every kind it posted is posted, at once and with sound; helpers weren't said
         for (k in listOf(NoticeKind.Ask, NoticeKind.Trouble, NoticeKind.Reply)) for (since in listOf(null, 0L, min, 10 * min))
             assertEquals("$k $since", Delivery.Post, delivery(k, "a", d, since))
         assertEquals(Delivery.Skip, delivery(NoticeKind.Helper, "a", d, null))
-    }
-
-    @Test fun aMutedAgentPostsNothingAtAll() {
-        val p = NotifyPrefs(helpers = true, mutedAgents = setOf("gpu"))
-        for (k in NoticeKind.values()) { assertEquals(k.name, Delivery.Skip, delivery(k, "gpu", p, null)); assertEquals(k.name, Delivery.Post, delivery(k, "home", p, null)) }
-    }
-
-    @Test fun eachKindHasItsOwnSwitchButTroubleIsAlwaysSaid() {
+        val muted = NotifyPrefs(helpers = true, mutedAgents = setOf("gpu"))
+        for (k in NoticeKind.values()) { assertEquals(k.name, Delivery.Skip, delivery(k, "gpu", muted, null)); assertEquals(k.name, Delivery.Post, delivery(k, "home", muted, null)) }
         assertEquals(Delivery.Skip, delivery(NoticeKind.Ask, "a", NotifyPrefs(asks = false), null))
         assertEquals(Delivery.Skip, delivery(NoticeKind.Reply, "a", NotifyPrefs(replies = false), null))
         assertEquals(Delivery.Post, delivery(NoticeKind.Helper, "a", NotifyPrefs(helpers = true), null))

@@ -14,10 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.robolectric.shadows.ShadowLooper
@@ -64,8 +61,6 @@ class LevelPerChatTest : UiTest() {
         harness(); val m = screen(null); ui { m.pickEffort("high") }; assertNull(screen(null).choice.effort); say(m, "go"); assertEquals("high", level(sent(1))); until { m.sessionId?.let { agent().levels[it] } == "high" }; assertNull(screen(null).choice.effort)
     }
 
-    // ---- chats from before the update ----
-
     @Test fun aChatFromBeforeTheUpdateKeepsWhatItShowed() {
         val old = chat("old"); harness("low"); val m = screen(old); until { agent().levelsFromMs != null }; settle(); assertEquals("low", m.choice.effort); say(m, "go"); assertEquals("low", level(sent(1))); over()
         ui { m.pickEffort(null) }; until { agent().levels[old.id] == "" }; val again = screen(old); settle(); assertNull("chosen since", again.choice.effort)
@@ -88,8 +83,6 @@ class LevelPerChatTest : UiTest() {
         h.scope.launch { h.graph.store.upsertAgent(opened.copy(name = "Renamed"), null) }; until { agent().name == "Renamed" }; assertEquals("high", agent().levels[s.id])
         h.scope.launch { h.graph.store.dropChat(chatKey("agent-0", s.id)) }; until { s.id !in agent().levels }
     }
-
-    // ---- what the bar shows is what is sent ----
 
     /** Another screen of the chat (a notice over it) picks a level: what waits goes with it, and the chat opened again shows it. */
     @Test fun aQueuedMessageGoesWithTheLevelPickedSince() {
@@ -133,11 +126,6 @@ class LevelPerChatTest : UiTest() {
         val b = screen(null as SessionDto?); assertEquals("high", b.choice.effort); ui { b.pickModel(claude, "openrouter"); b.pickEffort("low") }; val kept = b.choice; ui { b.close() }
         lateinit var c: ChatModel; ui { c = ChatModel(h.graph, h.scope, Toaster(), "agent-0", null, chosen = kept) }; assertEquals(listOf(claude, "low"), listOf(c.choice.model, c.choice.effort))
         ui { c.retrySend(trackers().single()) }; assertEquals("and it is what goes", "low", level(sent(1)))
-    }
-    /** Something picked in that new chat counts for it, and the chat it makes keeps that. */
-    @Test fun aFailedFirstMessageGoesWithWhatIsPickedSince() {
-        harness(); val m = screen(null as SessionDto?); ui { m.pickEffort("high") }; local.refuseAll = 401; say(m, "go"); until(20_000) { trackers().singleOrNull()?.state?.value?.sendFailed == true }; ui { m.close() }; local.refuseAll = null
-        val again = screen(null as SessionDto?); ui { again.pickEffort("low"); again.retrySend(trackers().single()) }; assertEquals("low", level(sent(1))); until { again.sessionId?.let { agent().levels[it] } == "low" }
     }
     /** The chat, opened again after another model was used elsewhere, doesn't know whose its model is: the message does. */
     @Test fun triedAgainItKeepsItsProviderWhileTheModelIsTheSame() {

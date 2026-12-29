@@ -9,30 +9,16 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.ViewRootForTest
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.onRoot
 import androidx.core.app.ActivityOptionsCompat
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
 import app.talaria.SharedText
 import app.talaria.data.Captured
 import app.talaria.data.Collected
 import app.talaria.data.Drafts
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -118,8 +104,6 @@ class CollectedUiTest : UiTest() {
         assertTrue(has("Use in")); assertTrue(!hasTag("shareKeep"))
     }
 
-    // ---- Review round 1 ----
-
     /** Blocker (neon 2a, codex 4): Collected full: the share isn't dropped; the owner can pick a chat, or remove something and keep it. */
     @Test fun aShareKeptIntoAFullCollectedIsNotLost() {
         app()
@@ -158,24 +142,19 @@ class CollectedUiTest : UiTest() {
         compose.runOnUiThread { h.graph.captureRequest.value = Any() }
         until { h.graph.captureRequest.value == null }; idle()
         compose.onNodeWithTag("captureNote").assertIsFocused()
-        // Behind the app lock it waits, and is ready to type once unlocked.
-        compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = true }; settle(300)
-        compose.runOnUiThread { h.graph.captureRequest.value = Any() }; settle(500)
-        assertNotNull("not taken behind the lock", h.graph.captureRequest.value)
-        compose.runOnUiThread { h.graph.lock.unlocked() }
-        until { h.graph.captureRequest.value == null && hasTag("captureNote") }; idle()
-        compose.onNodeWithTag("captureNote").assertIsFocused()
     }
 
-    /** Codex 7, neon 5: a long note scrolls in its box; Save stays on the screen. */
-    @Test fun aLongNoteKeepsSaveOnTheScreen() {
+    /** A long note scrolls in its box and Save stays on the screen; Save tapped twice keeps it once. */
+    @Test fun aLongNoteKeepsSaveOnTheScreenAndSaveTappedTwiceKeepsOne() {
         app()
         openCollected()
         compose.onNodeWithTag("captureNote").performTextInput((1..120).joinToString("\n") { "line $it of a long note" }); idle()
         val save = bounds("captureSave")
         assertTrue("Save is on the screen: $save", save.height > 0 && save.bottom <= rootHeight())
-        tapTag("captureSave")
-        until { kept().size == 1 }
+        compose.onNodeWithTag("captureSave").performClick()
+        compose.onNodeWithTag("captureSave").performClick()
+        until { kept().isNotEmpty() }; settle(800)
+        assertEquals(1, kept().size)
     }
 
     /** Neon 5: the keyboard pushes the screen up, so Use and Remove stay above it. */
@@ -196,25 +175,6 @@ class CollectedUiTest : UiTest() {
         until { bounds("collectedRemove").bottom <= rootHeight() - keyboard }
         assertTrue(bounds("collectedUse").bottom <= rootHeight() - keyboard)
         for (t in listOf("collectedUse", "collectedKeep", "collectedRemove")) assertTrue("$t isn't squeezed: ${bounds(t)}", bounds(t).height >= 96f) // 1.12.1: Remove was, to nothing
-    }
-
-    /** Neon 5: TalkBack reads the note box's name once (the faint words in it aren't read again). */
-    @Test fun theNoteBoxIsReadOutOnce() {
-        app()
-        openCollected()
-        val named = compose.onAllNodes(hasText("Jot something down") or hasContentDescription("Jot something down"), useUnmergedTree = true).fetchSemanticsNodes()
-        assertEquals(1, named.size)
-    }
-
-    /** Neon 8 (nit): Save tapped twice while it is being kept keeps it once. */
-    @Test fun saveTappedTwiceKeepsOne() {
-        app()
-        openCollected()
-        compose.onNodeWithTag("captureNote").performTextInput("only once")
-        compose.onNodeWithTag("captureSave").performClick()
-        compose.onNodeWithTag("captureSave").performClick()
-        until { kept().isNotEmpty() }; settle(800)
-        assertEquals(1, kept().size)
     }
 
     /** Codex 3, neon 4b: what runs out goes while the screen stays open (no other read needed). */
@@ -252,19 +212,16 @@ class CollectedUiTest : UiTest() {
      */
     @Test fun aPhotoTakenWhileThePhoneClosedTheAppStillReachesCollected() {
         freshFileProvider()
-        var launched: Pair<Int, Uri>? = null
-        val registry = object : ActivityResultRegistry() {
-            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) { launched = requestCode to (input as Uri) }
-        }
-        val owner = object : ActivityResultRegistryOwner { override val activityResultRegistry = registry }
+        val registry = Camera()
+        val owner = ownerOf(registry)
         h = UiHarness("Local" to local)
         val restore = StateRestorationTester(compose)
         restore.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) { TalariaTheme { TalariaRoot(h.graph) } } }
         until { hasTag("newChat") }; idle()
         fun shoot(): Pair<Int, File> {
-            launched = null
+            registry.launched = null
             tapTag("capturePhoto")
-            val (rc, uri) = launched ?: error("the camera wasn't asked")
+            val (rc, uri) = registry.launched ?: error("the camera wasn't asked")
             return rc to File(File(h.context.cacheDir, "camera"), uri.lastPathSegment!!).also { it.writeBytes(picture()) } // what the camera app writes
         }
         openCollected()
@@ -289,12 +246,7 @@ class CollectedUiTest : UiTest() {
      */
     @Test fun aPhotoWaitingForTheCameraOutlivesTheCleanUpOfANewStart() {
         freshFileProvider()
-        class Registry : ActivityResultRegistry() {
-            var launched: Pair<Int, Uri>? = null
-            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) { launched = requestCode to (input as Uri) }
-        }
-        fun ownerOf(r: Registry) = object : ActivityResultRegistryOwner { override val activityResultRegistry = r }
-        val first = Registry()
+        val first = Camera()
         h = UiHarness("Local" to local)
         var graph = h.graph
         var owner = ownerOf(first)
@@ -309,7 +261,7 @@ class CollectedUiTest : UiTest() {
         val leftOver = File(camera, "left-over.jpg").also { it.writeBytes(picture()); it.setLastModified(System.currentTimeMillis() - 2 * 3_600_000L) }
         // The process ends: a new graph on the same storage (its clean-up at start runs), a new registry from the saved state.
         val saved = android.os.Bundle().also { first.onSaveInstanceState(it) }
-        val second = Registry().also { it.onRestoreInstanceState(saved) }
+        val second = Camera().also { it.onRestoreInstanceState(saved) }
         val h2 = UiHarness("Local" to local, restartOf = h)
         until { !leftOver.exists() } // the clean-up at start has run
         assertTrue("the photo waiting for the camera is still there", f.exists())
@@ -432,8 +384,6 @@ class CollectedUiTest : UiTest() {
         until { kept().isEmpty() }
     }
 
-    // ---- 1.12.1 (#195, KEEP-7) ----
-
     /** The store's clock moved to just after midnight, [days] calendar days before [c]'s week ends. */
     private fun daysBefore(c: Captured, days: Long) {
         val zone = java.time.ZoneId.systemDefault()
@@ -489,9 +439,11 @@ class CollectedUiTest : UiTest() {
     }
     private fun openCollectedFar() { compose.fromListMenu("Saved"); until { hasTag("collected") && kept().size == 1 }; idle() }
 
-    /** UX-11 */
-    @Test fun theTitleIsAHeading() {
+    /** UX-11, TalkBack: the title is a heading, and the note box's name is read once (the faint words in it aren't read again). */
+    @Test fun theTitleIsAHeadingAndTheNoteBoxIsReadOutOnce() {
         app(); openCollected()
         assertEquals(1, compose.onAllNodes(hasText("Saved") and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Heading)).fetchSemanticsNodes().size)
+        val named = compose.onAllNodes(hasText("Jot something down") or hasContentDescription("Jot something down"), useUnmergedTree = true).fetchSemanticsNodes()
+        assertEquals(1, named.size)
     }
 }

@@ -1,12 +1,6 @@
 package app.talaria.ui
 
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.*
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.launch

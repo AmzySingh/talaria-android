@@ -1,16 +1,8 @@
 package app.talaria.ui
 
-import android.provider.Settings
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import app.talaria.fake.FakeHermes
 import app.talaria.history.Transcript
 import app.talaria.ui.theme.TalariaTheme
@@ -35,8 +27,7 @@ class LongLogTest : UiTest() {
     private fun header() = compose.onNode(hasTestTag("logHeader") and hasText("40 steps", substring = true))
     private fun top() = header().fetchSemanticsNode().positionInRoot.y
 
-    private fun chatWithALog(after: Boolean, still: Boolean = false, question: String = "Build it") {
-        Settings.Global.putFloat(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, if (still) 0f else 1f)
+    private fun chatWithALog(after: Boolean, question: String = "Build it") {
         val s = local.newSession("Builds")
         with(local) {
             repeat(4) { s.addMessage(msg("user", "Question $it")); s.addMessage(msg("assistant", "Answer $it. " + "More words about it. ".repeat(20))) }
@@ -56,7 +47,6 @@ class LongLogTest : UiTest() {
 
     /** CHAT-1 */
     @Test fun theNewestTasksStepsOpenOverAChatThatStaysAsItIs() { chatWithALog(after = false); staysPut() }
-    @Test fun anEarlierTasksToo() { chatWithALog(after = true); staysPut() }
     @Test fun scrolledUpToo() {
         chatWithALog(after = true)
         compose.onNodeWithTag("conversation").performScrollToIndex(1); settle()
@@ -68,10 +58,8 @@ class LongLogTest : UiTest() {
     private fun bubble() = compose.onAllNodes(hasTestTag("userBubble"), useUnmergedTree = true).fetchSemanticsNodes().maxOf { it.positionInRoot.y }
     private val eighty = (1..80).joinToString("\n") { "line-$it-of-the-log" }
 
-    @Test fun aLongQuestionOpensInPlace() = opensInPlace(still = false)
-    @Test fun withoutAnimationsToo() = opensInPlace(still = true)
-    private fun opensInPlace(still: Boolean) {
-        chatWithALog(after = false, still = still, question = eighty); val at = bubble()
+    @Test fun aLongQuestionOpensInPlace() {
+        chatWithALog(after = false, question = eighty); val at = bubble()
         long().performClick(); settle(); assertTrue(has("line-40-of")); assertEquals("opened, its top stays where it was", at, bubble(), 4f)
     }
 

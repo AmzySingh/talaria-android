@@ -8,21 +8,16 @@ import app.talaria.ui.chat.errorWords
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 /** #197, OUT-6 and OUT-9: a failure's notice says why, as its card does; and what may be read of each notice on a locked phone. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = app.talaria.TalariaApp::class)
-class NoticeWordsTest : AwayPhone() {
+class NoticeWordsTest : NoticeTest() {
 
     // ---- OUT-6 ----
 
@@ -187,7 +182,7 @@ class NoticeWordsTest : AwayPhone() {
     }
 
     @Test fun aLockedPhoneIsOfferedNoAnswer() {
-        away(); Shadows.shadowOf(h.context.getSystemService(android.app.KeyguardManager::class.java)).setKeyguardLocked(true)
+        away(); guard().setKeyguardLocked(true)
         val (_, r) = running(); r.clarify("q1", "Which disk?", listOf("sda", "sdb")); until("asked") { active().isNotEmpty() }
         assertTrue(only().actions.isNullOrEmpty()); hides("question", needs, only())
     }

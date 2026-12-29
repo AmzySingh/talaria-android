@@ -4,15 +4,11 @@ import android.app.Notification
 import app.talaria.fake.FakeHermes
 import app.talaria.run.ModelChoice
 import app.talaria.run.RunPhase
-import app.talaria.run.Timing
+import app.talaria.ui.QUICK
 import app.talaria.ui.TestApp
 import app.talaria.ui.UiHarness
 import kotlinx.coroutines.launch
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,33 +23,24 @@ import org.robolectric.shadows.ShadowLooper
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestApp::class)
-class LiveUpdateTest {
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50))
-    @After fun tearDown() { Notifier.private = false; UiHarness.closeAll(); local.close() }
+class LiveUpdateTest : NoticeTest() {
+    override val timing = QUICK
 
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) {
-        val end = System.currentTimeMillis() + ms
-        while (!cond()) { if (System.currentTimeMillis() > end) throw AssertionError("timed out; working = ${h.graph.working()}"); ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); Thread.sleep(10) }
-    }
-    private fun harness() { h = UiHarness("Homelab" to local, timing = timing); until { h.graph.agents.value.isNotEmpty() } }
+    private fun harness() { h = UiHarness("Homelab" to home, timing = timing); until { h.graph.agents.value.isNotEmpty() } }
     /** A task on the fake agent, followed by the app. */
     private fun started(): FakeHermes.Run {
-        harness(); local.newSession("Disk space").let { s -> ShadowLooper.idleMainLooper(); h.graph.runs.begin(h.graph.runs.prepare(h.graph.agents.value[0], s.id, "check disks", ModelChoice(null, null, null))) }
-        until { local.runs.isNotEmpty() && h.graph.runs.states.value.any { it.runId != null } }
-        return local.latestRun()
+        harness(); home.newSession("Disk space").let { s -> ShadowLooper.idleMainLooper(); h.graph.runs.begin(h.graph.runs.prepare(h.graph.agents.value[0], s.id, "check disks", ModelChoice(null, null, null))) }
+        until { home.runs.isNotEmpty() && h.graph.runs.states.value.any { it.runId != null } }
+        return home.latestRun()
     }
     private fun built(w: Notifier.Working = h.graph.working()): Notification = Notifier.ongoing(h.context, w)
-    private fun Notification.title() = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
-    private fun Notification.text() = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
 
     @Test fun itAsksToBeALiveUpdateWithAClockFromTheStart() {
         started(); val began = h.graph.runs.states.value.single().startedAtMs; val n = built()
         assertTrue("asks to be promoted", n.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
         assertTrue(n.flags and Notification.FLAG_ONGOING_EVENT != 0); assertFalse("never colourised", n.extras.getBoolean(Notification.EXTRA_COLORIZED))
         assertTrue("a clock", n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER)); assertEquals(began, n.`when`); assertTrue(began > 0)
-        assertTrue(n.title()!!.startsWith("Working · "))
+        assertTrue(n.title().startsWith("Working · "))
         assertNull("no style: the standard look", n.extras.getString(Notification.EXTRA_TEMPLATE))
         assertNull("no custom views", n.contentView); assertTrue("not a group summary", n.flags and Notification.FLAG_GROUP_SUMMARY == 0)
         Notifier.channels(h.context); val ch = h.context.getSystemService(android.app.NotificationManager::class.java).getNotificationChannel(n.channelId)
@@ -82,7 +69,7 @@ class LiveUpdateTest {
     }
     /** Stop tapped with the approval still open: neither "Working" nor "Waiting for your approval". */
     @Test fun stoppingWithAnApprovalOpenSaysSo() {
-        local.ignoreStop = true; val r = started(); r.approval("apr_1", "rm -rf ./build", "Delete the build folder"); until { h.graph.working().text == "Homelab is waiting for you" }
+        home.ignoreStop = true; val r = started(); r.approval("apr_1", "rm -rf ./build", "Delete the build folder"); until { h.graph.working().text == "Homelab is waiting for you" }
         h.scope.launch { h.graph.runs.trackers.value.single().stop() }; until { h.graph.runs.states.value.single().stopping }
         assertEquals("Stopping · check disks", built().title()); assertEquals("Homelab", built().text()); assertEquals(null, chip(built()))
     }
@@ -91,7 +78,7 @@ class LiveUpdateTest {
     /** DEC-12: the connection lost while it waits: it isn't working, and it may have been answered elsewhere. */
     @Test fun lostWhileItWaitsItDoesNotSayWorking() {
         val r = started(); r.approval("apr_1", "rm -rf ./build", "Delete the build folder"); until { h.graph.runs.states.value.single().phase == RunPhase.WaitingApproval }
-        local.reachable = false; local.dropAllConnections()
+        home.reachable = false; home.dropAllConnections()
         until { h.graph.runs.states.value.single().conn == app.talaria.run.Conn.Reconnecting && h.graph.runs.states.value.single().prompts.isNotEmpty() }
         assertEquals("Reconnecting · check disks", built().title()); assertEquals("Homelab was waiting for you", built().text()); assertEquals(null, chip(built()))
     }
@@ -99,9 +86,9 @@ class LiveUpdateTest {
     /** OUT-5: several tasks, one of them waiting: said first, and which chat. */
     @Test fun severalWithOneWaitingSaysSoFirst() {
         started()
-        local.newSession("Other").let { s -> h.graph.runs.begin(h.graph.runs.prepare(h.graph.agents.value[0], s.id, "other", ModelChoice(null, null, null))) }
+        home.newSession("Other").let { s -> h.graph.runs.begin(h.graph.runs.prepare(h.graph.agents.value[0], s.id, "other", ModelChoice(null, null, null))) }
         until { h.graph.runs.states.value.count { it.runId != null } == 2 }
-        local.latestRun().approval("apr_1", "ls", "List"); until { h.graph.runs.states.value.any { it.phase == RunPhase.WaitingApproval } }
+        home.latestRun().approval("apr_1", "ls", "List"); until { h.graph.runs.states.value.any { it.phase == RunPhase.WaitingApproval } }
         val n = built(); assertEquals("1 needs you · 1 working", n.title()); assertEquals("other is waiting", n.text()); assertEquals("Needs you", chip(n))
     }
 
@@ -161,13 +148,13 @@ class LiveUpdateTest {
         val r = started(); val n = built(); val a = n.actions.single()
         assertEquals("Stop", a.title.toString()); assertTrue("not from a locked phone", a.isAuthenticationRequired)
         val sent = Shadows.shadowOf(a.actionIntent).savedIntent
-        assertEquals(StopReceiver::class.java.name, sent.component?.className); assertEquals(r.id, sent.getStringExtra("run")); assertEquals(local.baseUrl, sent.getStringExtra("address"))
+        assertEquals(StopReceiver::class.java.name, sent.component?.className); assertEquals(r.id, sent.getStringExtra("run")); assertEquals(home.baseUrl, sent.getStringExtra("address"))
     }
 
     @Test fun withAppLockOnItSaysNothingAndHasNoStop() {
         val r = started(); r.toolStart("c1", "terminal", "df -h"); until { h.graph.working().text == "Homelab · Running df -h" }
         Notifier.private = true; val n = built()
-        assertEquals("Talaria is working…", n.title()); assertNull(n.text()); assertTrue(n.actions.isNullOrEmpty())
+        assertEquals("Talaria is working…", n.title()); assertEquals("", n.text()); assertTrue(n.actions.isNullOrEmpty())
         assertFalse("df -h" in n.extras.toString()); assertFalse("check disks" in n.extras.toString()); assertFalse("Homelab" in n.extras.toString())
         assertTrue("the clock still runs", n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER)); assertTrue(n.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
         assertEquals("the service's key changes too, so it posts again", Notifier.Working("Talaria is working…", startedAtMs = h.graph.working().startedAtMs, agentId = "agent-0", sessionId = h.graph.working().sessionId), h.graph.working().shown())
@@ -175,23 +162,19 @@ class LiveUpdateTest {
 
     @Test fun severalTasksAreCountedWithTheOldestClockAndNoStop() {
         started(); val first = h.graph.runs.states.value.single().startedAtMs
-        Thread.sleep(5); local.newSession("Other").let { s -> h.graph.runs.begin(h.graph.runs.prepare(h.graph.agents.value[0], s.id, "other", ModelChoice(null, null, null))) }
+        val one = Shadows.shadowOf(built().contentIntent).savedIntent // the control: one task's notice opens its chat
+        assertFalse(one.getBooleanExtra(Notifier.EXTRA_TASKS, false)); assertEquals(h.graph.runs.states.value.single().sessionId, one.getStringExtra(Notifier.EXTRA_SESSION)); assertNull(one.action)
+        Thread.sleep(5); home.newSession("Other").let { s -> h.graph.runs.begin(h.graph.runs.prepare(h.graph.agents.value[0], s.id, "other", ModelChoice(null, null, null))) }
         until { h.graph.runs.states.value.count { it.runId != null } == 2 }
-        local.latestRun().toolStart("c1", "terminal", "uptime"); ShadowLooper.idleMainLooper(300, java.util.concurrent.TimeUnit.MILLISECONDS)
+        home.latestRun().toolStart("c1", "terminal", "uptime"); ShadowLooper.idleMainLooper(300, java.util.concurrent.TimeUnit.MILLISECONDS)
         val w = h.graph.working(); val n = built(w)
-        assertEquals("2 working", n.title()); assertNull(n.text()); assertTrue(n.actions.isNullOrEmpty()); assertEquals(first, n.`when`)
+        assertEquals("2 working", n.title()); assertEquals("", n.text()); assertTrue(n.actions.isNullOrEmpty()); assertEquals(first, n.`when`)
         // 1.10.0: a tap opens the sheet of all of them, not the first one's chat; with app lock on too.
         for (shown in listOf(n, run { Notifier.private = true; built(h.graph.working()) })) {
             val tap = Shadows.shadowOf(shown.contentIntent).savedIntent
             assertTrue(tap.getBooleanExtra(Notifier.EXTRA_TASKS, false)); assertNull(tap.getStringExtra(Notifier.EXTRA_SESSION))
             assertEquals("the action Android's records show (supervise1100 reads it)", Notifier.ACTION_TASKS, tap.action)
         }
-    }
-
-    /** The control: one task's notice still opens its chat. */
-    @Test fun oneTaskOpensItsChat() {
-        started(); val tap = Shadows.shadowOf(built().contentIntent).savedIntent
-        assertFalse(tap.getBooleanExtra(Notifier.EXTRA_TASKS, false)); assertEquals(h.graph.runs.states.value.single().sessionId, tap.getStringExtra(Notifier.EXTRA_SESSION)); assertNull(tap.action)
     }
 
     /** Android throttles updates: streamed words post nothing; a new step posts once. */
@@ -250,28 +233,31 @@ class LiveUpdateTest {
     }
 
     // ---- Stop ----
-    private fun about(r: FakeHermes.Run, address: String = local.baseUrl) = Notifier.Stop(address, r.id, "Disk space")
+    private fun about(r: FakeHermes.Run, address: String = home.baseUrl) = Notifier.Stop(address, r.id, "Disk space")
     private fun said(s: Notifier.Stop): String { var out: String? = null; h.scope.launch { out = stop(h.graph, "agent-0", s) }; until { out != null }; return out!! }
-    private fun stops() = local.requests.count { it.method == "POST" && it.path.endsWith("/stop") }
-    private fun guard() = Shadows.shadowOf(h.context.getSystemService(android.app.KeyguardManager::class.java))
+    private fun stops() = home.requests.count { it.method == "POST" && it.path.endsWith("/stop") }
 
     @Test fun stopStopsTheTaskAsTheChatDoes() {
         val r = started(); assertEquals("Stopping it.", said(about(r))); assertEquals(1, stops())
         until { h.graph.runs.states.value.none { it.runId == r.id && it.outcome == null } }
     }
-    @Test fun onALockedDeviceNothingIsStopped() { val r = started(); guard().setIsDeviceLocked(true); assertEquals("Open the chat to stop it.", said(about(r))); assertEquals(0, stops()) }
-    @Test fun underTheLockScreenNothingIsStopped() { val r = started(); guard().setKeyguardLocked(true); assertEquals("Open the chat to stop it.", said(about(r))); assertEquals(0, stops()) }
-    @Test fun withAppLockOnNothingIsStopped() {
-        val r = started(); var done = false; h.scope.launch { h.graph.store.updateSettings { it.copy(appLock = true) }; done = true }; until { done }
-        assertEquals("Open the chat to stop it.", said(about(r))); assertEquals(0, stops())
+    @Test fun onALockedPhoneOrWithAppLockOnNothingIsStopped() {
+        val r = started(); val open = "Open the chat to stop it."
+        guard().setIsDeviceLocked(true); assertEquals(open, said(about(r))); guard().setIsDeviceLocked(false)
+        guard().setKeyguardLocked(true); assertEquals("under the lock screen", open, said(about(r))); guard().setKeyguardLocked(false)
+        var done = false; h.scope.launch { h.graph.store.updateSettings { it.copy(appLock = true) }; done = true }; until { done }
+        assertEquals("with app lock on", open, said(about(r))); assertEquals(0, stops())
     }
     @Test fun aTaskThatIsGoneIsNotStopped() {
         // Over, and still followed while its history loads: the notice may still be there then.
-        val r = started(); local.messagesDelayMs = 5_000; r.finish(); until { h.graph.runs.trackers.value.any { it.state.value.runId == r.id && it.state.value.outcome != null } }
+        val r = started(); home.messagesDelayMs = 5_000; r.finish(); until { h.graph.runs.trackers.value.any { it.state.value.runId == r.id && it.state.value.outcome != null } }
         assertEquals("That task has already ended.", said(about(r))); assertEquals(0, stops())
     }
-    @Test fun anotherRunIsNotStopped() { val r = started(); assertEquals("That task has already ended.", said(Notifier.Stop(local.baseUrl, "run_other", "x"))); assertEquals(0, stops()); assertTrue(r.status != "cancelled") }
-    @Test fun anotherAddressIsNotStopped() { val r = started(); assertEquals("That task has already ended.", said(about(r, address = "http://elsewhere:1"))); assertEquals(0, stops()) }
+    @Test fun anotherRunOrAnotherAddressIsNotStopped() {
+        val r = started(); val gone = "That task has already ended."
+        assertEquals(gone, said(Notifier.Stop(home.baseUrl, "run_other", "x"))); assertEquals(gone, said(about(r, address = "http://elsewhere:1")))
+        assertEquals(0, stops()); assertTrue(r.status != "cancelled")
+    }
     /** The Stop result has its own place: it does not take the place of the chat's approval notice, and opening the chat takes back both. */
     @Test fun theStopResultLeavesTheChatsOtherNoticeAlone() {
         val r = started(); val session = h.graph.runs.states.value.single().sessionId!!

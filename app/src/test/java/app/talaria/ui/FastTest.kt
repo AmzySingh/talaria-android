@@ -6,14 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import app.talaria.api.HermesJson
 import app.talaria.api.ModelOptions
@@ -38,10 +32,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -77,8 +68,6 @@ class FastTest : UiTest() {
     private fun options(b: JsonObject) = b["model_options"]?.toString()
     private val fast = "{\"fast\":true}"
 
-    // ---- the switch ----
-
     private fun picker(m: ChatModel, font: Float = 1f) {
         compose.setContent {
             val d = LocalDensity.current; val agents by h.graph.agents.collectAsState(); val health by h.graph.health.status.collectAsState()
@@ -113,8 +102,6 @@ class FastTest : UiTest() {
         compose.onNodeWithTag("pickerDone").performScrollTo(); assertTrue(compose.onNodeWithTag("pickerDone").getBoundsInRoot().bottom.value <= 240f)
     }
 
-    // ---- what is sent ----
-
     @Test fun offIsTheRequestAsItWas() {
         harness(); val m = model(chat()); say(m, "go"); val before = sent(1); assertNull(before["model_options"])
         local.latestRun().finish(output = "Done."); until(15_000) { trackers().isEmpty() }
@@ -124,11 +111,6 @@ class FastTest : UiTest() {
     @Test fun itGoesWithTheEffort() {
         harness(); val m = model(chat()); ui { m.pickEffort("high"); m.pickFast(true) }; say(m, "go"); assertEquals("{\"reasoning\":{\"effort\":\"high\"},\"fast\":true}", options(sent(1)))
         until { local.requests.count { it.method == "POST" && it.path.endsWith("/model") } == 2 }
-    }
-    /** The agent's own record of the chat says the same, off included. */
-    @Test fun theChatsRecordSaysItToo() {
-        harness(); val m = model(chat()); fun locks() = local.requests.filter { it.method == "POST" && it.path.endsWith("/model") }.map { options(it.json()) }
-        ui { m.pickFast(true) }; until { locks() == listOf(fast) }; ui { m.pickFast(false) }; until { locks() == listOf(fast, null) }
     }
     /** A list that no longer offers it: not sent. One that leaves the model out for a while (SPEC 7.2) says nothing about it. */
     @Test fun fastGoesOnlyWhileTheAgentOffersIt() {
@@ -152,8 +134,6 @@ class FastTest : UiTest() {
         compose.setContent { val agents by h.graph.agents.collectAsState(); TalariaTheme { app.talaria.ui.chat.PickerSheet(h.graph, m, agents, emptyMap(), {}, {}) } }
         until { hasTag("model-$haiku") }; compose.onNodeWithTag("fastSwitch").assertIsOn()
     }
-
-    // ---- another model ----
 
     @Test fun anotherModelIsNeverFastByItself() {
         local.fastModels = setOf(claude, haiku); harness(); val m = model(chat())
@@ -194,20 +174,16 @@ class FastTest : UiTest() {
         gate.countDown(); until { m.choice.model == haiku }; assertFalse(m.choice.fast)
     }
 
-    /** Picked, and picked again while the agent is asked: what is refused goes back to the switch as it was last seen. */
-    @Test fun aModelPickedAgainAndRefusedStaysWithout() {
-        harness(); val m = model(chat()); ui { m.pickFast(true) }; until { locked().size == 1 }; local.onLock = { false }
-        ui { m.pickModel(haiku, "openrouter"); m.pickModel(claude, "openrouter") }; assertFalse(m.choice.fast); settle(800); assertEquals(ModelChoice(claude, "openrouter", null), m.choice)
-    }
     /** The same with the switch itself still on its way: the newer pick is refused first then, and Fast doesn't come back with the older one. */
     @Test fun norDoesItComeBackWhenTheNewerIsRefusedFirst() {
         harness(); val m = model(chat()); val gate = CountDownLatch(1).also { gates += it }; val n = java.util.concurrent.atomic.AtomicInteger(); local.onLock = { if (n.incrementAndGet() == 1) { gate.await(10, TimeUnit.SECONDS); true } else false }
         ui { m.pickFast(true) }; until { n.get() == 1 }; ui { m.pickModel(haiku, "openrouter"); m.pickModel(claude, "openrouter") }; assertFalse(m.choice.fast); gate.countDown(); until { n.get() == 3 }; settle(800)
         assertEquals(listOf(claude, claude, haiku), local.requests.filter { it.method == "POST" && it.path.endsWith("/model") }.map { it.json().str("model") }); assertEquals(ModelChoice(claude, "openrouter", null), m.choice)
     }
+    /** Picked, and picked again while the agent is asked: what is refused goes back to the switch as it was last seen. */
     @Test fun aRefusalGoesBackToItAsItWasLeft() {
         harness(); val m = model(chat()); ui { m.pickFast(true) }; until { locked().size == 1 }; local.onLock = { false }
-        ui { m.pickModel(haiku, "openrouter"); m.pickModel(claude, "openrouter"); m.pickModel(haiku, "openrouter") }; until { m.choice.model == claude }; settle(); assertFalse(m.choice.fast)
+        ui { m.pickModel(haiku, "openrouter"); m.pickModel(claude, "openrouter"); m.pickModel(haiku, "openrouter") }; until { m.choice.model == claude }; settle(); assertFalse(m.choice.fast); assertEquals(ModelChoice(claude, "openrouter", null), m.choice)
     }
     /** The late yes is for the very pair the chat is on: nothing changes. */
     @Test fun aLateYesForTheSameModelLeavesFastOn() {
@@ -303,7 +279,7 @@ class FastTest : UiTest() {
     /** Changed elsewhere since Fast was on here: what the phone put away is that newer model, and the older record doesn't undo it. */
     @Test fun aModelChangedElsewhereStaysWhenThePhoneClosedTheApp() {
         harness(); val s = chat(); val m = model(s); ui { m.pickFast(true) }; until { s.id in agent().fastChats }; ui { m.close() }
-        s.model = haiku; val shown = model(s).choice; assertEquals(haiku, shown.model)
+        s.model = haiku; val shown = model(s).choice; assertEquals(haiku, shown.model); assertFalse(shown.fast)
         ChatModel(h.graph, h.scope, Toaster(), "agent-0", SessionDto(s.id, model = haiku), chosen = shown).choice.let { assertEquals(haiku, it.model); assertFalse(it.fast) }
     }
     /** A pick the agent refused after the phone put it away: the chat is still on the model before it, with Fast. */
@@ -332,15 +308,13 @@ class FastTest : UiTest() {
     /** On and off at once: the agent's record ends up with the last one. */
     @Test fun onAndOffQuicklyArriveInThatOrder() {
         harness(); val gate = CountDownLatch(1).also { gates += it }; local.onLock = { gate.await(10, TimeUnit.SECONDS); true }
-        val m = model(chat()); ui { m.pickFast(true); m.pickFast(false); }; settle(600); assertEquals("one at a time", 1, locked().size); gate.countDown(); until { locked().size == 2 }; assertNull(locked().last())
+        val m = model(chat()); ui { m.pickFast(true); m.pickFast(false); }; settle(600); assertEquals("one at a time", 1, locked().size); gate.countDown(); until { locked().size == 2 }; assertEquals("the chat's record says it, off included", listOf(fast, null), locked())
     }
     /** The agent's edit form saves what it held when it was opened. */
     @Test fun theAgentsFormDoesNotBringAnOldOneBack() {
         harness(); val s = chat(); val m = model(s); val opened = agent(); ui { m.pickFast(true) }; until { s.id in agent().fastChats }
         h.scope.launch { h.graph.store.upsertAgent(opened.copy(name = "Renamed"), null) }; until { agent().name == "Renamed" }; assertTrue(s.id in agent().fastChats)
     }
-
-    // ---- queued, tried again, after a restart ----
 
     private fun queued(before: (ChatModel) -> Unit = {}): ChatModel {
         harness(); val m = model(chat("Q")); ui { before(m) }; say(m, "go"); accepted()
@@ -367,18 +341,12 @@ class FastTest : UiTest() {
         local.refuseAll = null; ui { m.pickFast(false); m.retrySend(trackers().single()) }; assertNull(options(sent(1)))
     }
 
-    // ---- kept with its chat, and with no other ----
-
     @Test fun aChatOpenedAgainIsStillFastAndNoOtherIs() {
         harness(); val s = chat("A"); val m = model(s); ui { m.pickFast(true) }; until { s.id in agent().fastChats }; say(m, "go"); sent(1); local.latestRun().finish(output = "Done."); until(15_000) { trackers().isEmpty() }; ui { m.close() }
         assertFalse("another chat", model(chat("B")).choice.fast); assertFalse("a new one", model(null as SessionDto?).choice.fast)
         edit { it.copy(lastModel = haiku, lastProvider = "other") }; restart()
         val again = model(s); assertEquals("with the provider it was chosen for", ModelChoice(claude, "openrouter", null, fast = true), again.choice); say(again, "go"); assertEquals(fast, options(sent(2)))
         ui { again.pickFast(false) }; until { !on(s) }; assertFalse(model(s).choice.fast)
-    }
-    @Test fun aChatWhoseModelWasChangedElsewhereIsNotFast() {
-        local.fastModels = setOf(claude, haiku); harness(); val s = chat(); val m = model(s); ui { m.pickFast(true) }; until { s.id in agent().fastChats }; ui { m.close() }
-        s.model = haiku; assertFalse(model(s).choice.fast)
     }
     @Test fun aChatOpenedByItsIdAloneIsFastOnceItsModelIsKnown() {
         harness(); val s = chat(); val m = model(s); ui { m.pickFast(true) }; until { s.id in agent().fastChats }; ui { m.close() }; edit { it.copy(lastModel = haiku) }
@@ -392,8 +360,6 @@ class FastTest : UiTest() {
         harness(); val s = chat(); val m = model(s); ui { m.pickFast(true) }; until { s.id in agent().fastChats }
         h.scope.launch { h.graph.store.dropChat(chatKey("agent-0", s.id)) }; until { agent().fastChats.isEmpty() }
     }
-
-    // ---- what the agent's list says ----
 
     @Test fun offeredNotOfferedOrNotSaid() {
         val o = HermesJson.decodeFromString(ModelOptions.serializer(), """{"model":"a","provider":"p","providers":[{"slug":"p","models":["a","b","c"],"capabilities":{"a":{"fast":true},"b":{"fast":false}}},{"slug":"q","models":["a"],"authenticated":false,"capabilities":{"a":{"fast":true}}}]}""")

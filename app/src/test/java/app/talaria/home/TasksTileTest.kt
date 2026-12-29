@@ -15,10 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -83,31 +80,18 @@ class TasksTileTest {
         service.onTileAdded(); assertEquals(1, service.redraws)
     }
 
-    /** Review r1: Android 14 and later (what Android 14 and 16 phones run) open it through a PendingIntent. */
+    /** Review r1: Android 14 and later open it through an immutable PendingIntent, also on a locked phone (not nested inside unlockAndRun). */
     @Test @Config(sdk = [34]) fun fromAndroid14ItOpensTheTasksSheetThroughAPendingIntent() {
         app(listOf(asking))
-        val service = Robolectric.buildService(Recording::class.java).create().get()
-        service.onClick()
-        val pending = service.handed ?: throw AssertionError("no PendingIntent handed over")
-        assertTrue("immutable", pending.isImmutable)
-        assertNull("not the Intent form", shadowOf(ctx).nextStartedActivity)
-        val i = shadowOf(pending).savedIntent
-        assertEquals(MainActivity::class.java.name, i.component?.className)
-        assertEquals(HomeSurfaces.ACTION_HOME_TASKS, i.action)
-    }
-
-    /** On Android 14+, a locked tap hands the PendingIntent straight to startActivityAndCollapse rather than nesting inside unlockAndRun. */
-    @Test @Config(sdk = [34]) fun fromAndroid14LockedPhoneHandsPendingIntentDirectly() {
-        app(listOf(asking))
-        val service = Robolectric.buildService(Recording::class.java).create().get()
-        shadowOf(service).setLocked(true)
-        service.onClick()
-        assertTrue("did not nest inside unlockAndRun on API 34+", service.isLocked)
-        val pending = service.handed ?: throw AssertionError("no PendingIntent handed over")
-        assertTrue("immutable", pending.isImmutable)
-        val i = shadowOf(pending).savedIntent
-        assertEquals(MainActivity::class.java.name, i.component?.className)
-        assertEquals(HomeSurfaces.ACTION_HOME_TASKS, i.action)
+        for (locked in listOf(false, true)) {
+            val service = Robolectric.buildService(Recording::class.java).create().get()
+            shadowOf(service).setLocked(locked); service.onClick()
+            val pending = service.handed ?: throw AssertionError("no PendingIntent handed over, locked=$locked")
+            assertTrue("immutable", pending.isImmutable); assertNull("not the Intent form", shadowOf(ctx).nextStartedActivity)
+            if (locked) assertTrue("did not nest inside unlockAndRun on API 34+", service.isLocked)
+            val i = shadowOf(pending).savedIntent
+            assertEquals(MainActivity::class.java.name, i.component?.className); assertEquals(HomeSurfaces.ACTION_HOME_TASKS, i.action)
+        }
     }
 
     /** Review r1: on a locked phone the tap goes through Android's unlock first (unlockAndRun), then opens the sheet. */

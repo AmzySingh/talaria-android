@@ -3,10 +3,7 @@ package app.talaria.ui
 import android.app.Application
 import android.content.Intent
 import android.provider.Settings
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.*
 import androidx.test.core.app.ApplicationProvider
 import app.talaria.api.HermesJson
 import app.talaria.api.MessageDto

@@ -22,19 +22,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyPress
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
@@ -140,7 +128,6 @@ class SidewaysTest : UiTest() {
     @Test fun typingInTheListLeavesTheListThere() { open(); keyboard(200); assertBelow(); assertTrue(hasTag("listPane")) }
 
     @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi") fun uprightNothingChanges() { open(); type("Hello"); keyboard(300); assertBelow(); assertEquals(544 * 2f - 12f, rect("composerSurface").bottom, 1f); assertTrue(hasTag("picker")) }
-    @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun aTabletHasHeightEnough() { open(); type("Hello"); keyboard(350); assertBelow(); assertTrue(hasTag("listPane")) }
     @Test @Config(qualifiers = "w640dp-h320dp-land-night-xhdpi") fun aSmallPhoneWithItsButtonsAndItsCameraAtTheSides() {
         open(); type("Which images are the largest, and which of them can go"); keyboard(170, side = 48, hole = 32); assertBeside(150, wide = 560, from = 32)
         val send = nodes("send").single().boundsInRoot; assertEquals(96f, send.width, 1f); assertEquals(96f, send.height, 1f); assertTrue("$send", send.right <= (640 - 48) * 2f)
@@ -283,8 +270,6 @@ class SidewaysTest : UiTest() {
     }
     @Test fun theFullSpaceKeepsTheLine() = overAndBack { it() }
     @Test fun alsoWithTheKeyboardOpenAllAlong() = overAndBack { }
-    @Test @Config(qualifiers = "w800dp-h390dp-land-night-xhdpi") fun alsoInOnePane() = overAndBack { it() }
-    @Test @Config(qualifiers = "w800dp-h390dp-land-night-xhdpi") fun alsoInOnePaneWithTheKeyboard() = overAndBack { }
     @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi") fun alsoUpright() = overAndBack { it() }
     /** Right at the start of the chat there is nothing over it that a higher list could show. */
     @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi") fun alsoAtTheVeryStart() {

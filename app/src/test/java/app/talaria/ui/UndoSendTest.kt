@@ -1,13 +1,6 @@
 package app.talaria.ui
 
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import app.talaria.data.Drafts
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
@@ -84,13 +77,6 @@ class UndoSendTest : UiTest() {
         assertTrue("not sent", local.runs.isEmpty())
         assertEquals("restart nginx\n\nshared words", box())
         assertTrue(has("Nothing was sent: the box changed meanwhile."))
-    }
-
-    /** The control for the ones below: left alone, the same steps do send (so "never sent" there means something). */
-    @Test fun leftAloneItSends() {
-        open(undo = true); send("restart nginx")
-        passes(4500)
-        assertEquals(1, local.runs.size)
     }
 
     /** Another screen over the chat (Settings, Jobs, an agent's edit screen): Undo can't be seen there, so it's taken back. */

@@ -4,12 +4,7 @@ import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.common.AskItem
 import app.talaria.ui.common.ResultsItem

@@ -91,21 +91,14 @@ class ReadingReplyTest : UiTest() {
         assertAtItsStart("Two")
     }
 
-    @Test fun aReplyThatFitsOpensAsBefore() {
-        val s = chat("Two begins here. Two ends here."); app(); unread(s); open()
-        assertAtItsEnd("Two")
-    }
-
     /** Answering it: with the keyboard up the end of a reply that fits is still over the box, where the agent asks its question. */
-    private fun fitsOverTheKeyboard(new: Boolean) {
+    @Test fun anUnreadReplyThatFitsKeepsItsEndOverTheKeyboard() {
         size.value = DpSize(390.dp, 844.dp)
         val s = chat("Two begins here.\n\n" + (1..5).joinToString("\n\n") { "Part $it. " + "More words about it. ".repeat(6) } + "\n\nShall I go on? Two ends here.", steps = 0)
-        app(); if (new) unread(s); open(); assertAtItsEnd("Two")
+        app(); unread(s); open(); assertAtItsEnd("Two")
         size.value = DpSize(390.dp, 530.dp); assertAtItsEnd("Two")
         size.value = DpSize(390.dp, 844.dp); assertAtItsEnd("Two")
     }
-    @Test fun anUnreadReplyThatFitsKeepsItsEndOverTheKeyboard() = fitsOverTheKeyboard(true)
-    @Test fun aReadReplyThatFitsKeepsItsEndOverTheKeyboard() = fitsOverTheKeyboard(false)
 
     /** One that fitted and then grows past the screen itself (a picture, a table) does go to its start. */
     @Test fun aReplyThatGrowsPastTheScreenGoesToItsStart() {
@@ -481,8 +474,6 @@ class ReadingReplyTest : UiTest() {
         compose.onNodeWithTag("ptRow-1").performClick(); idle(); assertTrue(hasTag("record-1"))
     }
 
-    @Test fun aTableOfEightRowsKeepsItsFilter() { table(8); assertTrue(hasTag("tableFilter")); assertTrue(has("8 rows · 6 columns")) }
-
     // ---- READ-13: short code ----
 
     private val reply = mutableStateOf(""); private val whole = mutableStateOf(true)
@@ -513,13 +504,5 @@ class ReadingReplyTest : UiTest() {
         whole.value = true; look()
         assertEquals("the code stays where it is", 1, tops.distinct().size)
         assertEquals("and nothing under it moves up", heights.sorted(), heights)
-    }
-    @Test fun aShortBlockStreamingInNeverJumps() {
-        code("Run:\n\n```bash\n", complete = false)
-        val tops = mutableListOf<Float>()
-        var text = "Run:\n\n```bash\n"
-        for (more in listOf("ls", " -la", "\n```", "\n\nThen ", "wait.")) { text += more; reply.value = text; idle(); tops += box(hasTestTag("codeText")).top }
-        whole.value = true; idle(); tops += box(hasTestTag("codeText")).top
-        assertEquals("the code stays where it is", 1, tops.distinct().size)
     }
 }

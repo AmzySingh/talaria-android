@@ -1,19 +1,7 @@
 package app.talaria.ui
 
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.test.*
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,13 +29,9 @@ class TabletTest : UiTest() {
         until { has("Web server") && has("Backups") }
     }
 
-    @Test fun nothingOpenSaysSoBesideTheList() {
-        show()
-        assertTrue(hasTag("chatPlaceholder"))
-    }
-
     @Test fun aChatOpensBesideTheListAndAnotherReplacesIt() {
         show()
+        assertTrue("nothing open says so", hasTag("chatPlaceholder"))
         compose.onNodeWithText("Web server").performClick(); until { has("Hello from the web server.") }
         assertTrue("the list stays", hasTag("listPane")); assertFalse(hasTag("chatPlaceholder"))
         compose.onNodeWithText("Backups").performClick(); until { has("Backups are fine.") }
@@ -84,23 +68,17 @@ class TabletTest : UiTest() {
         assertEquals(loads, local.requests.count { "/messages" in it.path })
     }
 
-    /** Deleted from the list beside it: the open chat closes. */
-    @Test fun deletingTheOpenChatFromTheListClosesIt() {
+    /** Deleted or archived from the list beside it: the open chat closes. */
+    @Test fun deletingOrArchivingTheOpenChatFromTheListClosesIt() {
         show()
-        val id = local.sessions.values.first { it.title == "Web server" }.id
+        val web = local.sessions.values.first { it.title == "Web server" }.id; val backups = local.sessions.values.first { it.title == "Backups" }.id
         compose.onNodeWithText("Web server").performClick(); until { has("Hello from the web server.") }
-        compose.onNodeWithTag("row-$id").performTouchInput { longClick() }; until { has("Delete…") }
+        compose.onNodeWithTag("row-$web").performTouchInput { longClick() }; until { has("Delete…") }
         compose.onNodeWithText("Delete…").performClick(); until { has("Delete this chat?") }
         compose.onNodeWithText("Delete").performClick()
         until { hasTag("chatPlaceholder") }
-    }
-
-    /** Archived from the list beside it: the open chat closes (as deleting does). */
-    @Test fun archivingTheOpenChatFromTheListClosesIt() {
-        show()
-        val id = local.sessions.values.first { it.title == "Web server" }.id
-        compose.onNodeWithText("Web server").performClick(); until { has("Hello from the web server.") }
-        compose.onNodeWithTag("row-$id").performTouchInput { longClick() }; until { has("Archive") }
+        compose.onNodeWithText("Backups").performClick(); until { has("Backups are fine.") }
+        compose.onNodeWithTag("row-$backups").performTouchInput { longClick() }; until { has("Archive") }
         compose.onNodeWithText("Archive").performClick()
         until { hasTag("chatPlaceholder") }
     }
@@ -118,18 +96,7 @@ class TabletTest : UiTest() {
         assertFalse("still open", hasTag("chatPlaceholder")); assertTrue(has("Backups are fine."))
     }
 
-    /** A reply in the chat beside it: the list looks again (a phone's list did, coming back to it). */
-    @Test fun theListBesideItLooksAgainWhenATaskEnds() {
-        show()
-        compose.onNodeWithText("Backups").performClick(); until { has("Backups are fine.") }
-        val looks = local.requests.count { it.path == "/api/sessions" }
-        compose.onNodeWithTag("composer").performTextInput("and the disks?"); compose.onNodeWithTag("send").performClick()
-        until { local.runs.isNotEmpty() }; local.runs.values.single().finish(output = "Disks are fine too.")
-        until { has("Disks are fine too.") }
-        until { local.requests.count { it.path == "/api/sessions" } > looks }
-    }
-
-    /** HLT-1: a task that ends and is let go between two redraws still makes the list look again: ends are counted, not what is left. */
+    /** A task that ends beside the list makes it look again, also one that is let go between two redraws (HLT-1): ends are counted, not what is left. */
     @Test fun theListLooksAgainForATaskThatIsAlreadyLetGo() {
         show()
         compose.onNodeWithText("Backups").performClick(); until { has("Backups are fine.") }

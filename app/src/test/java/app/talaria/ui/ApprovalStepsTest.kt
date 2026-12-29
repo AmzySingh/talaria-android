@@ -193,6 +193,37 @@ class ApprovalStepsTest : UiTest() {
         assertEquals(emptyList<String>(), posted())
     }
 
+    /** Always needs a second, deliberate tap: the Yes of the confirmation is off at first, so a double tap can't confirm it. */
+    @Test fun alwaysAllowNeedsASecondDeliberateTap() {
+        val run = waiting("sudo reboot", "This restarts the machine.")
+        tap("stopAsking"); until { hasTag("widerSays") }; idle(700); compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("choice-always").performClick(); compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithTag("confirmAlways").assertIsNotEnabled()
+        compose.onNodeWithTag("confirmAlways").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        compose.mainClock.autoAdvance = true
+        assertTrue(local.answers.isEmpty())
+        idle(700)
+        shot("16-approval-always")
+        compose.onNodeWithTag("confirmAlways").performClick()
+        until { local.answers.isNotEmpty() }
+        assertEquals(Triple(run.id, "a1", "always"), local.answers.single())
+    }
+    @Test fun aConfirmationDiesWhenThePromptExpires() {
+        open().approval("a1", "ls", "First.", timeoutS = 4); until { hasTag("approvalCard") }; idle()
+        tap("stopAsking"); tap("choice-always"); until { hasTag("alwaysConfirm") }
+        idle(5000); until { !hasTag("alwaysConfirm") }
+        assertTrue(posted().isEmpty())
+    }
+    @Test fun aChoiceForASettledPromptIsNeverPosted() {
+        val run = waiting("ls", "First.")
+        val t = h.graph.runs.trackers.value.single(); val p = t.state.value.prompts.single()
+        run.settle("a1"); until { t.state.value.prompts.isEmpty() }
+        assertEquals(app.talaria.run.RunTracker.Result.Gone, kotlinx.coroutines.runBlocking { t.approve(p, "always") })
+        assertTrue(local.requests.none { it.path.endsWith("/approval") })
+    }
+
     // ---- a tap never lands on another prompt ----
 
     private fun firstViewFor(command: String) { until { has(command) }; assertTrue("the first view", hasTag("choice-once") && hasTag("stopAsking")); assertFalse(hasTag("widerSays") || hasTag("alwaysConfirm") || hasTag("choice-session")) }

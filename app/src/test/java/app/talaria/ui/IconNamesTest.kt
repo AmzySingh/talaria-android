@@ -5,13 +5,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
 import app.talaria.ui.common.Ico
 import app.talaria.ui.common.IconTap
 import app.talaria.ui.common.StrokeIcon
@@ -37,9 +32,8 @@ class IconNamesTest : UiTest() {
         node().performTouchInput { up() }; compose.mainClock.advanceTimeBy(300)
         assertEquals("letting go is no press", 0, presses)
         compose.mainClock.advanceTimeBy(3_000); compose.waitForIdle(); assertFalse("gone by itself", hasTag("iconName"))
-        node().performTouchInput { click() }; compose.waitForIdle(); assertEquals("and the next tap is a tap", 1, presses)
+        node().performTouchInput { click() }; compose.waitForIdle(); assertEquals("and the next tap is a tap", 1, presses); assertFalse("a tap shows no name", hasTag("iconName"))
     }
-    @Test fun aTapPressesAndShowsNoName() { icon(); node().performTouchInput { click() }; compose.waitForIdle(); assertEquals(1, presses); assertFalse(hasTag("iconName")) }
     /** Its name is read already: a "hold" action would only be one more thing to hear. */
     @Test fun screenReadersHearWhatTheyHeard() {
         icon(); val c = node().fetchSemanticsNode().config

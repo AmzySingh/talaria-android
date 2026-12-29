@@ -7,20 +7,23 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class RunReducerTest {
     private val base = RunUi("l", "a", "s", runId = "r", userText = "hi", phase = RunPhase.Running, startedAtMs = 0)
     private fun RunUi.ev(json: String, now: Long = 1000): RunUi { val (seq, e) = RunEvent.parse(json, now); return RunReducer.apply(this, seq, e, now) }
 
-    @Test fun deltasAppendAndTrackSeq() {
+    @Test fun deltasAppendAndTrackSeqAndWhatWasSeenAlreadyOrComesAfterTheEndIsIgnored() {
         val s = base.ev("""{"event":"message.delta","delta":"Hel","seq":0}""").ev("""{"event":"message.delta","delta":"lo","seq":1}""")
         assertEquals("Hello", s.answer)
         assertEquals(1, s.lastSeq)
+        val four = base.ev("""{"event":"message.delta","delta":"a","seq":4}""")
+        assertEquals("a", four.ev("""{"event":"message.delta","delta":"a","seq":4}""").ev("""{"event":"message.delta","delta":"a","seq":3}""").answer)
+        val tool = """{"event":"tool.started","tool":"terminal","preview":"ls","tool_call_id":"a","seq":0}"""
+        assertEquals(1, base.ev(tool).ev(tool).toolCount)
+        val done = base.ev("""{"event":"run.completed","output":"x","seq":0}""")
+        assertEquals("", done.ev("""{"event":"message.delta","delta":"late","seq":1}""").answer)
     }
 
     private fun RunUi.helpers() = log.filterIsInstance<LogItem.Tool>().map { Triple(it.label, it.status, it.output) }
@@ -74,6 +77,11 @@ class RunReducerTest {
         assertTrue(broke.error is RunError.Failed); assertEquals("", broke.finalText)
         // A plain failure, as before.
         assertTrue(base.ev("""{"event":"run.failed","completed":false,"partial":false,"interrupted":false,"seq":0}""").error is RunError.Failed)
+        // Seen by polling it is the same.
+        val polled = RunReducer.applyStatus(base.copy(answer = "Checked 3"), RunStatus(status = "failed", output = "Checked 3 of 5 disks.", turn_exit_reason = "budget_exhausted"), 1000)
+        assertEquals(RunError.Unfinished("budget_exhausted"), polled.error)
+        assertEquals("the status output wins, as a reply", "Checked 3 of 5 disks.", polled.finalText)
+        assertEquals(RunError.Failed("boom", Why.Unknown), RunReducer.applyStatus(base, RunStatus(status = "failed", output = "boom"), 1000).error)
     }
 
     /** #192, DEC-8: a restart was said once, by its own card: the end that follows brings no second one, and nobody "stopped" it. An end without that says it as before. */
@@ -84,14 +92,6 @@ class RunReducerTest {
             assertTrue(end, s.outcome != null && s.outcome != RunPhase.Done); assertEquals(end, null, s.error); assertFalse(end, s.log.any { it is LogItem.Tool && "Stopped by you" in it.output })
         }
         assertTrue("never seen as lost", RunReducer.applyStatus(working, RunStatus(status = "interrupted"), 2000).error != null)
-    }
-
-    @Test fun anUnfinishedEndSeenByPollingIsTheSame() {
-        val s = RunReducer.applyStatus(base.copy(answer = "Checked 3"), RunStatus(status = "failed", output = "Checked 3 of 5 disks.", turn_exit_reason = "budget_exhausted"), 1000)
-        assertEquals(RunError.Unfinished("budget_exhausted"), s.error)
-        assertEquals("the status output wins, as a reply", "Checked 3 of 5 disks.", s.finalText)
-        val failed = RunReducer.applyStatus(base, RunStatus(status = "failed", output = "boom"), 1000)
-        assertEquals(RunError.Failed("boom", Why.Unknown), failed.error)
     }
 
     /**
@@ -113,7 +113,7 @@ class RunReducerTest {
     }
 
     /** #181: cleanlyDeferred is true only when concurrent compression failed with zero work, notes, tools, prompts, or steer. */
-    @Test fun cleanlyDeferredRequiresZeroWork() {
+    @Test fun cleanlyDeferredRequiresZeroWorkAndNothingObservedOfWorkStopOrIncompleteHistory() {
         val said = "Context compression is already running for this session. Please retry in a moment — your next message will be processed once the concurrent compression finishes."
         val ev = """{"event":"run.failed","completed":false,"partial":true,"interrupted":false,"output":${kotlinx.serialization.json.JsonPrimitive(said)},"seq":9}"""
         val clean = base.ev(ev)
@@ -128,15 +128,9 @@ class RunReducerTest {
         assertFalse(base.ev("""{"event":"clarify.request","kind":"clarify","prompt_id":"q1","execution_generation":1,"question":"Which?","choices":["A"],"seq":0}""").ev(ev).cleanlyDeferred)
         assertFalse(base.ev("""{"event":"run.failed","completed":false,"partial":true,"interrupted":false,"output":${kotlinx.serialization.json.JsonPrimitive(said)},"pending_steer":"extra","seq":9}""").cleanlyDeferred)
         assertFalse(base.ev("""{"event":"run.failed","completed":false,"partial":false,"interrupted":false,"error":"context compression failed","seq":9}""").cleanlyDeferred)
-    }
-
-    /** #181 B2: positive evidence of work, accepted steer, observed stop, truncated history, or separate partial output blocks cleanlyDeferred. */
-    @Test fun cleanlyDeferredBlocksOnAnyObservedWorkStopOrIncompleteHistory() {
-        val said = "Context compression is already running for this session. Please retry in a moment — your next message will be processed once the concurrent compression finishes."
-        val failEv = """{"event":"run.failed","completed":false,"partial":true,"interrupted":false,"output":${kotlinx.serialization.json.JsonPrimitive(said)},"seq":9}"""
-
+        // #181 B2: positive evidence of work, accepted steer, observed stop, truncated history, or separate partial output blocks it too.
         // Accepted steer (RunEvent.Steered)
-        assertFalse(base.ev("""{"event":"run.steered","accepted":true,"seq":0}""").ev(failEv).cleanlyDeferred)
+        assertFalse(base.ev("""{"event":"run.steered","accepted":true,"seq":0}""").ev(ev).cleanlyDeferred)
 
         // Status poll naming a tool or progress_at, followed by a terminal status that clears the tool
         val polledTool = RunReducer.applyStatus(base, RunStatus(status = "running", tool = "terminal"), 1000)
@@ -145,12 +139,12 @@ class RunReducerTest {
         assertFalse(RunReducer.applyStatus(polledProgress, RunStatus(status = "failed", output = said), 2000).cleanlyDeferred)
 
         // Orphan tool.completed / tool.failed / subagent.complete (missed start)
-        assertFalse(base.ev("""{"event":"tool.completed","tool":"terminal","tool_call_id":"orphan_1","error":false,"seq":0}""").ev(failEv).cleanlyDeferred)
-        assertFalse(base.ev("""{"event":"tool.failed","tool":"terminal","tool_call_id":"orphan_2","seq":0}""").ev(failEv).cleanlyDeferred)
-        assertFalse(base.ev("""{"event":"subagent.complete","preview":"done","seq":0}""").ev(failEv).cleanlyDeferred)
+        assertFalse(base.ev("""{"event":"tool.completed","tool":"terminal","tool_call_id":"orphan_1","error":false,"seq":0}""").ev(ev).cleanlyDeferred)
+        assertFalse(base.ev("""{"event":"tool.failed","tool":"terminal","tool_call_id":"orphan_2","seq":0}""").ev(ev).cleanlyDeferred)
+        assertFalse(base.ev("""{"event":"subagent.complete","preview":"done","seq":0}""").ev(ev).cleanlyDeferred)
 
         // Observed stop (run.stopping or status=stopping) even though terminal() clears stopping = false
-        val stoppedEv = base.ev("""{"event":"run.stopping","seq":0}""").ev(failEv)
+        val stoppedEv = base.ev("""{"event":"run.stopping","seq":0}""").ev(ev)
         assertFalse(stoppedEv.stopping)
         assertTrue(stoppedEv.observedStop)
         assertFalse(stoppedEv.cleanlyDeferred)
@@ -242,16 +236,6 @@ class RunReducerTest {
         assertEquals(StepStatus.Ok, tools[1].status)
         assertNull(tools[1].durationS) // thin feed: duration 0 means unknown
         assertEquals("Ran", tools[0].verb); assertEquals("Read", tools[1].verb)
-    }
-
-    @Test fun alreadySeenSeqIsIgnored() {
-        val s = base.ev("""{"event":"message.delta","delta":"a","seq":4}""")
-        assertEquals("a", s.ev("""{"event":"message.delta","delta":"a","seq":4}""").ev("""{"event":"message.delta","delta":"a","seq":3}""").answer)
-    }
-
-    @Test fun duplicateReplayDoesNotDuplicateSteps() {
-        val e = """{"event":"tool.started","tool":"terminal","preview":"ls","tool_call_id":"a","seq":0}"""
-        assertEquals(1, base.ev(e).ev(e).toolCount)
     }
 
     @Test fun interimAlreadyStreamedMovesTextToNote() {
@@ -370,11 +354,8 @@ class RunReducerTest {
         assertEquals(15L, done.usage!!.tokens)
         assertEquals("m2", done.runtime!!.model)
         assertEquals("left over", done.pendingSteer)
-    }
-
-    @Test fun eventsAfterTheEndAreIgnored() {
-        val done = base.ev("""{"event":"run.completed","output":"x","seq":0}""")
-        assertEquals("", done.ev("""{"event":"message.delta","delta":"late","seq":1}""").answer)
+        val cancelled = base.ev("""{"event":"tool.started","tool":"terminal","preview":"x","tool_call_id":"a","seq":0}""").ev("""{"event":"run.cancelled","seq":1}""")
+        assertEquals("Stopped by you.", (cancelled.log.single() as LogItem.Tool).output)
     }
 
     /** What follows the gap is read on: the words so far go to the log, and the reply isn't taken for whole. */
@@ -399,17 +380,9 @@ class RunReducerTest {
         assertEquals(listOf("q"), s.prompts.map { it.id })
         assertEquals(RunPhase.WaitingAnswer, s.phase)
         assertEquals(2, s.generation); assertEquals("adm", s.admissionId)
-    }
-
-    @Test fun unknownStatus() {
-        val s = RunReducer.applyStatus(base, RunStatus(status = "unknown", admission_id = "a", execution_generation = 4), 0)
-        assertEquals(RunPhase.Unknown, s.phase)
-        assertTrue(s.phase.active)
-    }
-
-    @Test fun cancelledMarksOpenStepsStopped() {
-        val s = base.ev("""{"event":"tool.started","tool":"terminal","preview":"x","tool_call_id":"a","seq":0}""").ev("""{"event":"run.cancelled","seq":1}""")
-        assertEquals("Stopped by you.", (s.log.single() as LogItem.Tool).output)
+        val lost = RunReducer.applyStatus(base, RunStatus(status = "unknown", admission_id = "a", execution_generation = 4), 0)
+        assertEquals(RunPhase.Unknown, lost.phase)
+        assertTrue(lost.phase.active)
     }
 
     @Test fun verbMap() {

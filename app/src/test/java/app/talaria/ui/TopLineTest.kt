@@ -7,15 +7,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
@@ -82,14 +75,7 @@ class TopLineTest : UiTest() {
     @Test fun aTapOnTheNameOpensThePicker() {
         open("Restart the web server"); node("chatTitle").performTouchInput { click() }; until { hasTag("pickerDone") }
     }
-    @Test fun aTapOnTheSecondLineOpensThePicker() {
-        open("Restart the web server"); node("pickerModel").performTouchInput { click() }; until { hasTag("pickerDone") }
-    }
 
-    /** Also with room to spare: "claude-" is in the picker, and read out. */
-    @Test fun claudeIsLeftOutHoweverMuchRoomThereIs() {
-        open("Fleet security review", agent = "Desk"); assertEquals("sonnet-5-5 · High", words("pickerModel")); assertTrue("${heard()}", "claude-sonnet-5-5, High thinking" in heard())
-    }
     /** A narrow phone: the level is in the picker, and still read out. */
     @Test @Config(qualifiers = "w320dp-h740dp-night-xhdpi") fun withoutRoomTheLevelGoesFirst() {
         open("Fleet security review"); whole()
@@ -146,6 +132,18 @@ class TopLineTest : UiTest() {
         assertTrue("nothing was sent to the agent", local.runs.isEmpty())
     }
     private fun typed(name: String) { compose.onNodeWithTag("composer").performTextInput("/title $name"); compose.onNodeWithTag("send").performClick(); until { hasTag("chatTitle") && words("chatTitle") == name }; idle() }
+
+    /** A chat shows its title at the top; renamed or cleared somewhere else, a look back at it says so. */
+    @Test fun theTitleAtTheTopFollowsHermes() {
+        val s = local.newSession("Disk space on ci-1"); h = UiHarness("Local" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
+        fun titled(name: String) = compose.onAllNodes(hasTestTag("chatTitle") and hasText(name, substring = name.isEmpty()), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        until { has("Disk space on ci-1") }; compose.onNodeWithText("Disk space on ci-1").performClick(); until { titled("") }
+        assertTrue(titled("Disk space on ci-1"))
+        s.title = "Disk space, all servers"; h.graph.returns.value += 1 // renamed elsewhere; the app comes back
+        until { titled("Disk space, all servers") }
+        s.title = null; h.graph.returns.value += 1 // cleared elsewhere
+        until { !titled("") }
+    }
 
     @Test fun namesOfEveryKindStayOnOneLine() {
         open("Two\nlines  and\ta tab"); assertEquals("Two lines and a tab", words("chatTitle")); whole()

@@ -9,10 +9,7 @@ import app.talaria.run.LogItem
 import app.talaria.run.StepStatus
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 /** #222: what Hermes writes about helpers, read as it writes it (proof-helpers, v1.0.0 and v1.0.8). */
@@ -113,7 +110,7 @@ class HelperRowsTest {
     /** As v1.0.0 and v1.0.8 left it after they shortened a chat (seen on both). */
     @Test fun aReportJoinedToTheOwnersNextWordsIsTwoAgain() {
         fun report(id: String, words: String) = "[ASYNC DELEGATION BATCH COMPLETE — $id]\nA background fan-out unit you dispatched earlier — 1 subagent(s) — has finished; its consolidated results are below.\n\nDispatched: 2026-12-24 23:02:10 (1m ago)\nRole: leaf   Model: m-one   Total duration: 60.63s\n\n--- ✓ TASK 1/1: Wait for the copy  (status=completed, api_calls=2, 60.51s) ---\n$words\nFull live transcript (complete tool/assistant trace): /root/.hermes/cache/delegation/live/$id/task-0.log"
-        fun row(text: String) = app.talaria.api.MessageDto(id = kotlinx.serialization.json.JsonPrimitive(352), role = "user", content = kotlinx.serialization.json.JsonPrimitive(text), timestamp = 1_798_153_391.6)
+        fun row(text: String) = joined(text)
         val one = row(report("deleg_c31a813c", "All 4,210 photos are copied.\n\nNone failed.") + "\n\nList them again\n\nand sort them")
         assertEquals(setOf("deleg_c31a813c"), HelperRows.ended(listOf(one)))
         val t = Transcript.turns(listOf(one)); assertEquals(listOf(true, false), t.map { it.machine }); assertEquals("List them again\n\nand sort them", t[1].userText); assertEquals("352", t[1].key)

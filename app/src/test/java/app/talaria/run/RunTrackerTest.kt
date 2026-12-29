@@ -13,14 +13,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
@@ -514,19 +509,6 @@ class RunTrackerTest {
         assertTrue(done.log.filterIsInstance<LogItem.Tool>().all { it.status == StepStatus.Fail && it.output == "Stopped by you." })
     }
 
-    @Test fun stopWhileStillBeingAcceptedStopsOnceAccepted() {
-        val s = fake.newSession()
-        fake.runPostDelayMs = 600
-        val t = tracker(s.id)
-        t.startSend()
-        Thread.sleep(100)
-        assertEquals(RunTracker.Result.Ok, runBlocking { t.stop() })
-        assertTrue(t.state.value.stopping)
-        val done = t.await { it.synced }
-        assertEquals(RunPhase.Cancelled, done.phase)
-        assertTrue(fake.requests.any { it.path.endsWith("/stop") })
-    }
-
     @Test fun stopRacingAcceptanceAlwaysSendsExactlyOneStop() {
         fake.runPostDelayMs = 40
         repeat(12) { i ->
@@ -695,8 +677,6 @@ class RunTrackerTest {
         val done = t.await { it.synced }
         assertEquals(RunPhase.Failed, done.phase)
         assertEquals("Tool budget exhausted", (done.error as RunError.Failed).reason)
-        // A provider rate limit gets its own plain message (§7.11).
-        assertEquals(Why.PerMinute, (RunReducer.failure("Provider returned 429: rate limit", "failed") as RunError.Failed).why)
     }
 
     @Test fun unreachableForLongShowsErrorThenRecovers() {

@@ -1,14 +1,6 @@
 package app.talaria.ui
 
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import app.talaria.history.ReplyQuote
 import app.talaria.ui.common.AskItem
 import androidx.compose.foundation.text.contextmenu.builder.item

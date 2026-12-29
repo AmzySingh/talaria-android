@@ -2,11 +2,7 @@ package app.talaria.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import app.talaria.fake.FakeHelpers
 import app.talaria.fake.FakeHermes
 import app.talaria.helpers.HelperWatch
@@ -71,5 +67,22 @@ class HelperReportTest : UiTest() {
         val c = chat(); val f = FakeHelpers(local, c, listOf("Watch the copy"), at = 3_000.0, say = "A helper watches it."); f.finishes(f.one, "Copied.", ago = 360.0); open(c); until { hasTag("helperFetched") }
         compose.onNodeWithTag("composer").performTextInput("/retry"); idle(); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
         assertEquals("Copy this year's photos to the backup drive", local.runs.values.last().input)
+    }
+
+    /** A long report: Copy takes all of it; opened, it can close again. */
+    @Test fun aLongReportCopiesAndClosesAgain() {
+        val words = "Disk report. " + (1..60).joinToString(" ") { "server-$it ok" }
+        val c = local.newSession("Disk check")
+        with(local) {
+            c.addMessage(msg("user", "Check every server")); c.addMessage(msg("assistant", "A helper is on it."))
+            c.addMessage(msg("user", "[ASYNC DELEGATION BATCH COMPLETE — deleg_0a1b2c3d]\nA background unit has finished.\n\n--- TASK 1/1: check the servers (status=completed) ---\n$words",
+                kotlinx.serialization.json.buildJsonObject { put("display_kind", kotlinx.serialization.json.JsonPrimitive("async_delegation_complete")) }))
+        }
+        open(c); until { hasTag("helperResult") }
+        compose.onNodeWithTag("copyHelper").performClick(); until { has("Copied") }
+        assertTrue("all of it", h.context.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.contains("server-60 ok"))
+        assertFalse(hasTag("helperLess"))
+        compose.onNode(androidx.compose.ui.test.hasText("Disk report.", substring = true)).performClick(); until { hasTag("helperLess") }
+        compose.onNodeWithTag("helperLess").performClick(); until { !hasTag("helperLess") }
     }
 }

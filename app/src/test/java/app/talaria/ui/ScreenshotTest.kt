@@ -1,11 +1,7 @@
 package app.talaria.ui
 
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import app.talaria.fake.MockupSeed
 import app.talaria.ui.theme.TalariaTheme
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -26,21 +22,20 @@ class ScreenshotTest : UiTest() {
     @OptIn(ExperimentalRoborazziApi::class)
     private fun wholeScreen(name: String) = captureScreenRoboImage("../docs/screenshots/$name.png")
 
-    @Test fun chatList() {
+    private fun seeded(): UiHarness {
         MockupSeed.seed(local, cloud)
-        val h = UiHarness("Local" to local, "Cloud" to cloud)
-        compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        compose.waitUntil(8000) { compose.onAllNodes(hasText("Fleet security review")).fetchSemanticsNodes().isNotEmpty() }
-        compose.waitUntil(8000) { compose.onAllNodes(hasText("Draft reply to supplier")).fetchSemanticsNodes().isNotEmpty() }
+        return UiHarness("Local" to local, "Cloud" to cloud).also { h = it; compose.setContent { TalariaTheme { TalariaRoot(it.graph) } } }
+    }
+    private fun seen(text: String) = compose.waitUntil(8000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test fun chatList() {
+        seeded(); seen("Fleet security review"); seen("Draft reply to supplier")
         compose.mainClock.advanceTimeBy(500)
         shot("01-chat-list")
     }
 
     @Test fun finishedRunWithWorkLog() {
-        MockupSeed.seed(local, cloud)
-        val h = UiHarness("Local" to local, "Cloud" to cloud)
-        compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        compose.waitUntil(8000) { compose.onAllNodes(hasText("Fleet security review")).fetchSemanticsNodes().isNotEmpty() }
+        seeded(); seen("Fleet security review")
         compose.onNodeWithText("Fleet security review").performClick()
         compose.waitUntil(8000) { compose.onAllNodes(hasTestTag("logHeader")).fetchSemanticsNodes().isNotEmpty() }
         compose.mainClock.advanceTimeBy(500)
@@ -52,9 +47,7 @@ class ScreenshotTest : UiTest() {
     }
 
     @Test fun newChatEmptyState() {
-        MockupSeed.seed(local, cloud)
-        val h = UiHarness("Local" to local, "Cloud" to cloud)
-        compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
+        seeded()
         compose.onNodeWithTag("newChat").performClick()
         compose.waitUntil(10000) { compose.onAllNodes(hasText("What shall we work on?")).fetchSemanticsNodes().isNotEmpty() }
         shot("04-new-chat")
@@ -65,7 +58,7 @@ class ScreenshotTest : UiTest() {
     }
 
     @Test fun firstRun() {
-        val h = UiHarness()
+        h = UiHarness()
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
         shot("06-first-run")
         compose.onNodeWithTag("firstRunStart").performClick()

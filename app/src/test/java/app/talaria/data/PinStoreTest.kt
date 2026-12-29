@@ -71,6 +71,9 @@ class PinStoreTest {
         val request = p.copy(text = "@file:/private and @url:https://example.com").followUp()
         assertTrue(request.contains("still current")); assertTrue(request.startsWith("[Replying to"))
         assertFalse(request.contains("@file:")); assertFalse(request.contains("@url:"))
+        // Once checked, its days count from then.
+        val now = 100 + 45 * BoardPin.DAY_MS; val c = p.copy(checkedAtMs = now); val d = 30 * BoardPin.DAY_MS
+        assertFalse(c.due(now)); assertEquals(now + d, c.dueAt(now)); assertFalse(c.due(now + d - 1)); assertTrue(c.due(now + d)); assertNull(c.copy(days = null).dueAt(now))
     }
     // ---- 0.0.10 (KEEP-8): Still right ----
     private val day = BoardPin.DAY_MS
@@ -84,9 +87,6 @@ class PinStoreTest {
         assertEquals(listOf(all[0].copy(checkedAtMs = now), all[1]), pins.cards("a")); assertEquals("when it was saved stays", 1000L, pins.cards("a")[0].savedAtMs)
         val json = cipher.decrypt(f.readText())!!; assertTrue("what can't be read is kept: $json", """{"id":"later","shape":2}""" in json); assertEquals("only one says it was checked", 1, json.split("checkedAtMs").size - 1)
         assertTrue(pins.undo("a", c)); assertEquals("exactly as it was", cipher.decrypt(raw), cipher.decrypt(f.readText()))
-    }
-    @Test fun checkedItsDaysCountFromThen() {
-        val p = pin(); val now = 100 + 45 * day; val c = p.copy(checkedAtMs = now); assertFalse(c.due(now)); assertEquals(now + 30 * day, c.dueAt(now)); assertFalse(c.due(now + 30 * day - 1)); assertTrue(c.due(now + 30 * day)); assertNull(c.copy(days = null).dueAt(now))
     }
     /** The clock set back, a little or a lot: never due for ever, nor quiet until a day that was never right. */
     @Test fun aClockSetBackIsSurvived() = runBlocking {
@@ -120,15 +120,13 @@ class PinStoreTest {
         refused { locked.save("a", pin()) }; assertEquals(old, f.readText())
         f.writeText("damaged"); refused { pins.save("a", pin()) }; assertEquals("damaged", f.readText())
     }
-    @Test fun simultaneousSavesKeepBothCopies() = runBlocking {
+    @Test fun simultaneousSavesKeepBothCopiesAndRepeatedOnesDontDuplicate() = runBlocking {
         setup(); val one = pin(); val two = pin(text = "other answer")
         coroutineScope { launch { pins.save("a", one) }; launch { pins.save("a", two) } }
         assertEquals(setOf(one, two), pins.watch("a").first().toSet())
-    }
-    @Test fun repeatedSaveOfTheSamePinDoesNotDuplicateTheCard() = runBlocking {
-        setup(); val same = pin()
+        val same = pin("Same")
         coroutineScope { launch { pins.save("a", same) }; launch { pins.save("a", same) } }
-        assertEquals(listOf(same), pins.cards("a"))
+        assertEquals(1, pins.cards("a").count { it == same })
     }
     @Test fun unreadableAgentListDoesNotDeletePinboards() = runBlocking {
         setup(); pins.save("a", pin())

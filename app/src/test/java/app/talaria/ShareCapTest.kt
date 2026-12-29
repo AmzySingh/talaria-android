@@ -10,7 +10,7 @@ import org.junit.Test
  * cut short at the end (`@diffx` to `@diff`, `@stagedx` to `@staged`, `@file:abc` to `@file:`) must not act.
  */
 class ShareCapTest {
-    // What Hermes carries out (as OneFiveTest's check), and the app's own wider rule: nothing defuse would still change.
+    // What Hermes carries out (the rule in ShareSheetTest), and the app's own wider rule: nothing defuse would still change.
     private val hermes = listOf(Regex("""(?<![\p{L}\p{N}_/])@(?:(?:diff|staged)\b|(?:file|folder|git|url):\S+)"""), Regex("""(?<![\p{L}\p{N}_/])@[a-zA-Z][a-zA-Z0-9_-]*:\S+"""))
     private fun safe(t: String, what: String) {
         assertTrue("$what: ${t.length} characters", t.length <= Share.MAX)

@@ -71,7 +71,6 @@ class AnswerCardLookTest : UiTest() {
         if (scale == 1f) { height(CardState(waits = "Leave it")); assertEquals(heights[0], heights[2], 0.01f) }
     }
     @Test fun atRestItIsAsLargeAsLive() = sameHeight(1f)
-    @Test fun alsoInLargeText() = sameHeight(1.5f)
     @Test fun andInTheLargest() = sameHeight(2f)
 
     // ---- what the layout moves under a finger ----

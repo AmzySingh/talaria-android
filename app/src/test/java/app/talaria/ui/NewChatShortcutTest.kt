@@ -4,11 +4,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithTag
 import app.talaria.home.Shortcuts
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 /** 1.12.0 (#159): "New chat with {agent}" on the app's icon opens that new chat, only once unlocked, and sends nothing. */

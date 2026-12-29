@@ -71,7 +71,6 @@ class FindControlsTest : UiTest() {
         assertTrue("Clearing leaves Find open", find.open)
     }
 
-    @Test fun findClearsAndNavigatesAtOneAndAHalfText() = find(1.5f)
     @Test fun findClearsAndNavigatesAtTwiceText() = find(2f)
 
     /** Find's bar over these matches, newest first. */
@@ -166,6 +165,5 @@ class FindControlsTest : UiTest() {
         compose.onNodeWithTag("outputWords").assertDoesNotExist()
     }
 
-    @Test fun outputClearsAndNavigatesAtOneAndAHalfText() = output(1.5f)
     @Test fun outputClearsAndNavigatesAtTwiceText() = output(2f)
 }

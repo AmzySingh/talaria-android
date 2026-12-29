@@ -5,10 +5,7 @@ import app.talaria.history.SentOff
 import app.talaria.history.Transcript
 import app.talaria.history.Turn
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 /** #222: reports Hermes never put in the chat, in the place they would have come. */

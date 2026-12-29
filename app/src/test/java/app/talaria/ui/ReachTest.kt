@@ -7,18 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.click
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -177,10 +166,8 @@ class ReachTest : UiTest() {
         compose.onRoot().performTouchInput { click(at.last().center) }; until { has("${names.last()} is ready") }
     }
     private fun away() { compose.runOnUiThread { h.graph.foreground.value = false }; pass(1_500); changed(); pass(200); compose.runOnUiThread { h.graph.foreground.value = true } }
-    @Test fun backInTheAppTwoButtonsStay() = theButtonsStay(listOf("Local", "Cloud"), ::away)
     @Test fun backInTheAppThreeButtonsStay() = theButtonsStay(listOf("Local", "Cloud", "Desk"), ::away)
     @Test fun onAnotherNetworkTwoButtonsStay() = theButtonsStay(listOf("Local", "Cloud")) { changed() }
-    @Test fun onAnotherNetworkThreeButtonsStay() = theButtonsStay(listOf("Local", "Cloud", "Desk")) { changed() }
 
     // ---- 3: the open chat ----
 

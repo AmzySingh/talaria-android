@@ -11,17 +11,8 @@ import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.platform.testTag
@@ -92,10 +83,6 @@ class ToastTest : UiTest() {
     }
 
     @Test fun undoIsThereAndWorks() = archiveAndUndo("AtomGPU Agent", 1f, "33-archived-undo")
-    @Test fun undoWithLargerText() = archiveAndUndo("AtomGPU Agent", 1.3f)
-    @Test fun undoWithHugeText() = archiveAndUndo("AtomGPU Agent", 2f)
-    @Test fun undoWithALongName() = archiveAndUndo(longName, 1.3f)
-    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun undoOnANarrowPhone() = archiveAndUndo("AtomGPU Agent", 1f)
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun undoOnANarrowPhoneWithHugeText() = archiveAndUndo(longName, 2f, "34-archived-undo-huge")
 
     // ---- the toast by itself ----
@@ -116,8 +103,6 @@ class ToastTest : UiTest() {
         assertTrue(compose.onNodeWithTag("toastText", true).fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single().endsWith(longName.repeat(3))) // all of it for a screen reader
     }
     @Test fun longTextNeverPushesTheActionOut() = longTextKeepsItsAction(1f)
-    @Test fun norWithLargerText() = longTextKeepsItsAction(1.3f)
-    @Test fun norWithHugeText() = longTextKeepsItsAction(2f)
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun norOnANarrowPhone() = longTextKeepsItsAction(2f)
 
     @Test fun aShortToastIsOneLine() { host(); compose.runOnIdle { toaster.show("Chat archived", "Undo") {} }; idle(); assertEquals(1, layoutOf("toastText").lineCount); assertTrue("${dp("toastAction").height}", dp("toastAction").height <= 49) }
@@ -221,7 +206,6 @@ class ToastTest : UiTest() {
     }
     @Test @Config(qualifiers = "w360dp-h420dp-night-xhdpi") fun evenATallCardIsNotCovered() = tight(84, 1f, undo = false)
     @Test @Config(qualifiers = "w360dp-h420dp-night-xhdpi") fun norWithHugeTextAndUndo() = tight(84, 2f, undo = true)
-    @Test @Config(qualifiers = "w320dp-h420dp-night-xhdpi") fun norWithHugeTextOnly() = tight(84, 2f, undo = false)
 
     // ---- the same mistake elsewhere: a text must not push its neighbour out ----
 

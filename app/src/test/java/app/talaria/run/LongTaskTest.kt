@@ -14,10 +14,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -61,18 +58,12 @@ class LongTaskTest {
 
     // ---- RUN-1: a quiet stream that stays open isn't a lost one ----
 
-    @Test fun aQuietTaskWhoseStreamDropsNowAndThenIsNotGivenUpInTheBackground() {
+    @Test fun aQuietTaskWhoseStreamDropsNowAndThenIsNeverGivenUpNorUnreachable() {
         val (t, run) = followed()
+        repeat(3) { fake.dropAllConnections(); t.await("lost") { it.conn == Conn.Reconnecting }; reopened(t); Thread.sleep(600) } // in front first
         clock.visible.value = false
         repeat(6) { fake.dropAllConnections(); t.await("lost") { it.conn == Conn.Reconnecting }; reopened(t); Thread.sleep(600) } // open and quiet meanwhile; more often than the tries a lost agent gets
         assertTrue("never given up", seen.none { it.parked })
-        run.finish(output = "x")
-        t.await("the end") { it.synced }
-    }
-
-    @Test fun aQuietTaskWhoseStreamDropsNowAndThenIsNeverUnreachable() {
-        val (t, run) = followed()
-        repeat(3) { fake.dropAllConnections(); t.await("lost") { it.conn == Conn.Reconnecting }; reopened(t); Thread.sleep(600) }
         assertTrue("the agent was there all the time", seen.none { it.error == RunError.Unreachable })
         run.finish(output = "x")
         t.await("the end") { it.synced }

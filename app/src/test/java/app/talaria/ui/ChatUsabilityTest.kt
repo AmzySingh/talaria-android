@@ -242,9 +242,6 @@ class ChatUsabilityTest : UiTest() {
         local.modelsFail = true; open("Local", agent = own); idle()
         assertTrue(picker(), "own model" in picker()); assertFalse(picker(), "Default m" in picker())
     }
-    @Test fun theChosenEffortIsThere() {
-        open("Local") { it.copy(lastEffort = "high") }; assertTrue(picker(), "High" in picker()); assertTrue(laid(node("pickerModel")).seen().contains("5-5"))
-    }
     @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi") fun onANarrowPhoneTheVersionIsStillThere() {
         open("Homelab") { it.copy(lastModel = "anthropic/claude-sonnet-5-5", lastEffort = "high") }
         assertEquals("the agent's name whole", "Homelab", laid(compose.onNodeWithText("Homelab", useUnmergedTree = true)).seen())

@@ -10,7 +10,7 @@ import org.robolectric.annotation.Config
 /** #197, OUT-10: which of the two comes last, what a tap on Stop has to say or the task's end. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = app.talaria.TalariaApp::class)
-class StopPlaceTest : AwayPhone() {
+class StopPlaceTest : NoticeTest() {
     /** The task's end came before what the tap had to say: "Stopping it." is never put over it. */
     @Test fun stoppingNeverComesAfterTheEnd() {
         away(); val g = h.graph; var said = 0

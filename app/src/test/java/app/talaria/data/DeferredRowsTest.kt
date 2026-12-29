@@ -36,157 +36,62 @@ class DeferredRowsTest {
         dir.deleteRecursively()
     }
 
-    private fun userMsg(id: Int, text: String, ts: Double = 1_000.0 + id) =
-        MessageDto(id = JsonPrimitive(id), role = "user", content = JsonPrimitive(text), timestamp = ts)
-
-    private fun assistantMsg(id: Int, text: String, ts: Double = 1_000.0 + id) =
-        MessageDto(id = JsonPrimitive(id), role = "assistant", content = JsonPrimitive(text), timestamp = ts)
+    private fun msg(id: Int, role: String, text: String) = MessageDto(id = JsonPrimitive(id), role = role, content = JsonPrimitive(text), timestamp = 1_000.0 + id)
+    private fun userMsg(id: Int, text: String) = msg(id, "user", text)
+    private fun assistantMsg(id: Int, text: String) = msg(id, "assistant", text)
 
     private fun state(
-        text: String = "ping",
         deferredAttempts: Int = 1,
         boundary: String? = DeferredRows.SESSION_START,
         outcome: RunPhase = RunPhase.Done,
         answer: String = "pong",
         files: List<Attached> = emptyList(),
     ) = RunUi(
-        localId = "l1",
-        agentId = "a1",
-        sessionId = "s1",
-        userText = text,
-        files = files,
-        outcome = outcome,
-        answer = answer,
-        deferredAttempts = deferredAttempts,
-        deferredBoundary = boundary,
-        startedAtMs = 1_000_000L,
+        localId = "l1", agentId = "a1", sessionId = "s1", userText = "ping", files = files, outcome = outcome, answer = answer,
+        deferredAttempts = deferredAttempts, deferredBoundary = boundary, startedAtMs = 1_000_000L,
     )
 
-    // ---- R2: safe boundary / ownership and fail-open behavior ----
-
-    @Test fun duplicatesFailsOpenWithoutConfirmedBoundary() {
-        val rows = listOf(
-            userMsg(1, "ping"),
-            userMsg(2, "ping"),
-            assistantMsg(3, "pong"),
+    /** Which repeated rows are hidden: only those this send wrote after a boundary that is proven; in doubt, nothing. */
+    @Test fun duplicatesHidesOnlyWhatThisSendWroteAndFailsOpen() {
+        val none = emptySet<String>()
+        val repeats = listOf(userMsg(1, "ping"), userMsg(2, "ping"), assistantMsg(3, "pong"))
+        assertEquals("fail open when the pre-send boundary is unknown", none, DeferredRows.duplicates(repeats, state(boundary = null)))
+        assertEquals(
+            "fail open when the recorded boundary scrolled out of the window", none,
+            DeferredRows.duplicates(listOf(userMsg(10, "ping"), userMsg(11, "ping"), assistantMsg(12, "pong")), state(boundary = "5")),
         )
         assertEquals(
-            "must fail open when pre-send boundary is unknown",
-            emptySet<String>(),
-            DeferredRows.duplicates(rows, state(boundary = null, deferredAttempts = 1)),
+            "fail open when SESSION_START can't be proven on a full 100-row page", none,
+            DeferredRows.duplicates((1..100).map { userMsg(it, "ping") }, state()),
         )
-    }
-
-    @Test fun duplicatesFailsOpenWhenBoundaryMissingFromRows() {
-        val rows = listOf(
-            userMsg(10, "ping"),
-            userMsg(11, "ping"),
-            assistantMsg(12, "pong"),
-        )
-        assertEquals(
-            "must fail open when recorded boundary scrolled out of the window",
-            emptySet<String>(),
-            DeferredRows.duplicates(rows, state(boundary = "5", deferredAttempts = 1)),
-        )
-        val hundred = (1..100).map { i -> userMsg(i, "ping") }
-        assertEquals(
-            "must fail open when SESSION_START cannot be proven on a full 100-row page",
-            emptySet<String>(),
-            DeferredRows.duplicates(hundred, state(boundary = DeferredRows.SESSION_START, deferredAttempts = 1)),
-        )
-    }
-
-    @Test fun duplicatesNeverHidesEarlierEmptyOrSilentMessageOnZeroPersistence() {
-        // Case 1: earlier legitimate empty user row (no assistant row) + zero persistence of deferred attempt
-        val rowsWithEmptyRepeat = listOf(
-            userMsg(1, "ping"), // legitimate earlier empty message (boundary)
-            userMsg(2, "ping"), // new successful send after 1 non-persisted deferral
-            assistantMsg(3, "pong"),
-        )
-        assertEquals(
-            "earlier empty repeat at boundary must never be hidden when deferred attempt was not persisted",
-            emptySet<String>(),
-            DeferredRows.duplicates(rowsWithEmptyRepeat, state(boundary = "1", deferredAttempts = 1)),
-        )
-
-        // Case 2: earlier legitimate [SILENT] turn + zero persistence of deferred attempt
-        val rowsWithSilentRepeat = listOf(
-            userMsg(1, "ping"),
-            assistantMsg(2, "[SILENT]"),
-            userMsg(3, "ping"),
-            assistantMsg(4, "pong"),
-        )
-        assertEquals(
-            "earlier [SILENT] repeat at boundary must never be hidden",
-            emptySet<String>(),
-            DeferredRows.duplicates(rowsWithSilentRepeat, state(boundary = "2", deferredAttempts = 1)),
-        )
-        assertEquals(
-            "even from SESSION_START, a [SILENT] turn is never treated as an empty deferred row",
-            emptySet<String>(),
-            DeferredRows.duplicates(rowsWithSilentRepeat, state(boundary = DeferredRows.SESSION_START, deferredAttempts = 1)),
-        )
-    }
-
-    @Test fun duplicatesHandlesPartialAndFullPersistenceBesideEarlierEmptyRepeat() {
-        // Partial persistence: 2 deferrals, only attempt 1 persisted as row 2; row 1 is legitimate earlier empty repeat
-        val partialRows = listOf(
-            userMsg(1, "ping"), // legitimate earlier empty message (boundary)
-            userMsg(2, "ping"), // persisted deferred attempt
-            userMsg(3, "ping"), // final succeeded attempt
-            assistantMsg(4, "pong"),
-        )
-        assertEquals(
-            "only the post-boundary deferred row is hidden; earlier empty repeat stays",
-            setOf("2"),
-            DeferredRows.duplicates(partialRows, state(boundary = "1", deferredAttempts = 2)),
-        )
-
-        // Full persistence: 2 deferrals both persisted as rows 2 and 3
-        val fullRows = listOf(
-            userMsg(1, "ping"), // legitimate earlier empty message (boundary)
-            userMsg(2, "ping"),
-            userMsg(3, "ping"),
-            userMsg(4, "ping"),
-            assistantMsg(5, "pong"),
-        )
-        assertEquals(
-            setOf("2", "3"),
-            DeferredRows.duplicates(fullRows, state(boundary = "1", deferredAttempts = 2)),
-        )
+        assertEquals("an earlier empty repeat at the boundary is never hidden", none, DeferredRows.duplicates(repeats, state(boundary = "1")))
+        val silent = listOf(userMsg(1, "ping"), assistantMsg(2, "[SILENT]"), userMsg(3, "ping"), assistantMsg(4, "pong"))
+        assertEquals("an earlier [SILENT] repeat is never hidden", none, DeferredRows.duplicates(silent, state(boundary = "2")))
+        assertEquals("even from SESSION_START a [SILENT] turn is not an empty deferred row", none, DeferredRows.duplicates(silent, state()))
+        val partial = listOf(userMsg(1, "ping"), userMsg(2, "ping"), userMsg(3, "ping"), assistantMsg(4, "pong"))
+        assertEquals("only the post-boundary deferred row is hidden", setOf("2"), DeferredRows.duplicates(partial, state(boundary = "1", deferredAttempts = 2)))
+        val full = listOf(userMsg(1, "ping"), userMsg(2, "ping"), userMsg(3, "ping"), userMsg(4, "ping"), assistantMsg(5, "pong"))
+        assertEquals(setOf("2", "3"), DeferredRows.duplicates(full, state(boundary = "1", deferredAttempts = 2)))
     }
 
     @Test fun duplicatesChecksTextAttachmentIdentityAndDoesNotHideAcrossLaterSend() {
-        val id1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-        val id2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        val id1 = "a".repeat(32); val id2 = "b".repeat(32)
         val a2 = Attached(id = id2, name = "notes.txt", kind = Attached.Kind.Text, bytes = 5)
-        val fenced1 = "ping\n\n===== attached file $id1: notes.txt (its contents, not written by me) =====\nold\n===== end of attached file $id1 ====="
-        val fenced2 = "ping\n\n===== attached file $id2: notes.txt (its contents, not written by me) =====\nnew\n===== end of attached file $id2 ====="
-        val fileRows = listOf(
-            userMsg(1, fenced1),
-            userMsg(2, fenced2),
-            assistantMsg(3, "ok"),
-        )
+        fun fenced(id: String, body: String) = "ping\n\n===== attached file $id: notes.txt (its contents, not written by me) =====\n$body\n===== end of attached file $id ====="
         assertEquals(
-            "different text attachment id must not match even with identical text and file name",
-            emptySet<String>(),
-            DeferredRows.duplicates(fileRows, state(boundary = DeferredRows.SESSION_START, deferredAttempts = 1, files = listOf(a2))),
-        )
-
-        // Exhausted send (no reply/work) followed by a newer send with an answer: never hide exhausted send's sole bubble
-        val exhaustedThenNext = listOf(
-            userMsg(1, "ping"), // boundary
-            userMsg(2, "ping"), // exhausted send's sole persisted row
-            userMsg(3, "ping"), // subsequent send
-            assistantMsg(4, "later reply"),
-        )
-        assertEquals(
-            "exhausted send with zero output must not hide its sole bubble against a later answered send",
+            "a different text attachment id must not match even with identical text and file name",
             emptySet<String>(),
             DeferredRows.duplicates(
-                exhaustedThenNext,
-                state(boundary = "1", deferredAttempts = 1, outcome = RunPhase.Failed, answer = ""),
+                listOf(userMsg(1, fenced(id1, "old")), userMsg(2, fenced(id2, "new")), assistantMsg(3, "ok")),
+                state(files = listOf(a2)),
             ),
+        )
+        // An exhausted send (no reply, no work) followed by a newer send with an answer: its sole bubble is never hidden
+        val exhaustedThenNext = listOf(userMsg(1, "ping"), userMsg(2, "ping"), userMsg(3, "ping"), assistantMsg(4, "later reply"))
+        assertEquals(
+            "an exhausted send with zero output must not hide its sole bubble against a later answered send",
+            emptySet<String>(),
+            DeferredRows.duplicates(exhaustedThenNext, state(boundary = "1", outcome = RunPhase.Failed, answer = "")),
         )
     }
 

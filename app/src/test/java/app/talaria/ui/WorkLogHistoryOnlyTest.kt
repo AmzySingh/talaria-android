@@ -1,12 +1,8 @@
 package app.talaria.ui
 
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.Assert.assertEquals

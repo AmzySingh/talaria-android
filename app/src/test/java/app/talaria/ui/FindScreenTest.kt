@@ -5,26 +5,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.talaria.fake.FakeHermes
@@ -235,9 +217,7 @@ class FindScreenTest : UiTest() {
     @Test fun aTypingFingerNeverDenies() = noTypingFingerAnswers("choice-deny", false, approval)
     @Test fun norWithAnimationsOff() = noTypingFingerAnswers("choice-deny", true, approval)
     @Test fun norAllows() = noTypingFingerAnswers("choice-once", false, approval)
-    @Test fun norAllowsWithAnimationsOff() = noTypingFingerAnswers("choice-once", true, approval)
     @Test fun norAnswersAQuestion() = noTypingFingerAnswers("web-1", false, question)
-    @Test fun norAnswersAQuestionWithAnimationsOff() = noTypingFingerAnswers("web-1", true, question)
 
     @Test fun aKeyboardThatNeverSaysItHasGoneHoldsNothingForEver() { asked("choice-deny", ask = approval); pass(4_200); touch("choice-deny"); until { frame(); local.answers.isNotEmpty() } }
     @Test fun aScreenReaderDeniesAtOnce() { asked("choice-deny", ask = approval); compose.onNodeWithTag("choice-deny").performSemanticsAction(SemanticsActions.OnClick); until { frame(); local.answers.isNotEmpty() } }

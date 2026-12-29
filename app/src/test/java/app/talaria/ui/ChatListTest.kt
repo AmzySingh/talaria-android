@@ -4,21 +4,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
@@ -66,6 +53,9 @@ class ChatListTest : UiTest() {
     @Test fun aSwipeOnlyReveals() {
         val (a) = chats()
         assertTrue(isClosed())
+        row(a).performTouchInput { swipe(centerRight, centerRight.copy(x = centerRight.x - 90f), durationMillis = 1500) } // a small nudge
+        idle()
+        assertTrue("springs back", isClosed())
         row(a).performTouchInput { swipeLeft(durationMillis = 60) } // as long and fast as it gets
         idle()
         assertTrue(isOpen())
@@ -73,13 +63,6 @@ class ChatListTest : UiTest() {
         idle(3000)
         assertTrue(local.sessions.containsKey(a.id) && !a.archived && has("Chat 0"))
         assertTrue(local.requests.none { it.method == "PATCH" || it.method == "DELETE" })
-    }
-
-    @Test fun aSmallNudgeSpringsBack() {
-        val (a) = chats()
-        row(a).performTouchInput { swipe(centerRight, centerRight.copy(x = centerRight.x - 90f), durationMillis = 1500) }
-        idle()
-        assertTrue(isClosed())
     }
 
     @Test fun archiveButtonArchivesWithUndo() {
@@ -204,6 +187,12 @@ class ChatListTest : UiTest() {
 
     @Test fun longPressAndScreenReaderActionsOfferTheSameTwo() {
         val (a) = chats()
+        val actions = row(a).fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions)!!
+        assertEquals(listOf("Archive", "Delete"), actions.map { it.label })
+        compose.runOnUiThread { actions[1].action() }
+        waitFor("Delete this chat?")
+        assertTrue(local.sessions.containsKey(a.id))
+        compose.onNodeWithText("Cancel").performClick(); idle()
         row(a).performTouchInput { longClick() }
         waitFor("Rename")
         listOf("Pin", "Archive", "Delete…").forEach { compose.onNodeWithText(it).assertIsDisplayed() }
@@ -211,22 +200,37 @@ class ChatListTest : UiTest() {
         compose.waitUntil(5000) { a.archived }
     }
 
-    @Test fun screenReaderActionsWorkOnAClosedRow() {
-        val (a) = chats()
-        val actions = row(a).fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions)!!
-        assertEquals(listOf("Archive", "Delete"), actions.map { it.label })
-        compose.runOnUiThread { actions[1].action() }
-        waitFor("Delete this chat?")
-        assertTrue(local.sessions.containsKey(a.id))
-    }
-
     // ---- header ----
 
-    /** #193: a chip for each agent, its name whole, by a swipe if they don't all fit; its trouble is said on it. */
+    /** #193: a chip for each agent, its name whole, by a swipe if they don't all fit; its trouble is said on it. Projects is in the menu above them. */
     @Test fun longNamesShowInFullOnTheirChips() {
         show("Homelab Agent" to local, "AtomGPU Agent" to cloud); waitFor("AtomGPU Agent"); idle()
-        for (n in listOf("Homelab Agent", "AtomGPU Agent")) compose.onNodeWithTag("filter-$n").assertIsDisplayed()
+        val chips = listOf(compose.onNodeWithText("All"), compose.onNodeWithTag("filter-Homelab Agent"), compose.onNodeWithTag("filter-AtomGPU Agent"))
+        // Unclipped bounds: getBoundsInRoot() is already cut to the scrolling row, so it can't see clipping.
+        val full = chips.map { it.assertIsDisplayed().getUnclippedBoundsInRoot() }
+        chips.zip(full).forEach { (n, f) -> val c = n.getBoundsInRoot(); assertEquals("clipped: $c vs $f", (f.right - f.left).value, (c.right - c.left).value, 0.5f) }
+        assertTrue("$full", full.first().left.value >= 0f && full.last().right.value <= 390.5f && full.zipWithNext().all { (a, b) -> a.right.value <= b.left.value })
+        for (t in listOf("All", "Homelab Agent", "AtomGPU Agent")) noOverflow(t)
+        val menu = compose.onNodeWithTag("listMenu").assertIsDisplayed().getBoundsInRoot()
+        assertTrue("$menu over ${full.last()}", menu.bottom.value <= full.last().top.value + 0.5f && menu.right.value <= 390.5f)
         compose.onRoot().captureRoboImage("../docs/screenshots/21-header-long-names.png")
+        compose.fromListMenu("Projects"); until { has("New project") }
+        assertTrue((local.requests + cloud.requests).none { it.method == "POST" })
+    }
+
+    @Test fun projectsIsHiddenWithSingleAgent() {
+        show("Homelab Agent" to local)
+        compose.onNodeWithTag("listMenu").performClick(); compose.waitForIdle()
+        fun offered(item: String) = compose.onAllNodes(hasTestTag("menu-$item"), useUnmergedTree = true).fetchSemanticsNodes().size
+        assertEquals(listOf(0, 1, 1, 1), listOf("Projects", "Saved", "Agents", "App settings").map(::offered))
+    }
+
+    private fun noOverflow(text: String) {
+        val layouts = compose.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().mapNotNull { n ->
+            n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.let { a -> mutableListOf<TextLayoutResult>().also { a.action!!(it) }.singleOrNull() }
+        }
+        assertTrue("no text layout for '$text'", layouts.isNotEmpty())
+        assertTrue("'$text' overflowed: $layouts", layouts.none { it.didOverflowHeight || (it.didOverflowWidth && it.size.width >= it.layoutInput.constraints.maxWidth) })
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi")

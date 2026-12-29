@@ -41,10 +41,7 @@ import app.talaria.ui.theme.Palettes
 import app.talaria.ui.theme.T
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 /** 0.0.3: the light on the message box's edge. It goes round only while an agent works in the chat and somebody can see it; still, it costs nothing. */
@@ -84,10 +81,10 @@ class BoxEdgeTest : UiTest() {
         still("nothing works, or something waits for the owner", { working = false }, { working = true })
         still("out of sight", { sight = false }, { sight = true })
         still("under a sheet", { model.covered = true }, { model.covered = false })
+        still("it stops", { stopping = true }, { stopping = false })
         still("locked", { locked = true }, { locked = false })
         still("the lock screen still going", { covered = true }, { covered = false })
     }
-    @Test fun whileItStopsItIsStill() { stopping = true; box(); frames(); assertFalse(rim().let { a -> compose.mainClock.advanceTimeBy(500); a != rim() }) }
     @Test fun withAnimationsRemovedItIsBrightAndStill() {
         animations(false); box(); assertFalse(moves()); assertFalse(asksForFrames()); val works = rim()
         now { working = false }; assertNotEquals("still told apart from a quiet box", works, rim())

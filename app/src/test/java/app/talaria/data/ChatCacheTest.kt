@@ -109,6 +109,10 @@ class ChatCacheTest {
         assertEquals((21..50).map { "$it" }, c.messages("a", "s0")!!.map { it.key })
         for (i in 1..25) { c.putMessages("a", "s$i", msgs.take(1)); Thread.sleep(2) }
         assertEquals(20, tmp.root.listFiles()!!.count { it.name.startsWith("m_") })
+        // A reply's details are kept for at most 20 chats too.
+        for (i in 1..25) { c.putDetails("a", "s$i", "1", app.talaria.chat.ReplyDetails(totalMs = 1)); Thread.sleep(2) }
+        assertEquals(20, tmp.root.listFiles()!!.count { it.name.startsWith("d_") })
+        assertEquals(1, c.details("a", "s25").size)
         c.clear()
         assertNull(c.messages("a", "s25"))
     }
@@ -129,13 +133,6 @@ class ChatCacheTest {
         assertEquals(emptyMap<String, Any>(), again.details("b", "s"))
         again.putDetails("b", "s", "2", d) // a late write after the agent went
         assertEquals(emptyMap<String, Any>(), ChatCache(tmp.root).details("b", "s"))
-    }
-
-    @Test fun replyDetailsAreKeptForAtMost20Chats() {
-        val c = ChatCache(tmp.root)
-        for (i in 1..25) { c.putDetails("a", "s$i", "1", app.talaria.chat.ReplyDetails(totalMs = 1)); Thread.sleep(2) }
-        assertEquals(20, tmp.root.listFiles()!!.count { it.name.startsWith("d_") })
-        assertEquals(1, c.details("a", "s25").size)
     }
 
     /** Round 3: a deleted chat leaves the in-memory list (notices' titles) also when the saved list's file is gone. */

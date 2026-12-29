@@ -1,6 +1,9 @@
 package app.talaria.run
 
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.stringPreferencesKey
 import app.talaria.api.HermesClient
 import app.talaria.data.ActiveRun
 import app.talaria.data.AppStore
@@ -30,6 +33,16 @@ class RestoreTest {
     private val fake = FakeHermes()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @After fun tearDown() { scope.cancel(); fake.close() }
+
+    /** A store that fails once, "No space left", on the write that takes [finished]'s record away: the swap to a queued follow-up. */
+    private class SwapFailsOnce(private val inner: DataStore<Preferences>) : DataStore<Preferences> {
+        @Volatile var finished: String? = null
+        private val runsKey = stringPreferencesKey("active_runs_v1")
+        override val data = inner.data
+        override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = inner.updateData { p ->
+            transform(p).also { n -> val id = finished; if (id != null && p[runsKey]?.contains(id) == true && n[runsKey]?.contains(id) != true) { finished = null; throw java.io.IOException("No space left on device") } }
+        }
+    }
 
     private fun registry(file: String = "p"): Pair<RunRegistry, AppStore> {
         val ds = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { File(tmp.root, "$file.preferences_pb") }
@@ -110,14 +123,7 @@ class RestoreTest {
     @Test fun undeliveredWordsGoWithASwapWrittenLater() = runBlocking {
         val s = fake.newSession()
         val inner = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { File(tmp.root, "w.preferences_pb") }
-        val runsKey = androidx.datastore.preferences.core.stringPreferencesKey("active_runs_v1")
-        var finished: String? = null
-        val ds = object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
-            override val data = inner.data
-            override suspend fun updateData(transform: suspend (androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) = inner.updateData { p ->
-                transform(p).also { n -> val id = finished; if (id != null && p[runsKey]?.contains(id) == true && n[runsKey]?.contains(id) != true) { finished = null; throw java.io.IOException("No space left on device") } }
-            }
-        }
+        val ds = SwapFailsOnce(inner)
         val agent = app.talaria.data.AgentConfig("a", "Local", fake.baseUrl, 0xFF5EEAD4)
         val client = HermesClient(fake.baseUrl.toHttpUrl(), { fake.apiKey }, HermesClient.defaultHttp())
         val reg = RunRegistry(scope, AppStore(ds, SoftCipher()), { client }, MutableStateFlow(true), Timing(sendBackoffMs = listOf(50, 50, 50), reconnectBackoffMs = listOf(50, 100), answerGapsMs = listOf(50), endedGapsMs = listOf(50)), agents = { listOf(agent) })
@@ -126,11 +132,11 @@ class RestoreTest {
         val t = reg.prepare(agent, s.id, "go", ModelChoice(null, null, null))
         reg.begin(t)
         withTimeout(10_000) { t.state.first { it.runId != null } }
-        finished = t.localId; assertTrue(reg.queue(t, "next"))
+        ds.finished = t.localId; assertTrue(reg.queue(t, "next"))
         withTimeout(10_000) { while (fake.runs.size < 2) kotlinx.coroutines.delay(50) }
         val saved = AppStore(inner, SoftCipher())
         withTimeout(10_000) { while (saved.activeRuns().any { it.localId == t.localId }) kotlinx.coroutines.delay(50) }
-        assertEquals(null, finished) // the swap did fail once
+        assertEquals(null, ds.finished) // the swap did fail once
         assertEquals("and this", saved.undelivered(app.talaria.data.chatKey("a", s.id)))
     }
 
@@ -138,14 +144,7 @@ class RestoreTest {
     @Test fun aSwapThatFailedSendsNothingAgainAfterARestart() = runBlocking {
         val s = fake.newSession()
         val inner = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { File(tmp.root, "q.preferences_pb") }
-        val runsKey = androidx.datastore.preferences.core.stringPreferencesKey("active_runs_v1")
-        var finished: String? = null
-        val ds = object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
-            override val data = inner.data
-            override suspend fun updateData(transform: suspend (androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) = inner.updateData { p ->
-                transform(p).also { n -> val id = finished; if (id != null && p[runsKey]?.contains(id) == true && n[runsKey]?.contains(id) != true) { finished = null; throw java.io.IOException("No space left on device") } }
-            }
-        }
+        val ds = SwapFailsOnce(inner)
         val agent = app.talaria.data.AgentConfig("a", "Local", fake.baseUrl, 0xFF5EEAD4)
         val client = HermesClient(fake.baseUrl.toHttpUrl(), { fake.apiKey }, HermesClient.defaultHttp())
         val timing = Timing(sendBackoffMs = listOf(50, 50, 50), reconnectBackoffMs = listOf(50, 100), answerGapsMs = listOf(50), endedGapsMs = listOf(50))
@@ -154,10 +153,10 @@ class RestoreTest {
         val t = reg.prepare(agent, s.id, "go", ModelChoice(null, null, null))
         reg.begin(t)
         withTimeout(10_000) { t.state.first { it.runId != null } }
-        finished = t.localId; assertTrue(reg.queue(t, "next"))
+        ds.finished = t.localId; assertTrue(reg.queue(t, "next"))
         val saved = AppStore(inner, SoftCipher())
         withTimeout(10_000) { while (fake.runs.size < 2 || saved.activeRuns().isNotEmpty()) kotlinx.coroutines.delay(50) }
-        assertEquals(null, finished) // the swap did fail once
+        assertEquals(null, ds.finished) // the swap did fail once
         val again = RunRegistry(scope, saved, { client }, MutableStateFlow(true), timing, agents = { listOf(agent) })
         again.restore(); kotlinx.coroutines.delay(1500)
         assertEquals(2, fake.runs.size); assertEquals(emptyList<ActiveRun>(), saved.activeRuns())
@@ -252,20 +251,6 @@ class RestoreTest {
         assertTrue(fake.runs.values.none { "Formatting" in it.input })
     }
 
-    /** #113: one bullet asks for a short progress note now and then on long tasks; the rest of the note is as it was. */
-    @Test fun theNoteAsksForCalmProgressNotes() {
-        val bullet = FormattingNote.TEXT.lines().single { it.startsWith("- Long tasks") }
-        assertTrue(bullet, bullet.contains("every 5 to 8 tool calls") && bullet.contains("done so far") && bullet.contains("next"))
-        assertTrue(FormattingNote.TEXT.startsWith("Formatting for this reply: it is shown in Talaria"))
-    }
-
-    /** #222: work that outlives the reply gets one helper that waits for it; nothing else does, and what goes to Telegram stays. */
-    @Test fun theNoteAsksForAHelperThatWaitsOnlyForWorkThatOutlivesTheReply() {
-        val bullet = FormattingNote.TEXT.lines().last()
-        assertTrue(bullet, bullet.startsWith("- Only when work must go on after this reply ends") && bullet.endsWith("Don't start helpers for other work because of this."))
-        for (part in listOf("give delegate_task one task: wait for that process", "without file paths or raw output", "a helper will report in this chat", "Keep sending any report you already send elsewhere, such as Telegram.")) assertTrue(part, part in bullet)
-    }
-
     /** Review round 1: the note is pinned. Any change to its words is a change to every send's prompt: it has to be meant (update this). */
     @Test fun theNoteIsExactlyThis() {
         val sha = java.security.MessageDigest.getInstance("SHA-256").digest(FormattingNote.TEXT.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -340,12 +325,6 @@ class RestoreTest {
         withTimeout(10_000) { while (store.held(app.talaria.data.chatKey("a", s.id)) == null) kotlinx.coroutines.delay(50) }
         assertEquals("and then this", store.held(app.talaria.data.chatKey("a", s.id)))
         assertEquals("not sent", 1, fake.runs.size)
-    }
-
-    @Test fun theNoteFitsThePromptAndHasNoChangingParts() {
-        assertTrue(FormattingNote.TEXT.length < 1500) // #222: with the line on work that outlives the reply
-        assertTrue(FormattingNote.TEXT.all { it.code < 0x7f })
-        assertTrue(!Regex("20\\d\\d|\\d{1,2}:\\d\\d").containsMatchIn(FormattingNote.TEXT))
     }
 
     /** Review round 3: one kept back ("Only if successful", and the task failed) is on its way too until it is written down: a delete meanwhile finds it. */

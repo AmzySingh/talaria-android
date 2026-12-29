@@ -1,12 +1,7 @@
 package app.talaria.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import app.talaria.run.ModelChoice
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
@@ -33,6 +28,8 @@ class HideChatsTest : UiTest() {
     @Test fun hidingTheListKeepsTheChatAsItWas() {
         show()
         val loads = local.requests.count { "/messages" in it.path }
+        val button = compose.onNodeWithContentDescription("Hide chats").fetchSemanticsNode()
+        assertTrue("big enough", button.boundsInRoot.height >= 48 * 2f && button.boundsInRoot.width >= 48 * 2f); assertTrue(SemanticsProperties.Role in button.config)
         compose.onNodeWithTag("composer").performTextInput("half typed")
         val width = compose.onNodeWithTag("composer", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.width
         compose.onNodeWithContentDescription("Hide chats").performClick(); until { !hasTag("listPane") }
@@ -41,13 +38,6 @@ class HideChatsTest : UiTest() {
         compose.onNodeWithContentDescription("Show chats").performClick(); until { hasTag("listPane") }
         compose.onNodeWithTag("composer").assertTextEquals("half typed")
         assertEquals("not loaded again", loads, local.requests.count { "/messages" in it.path })
-    }
-
-    @Test fun theButtonIsBigEnoughAndSaysWhatItDoes() {
-        show()
-        val b = compose.onNodeWithContentDescription("Hide chats").fetchSemanticsNode()
-        assertTrue(b.boundsInRoot.height >= 48 * 2f && b.boundsInRoot.width >= 48 * 2f)
-        assertTrue(SemanticsProperties.Role in b.config)
     }
 
     /** With the list hidden, a task in another chat is still in sight: the bar of tasks shows above the chat. */

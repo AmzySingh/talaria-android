@@ -5,22 +5,14 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.*
 import app.talaria.SharedText
 import app.talaria.data.Captured
 import app.talaria.data.Collected
 import app.talaria.data.Drafts
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
@@ -123,11 +115,9 @@ class SharedPictureTest : UiTest() {
         compose.runOnUiThread { h.graph.lock.known.value = true; h.graph.locked.value = true }; idle(); assertFalse(has("photo.jpg"))
         gate.countDown(); until { h.graph.importer.saving == null }; assertEquals(1, kept().size); assertNull(h.graph.shared.value)
     }
-    @Test fun aPictureCanBeKeptBeforeAnyAgentIsAdded() {
+    @Test fun aPictureCanBeKeptBeforeAnyAgentIsAddedButADocumentStillNeedsOne() {
         app(*emptyArray<Pair<String, FakeHermes>>()); share(uri(jpeg())); until { has("Add an agent to send it to a chat") && hasTag("shareKeep") }
         keep(); until { h.graph.shared.value == null }; assertEquals(1, kept().size)
-    }
-    @Test fun aDocumentStillNeedsAnAgent() {
-        app(*emptyArray<Pair<String, FakeHermes>>()); share(uri("%PDF-1.7".toByteArray(), "paper.pdf")); until { h.graph.shared.value == null }; assertEquals(0, kept().size)
+        share(uri("%PDF-1.7".toByteArray(), "paper.pdf")); until { h.graph.shared.value == null }; assertEquals(1, kept().size)
     }
 }

@@ -7,21 +7,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.talaria.Share
@@ -35,10 +21,7 @@ import app.talaria.data.Drafts
 import app.talaria.data.chatKey
 import app.talaria.run.send
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import java.io.ByteArrayOutputStream
@@ -99,22 +82,15 @@ class FromSavedUiTest : UiTest() {
         fromSaved(); assertFalse(hasTag("fromSavedAdd")); assertFalse(ticked("collected-$n")); back(); assertFalse(hasTag("fromSaved")); assertTrue(hasTag("composer"))
     }
 
-    /** In a chat there is already, not only a new one: its own box. A photo is attached there, made small and encrypted like any other. */
+    /** In a chat there is already, not only a new one: its own box. A photo is attached there, made small and encrypted like any other. Two taps on Add add once. */
     @Test fun aPhotoIsAttachedToTheChatItIsOpenIn() {
         val s = with(local) { newSession("Media").also { it.addMessage(msg("user", "Hi")); it.addMessage(msg("assistant", "Plex is fine.")) } }
         app(); val p = photo(); val n = note("the back of it")
         compose.onNodeWithText("Media").performClick(); until { has("Plex is fine.") }; settle()
-        fromSaved(); tapTag("collected-$p"); tapTag("collected-$n"); tapTag("fromSavedAdd")
+        fromSaved(); tapTag("collected-$p"); tapTag("collected-$n"); twoTapsAtOnce(compose.onNodeWithTag("fromSavedAdd"))
         val key = chatKey("agent-0", s.id); until { box(key).files.size == 1 && h.graph.importer.busy(key) == 0 }; settle()
         assertEquals("the back of it", box(key).text); assertEquals(Attached.Kind.Picture, box(key).files.single().kind); assertTrue(box(key).files.single().bytes in 1..Limits.PICTURE_BYTES)
         assertTrue("no other box", box().isEmpty); assertEquals(0, posts())
-    }
-
-    /** Two taps before the screen is drawn again add it once. */
-    @Test fun addTappedTwiceAddsOnce() {
-        app(); val n = note("only once"); val p = photo(); newChat(); fromSaved(); tapTag("collected-$n"); tapTag("collected-$p")
-        twoTapsAtOnce(compose.onNodeWithTag("fromSavedAdd")); until { box().files.isNotEmpty() && h.graph.importer.busy(new) == 0 }; settle(500)
-        assertEquals("only once", box().text); assertEquals(1, box().files.size)
     }
 
     /** Past a message's limits: said, and it stays unticked; what was ticked stays. Never cut. */
@@ -128,18 +104,20 @@ class FromSavedUiTest : UiTest() {
         tapTag("fromSavedAdd"); until { !hasTag("fromSaved") }; assertEquals("whole", Collected.MAX_TEXT - 10, box().text.length); assertEquals(Limits.PICTURES, box().files.size)
     }
 
-    // ---- review r1 ----
-
     private fun at(o: androidx.compose.ui.geometry.Offset) { compose.onRoot().performTouchInput { click(o) }; settle(800) }
     private fun b(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
 
-    /** BLOCKER: a tap that misses "Add 1 to this chat" by a hair fell through to Send under it. Nothing of the chat is there for a screen reader either. */
+    /** A tap that misses "Add 1 to this chat" by a hair fell through to Send under it. Nothing of the chat is there for a screen reader either. */
     @Test fun aTapBesideAddNeverSends() {
-        app(); val n = note("fan"); newChat(); compose.onNodeWithTag("composer").performTextInput("not yet"); settle()
+        app(); val n = note("fan"); question("q1", "agent-0", "Slow service"); newChat(); val picker = b("picker").center; compose.onNodeWithTag("composer").performTextInput("not yet"); settle()
         val send = b("send"); fromSaved(); tapTag("collected-$n"); val add = b("fromSavedAdd"); assertTrue("Send is under it: $send, $add", send.top < add.top && send.center.x < add.right)
         for (t in listOf("send", "composer", "picker")) assertTrue("$t isn't read out", compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isEmpty())
         for (y in listOf(add.top - 1f, add.top - 8f)) at(androidx.compose.ui.geometry.Offset(send.center.x, y))
         assertEquals("nothing may be sent from here", 0, posts()); assertEquals("not yet", box().text); assertTrue(hasTag("fromSaved") && ticked("collected-$n"))
+        // Nor do the titles of this list and of a question's form open the picker under them.
+        at(picker); assertTrue("still there", hasTag("fromSaved") && ticked("collected-$n"))
+        tab("Questions"); until { hasTag("savedQuestion-q1") }; tapTag("savedQuestion-q1"); until { hasTag("playbook") }; settle()
+        at(picker); assertTrue("the form too", hasTag("playbook"))
     }
     private fun attach() = compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Attach")).fetchSemanticsNodes().isNotEmpty()
     /** The same with a task working: Stop is under it. While one runs there is no way in here (1.12.5, Stop stands where + was), but one can begin behind the open sheet. */
@@ -151,13 +129,6 @@ class FromSavedUiTest : UiTest() {
         at(androidx.compose.ui.geometry.Offset(stop.center.x, add.top - 8f)); assertEquals(before, posts()); assertFalse(local.requests.any { "stop" in it.path }); assertTrue(hasTag("fromSaved"))
         back(); until { hasTag("stop") } // it was there all the time
     }
-    /** Nor do the titles of this list and of a question's form open the picker under them. */
-    @Test fun aTapOnATitleOpensNothing() {
-        app(); val n = note("fan"); question("q1", "agent-0", "Slow service"); newChat(); val picker = b("picker").center; fromSaved(); tapTag("collected-$n"); at(picker)
-        assertTrue("still there", hasTag("fromSaved") && ticked("collected-$n")); tab("Questions"); until { hasTag("savedQuestion-q1") }; tapTag("savedQuestion-q1"); until { hasTag("playbook") }; settle()
-        at(picker); assertTrue("the form too", hasTag("playbook"))
-    }
-
     /** What is in the box counts: said, unticked, and what was typed is never cut. A question that doesn't fit stays on its form, as it was filled in. */
     @Test fun whatIsInTheBoxCounts() {
         app(); val n = note("twenty letters, about"); question("q1", "agent-0", "Slow service"); val typed = "x".repeat(Share.MAX - 10)

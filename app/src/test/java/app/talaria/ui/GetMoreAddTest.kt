@@ -1,11 +1,8 @@
 package app.talaria.ui
 
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import app.talaria.home.AddToPhone
 import app.talaria.ui.settings.GetMoreScreen
 import app.talaria.ui.theme.TalariaTheme

@@ -3,14 +3,7 @@ package app.talaria.ui
 import app.talaria.run.send
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.*
 import app.talaria.fake.FakeHermes
 import app.talaria.run.ModelChoice
 import app.talaria.run.RunTracker
@@ -67,10 +60,12 @@ class ArchiveTest : UiTest() {
         until { key() in h.graph.news.value.endings }; local.sessions.remove(s.id); longPress("Archive"); until { h.graph.news.value.let { key() !in it.endings && key() !in it.unread } }
     }
 
-    @Test fun aSwipeAsks() { start(); swipe("swipeArchive"); assertTrue(asked()); compose.onRoot(); assertFalse(s.archived) }
-    @Test fun longPressAsks() { start(); longPress("Archive"); assertTrue(asked()); assertFalse(s.archived) }
-    @Test fun theScreenReaderActionAsks() { start(); screenReader(0); assertTrue(asked()); assertFalse(s.archived) }
-    @Test fun theChatMenuAsks() { start(); fromChat("Archive"); assertTrue(asked()); assertFalse(s.archived) }
+    @Test fun everyWayToArchiveAsksWhileATaskRuns() {
+        start()
+        val ways: List<() -> Unit> = listOf({ swipe("swipeArchive") }, { longPress("Archive") }, { screenReader(0) }, { fromChat("Archive") })
+        for (w in ways.dropLast(1)) { w(); assertTrue(asked()); assertFalse(s.archived); compose.onNodeWithTag("archiveCancel").performClick(); idle() }
+        ways.last()(); assertTrue(asked()); assertFalse(s.archived)
+    }
 
     @Test fun withoutATaskNothingIsAsked() {
         start(running = false); longPress("Archive")

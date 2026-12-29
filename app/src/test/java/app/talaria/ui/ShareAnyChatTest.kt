@@ -1,12 +1,7 @@
 package app.talaria.ui
 
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import app.talaria.SharedText
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
@@ -53,17 +48,6 @@ class ShareAnyChatTest : UiTest() {
         tapTag(pick(local, "agent-0", chats[1])); until { hasTag("composer") && has("Answer in Chat 2.") }
         compose.onNodeWithTag("composer").assertTextEquals("the log line")
         assertTrue("nothing is sent", local.requests.none { it.method == "POST" })
-    }
-
-    @Test fun theChatsCanBeNarrowedToOneAgent() {
-        val mine = chat(local, "Web server", 1_800_000_000.0)
-        val theirs = chat(cloud, "Cloud notes", 1_800_000_100.0)
-        list("Local" to local, "Cloud" to cloud); until { has("Cloud notes") && has("Web server") }
-        h.graph.shared.value = SharedText("x"); until { hasTag("shareSheet") }
-        tapTag("shareMore"); until { hasTag(pick(local, "agent-0", mine)) && hasTag(pick(cloud, "agent-1", theirs)) }
-        tapTag("shareFilter-agent-1")
-        assertTrue(hasTag(pick(cloud, "agent-1", theirs))); assertFalse(hasTag(pick(local, "agent-0", mine)))
-        tapTag("shareFilter-all"); assertTrue(hasTag(pick(local, "agent-0", mine)))
     }
 
     @Test fun aChosenChatsDraftIsAskedAbout() {
@@ -119,11 +103,14 @@ class ShareAnyChatTest : UiTest() {
         assertFalse(hasTag(pick(cloud, "agent-1", theirs))); assertFalse(has("No chat matches."))
     }
 
-    /** Review: the words and the agent chosen stay through the question about a draft, and through the lock. */
+    /** The chats can be narrowed to one agent; the words and the agent chosen stay through the question about a draft, and through the lock. */
     @Test fun theSearchStaysThroughTheDraftQuestionAndTheLock() {
         val (mine, theirs) = two()
         h.graph.drafts.setText(app.talaria.data.chatKey("agent-0", mine.id), "mine")
-        choosing(); tapTag("shareFilter-agent-0"); compose.onNodeWithTag("shareSearch").performTextInput("e"); idle()
+        choosing(); tapTag("shareFilter-agent-1")
+        assertTrue(hasTag(pick(cloud, "agent-1", theirs))); assertFalse(hasTag(pick(local, "agent-0", mine)))
+        tapTag("shareFilter-all"); assertTrue(hasTag(pick(local, "agent-0", mine)))
+        tapTag("shareFilter-agent-0"); compose.onNodeWithTag("shareSearch").performTextInput("e"); idle()
         fun kept() { compose.onNodeWithTag("shareSearch").assertTextEquals("e"); assertTrue(hasTag(pick(local, "agent-0", mine))); assertFalse(hasTag(pick(cloud, "agent-1", theirs))) }
         kept()
         tapTag(pick(local, "agent-0", mine)); until { has("Add it to your draft?") }

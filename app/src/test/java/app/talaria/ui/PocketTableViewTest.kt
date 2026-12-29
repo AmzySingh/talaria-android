@@ -10,23 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import app.talaria.fake.FakeHermes
 import app.talaria.markdown.MarkdownView
@@ -151,6 +137,8 @@ class PocketTableViewTest : UiTest() {
         listOf("Host", "db-1", "CPU", "97%", "Memory used", "30.5 GB", "Disk free", "8 GB", "Uptime", "9d",
             "Notes that go on for quite a while so this column is wide", "swap in use, look at this one first please")
             .forEach { assertTrue("$it as written", it in shown) }
+        val heads = compose.onAllNodes(hasAnyAncestor(hasTestTag("record-1")) and hasText("Memory used"), useUnmergedTree = true).fetchSemanticsNodes()
+        assertTrue("headings for a screen reader", heads.isNotEmpty() && heads.all { SemanticsProperties.Heading in it.config })
         shot("1110-pocket-record")
         compose.onNodeWithTag("recordBack").performClick(); idle()
         assertFalse(hasTag("record-1"))
@@ -187,13 +175,6 @@ class PocketTableViewTest : UiTest() {
         compose.onNodeWithTag("recordBack").performClick(); idle()
         compose.onNodeWithTag("ptRow-251").assertIsDisplayed()
         compose.onNode(hasText("far right 251") and hasAnyAncestor(hasTestTag("tableExplorer")), useUnmergedTree = true).assertIsDisplayed()
-    }
-
-    @Test fun aRecordsHeadingsAreHeadingsForAScreenReader() {
-        explore()
-        compose.onNodeWithTag("ptRow-0").performClick(); idle()
-        val heads = compose.onAllNodes(hasAnyAncestor(hasTestTag("record-0")) and hasText("Memory used"), useUnmergedTree = true).fetchSemanticsNodes()
-        assertTrue(heads.isNotEmpty() && heads.all { SemanticsProperties.Heading in it.config })
     }
 
     @Test fun aWideTableWithNoRowsDoesNotSayTheFilterFoundNothing() {

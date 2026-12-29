@@ -7,28 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.*
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextClearance
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -78,16 +58,12 @@ class NewChatTest : UiTest() {
 
     // ---- which agent ----
 
-    @Test fun theHomeFilterDecides() { start(); filter("Cloud"); newChat(); chosen(1); until { has("Cloud is ready") } }
-
     @Test fun theFilterBeatsAnotherAgentsUnsentTextAndTheLastUsed() {
         start(); setDraft(0, "waiting on local") // Local was also used last
         filter("Cloud"); newChat()
-        chosen(1); box("")
+        chosen(1); box(""); until { has("Cloud is ready") }
         assertEquals("waiting on local", draft(0))
     }
-
-    @Test fun onAllItIsTheLastUsed() { start(); newChat(); chosen(0) }
 
     @Test fun onAllAnUnsentNewChatStillWins() { start(); setDraft(1, "waiting on cloud"); newChat(); chosen(1); box("waiting on cloud") }
 
@@ -126,7 +102,7 @@ class NewChatTest : UiTest() {
         assertTrue(local.runs.isEmpty() && cloud.runs.isEmpty())
     }
 
-    @Test fun neitherHasText() { start(); newChat(); choose(1); box(""); choose(0); box("") }
+    @Test fun neitherHasText() { start(); newChat(); chosen(0) /* on All: the last used */; choose(1); box(""); choose(0); box("") }
 
     @Test fun anOlderUnsentQuestionIsNotMixedIn() {
         start(); compose.runOnIdle { h.graph.drafts.setText(Drafts.newChat("agent-1", prefilled = true), "older question"); h.graph.drafts.setText(Drafts.newChat("agent-1"), "own text") }
@@ -160,8 +136,6 @@ class NewChatTest : UiTest() {
         chosen(1)
         until { has("Cloud is ready") }
     }
-
-    @Test fun anExistingChatHasNoChips() { with(local) { newSession("A local chat") }; start(); until { has("A local chat") }; compose.onNodeWithText("A local chat").performClick(); until { hasTag("composer") }; idle(); assertFalse(hasTag("agentChoice")) }
 
     @Test fun anUnreachableAgentSaysSoAndCanBePicked() {
         cloud.reachable = false
@@ -199,10 +173,10 @@ class NewChatTest : UiTest() {
         assertEquals(0, keyboardShown); compose.onNodeWithTag("composer").assertIsNotFocused()
     }
 
-    @Test fun anExistingChatDoesNotRaiseTheKeyboard() {
+    @Test fun anExistingChatHasNoChipsAndDoesNotRaiseTheKeyboard() {
         with(local) { newSession("A local chat") }; start(); until { has("A local chat") }
         compose.onNodeWithText("A local chat").performClick(); until { hasTag("composer") }; idle()
-        assertEquals(0, keyboardShown); compose.onNodeWithTag("composer").assertIsNotFocused()
+        assertFalse(hasTag("agentChoice")); assertEquals(0, keyboardShown); compose.onNodeWithTag("composer").assertIsNotFocused()
     }
 
     // ---- fitting ----
@@ -425,13 +399,7 @@ class NewChatTest : UiTest() {
         until { local.runs.isNotEmpty() }; newChat()
         until { has("Working · 0 steps") }
         val t = recents().single(); assertFalse('\u202E' in t || '\n' in t); assertTrue(t.length <= 200)
-        local.runs.values.single().finish(output = "ok"); until { !has("Working ·") }
-    }
-
-    @Test fun oneThatWaitsForTheOwnerSaysSo() {
-        val s = chat(local, "Web server", 60)
-        start(); h.graph.runs.send(h.graph.agents.value[0], s.id, "go", app.talaria.run.ModelChoice(null, null, null)); until { local.runs.isNotEmpty() }
-        local.runs.values.single().approval("a1", "systemctl restart nginx", "Restart nginx"); newChat()
+        local.runs.values.single().approval("a1", "systemctl restart nginx", "Restart nginx")
         until { hasTag("recent-${s.id}") && compose.onNodeWithTag("recent-${s.id}").fetchSemanticsNode().config[SemanticsProperties.Text].any { it.text.startsWith("Needs your approval") } }
     }
 

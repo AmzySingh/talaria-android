@@ -9,22 +9,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
@@ -83,6 +69,10 @@ class PickerTest : UiTest() {
         until { hasTag("model-anthropic/claude-sonnet-5-5") }
         compose.onNodeWithTag("model-anthropic/claude-sonnet-5-5").assertIsSelected().assertTextEquals("claude-sonnet-5-5 · Default")
         assertFalse("its row says it", hasTag("currentModel"))
+        assertEquals(Role.RadioButton, compose.onNodeWithTag("model-anthropic/claude-sonnet-5-5").fetchSemanticsNode().config[SemanticsProperties.Role])
+        assertEquals("exactly one radio row selected", 1, selectedModelRadios().size)
+        assertEquals(1, compose.onAllNodes(hasTestTag("modelCheck-anthropic/claude-sonnet-5-5"), useUnmergedTree = true).fetchSemanticsNodes().size)
+        compose.onNodeWithTag("model-anthropic/claude-haiku-5-5").assertIsNotSelected()
     }
 
     @Test fun theSelectedModelShowsWhileTheListLoads() {
@@ -133,18 +123,6 @@ class PickerTest : UiTest() {
         assertTrue(compose.onAllNodes(hasTestTag("modelCheck-anthropic/claude-haiku-5-5"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
     }
 
-    @Test fun defaultModelIsCheckedInTheModelListWhenChatHasNoExplicitModel() {
-        openPicker(null, noLastModel = true)
-        until { hasTag("model-anthropic/claude-sonnet-5-5") }
-        assertFalse(hasTag("currentModel"))
-        val chosenRow = compose.onNodeWithTag("model-anthropic/claude-sonnet-5-5")
-        chosenRow.assertIsSelected()
-        assertEquals(Role.RadioButton, chosenRow.fetchSemanticsNode().config[SemanticsProperties.Role])
-        assertEquals("exactly one radio row selected", 1, selectedModelRadios().size)
-        assertEquals(1, compose.onAllNodes(hasTestTag("modelCheck-anthropic/claude-sonnet-5-5"), useUnmergedTree = true).fetchSemanticsNodes().size)
-        compose.onNodeWithTag("model-anthropic/claude-haiku-5-5").assertIsNotSelected()
-    }
-
     @Test fun doneAndEffortStayReachableWithALongModelListAndTappingAModelKeepsPickerOpen() {
         val many = (1..25).map { "anthropic/claude-model-$it" }
         local.modelLists = listOf(many)
@@ -186,20 +164,6 @@ class PickerTest : UiTest() {
         assertFalse("no effort is sent", "model_options" in local.requests("POST", "/v1/runs").single().json())
     }
 
-    /** SEND-16, UX-8: in an existing chat only the chat's own agent is offered, and it says which one that is (WRITE-4: in words, at the bottom). */
-    @Test fun anExistingChatStaysWithItsAgentAndTheOthersCanBeAsked() {
-        val cloud = FakeHermes()
-        try {
-            local.newSession("Ops")
-            val h = UiHarness("Local" to local, "Cloud" to cloud)
-            compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-            until { has("Ops") }; compose.onNodeWithText("Ops").performClick(); until { hasTag("picker") }
-            compose.onNodeWithTag("picker").performClick(); until { hasTag("pickerBody") }
-            assertTrue(has("This chat is with Local.")); assertFalse("nothing to switch it with", hasTag("agent-agent-0") || hasTag("agent-agent-1"))
-            compose.onNodeWithTag("askOther-agent-1").assertTextEquals("Ask Cloud instead"); assertFalse(hasTag("askOther-agent-0"))
-        } finally { cloud.close() }
-    }
-
     /** SEND-16: "Refresh" is a full-size button, and a provider's heading says whether it is open; one that can't close isn't a button. */
     @Test fun refreshIsLargeEnoughAndProviderHeadingsSayIfTheyAreOpen() {
         fun provider(slug: String, name: String, vararg models: String) = buildJsonObject { put("slug", slug); put("name", name); put("models", buildJsonArray { models.forEach { add(JsonPrimitive(it)) } }) }
@@ -215,6 +179,7 @@ class PickerTest : UiTest() {
         assertEquals("Expanded", heading("Second").config.getOrElseNullable(SemanticsProperties.StateDescription) { null })
     }
 
+    /** SEND-16, UX-8: in an existing chat only the chat's own agent is offered, and it says which one that is (WRITE-4: in words, at the bottom). */
     @Test fun withThreeOrMoreAgentsAskAnotherAgentLetsUserChooseAnyOtherAndOpensNewChat() {
         val cloud = FakeHermes()
         val lab = FakeHermes()
@@ -234,10 +199,10 @@ class PickerTest : UiTest() {
             until { hasTag("pickerBody") }
 
             // Nothing here switches this existing chat's agent; both others can be asked.
-            assertTrue(has("This chat is with Local."))
-            val cloudChoice = compose.onNodeWithTag("askOther-agent-1")
+            assertTrue(has("This chat is with Local.")); assertFalse("nothing to switch it with", hasTag("agent-agent-0") || hasTag("agent-agent-1"))
+            val cloudChoice = compose.onNodeWithTag("askOther-agent-1"); assertFalse(hasTag("askOther-agent-0"))
             val labChoice = compose.onNodeWithTag("askOther-agent-2")
-            cloudChoice.assertIsDisplayed()
+            cloudChoice.assertIsDisplayed().assertTextEquals("Ask Cloud instead")
             labChoice.assertIsDisplayed()
             assertTrue(labChoice.getBoundsInRoot().let { (it.bottom - it.top).value >= 48f })
 

@@ -93,7 +93,6 @@ class PaletteTest {
     @Test fun fadedWordsStayReadable() = Palettes.all.forEach { p ->
         for (on in listOf(p.bg, p.surface, p.codeBg)) for (fg in listOf(p.text, p.text2, p.text3, p.heading)) assertTrue("${p.name} ${contrast(faded(p, fg), faded(p, on))}", contrast(faded(p, fg), faded(p, on)) >= READABLE)
         assertTrue(contrast(faded(p, p.text2), faded(p, p.surface3)) >= READABLE)
-        println("${p.name} fade ${p.fade} grey ${contrast(p.grey, p.surface)}")
     }
     /** A pinned copy due for another look is paler too, over its card. */
     @Test fun aFadedPinStaysReadable() = Palettes.all.forEach { p -> T.palette = p
@@ -153,8 +152,8 @@ class PaletteTest {
     // ---- agents ----
 
     private fun hue(c: Color): Float { val (r, g, b) = c; val hi = maxOf(r, g, b); val d = hi - minOf(r, g, b); return if (d == 0f) 0f else (60 * (when (hi) { r -> (g - b) / d; g -> (b - r) / d + 2; else -> (r - g) / d + 4 }) + 360) % 360 }
-    @Test fun agentsKeepTheirOwnColourInTheDark() = Palettes.dark.forEach { p -> for (c in T.agentPalette) assertEquals(Color(c), p.agent(c)) }
-    @Test fun inTheLightAnAgentsColourIsADarkerShadeOfItself() = Palettes.light.forEach { p ->
+    @Test fun inTheDarkAnAgentKeepsItsColourAndInTheLightItIsADarkerShadeOfItself() = Palettes.light.forEach { p ->
+        for (d in Palettes.dark) for (c in T.agentPalette) assertEquals(Color(c), d.agent(c))
         for (c in T.agentPalette) {
             val shown = p.agent(c)
             for (on in listOf(p.bg, p.surface, p.surface3, p.raised, p.chosen)) assertTrue("${p.name} ${"%X".format(c)}", contrast(shown, on) >= READABLE)

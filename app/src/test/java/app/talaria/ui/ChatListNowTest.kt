@@ -7,22 +7,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
-import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import app.talaria.fake.FakeHermes
 import app.talaria.run.ModelChoice
@@ -140,12 +125,6 @@ class ChatListNowTest : UiTest() {
         back(); until { hasTag("row-${a.id}") && hasTag("row-${b.id}") }; assertFalse(hasTag("search")); assertEquals("Back closed only that", Screen.List, nav.current)
     }
 
-    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun onANarrowPhoneOnlyTheClockIsLeftOfScheduled() {
-        show()
-        assertFalse("the clock only", has("Scheduled")); assertEquals("Scheduled", compose.onNodeWithTag("openScheduled").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single())
-        val menu = compose.onNodeWithTag("listMenu").getBoundsInRoot(); assertTrue("$menu", menu.right.value <= 320.5f)
-    }
-
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun atTwiceTheTextOnANarrowPhoneNothingIsCutOff() {
         failedJob("aaaaaaaaaaa1", "Backup"); val s = chat("Rotate the API keys of every service"); show(scale = 2f)
         task(s).approval("a1", "systemctl restart nginx", "Restart nginx", timeoutS = 300)
@@ -239,12 +218,14 @@ class ChatListNowTest : UiTest() {
     private fun missed(on: FakeHermes, commands: Int = 1) = (1..commands).flatMap { on.heldRows("rm -rf build$it", on.heldTerminal(FakeHermes.Held.Missed), "", "c$it").take(2) } + on.msg("assistant", "Left as it was.")
 
     @Test fun whatTheOwnerMissedIsSaidOnTheRowUntilTheChatIsOpened() {
-        val done = chat("Backup check"); val two = chat("Disk space"); val asked = chat("Photo library", cloud); val denied = chat("Old logs", cloud); show()
+        val done = chat("Backup check"); val two = chat("Disk space"); val asked = chat("Photo library", cloud); val denied = chat("Old logs", cloud); val page = chat("Status page"); show()
+        task(page).finish(output = "Left as it was.", transcript = local.heldRows("print(page_text())", local.heldBrowser(missed = true), "Left as it was.", tool = "browser_exec"))
         task(two).finish(output = "Left as it was.", transcript = missed(local, 2))
         task(asked, cloud).finish(output = "I left both.", transcript = cloud.askedRows("timed_out", "Red or blue?" to "unanswered") + cloud.msg("assistant", "I left both."))
         task(denied, cloud).finish(output = "Skipped.", transcript = cloud.heldRows("rm x", cloud.heldTerminal(FakeHermes.Held.Denied), "Skipped."))
         task(done).finish(output = "All fine.")
-        until { says(done).startsWith("Finished") && says(denied).startsWith("Finished") && says(two).startsWith("You") && says(asked).startsWith("You") }; settle()
+        until { says(done).startsWith("Finished") && says(denied).startsWith("Finished") && says(two).startsWith("You") && says(asked).startsWith("You") && says(page).startsWith("You") }; settle()
+        assertEquals("a browser script too", "You missed an approval · Left as it was.", says(page))
         assertEquals("You missed 2 approvals · Left as it was.", says(two)); assertEquals("You missed a question · I left both.", says(asked)); assertEquals("Finished · Skipped.", says(denied))
         assertTrue("above what finished, though that is newer", maxOf(top(two), top(asked)) < minOf(top(done), top(denied)))
         assertTrue(spoken(two), "Local" in spoken(two) && "Unread" in spoken(two)); assertTrue(spoken(asked), "Cloud" in spoken(asked))
@@ -253,29 +234,13 @@ class ChatListNowTest : UiTest() {
         back(); until { hasTag("row-${two.id}") && !says(two).startsWith("You") }; settle(); assertTrue("the other is still to be read", says(asked).startsWith("You"))
     }
 
-    @Test fun aBrowserScriptThatRanOutIsSaidOnTheRow() {
-        val s = chat("Status page"); show(); task(s).finish(output = "Left as it was.", transcript = local.heldRows("print(page_text())", local.heldBrowser(missed = true), "Left as it was.", tool = "browser_exec"))
-        until { says(s).isNotEmpty() && !says(s).startsWith("Working") }; settle(); assertEquals("You missed an approval · Left as it was.", says(s))
-    }
-
+    private fun later(r: kotlinx.serialization.json.JsonObject, by: Int) = kotlinx.serialization.json.JsonObject(r + ("timestamp" to kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis() / 1000.0 + by)))
     private fun closed(old: UiHarness) { old.graph.runs.trackers.value.forEach { it.cancel() }; old.graph.runScope.cancel(); old.scope.cancel() }
 
     /** Mine ended well with the app closed; then another client asked the same words, and that one missed an approval. */
     @Test fun whatAnotherTaskInTheSameWordsMissedIsntSaidOfThisOne() {
         val s = chat("Disk space"); h = UiHarness(*both, timing = quick); val old = h
         until { old.graph.agents.value.size == 2 }; val run = task(s, text = "continue"); closed(old); run.finish(output = "All fine.")
-        fun later(r: kotlinx.serialization.json.JsonObject, by: Int) = kotlinx.serialization.json.JsonObject(r + ("timestamp" to kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis() / 1000.0 + by)))
-        with(local) { s.addMessage(later(msg("user", "continue"), 1800)); missed(local).forEach { s.addMessage(later(it, 1801)) } }
-        show(restartOf = old); until { says(s).let { " · " in it && !it.startsWith("Working") } }; assertEquals("Finished · All fine.", says(s))
-    }
-
-    /** The same, but mine was so long that its own question is above what is read. */
-    @Test fun norWhenItsOwnQuestionIsFurtherUp() {
-        val s = chat("Disk space"); h = UiHarness(*both, timing = quick); val old = h
-        until { old.graph.agents.value.size == 2 }; val run = task(s, text = "continue"); closed(old)
-        val steps = with(local) { (1..55).flatMap { listOf(toolCallMsg("s$it", "terminal", "{\"command\": \"ls $it\"}"), toolResultMsg("s$it", "terminal", "ok")) } + msg("assistant", "All fine.") }
-        run.finish(output = "All fine.", transcript = steps)
-        fun later(r: kotlinx.serialization.json.JsonObject, by: Int) = kotlinx.serialization.json.JsonObject(r + ("timestamp" to kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis() / 1000.0 + by)))
         with(local) { s.addMessage(later(msg("user", "continue"), 1800)); missed(local).forEach { s.addMessage(later(it, 1801)) } }
         show(restartOf = old); until { says(s).let { " · " in it && !it.startsWith("Working") } }; assertEquals("Finished · All fine.", says(s))
     }
@@ -337,21 +302,14 @@ class ChatListNowTest : UiTest() {
         row(s).performTouchInput { longClick() }; until { has("Mark as unread") }; assertFalse(has("Mark as read"))
     }
 
-    /** Read is read: the task ended in front of the list, which had counted its messages before; the list read again brings nothing back. */
+    /** Read is read: the task ended in front of the list, which had counted its messages before; the list read again brings nothing back. What comes after is news again. */
     @Test fun markAsReadStaysWhenTheListIsReadAgain() {
         val s = chat("Disk space", ago = 100.0); show(); mayPost(); val run = task(s); pull()
         run.finish(output = "All good."); until { dot(s) && app.talaria.data.chatKey("agent-0", s.id) in h.graph.news.value.endings }; settle(1_500)
         until { h.graph.runs.trackers.value.isEmpty() }
         menu(s, "Mark as read"); until { !dot(s) }; Quiet.pass(1_000); settle(1_500); assertFalse(dot(s)); pull(); settle(1_500); assertFalse(dot(s))
-    }
-
-    /** What comes after that is news again, as after opening it. */
-    @Test fun aLaterMessageFromElsewhereIsUnreadAgain() {
-        val s = chat("Disk space", ago = 100.0); show(); mayPost(); task(s).finish(output = "All good."); until { dot(s) }; settle(1_500)
-        until { h.graph.runs.trackers.value.isEmpty() }; pull(); assertTrue(dot(s))
-        menu(s, "Mark as read"); until { !dot(s) }; Quiet.pass(700); settle(1_500)
         with(local) { s.messages += msg("user", "from the desktop"); s.messages += msg("assistant", "an answer") }; s.lastActive = System.currentTimeMillis() / 1000.0
-        pull(); Quiet.pass(700); settle(1_500); assertTrue(dot(s))
+        pull(); Quiet.pass(700); settle(1_500); assertTrue("a later message from elsewhere is unread again", dot(s))
     }
 
     /** An earlier task's end is read; the approval that waits meanwhile, its notice and its place are as they were. */

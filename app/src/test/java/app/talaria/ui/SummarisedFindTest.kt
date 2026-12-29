@@ -2,13 +2,7 @@ package app.talaria.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.*
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.Assert.assertEquals
@@ -57,12 +51,7 @@ class SummarisedFindTest : UiTest() {
     }
 
     @Test fun olderSummarisedMessagesAreSearchedOnlyWhenAsked() {
-        val s = local.newSession("Very long chat")
-        with(local) {
-            (1..40).forEach { s.addMessage(msg(if (it % 2 == 1) "user" else "assistant", if (it == 1) "the needle is here" else "old message $it")) }
-            s.addMessage(msg("user", "Latest question")); s.addMessage(msg("assistant", "Latest answer."))
-            repeat(40) { s.compacted.add(s.messages.removeAt(0)) }
-        }
+        longChat()
         openChat("Very long chat", "Latest answer."); until { hasTag("showCompacted") }
         find("needle"); until { hasTag("foundSummarised") }
         compose.onNodeWithTag("foundSummarised").performClick()
@@ -105,25 +94,16 @@ class SummarisedFindTest : UiTest() {
         assertFalse(hasTag("wholeFindWords"))
     }
 
-    /** Review: the search emptied, older pages still wait to be asked for. */
-    @Test fun anEmptiedSearchFetchesNothingByItself() {
-        longChat()
-        openChat("Very long chat", "Latest answer."); until { hasTag("showCompacted") }
-        find("needle"); until { hasTag("foundSummarised") }
-        compose.onNodeWithTag("foundSummarised").performClick(); until { hasTag("wholeFindOlder") }
-        compose.onNodeWithTag("wholeFindText").performTextClearance()
-        Thread.sleep(500); until { true }
-        assertEquals(1, wholePages())
-        assertTrue(hasTag("wholeFindOlder"))
-    }
-
-    /** As in Find itself. */
-    @Test fun theSearchHasItsCross() {
+    /** Emptied, by its cross as in Find itself: older pages still wait to be asked for. */
+    @Test fun theSearchHasItsCrossAndEmptiedFetchesNothingByItself() {
         longChat()
         openChat("Very long chat", "Latest answer."); until { hasTag("showCompacted") }
         find("needle"); until { hasTag("foundSummarised") }
         compose.onNodeWithTag("foundSummarised").performClick(); until { hasTag("wholeFindOlder") }
         compose.onNodeWithTag("clearWholeFind").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); compose.waitForIdle()
         compose.onNodeWithTag("wholeFindText").assertTextEquals(""); assertFalse(hasTag("clearWholeFind"))
+        Thread.sleep(500); until { true }
+        assertEquals(1, wholePages())
+        assertTrue(hasTag("wholeFindOlder"))
     }
 }

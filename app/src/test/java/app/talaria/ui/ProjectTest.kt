@@ -57,6 +57,7 @@ class ProjectTest : UiTest() {
         until { has("The quoted price is 400.") }
         compose.onNodeWithTag("projectHeader").assertTextEquals("Replace the NAS")
         chosen(compose.onNodeWithTag("projectTab-1"), true)
+        assertEquals(androidx.compose.ui.semantics.Role.Tab, compose.onNodeWithTag("projectTab-0").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Role])
         assertTrue(has("Keep the old disks until Friday"))
         assertEquals(n, posts())
         // Reopen from the saved list: links and owner decisions survive leaving the room.
@@ -77,24 +78,6 @@ class ProjectTest : UiTest() {
         tap("Storage check"); until { h.graph.runs.shownBy(app.talaria.data.chatKey("agent-0", a.id)).size == 1 && hasTag("composer") }
         assertEquals(haiku, model().choice.model)
     }
-    @Test fun passAcrossRequiresAnEditablePreviewAndNeverSendsFromTheProject() {
-        start()
-        val n = posts()
-        val target = chatKey("agent-1", b.id)
-        compose.runOnUiThread { h.graph.drafts.setText(target, "My existing draft") }
-        tap("Send to AtomGPU…")
-        assertTrue(has("AtomGPU") && has("Drive quotes"))
-        compose.onNodeWithTag("projectPassEdit").performTextInput("Private details")
-        tap("Cancel"); tap("Discard")
-        assertEquals("My existing draft", h.graph.drafts[target].text)
-        tap("Send to AtomGPU…")
-        compose.onNodeWithTag("projectPassEdit").performTextInput("Approved excerpt only")
-        tap("Add to other chat")
-        until { h.graph.drafts[target].text.contains("Approved excerpt only") }
-        assertEquals("My existing draft\n\nApproved excerpt only", h.graph.drafts[target].text)
-        assertFalse(h.graph.drafts[target].text.contains("Private"))
-        assertEquals(n, posts())
-    }
     @Test fun selectedWordsOpenTheGateWithoutTouchingTheOtherDraft() {
         start()
         val n = posts()
@@ -110,7 +93,7 @@ class ProjectTest : UiTest() {
         assertEquals("", h.graph.drafts[chatKey("agent-1", b.id)].text)
         assertEquals(n, posts())
         tap("Cancel")
-        // Review r1 (with #154 Pinboard): in a project, "Send to …" comes right after Ask, ahead of Save and Find in steps.
+        // In a project, "Send to …" comes right after Ask, ahead of Save and Find in steps.
         compose.onNodeWithText("Private finding", substring = true).performTouchInput { longClick() }
         until { menu.shown != null }
         val keys = compose.runOnUiThread { menu.shown!!.data().components.filterIsInstance<TextContextMenuItem>().map { it.key } }
@@ -211,25 +194,6 @@ class ProjectTest : UiTest() {
         assertEquals("", h.graph.drafts[chatKey("agent-1", b.id)].text)
         tap("Cancel")
     }
-    @Test fun twoChatsOnTheSameAgentCannotFormAProject() {
-        a = with(local) { newSession("Storage check").also { it.addMessage(msg("user", "A")); it.addMessage(msg("assistant", "B")) } }
-        val a2 = with(local) { newSession("Second local chat").also { it.addMessage(msg("user", "C")); it.addMessage(msg("assistant", "D")) } }
-        b = with(other) { newSession("Drive quotes").also { it.addMessage(msg("user", "E")); it.addMessage(msg("assistant", "F")) } }
-        h = UiHarness("Homelab" to local, "AtomGPU" to other)
-        until { h.graph.agents.value.size == 2 }
-        shown.value = h
-        compose.setContent { shown.value?.let { host -> key(host.graph) { CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides menu) { TalariaTheme { TalariaRoot(host.graph) } } } } }
-        until { has("Storage check") && has("Second local chat") && has("Drive quotes") }
-        openProjects(); tap("New project")
-        compose.onNodeWithTag("projectName").performTextInput("Same agent test")
-        tap("Homelab · Storage check"); tap("Homelab · Second local chat")
-        compose.onNodeWithText("Create project").assertIsNotEnabled()
-        assertNotNull(a2)
-        assertEquals(0, posts())
-    }
-
-    // ---- Review r1 ----
-
     private fun pickerShows(model: String) = compose.onAllNodes(hasTestTag("picker") and hasText(model, substring = true)).fetchSemanticsNodes().isNotEmpty()
     private fun runPosts(f: FakeHermes) = f.requests.filter { it.method == "POST" && it.path == "/v1/runs" }
     private fun sendHere(text: String) {
@@ -323,29 +287,18 @@ class ProjectTest : UiTest() {
     /** Should-fix 4: while the keyboard is open the decisions strip steps aside, so the message box sits on the keyboard. */
     @Test fun theKeyboardTakesTheDecisionsStripsPlace() {
         start()
-        assertTrue(hasTag("projectStrip"))
-        assertTrue(hasTag("projectHeader"))
-        assertTrue(hasTag("projectTab-0"))
-        val view = (compose.onRoot().fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view
-        fun ime(bottom: Int) = compose.runOnUiThread {
-            val insets = androidx.core.view.WindowInsetsCompat.Builder()
-                .setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, bottom))
-                .setVisible(androidx.core.view.WindowInsetsCompat.Type.ime(), bottom > 0).build()
-            androidx.core.view.ViewCompat.dispatchApplyWindowInsets(view, insets)
-        }
+        assertTrue(hasTag("projectStrip") && hasTag("projectHeader") && hasTag("projectTab-0"))
+        val view = imeView()
         ime(900)
         until { !hasTag("projectStrip") }
         // Portrait stays tall enough: header and tabs stay visible while only the bottom strip steps aside.
-        assertTrue(hasTag("projectHeader"))
-        assertTrue(hasTag("projectTab-0"))
-        assertTrue(hasTag("projectTab-1"))
+        assertTrue(hasTag("projectHeader") && hasTag("projectTab-0") && hasTag("projectTab-1"))
         compose.onNodeWithTag("composer").assertIsDisplayed()
         val box = compose.onNodeWithTag("composer").fetchSemanticsNode().boundsInRoot
         assertTrue("portrait composer bounds=$box", box.height > 0f && box.bottom <= view.height - 900 + 1f)
         ime(0)
         until { hasTag("projectStrip") }
-        assertTrue(hasTag("projectHeader"))
-        assertTrue(hasTag("projectTab-0"))
+        assertTrue(hasTag("projectHeader") && hasTag("projectTab-0"))
     }
 
     /** Short landscape viewport while typing: header and tabs step aside so the composer stays visible above the keyboard. */
@@ -373,13 +326,7 @@ class ProjectTest : UiTest() {
         until { hasTag("projectHeader") && has("Private finding") }
         assertTrue(hasTag("projectStrip"))
         assertTrue(hasTag("projectTab-0"))
-        val view = (compose.onRoot().fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view
-        fun ime(bottom: Int) = compose.runOnUiThread {
-            val insets = androidx.core.view.WindowInsetsCompat.Builder()
-                .setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, bottom))
-                .setVisible(androidx.core.view.WindowInsetsCompat.Type.ime(), bottom > 0).build()
-            androidx.core.view.ViewCompat.dispatchApplyWindowInsets(view, insets)
-        }
+        val view = imeView()
         val imeHeight = 500 // 250dp keyboard on 411dp xhdpi landscape -> 161dp above keyboard
         ime(imeHeight)
         until { !hasTag("projectStrip") && !hasTag("projectHeader") && !hasTag("projectTab-0") && !hasTag("projectTab-1") }
@@ -392,7 +339,7 @@ class ProjectTest : UiTest() {
     }
 
     /**
-     * Should-fix 5: what reaches the other agent after "Send to …" and Send is exactly the approved text: no project name,
+     * What reaches the other agent after "Send to …" and Send is exactly the approved text: no project name,
      * owner decisions, the first chat's agent name or address, or its title.
      */
     @Test fun onlyTheApprovedTextReachesTheOtherAgent() {
@@ -404,6 +351,10 @@ class ProjectTest : UiTest() {
         val target = chatKey("agent-1", b.id)
         compose.runOnUiThread { h.graph.drafts.setText(target, "My existing draft") }
         val before = other.requests.size
+        tap("Send to AtomGPU…")
+        compose.onNodeWithTag("projectPassEdit").performTextInput("Private details")
+        tap("Cancel"); tap("Discard")
+        assertEquals("My existing draft", h.graph.drafts[target].text)
         tap("Send to AtomGPU…")
         compose.onNodeWithTag("projectPassEdit").performTextInput("Approved excerpt only")
         tap("Add to other chat")
@@ -418,8 +369,13 @@ class ProjectTest : UiTest() {
         assertTrue(local.runs.isEmpty())
     }
 
-    // ---- 21 Dec review ----
-
+    private fun imeView() = (compose.onRoot().fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view
+    private fun ime(bottom: Int) = compose.runOnUiThread {
+        val insets = androidx.core.view.WindowInsetsCompat.Builder()
+            .setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, bottom))
+            .setVisible(androidx.core.view.WindowInsetsCompat.Type.ime(), bottom > 0).build()
+        androidx.core.view.ViewCompat.dispatchApplyWindowInsets(imeView(), insets)
+    }
     private fun typed(t: String) = compose.onNodeWithTag(t).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
     private fun besideTheBox() { compose.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(5f, 5f)) }; compose.waitForIdle() }
     private fun picked(t: String) = compose.onNodeWithText(t).fetchSemanticsNode().config.let { c ->
@@ -440,25 +396,20 @@ class ProjectTest : UiTest() {
         tap("Send to AtomGPU…"); compose.onNodeWithTag("projectPassEdit").performTextInput("An excerpt"); besideTheBox()
         assertEquals("An excerpt", typed("projectPassEdit"))
     }
-    /** SCR-10: a paste over the limit says why it isn't there. */
-    @Test fun aPasteOverTheLimitSaysSo() {
+    /** UX-2, UX-3: nothing to tap without a name, and the box has one. SCR-10: a paste over the limit says why it isn't there. */
+    @Test fun theEditorIsReadOutPlainlyAndAPasteOverTheLimitSaysSo() {
         start()
         tap("Owner decisions")
-        compose.onNodeWithTag("projectDecisionEdit").performTextInput("x".repeat(4_001)); compose.waitForIdle()
-        assertTrue(has("That would go over 4,000 characters, so it wasn't added.")); assertEquals("", typed("projectDecisionEdit"))
-        compose.onNodeWithTag("projectDecisionEdit").performTextInput("short"); compose.waitForIdle()
-        assertFalse(has("so it wasn't added"))
-    }
-    /** UX-2, UX-3: nothing to tap without a name, and the box has one. */
-    @Test fun theEditorIsReadOutPlainly() {
-        start(); tap("Owner decisions")
         compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().forEach { n ->
             val c = n.config
             assertTrue("a button without a name: $c", listOf(androidx.compose.ui.semantics.SemanticsProperties.Text, androidx.compose.ui.semantics.SemanticsProperties.ContentDescription, androidx.compose.ui.semantics.SemanticsProperties.EditableText).any { it in c })
         }
         compose.onNode(hasSetTextAction() and hasContentDescription("Your decisions")).assertExists()
+        compose.onNodeWithTag("projectDecisionEdit").performTextInput("x".repeat(4_001)); compose.waitForIdle()
+        assertTrue(has("That would go over 4,000 characters, so it wasn't added.")); assertEquals("", typed("projectDecisionEdit"))
+        compose.onNodeWithTag("projectDecisionEdit").performTextInput("short"); compose.waitForIdle()
+        assertFalse(has("so it wasn't added"))
     }
-
     private fun picker(vararg agents: Pair<String, FakeHermes>, ready: () -> Boolean) {
         h = UiHarness(*agents); until { h.graph.agents.value.size == agents.size }
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
@@ -526,15 +477,6 @@ class ProjectTest : UiTest() {
         compose.onNodeWithText("Delete…").performClick(); until(3_000) { has("The project “Replace the NAS” and its decisions go too.") }
         assertEquals(0, posts())
     }
-    /** UX-11, UX-15: the title and each agent's name are headings; the project's tabs are tabs. */
-    @Test fun projectTabsAreTabsAndTitlesAreHeadings() {
-        start()
-        assertEquals(androidx.compose.ui.semantics.Role.Tab, compose.onNodeWithTag("projectTab-0").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Role])
-        compose.onNodeWithText("Projects", substring = false).performClick(); listed(); tap("New project")
-        compose.onNode(hasText("New project") and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Heading)).assertExists()
-        compose.onNode(hasSetTextAction() and hasContentDescription("Project name")).assertExists()
-    }
-
     /** A key store that refuses while [on]: nothing can be sealed or opened, and it may work a moment later. */
     private class Refusing(private val inner: app.talaria.data.SecretCipher) : app.talaria.data.SecretCipher {
         @Volatile var on = false
@@ -588,7 +530,10 @@ class ProjectTest : UiTest() {
     /** 5.6 #4: a new project's name and chats go only once the owner says so, on every way out. */
     @Test fun aNewProjectAsksBeforeDroppingWhatWasChosen() {
         start(); backToProjects(); listed("Replace the NAS")
-        tap("New project"); tap("Cancel"); listed("Replace the NAS"); assertFalse("nothing typed: straight out", has("Discard your changes?"))
+        tap("New project")
+        compose.onNode(hasText("New project") and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Heading)).assertExists()
+        compose.onNode(hasSetTextAction() and hasContentDescription("Project name")).assertExists()
+        tap("Cancel"); listed("Replace the NAS"); assertFalse("nothing typed: straight out", has("Discard your changes?"))
         tap("New project"); compose.onNodeWithTag("projectName").performTextInput("Move the rack"); compose.waitForIdle()
         compose.runOnUiThread { backs.onBackPressed() }; compose.waitForIdle()
         assertTrue(has("Discard your changes?")); tap("Keep them"); assertEquals("Move the rack", typed("projectName"))

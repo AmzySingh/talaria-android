@@ -15,7 +15,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,16 +31,11 @@ import org.robolectric.shadows.ShadowLooper
 class HomeSurfacesTest {
     private val local = FakeHermes()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    @After fun tearDown() { local.close(); scope.cancel(); HomeSurfaces.live = null }
+    @After fun tearDown() { scope.cancel(); HomeSurfaces.live = null }
 
     private fun until(what: String, ms: Long = 15_000, cond: () -> Boolean) {
         val end = System.currentTimeMillis() + ms
         while (!cond()) { if (System.currentTimeMillis() > end) throw AssertionError("not in time: $what"); ShadowLooper.idleMainLooper(); Thread.sleep(10) }
-    }
-    /** A store write from another thread: one waited for on the main thread can hang the test. */
-    private fun write(h: UiHarness, change: (AppSettings) -> AppSettings) {
-        val t = Thread { runBlocking { h.graph.store.updateSettings(change) } }.apply { start() }
-        while (t.isAlive) { ShadowLooper.idleMainLooper(); Thread.sleep(5) }
     }
     private fun start(h: UiHarness, s: FakeHermes.Session, text: String): FakeHermes.Run {
         val before = local.runs.size
@@ -74,9 +68,9 @@ class HomeSurfacesTest {
         val face = h.graph.home.face
         start(h, web, "restart nginx").approval("a1", "sudo systemctl restart nginx", "Restart it.")
         until("it needs you") { face.value.needYou == 1 }
-        write(h) { it.copy(appLock = true) }
+        h.write { updateSettings { it.copy(appLock = true) } }
         until("generic") { face.value == HomeFace.GENERIC }
-        write(h) { it.copy(appLock = false) }
+        h.write { updateSettings { it.copy(appLock = false) } }
         until("shown again") { face.value.needYou == 1 }
     }
 
@@ -108,5 +102,5 @@ class HomeSurfacesTest {
         assertEquals(app.face.value, HomeSurfaces.current()); assertEquals(1, HomeSurfaces.current().needYou)
     }
 
-    private fun h() = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+    private fun h(): android.app.Application = androidx.test.core.app.ApplicationProvider.getApplicationContext()
 }
