@@ -35,14 +35,7 @@ What fits: a clear gain for someone using their own Hermes agents from a phone. 
 
 ### Finding your way
 
-| Folder in `app/src/main/java/app/talaria/` | What is in it |
-|---|---|
-| `api/` | The Hermes client and its data |
-| `run/` | Following a task: events, reconnecting, sending |
-| `chat/`, `history/`, `markdown/`, `links/` | What a chat shows |
-| `data/` | What is kept on the phone, and the encrypted keys |
-| `notify/`, `home/` | Notifications, widget, tiles |
-| `ui/` | The screens |
+[AGENTS.md](AGENTS.md) says where things are, which rules no change may break, and how the tests are built. It is written for coding agents and serves people as well.
 
 Numbers such as `#159` in the code and the docs come from the private tracker Talaria was first built with. They don't match issues here. "The owner" means the person using the app.
 
