@@ -181,12 +181,12 @@ internal fun rememberNextChat(graph: AppGraph, list: ChatListModel, agents: List
     var asked by remember { mutableIntStateOf(-1) }
     val last = remember { HeldNext() }
     val covered = app.talaria.ui.common.LocalCovered.current
-    val all = if (covered || thisChat == null) emptyList() else {
+    val all = if (!here || covered || thisChat == null) emptyList() else { // while a reply streams in, this runs with every piece of it
         val busy = states.filter { it.sessionId != null && !it.synced && !it.sendFailed }.mapTo(HashSet()) { chatKey(it.agentId, it.sessionId!!) }
         list.toRead(agents, news.unread + justEnded.keys, news.endings + justEnded, busy).filter { it.key != thisChat }
     }
     val unsure = all.filterNot { list.readSince(it.agent.id, returned) }.mapTo(HashSet()) { it.agent.id }
-    val ask = here && unsure.isNotEmpty() && asked != returned
+    val ask = unsure.isNotEmpty() && asked != returned
     LaunchedEffect(ask, returned) {
         if (!ask) return@LaunchedEffect
         list.refresh(withHealth = false, again = true, only = unsure)
