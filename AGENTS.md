@@ -42,7 +42,7 @@ Packages under `app/src/main/java/app/talaria/`:
 - `has(text)` and `canReach(tag)` see what a person can reach; `drawn(text)` and `hasTag(tag)` also see what is covered. "Nothing shows behind the app lock" needs the first two.
 - `FakeHermes` is the agent: a real local server that can drop the connection, restart, or refuse. New agent behaviour goes there, in Hermes's own wire format.
 - Prove a rule once, as close to the code as you can: a pure function in a unit test, and one screen test that it is wired up.
-- Something that must *not* happen: `Quiet.pass(ms)`. Something that must: `until { }`.
+- Something that must happen: `until { }`. Something that must *not*: `Quiet.pass(ms)`, which ends early once nothing is going on. Not for what runs out by real time (the wait for Undo, a card's limit): let that time really pass, as `passes(ms)` in `UndoSendTest` does.
 - Run the classes you touched (`--tests '*NameTest'`). The whole suite takes over half an hour on one machine: leave it to CI.
 
 ## Gotchas

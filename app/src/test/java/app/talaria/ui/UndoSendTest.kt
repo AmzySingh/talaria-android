@@ -46,9 +46,10 @@ class UndoSendTest : UiTest() {
         assertTrue("Undo is offered", canReach("undoSend")); assertTrue(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Sending in a few seconds", substring = true)).fetchSemanticsNodes().isNotEmpty())
         assertTrue("nothing has left the phone", local.runs.isEmpty())
         assertEquals("the words are still the box's", "restart nginx", box())
-        passes(1700); until { local.runs.isNotEmpty() }; passes(2800)
-        assertEquals("once, also a good while later", 1, local.runs.size); assertEquals("restart nginx", local.runs.values.single().input)
+        passes(1700); until { local.runs.isNotEmpty() }
+        assertEquals(1, local.runs.size); assertEquals("restart nginx", local.runs.values.single().input)
         assertTrue(!canReach("undoSend"))
+        passes(2800); assertEquals("once, also a good while later", 1, local.runs.size)
     }
 
     @Test fun undoLeavesItInTheBox() {
