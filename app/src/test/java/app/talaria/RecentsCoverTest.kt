@@ -14,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -80,11 +81,12 @@ class RecentsCoverTest {
         val dialog = Dialog(a).apply { setContentView(FrameLayout(a)); show() }; val menu = PopupWindow(FrameLayout(a), 90, 90).apply { showAtLocation(a.window.decorView, 0, 0, 0) }; idle()
         val d = dialog.window!!.decorView; val m = menu.contentView.rootView
         fun untouchable(v: View) = (v.layoutParams as LayoutParams).flags and LayoutParams.FLAG_NOT_TOUCHABLE != 0
-        c.toTheList()
+        val read = listOf(d, m).map { it.importantForAccessibility }; c.toTheList()
         for (v in listOf(d, m)) { assertEquals(0f, v.alpha); assertTrue(untouchable(v)); assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, v.importantForAccessibility) }
         val late = Dialog(a).apply { setContentView(FrameLayout(a)); show() }; idle(); assertEquals("one that opens meanwhile", 0f, late.window!!.decorView.alpha)
         c.back()
-        for (v in listOf(d, m, late.window!!.decorView)) { assertEquals(1f, v.alpha); assertFalse(untouchable(v)); assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO, v.importantForAccessibility) }
+        for (v in listOf(d, m, late.window!!.decorView)) { assertEquals(1f, v.alpha); assertFalse(untouchable(v)); assertNotEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, v.importantForAccessibility) }
+        assertEquals("read as before", read, listOf(d, m).map { it.importantForAccessibility })
         assertTrue("still open", dialog.isShowing && menu.isShowing)
         assertTrue("the chat under them a moment later", a.cover.on); idle(200); assertFalse(a.cover.on)
         late.dismiss(); menu.dismiss(); dialog.dismiss()
@@ -100,8 +102,9 @@ class RecentsCoverTest {
         lock(true); val c = open(); c.toTheList()
         c.configurationChange(android.content.res.Configuration(c.get().resources.configuration).apply { orientation = android.content.res.Configuration.ORIENTATION_LANDSCAPE; val w = screenWidthDp; screenWidthDp = screenHeightDp; screenHeightDp = w })
         assertTrue("turned", c.get().cover.on)
-        c.recreate(); c.topActivityResumed(false); c.windowFocusChanged(false); idle(); assertTrue("made again", c.get().cover.on)
-        c.back(); assertFalse(c.get().cover.on)
+        val kept = android.os.Bundle(); c.saveInstanceState(kept).pause().stop().destroy()
+        val again = Robolectric.buildActivity(MainActivity::class.java).create(kept).start().restoreInstanceState(kept).resume(); idle(); assertTrue("made again", again.get().cover.on)
+        again.visible(); again.back(); assertFalse(again.get().cover.on)
     }
 
     /** Side by side Android doesn't always tell the app that it's on top; and the list may not come at all. */

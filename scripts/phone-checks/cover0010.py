@@ -172,10 +172,13 @@ def not_covered():
     if SDK < 36:  # turning kills the later one in an emulator
         def turn(r): shell("settings put system accelerometer_rotation 0"); shell(f"settings put system user_rotation {r}")
         steady("turned", lambda: turn(1), lambda: turn(0), seen=(.2, .1, .8, .9), s=4)
-        got = None
-        try: turn(1); time.sleep(4); to_the_list(button); time.sleep(1); got = content(outside("sideways-card"), (.35, .3, .65, .4))
-        finally: shell("input keyevent KEYCODE_HOME"); time.sleep(3); turn(0)
-        time.sleep(4); check("sideways_nothing_on_the_card", got == 0, f"{got} %"); unlocked()
+
+
+def sideways():
+    """The list with the phone on its side. The last thing: the emulator's Android 14 opens the next app sideways after it, turned back or not."""
+    if SDK >= 36: return
+    open_chat(); shell("settings put system accelerometer_rotation 0"); shell("settings put system user_rotation 1"); time.sleep(4)
+    to_the_list(button); time.sleep(1); got = content(outside("sideways-card"), (.35, .3, .65, .4)); check("sideways_nothing_on_the_card", got == 0, f"{got} %")
 
 
 def side_by_side():
@@ -222,6 +225,7 @@ def main():
         if not has(rid="appLockSwitch"): shell("input keyevent KEYCODE_BACK"); time.sleep(1.5)
         check("the_phones_question_afterwards_as_before", differs(was, outside("question-after")) < 1, screen_text()[:6])
         check("app_lock_off", nt.app_lock(False)); open_chat(); got = card("lock-off", button); check("lock_off_the_card_shows_the_chat", got > 1, f"{got} %"); back_by_the_card()
+        check("app_lock_on_again", nt.app_lock(True)); sideways()
     finally:
         adb("shell", f"locksettings clear --old {PIN}", check=False)
         if SDK < 36: shell("settings put system user_rotation 0")
