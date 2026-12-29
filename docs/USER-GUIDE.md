@@ -63,6 +63,8 @@ Pictures you sent stay visible above your message. Tap one to see it full screen
 
 ⋮ → **Saved** keeps answers, questions you reuse, and quick notes, links and photos. Notes, links and photos stay for a week, or until you remove them if you tap **Keep it**. **+** in a chat adds them to your message.
 
+An answer you gave a reminder says when it is time to check it again. **Still right** starts its days anew.
+
 ## Scheduled jobs
 
 **Scheduled**, the clock on the Chats screen, shows your agents' jobs: when each runs, how the last run went, and buttons to pause, resume or run it now. **Run now** asks first, because it starts real work; **Resume** asks if it might. You can make, change and delete jobs too.

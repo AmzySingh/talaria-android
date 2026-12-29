@@ -178,6 +178,30 @@ class SavedUiTest : UiTest() {
         assertEquals(0, posts())
     }
 
+    // ---- 0.0.10 (KEEP-8) ----
+    private fun dayOf(ms: Long) = java.time.format.DateTimeFormatter.ofPattern("d MMM").format(java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()))
+    @Test fun stillRightCountsItsDaysFromNowAndCanBeUndone() {
+        app(); val p = answer("agent-0", "Backup is on the blue drive.", ageDays = 40, days = 30); val fresh = answer("agent-0", "Not due.", ageDays = 1, days = 30)
+        openAnswers(); open(fresh); assertFalse("only on one that is due", hasTag("savedStillRight")); back(); until { hasTag("savedAnswers") }
+        open(p); compose.onNodeWithTag("savedStillRight").assertHeightIsAtLeast(48.dp); tapTag("savedStillRight"); until { hasTag("toastAction") }; settle()
+        val now = saved("agent-0").first(); assertEquals(p.copy(checkedAtMs = now.checkedAtMs), now); assertTrue(System.currentTimeMillis() - now.checkedAtMs!! in 0..60_000)
+        assertTrue(has("Checked. Due again on ${dayOf(now.checkedAtMs!! + 30 * day)}") && has(" · checked ${dayOf(now.checkedAtMs!!)}")); assertFalse(has("Time to check again") || hasTag("savedStillRight"))
+        compose.onNodeWithText("Undo").performClick(); until { hasTag("savedStillRight") }; settle(); assertEquals(p, saved("agent-0").first()); assertTrue(has("Time to check again")); assertFalse(has("checked ")); assertEquals(0, posts())
+    }
+    @Test fun anUndoThatCameTooLateSaysSo() {
+        app(); val p = answer("agent-0", "Backup is on the blue drive.", ageDays = 40, days = 30); openAnswers(); open(p); tapTag("savedStillRight"); until { hasTag("toastAction") }; settle()
+        apart { h.graph.pins.details("agent-0", p.id, "Router", 7) }; compose.onNodeWithText("Undo").performClick(); until { has("It has been changed since, so it stays as it is.") }; assertEquals("Router" to 7, saved("agent-0").single().let { it.board to it.days }); assertNotNull(saved("agent-0").single().checkedAtMs)
+    }
+    @Test fun aCheckThatFailsSaysSoAndChangesNothing() {
+        app(); val p = answer("agent-0", "Backup is on the blue drive.", ageDays = 40, days = 30); openAnswers(); open(p); val f = File(h.folder, "pinboards").listFiles()!!.single(); val raw = f.readText(); File(f.path + ".tmp/in").mkdirs()
+        tapTag("savedStillRight"); until { has("Couldn't save that change. Is the phone full?") }; assertEquals(raw, f.readText()); assertTrue(hasTag("savedStillRight") && has("Time to check again")); assertFalse(has("Checked."))
+    }
+    @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun theDaysAreNeverCut() {
+        app(fontScale = 2f); val p = answer("agent-0", "Backup is on the blue drive.", board = "Home infrastructure in the cellar", ageDays = 400, days = 30); openAnswers(); open(p); reach("savedStillRight").performClick(); until { saved("agent-0").single().checkedAtMs != null }; settle()
+        val line = compose.onNode(hasText(" · checked ", substring = true)).fetchSemanticsNode(); val out = mutableListOf<androidx.compose.ui.text.TextLayoutResult>(); line.config[SemanticsActions.GetTextLayoutResult].action!!(out)
+        assertFalse("${line.boundsInRoot}", out.single().hasVisualOverflow); assertTrue(line.boundsInRoot.right <= 640)
+    }
+
     @Test fun removingAsksFirst() {
         app()
         val p = answer("agent-0", "Backup is on the blue drive."); val other = answer("agent-1", "Port list for web-1")
