@@ -134,7 +134,7 @@ object Transcript {
                     flush()
                     if (HelperRows.early(m)) continue // #222: the helpers' list says it now, and the full report again
                     val steer = AddedRows.words(m) // #223: without Hermes's marker around it
-                    val read = app.talaria.attach.Parts.read(steer ?: JobWords.asked(m.text)) // the owner's own words, without the files' contents and the agent's paths
+                    val read = app.talaria.attach.Parts.read(steer ?: JobWords.asked(m.text), m.imageCount) // the owner's own words, without the files' contents and the agent's paths
                     val ended = HelperRows.ended(m)
                     val machine = m.display_kind == "async_delegation_complete" || m.display_kind == "process_complete"
                     // #159: a row can hold a picture and also name where the agent keeps it: that is one picture.

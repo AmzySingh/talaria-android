@@ -61,12 +61,14 @@ class SentPicturesFlowTest : UiTest() {
     private val local = FakeHermes(); private val other = FakeHermes()
     private lateinit var h: UiHarness
     private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50), confirmGapsMs = listOf(50, 50))
-    @After fun tearDown() { gate?.countDown(); local.close(); other.close() }
+    @After fun tearDown() { gate?.countDown(); listGate?.countDown(); local.close(); other.close() }
 
     /** While it is there, no picture's file can be read: they are the only long ones. */
     @Volatile private var gate: CountDownLatch? = null
     @Volatile private var asked = 0
-    private inner class Slow(val by: SecretCipher) : SecretCipher by by { override fun decrypt(blob: String): String? { if (blob.length > LONG) { asked++; gate?.await() }; return by.decrypt(blob) } }
+    private inner class Slow(val by: SecretCipher) : SecretCipher by by { override fun decrypt(blob: String): String? { if (blob.length > LONG) { asked++; gate?.await() }; return by.decrypt(blob).also { if (it?.startsWith("{\"pictures\"") == true) listGate?.await() } } }
+    /** While it is there, the list of them isn't read. */
+    @Volatile private var listGate: CountDownLatch? = null
 
     private fun FakeHermes.Session.says(role: String, words: String) { val s = this; with(local) { s.addMessage(msg(role, words)) } }
     private fun nodes(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes()
@@ -91,11 +93,12 @@ class SentPicturesFlowTest : UiTest() {
     private fun open(s: FakeHermes.Session) { until { hasTag("row-${s.id}") }; idle(); compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("composer") }; idle() }
     private fun back() { compose.onNodeWithContentDescription("Back to chats").performClick(); until { hasTag("newChat") }; idle() }
     /** The app was killed and opened again on the same storage. */
-    private fun restart(s: FakeHermes.Session) { val old = h; compose.runOnUiThread { shown = null }; idle(); old.graph.runs.trackers.value.forEach { it.cancel() }; h = UiHarness("Homelab" to local, restartOf = old, timing = timing, wrapCipher = { Slow(it) }); compose.runOnUiThread { shown = h }; open(s) }
+    private fun restart(s: FakeHermes.Session, before: () -> Unit = {}) { val old = h; compose.runOnUiThread { shown = null }; idle(); old.graph.runs.trackers.value.forEach { it.cancel() }; h = UiHarness("Homelab" to local, restartOf = old, timing = timing, wrapCipher = { Slow(it) }); before(); compose.runOnUiThread { shown = h }; open(s) }
     private fun attach(s: FakeHermes.Session, vararg b: ByteArray) { compose.runOnUiThread { h.graph.importer.add(chatKey("agent-0", s.id), b.map { uri(it) }) }; until { h.graph.drafts[chatKey("agent-0", s.id)].files.size == b.size && h.graph.importer.idle }; idle() }
     private fun press(words: String = "") { if (words.isNotEmpty()) compose.onNodeWithTag("composer").performTextInput(words); compose.onNodeWithTag("send").performClick() }
     private fun send(s: FakeHermes.Session, words: String, vararg b: ByteArray): FakeHermes.Run { if (b.isNotEmpty()) attach(s, *b); val before = local.runs.size; press(words); until { local.runs.size > before }; return local.latestRun() }
-    private fun FakeHermes.Run.done(answer: String = "Seen.") { delta(answer); finish(output = answer); until(15_000) { h.graph.runs.trackers.value.isEmpty() }; idle() }
+    /** Once the question is in the chat: the test's agent writes it a moment after the task can be seen here, and an answer before it would be the wrong way round. */
+    private fun FakeHermes.Run.done(answer: String = "Seen.") { until { local.sessions[sessionId]!!.messages.lastOrNull()?.get("role").str() == "user" }; delta(answer); finish(output = answer); until(15_000) { h.graph.runs.trackers.value.isEmpty() }; idle() }
     private fun kept() = java.io.File(h.folder, "sent").list().orEmpty().count { it != "list" && it != "list.tmp" }
     private fun attached() = java.io.File(h.folder, "attached").list().orEmpty().size
     private fun colour(c: Color) = if (c.red > 0.8f && c.green < 0.3f) "red" else if (c.blue > 0.8f && c.red < 0.3f) "blue" else if (c.green > 0.8f && c.red < 0.3f) "green" else "none"
@@ -137,7 +140,16 @@ class SentPicturesFlowTest : UiTest() {
         all.forEach { assertTrue("$it", it.left >= 0 && dp(it.right) <= 320 && dp(it.width) >= 48f) }; assertEquals("a row", 1, all.map { it.top }.distinct().size); send(s, "One", blue).done(); assertTrue(dp(place("picture").width) <= 220f && dp(place("picture").height) <= 220.5f)
     }
 
+    /** The saved copy of the chat and the agent's own rows both wait: neither may first say "1 picture" and then move. */
+    @Test fun theChatWaitsUntilItKnowsWhichPicturesAreHere() {
+        val s = start(); send(s, "See", red).done(); until { kept() == 1 }; listGate = CountDownLatch(1); val asked = local.requests("GET", "/api/sessions/${s.id}/messages").size; restart(s) { h.graph.sent.readyMs = 60_000 }
+        until { local.requests("GET", "/api/sessions/${s.id}/messages").size > asked }; Quiet.pass(800) { compose.waitForIdle(); assertFalse(has("[1 picture")); assertFalse(has("See")) }; listGate!!.countDown(); drawn("red"); assertFalse(has("[1 picture"))
+    }
+
     // ---- the right one at the right message ----
+    @Test fun aLineTypedInTheWordsShowsNoPicture() {
+        val s = start(); val run = send(s, "See", red); run.done("One."); until { kept() == 1 }; s.says("user", "What is " + app.talaria.fake.pictureHint(run.pictures.single())); s.says("assistant", "Two."); back(); open(s); until { has("Two.") && has("What is\n[1 picture]") }; idle(); drawn("red"); assertEquals(1, nodes("picture").size)
+    }
     @Test fun theSameWordsTwiceEachWithItsOwnPicture() { val s = start(); send(s, "See", red).done("One."); send(s, "See", blue).done("Two."); drawn("red", "blue"); restart(s); drawn("red", "blue") }
     @Test fun theSamePictureTwiceIsAtBoth() { val s = start(); send(s, "See", red).done("One."); send(s, "And now", red).done("Two."); drawn("red", "red"); until { kept() == 1 && attached() == 0 } }
     @Test fun anotherPlaceInTheChatChangesNothing() {
@@ -179,6 +191,39 @@ class SentPicturesFlowTest : UiTest() {
     @Test fun aDeletedChatTakesThemAlong() { val s = start(); send(s, "See", red).done(); until { kept() == 1 }; back(); var ok = false; h.scope.launch { ok = ChatActions(h.graph, app.talaria.ui.common.Toaster()).delete(h.graph.agents.value.single(), SessionDto(s.id)) }; until { ok && kept() == 0 }; assertTrue(h.graph.sent.known.isEmpty()) }
     @Test fun aChatDeletedElsewhereTakesThemAlong() { val s = start(); send(s, "See", red).done(); until { kept() == 1 }; back(); local.sessions.remove(s.id); compose.runOnUiThread { h.graph.openRequest.value = app.talaria.AppGraph.OpenRequest("agent-0", s.id) }; until { kept() == 0 } }
     @Test fun aRemovedAgentTakesThemAlong() { val s = start("Homelab" to local, "Cloud" to other); send(s, "See", red).done(); until { kept() == 1 }; back(); var gone: Boolean? = null; h.scope.launch { gone = h.graph.removeAgent("agent-0") }; until { gone == true && kept() == 0 } }
+
+    private fun deleted(d: SessionDto): Boolean { var ok: Boolean? = null; h.scope.launch { ok = ChatActions(h.graph, app.talaria.ui.common.Toaster()).delete(h.graph.agents.value.first(), d) }; until { ok != null }; return ok!! }
+    private fun archived(d: SessionDto): Boolean { var ok: Boolean? = null; h.scope.launch { ok = ChatActions(h.graph, app.talaria.ui.common.Toaster()).close(h.graph.agents.value.first(), d) {} }; until { ok != null }; return ok!! }
+    /** What was asked of the pictures before this is done. */
+    private fun settled() { kotlinx.coroutines.runBlocking { h.graph.sent.forgetChats("agent-0", listOf("nobody's")).join() } }
+    @Test fun aShortenedCopyDeletedLeavesTheOriginalItsPictures() {
+        val s = start(); send(s, "See", red).done(); until { kept() == 1 }; val copy = local.newSession("Copy, shortened"); assertTrue(deleted(SessionDto(copy.id, parent_session_id = s.id, lineageRootId = "the-copy"))); settled(); assertEquals(1, kept())
+        val tip = local.newSession("Shortened"); assertTrue(deleted(SessionDto(tip.id, parent_session_id = "x", lineageRootId = s.id))); settled(); assertEquals("its first part is the same chat", 0, kept())
+    }
+    /** Only the agent's word that the chat is gone takes its pictures: they are nowhere else. */
+    @Test fun another404LeavesThem() {
+        val s = start(); send(s, "See", red).done(); until { kept() == 1 }; back(); val d = SessionDto(s.id)
+        for (code in listOf("proxy", "not_found")) { local.strange404 = code; archived(d); settled(); assertEquals(code, 1, kept()) }
+        for (code in listOf("proxy", "not_found")) { local.strange404 = code; assertTrue("gone from the phone, as before", deleted(d)); settled(); assertEquals(code, 1, kept()) }
+    }
+    @Test fun archivedOrDeletedWhenItIsGoneAlreadyTheyGoToo() {
+        val s = start(); val s2 = local.newSession("Other"); send(s, "See", red).done(); until { kept() == 1 }; back(); open(s2); send(s2, "See", blue).done(); until { kept() == 2 }; back()
+        local.goneSinceListed += listOf(s.id, s2.id); assertTrue(archived(SessionDto(s.id))); settled(); assertEquals(1, kept()); assertTrue(deleted(SessionDto(s2.id))); settled(); assertEquals(0, kept())
+    }
+    @Test fun aShortenedChatDeletedElsewhereTakesThoseFromBeforeAlong() {
+        val s = start(); send(s, "See", red).done(); until { kept() == 1 }; val tip = local.newSession("Shortened").also { it.lineageRootId = s.id }; back(); until { h.graph.cache.knownSessions("agent-0")?.any { it.id == tip.id && it.lineageRootId == s.id } == true }
+        local.goneSinceListed += tip.id; compose.runOnUiThread { h.graph.openRequest.value = app.talaria.AppGraph.OpenRequest("agent-0", tip.id) }; until { kept() == 0 }
+    }
+    /** Left behind by a kill, and swept up at the start after the agents were looked at. */
+    private fun leftover() = java.io.File(h.folder, "sent/${"0".repeat(32)}").apply { writeText("x"); setLastModified(1_000) }
+    @Test fun killedWhileAnAgentIsRemovedTheyGoAtTheNextStart() {
+        val s = start("Homelab" to local, "Cloud" to other); send(s, "See", red).done(); until { kept() == 1 }; h.write { removeAgent("agent-0") }; val left = leftover(); val old = h; compose.runOnUiThread { shown = null }; idle()
+        h = UiHarness("Cloud" to other, restartOf = old, timing = timing); until { !left.exists() }; assertEquals(0, kept())
+    }
+    @Test fun agentsThatCannotBeReadLoseNothing() {
+        val s = start(); send(s, "See", red).done(); until { kept() == 1 }; val left = leftover(); val old = h; compose.runOnUiThread { shown = null }; idle()
+        h = UiHarness("Homelab" to local, restartOf = old, timing = timing, wrap = { d -> kotlinx.coroutines.runBlocking { d.updateData { p -> p.toMutablePreferences().apply { this[androidx.datastore.preferences.core.stringPreferencesKey("agents_v1")] = "nonsense" } } }; d }); until { !left.exists() }; assertEquals(1, kept())
+    }
 
     // ---- nothing moves ----
     private fun long(s: FakeHermes.Session) { for (i in 1..8) { s.says("user", "q$i"); s.says("assistant", "Answer $i.\n\n" + "A line of it.\n\n".repeat(4)) } }

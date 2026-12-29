@@ -17,10 +17,13 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.io.IOException
 
 /** A picture by what it is, the sha256 of the bytes that were sent, and its size. [from]: where its bytes are until the agent has the message. */
 data class Pic(val hash: String, val w: Int, val h: Int, val from: Attached? = null)
@@ -49,8 +52,9 @@ class SentPictures(
     @Serializable
     private data class Index(val pictures: List<Kept> = emptyList())
 
-    /** One at a time and in order, off the main thread. */
+    /** Off the main thread, one at a time and in order: also while one of them waits to read the list again. */
     private val io = Dispatchers.IO.limitedParallelism(1)
+    private val turn = Mutex()
     private val drawing = Dispatchers.IO.limitedParallelism(2)
     private val kept = AttachStore(dir, cipher)
     private val list = File(dir, INDEX)
@@ -58,14 +62,15 @@ class SentPictures(
 
     internal var known by mutableStateOf<Map<String, Kept>>(emptyMap())
         private set
-    /** Its file can't be read. Tried again the next time the app starts. */
+    /** By a file's name: it isn't there, or isn't that picture. One that only can't be read just now isn't in here. */
     private val broken = mutableStateMapOf<String, Boolean>()
     /** By an attachment's id: what was found in the bytes that went out, where that isn't what [AttachStore.put] noted (attached by an older version). */
     private val went = mutableStateMapOf<String, Pic>()
 
     /** Reads the list, off the main thread. A chat waits for it ([ready]), so that it has room for its pictures from the start. */
-    fun open(): Job = scope.launch(io) { try { load() } finally { read.complete(Unit) } }
-    suspend fun ready() { if (!read.isCompleted) withTimeoutOrNull(READY_MS) { read.await() } }
+    fun open(): Job = scope.launch(io) { try { turn.withLock { listed() } } finally { read.complete(Unit) } }
+    internal var readyMs = READY_MS
+    suspend fun ready() { if (!read.isCompleted) withTimeoutOrNull(readyMs) { read.await() } }
 
     // ---------------------------------------------------------------- what a message shows
 
@@ -86,7 +91,10 @@ class SentPictures(
         return WithMessage(here, said?.joinToString(" · ") ?: Parts.line(rest, files))
     }
 
-    fun isHere(p: Pic): Boolean = broken[p.hash] != true && known[p.hash].let { if (it == null) p.from != null else it.file != null }
+    /** Until it turns out not to be: one that can't be read just now keeps its room, and is read again when it is next shown. */
+    fun isHere(p: Pic): Boolean = files(p).any { broken[it] != true }
+    /** Where it can be: kept, or still (or again) with the message it is sent in. */
+    private fun files(p: Pic): List<String> = listOfNotNull(known[p.hash]?.file, p.from?.id).distinct()
 
     private fun picOf(a: Attached): Pic? = went[a.id] ?: if (a.hash != null && a.w > 0 && a.h > 0) Pic(a.hash, a.w, a.h) else null
 
@@ -97,7 +105,7 @@ class SentPictures(
     private fun name(p: Pic, w: Int, h: Int) = "${p.hash} $w $h"
     fun preview(p: Pic, w: Int, h: Int): Bitmap? = previews.get(name(p, w, h))
 
-    /** It drawn to fill [w] x [h], no larger than that needs. Null: it can't be read, and the chat says from then on that it isn't here. */
+    /** It drawn to fill [w] x [h], no larger than that needs. Null: it can't be read now, or isn't here ([isHere]). */
     suspend fun makePreview(p: Pic, w: Int, h: Int): Bitmap? = preview(p, w, h) ?: draw(p) { b, width, height ->
         val scale = maxOf(w.toFloat() / width, h.toFloat() / height).coerceAtMost(1f)
         val tw = maxOf(1, (width * scale).toInt()); val th = maxOf(1, (height * scale).toInt())
@@ -113,15 +121,21 @@ class SentPictures(
     private suspend fun draw(p: Pic, make: (ByteArray, Int, Int) -> Bitmap?): Bitmap? = withContext(drawing) {
         fun once(): Bitmap? = try { bytes(p)?.let { b -> sizeOf(b)?.let { (w, h) -> make(b, w, h) } } } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
         // Asked once more: its file may just have been on its way, or the phone's key store busy.
-        once() ?: run { delay(AGAIN_MS); once() } ?: null.also { broken[p.hash] = true }
+        once() ?: if (isHere(p)) { delay(AGAIN_MS); once() } else null
     }
 
     /** Only ever the picture of that very hash. */
-    internal fun bytes(p: Pic): ByteArray? {
-        fun AttachStore.of(a: Attached) = get(a)?.takeIf { sha256(it) == p.hash }
-        known[p.hash]?.let { k -> k.file?.let { f -> kept.of(Attached(f, "", Attached.Kind.Picture, k.size)) }?.let { return it } }
-        return p.from?.let { attached.of(it) ?: kept.of(it) } // the second: just moved, or a kill came between that and the list
+    internal fun bytes(p: Pic): ByteArray? = files(p).filter { broken[it] != true }.firstNotNullOfOrNull { f ->
+        try {
+            // In this order: it is moved from the first to the second.
+            val at = listOf(attached, kept).firstOrNull { it.has(f) }
+            val b = at?.let { it.read(f) ?: if (works()) it.read(f) else return@firstNotNullOfOrNull null }
+            b?.takeIf { sha256(it) == p.hash } ?: null.also { broken[f] = true }
+        } catch (_: IOException) { null }
     }
+
+    /** What can't be decrypted is damaged only if the phone's key store does its work otherwise. */
+    private fun works(): Boolean = try { cipher.decrypt(cipher.encrypt("x")) == "x" } catch (_: Exception) { false }
 
     // ---------------------------------------------------------------- what is kept
 
@@ -137,23 +151,22 @@ class SentPictures(
     fun sent(agentId: String, sessionId: String?, files: List<Attached>): Job? {
         val (pictures, others) = files.partition { it.kind == Attached.Kind.Picture }
         attached.drop(others)
-        return if (pictures.isEmpty()) null else scope.launch(io) { try { keep(agentId, sessionId, pictures) } catch (_: Exception) { attached.drop(pictures) } }
+        return if (pictures.isEmpty()) null else scope.launch(io) { turn.withLock { try { keep(agentId, sessionId, pictures) } catch (_: Exception) { drop(pictures) } } }
     }
+    private fun drop(pictures: List<Attached>) { attached.drop(pictures); pictures.forEach { broken[it.id] = true } }
 
-    @Synchronized
-    private fun keep(agentId: String, sessionId: String?, pictures: List<Attached>) {
-        if (sessionId == null || gone(agentId, sessionId)) return attached.drop(pictures)
-        if (!whole) once()?.let(::take)
+    private suspend fun keep(agentId: String, sessionId: String?, pictures: List<Attached>) {
+        if (sessionId == null || gone(agentId, sessionId) || !listed(anew = true)) return drop(pictures)
         val chat = chatKey(agentId, sessionId); val all = LinkedHashMap(known); val now = (all.values.maxOfOrNull { it.sent } ?: 0) + 1
         for (a in pictures) {
             val p = picOf(a)
-            if (p == null) { attached.drop(listOf(a)); continue }
+            if (p == null) { drop(listOf(a)); continue }
             val old = all[p.hash]; val new = attached.has(a)
-            val here = old?.file?.takeIf { broken[p.hash] != true && File(dir, it).isFile }
+            val here = old?.file?.takeIf { broken[it] != true && File(dir, it).isFile }
             if (!new && here != null && chat in old.chats) continue // said again
             // The same picture sent before: its one copy stays.
-            val file = if (here != null) here.also { attached.drop(listOf(a)) } else if (attached.move(a, dir) || kept.has(a)) a.id else null
-            if (file == null) { attached.drop(listOf(a)); continue }
+            val file = if (here != null) here.also { drop(listOf(a)) } else if (attached.move(a, dir) || kept.has(a)) a.id.also(broken::remove) else null
+            if (file == null) { drop(listOf(a)); continue }
             all[p.hash] = Kept(p.hash, p.w, p.h, file, if (here != null) old.size else a.bytes, onDisk(File(dir, file)), (old?.chats.orEmpty() + chat).distinct(), now)
         }
         if (all != known) save(trimmed(all))
@@ -171,9 +184,18 @@ class SentPictures(
 
     fun forgetChats(agentId: String, sessionIds: Collection<String>): Job = sessionIds.mapTo(HashSet()) { chatKey(agentId, it) }.let { them -> forget { it in them } }
     fun forgetAgent(agentId: String): Job = chatKey(agentId, "").let { its -> forget { it.startsWith(its) } }
-    private fun forget(chat: (String) -> Boolean): Job = change { all -> all.mapValues { (_, k) -> if (k.chats.any(chat)) k.copy(chats = k.chats.filterNot(chat)) else k }.filterValues { it.chats.isNotEmpty() } }
+    /** At the start of the app: an agent's pictures go with it, also if the app was killed in between. [agents]: those there are; null: nobody knows, and all stay. */
+    suspend fun onlyOf(agents: suspend () -> Set<String>?) = withContext(io) { turn.withLock {
+        agents()?.let { them -> changed(without { it.substringBefore('/') !in them }) }
+    } }
+    private fun forget(chat: (String) -> Boolean): Job = change(without(chat))
+    private fun without(chat: (String) -> Boolean) = { all: Map<String, Kept> -> all.mapValues { (_, k) -> if (k.chats.any(chat)) k.copy(chats = k.chats.filterNot(chat)) else k }.filterValues { it.chats.isNotEmpty() } }
 
-    private fun change(how: (Map<String, Kept>) -> Map<String, Kept>): Job = scope.launch(io) { synchronized(this@SentPictures) { if (!whole) once()?.let(::take); val next = how(known); if (next != known) save(next) } }
+    private fun change(how: (Map<String, Kept>) -> Map<String, Kept>): Job = scope.launch(io) { turn.withLock { changed(how) } }
+    private suspend fun changed(how: (Map<String, Kept>) -> Map<String, Kept>) {
+        if (!listed()) { later += how; return }
+        val next = how(known); if (next != known) save(next)
+    }
 
     /** Makes room: a whole message's pictures at a time, those sent longest ago first. */
     private fun trimmed(all: LinkedHashMap<String, Kept>): Map<String, Kept> {
@@ -191,16 +213,24 @@ class SentPictures(
     /** The files that aren't named any more go first: that always works, also on a full phone. A list that can't be written is right in memory, and is written with the next change. */
     private fun save(next: Map<String, Kept>) {
         val files = next.values.mapNotNullTo(HashSet()) { it.file }
-        known.values.forEach { k -> if (k.file != null && k.file !in files) File(dir, k.file).delete() }
+        known.values.forEach { k -> if (k.file != null && k.file !in files) { broken[k.file] = true; File(dir, k.file).delete() } }
         known.keys.filter { next[it]?.file == null }.let { left -> if (left.isNotEmpty()) previews.snapshot().keys.forEach { n -> if (n.substringBefore(' ') in left) previews.remove(n) } }
-        next.forEach { (h, k) -> if (k.file != null && known[h]?.file != k.file) broken.remove(h) }
-        known = next; whole = true
+        known = next
         val tmp = File(dir, "$INDEX.tmp")
         try { dir.mkdirs(); putWhole(tmp, list, cipher.encrypt(HermesJson.encodeToString(Index.serializer(), Index(next.values.toList()))).toByteArray()) } catch (_: Exception) { } finally { tmp.delete() }
     }
 
-    /** False: there is a list, and it can't be read. It is tried again before anything takes its place. */
-    private var whole = true
+    /** The list was read, or there is none. Until then nothing takes its place. */
+    private var whole = false
+    /** What was to change in a list that couldn't be read: done as soon as it can. */
+    private val later = mutableListOf<(Map<String, Kept>) -> Map<String, Kept>>()
+
+    /** Reads the list if it wasn't yet, asking twice. [anew]: one that is there and can't be made out, though the key store works, is given up. False: it can't be read now. */
+    private suspend fun listed(anew: Boolean = false): Boolean {
+        if (whole) return true
+        (once() ?: run { delay(AGAIN_MS); once() } ?: if (anew && runCatching { list.readText() }.isSuccess && works()) once() ?: Index() else null)?.let(::take)
+        return whole
+    }
 
     private fun once(): Index? = try { if (!list.isFile) Index() else cipher.decrypt(list.readText())?.let { HermesJson.decodeFromString(Index.serializer(), it) } } catch (_: Exception) { null }
 
@@ -208,11 +238,9 @@ class SentPictures(
     private fun take(index: Index) {
         known = index.pictures.associate { it.hash to if (it.file == null || File(dir, it.file).isFile) it else it.copy(file = null, size = 0, disk = 0) }
         whole = true
-    }
-
-    private suspend fun load() {
-        val index = once() ?: run { delay(AGAIN_MS); once() }
-        synchronized(this) { if (index == null) whole = false else take(index) }
+        val next = later.fold(known) { all, how -> how(all) }
+        later.clear()
+        if (next != known) save(next)
     }
 
     /**
@@ -221,7 +249,7 @@ class SentPictures(
      */
     suspend fun sweep(named: Set<String>, olderThanMs: Long) = withContext(io) {
         read.await()
-        synchronized(this@SentPictures) { if (whole) kept.sweep(known.values.mapNotNullTo(HashSet(named)) { it.file } + INDEX, olderThanMs) }
+        turn.withLock { if (whole) kept.sweep(known.values.mapNotNullTo(HashSet(named)) { it.file } + INDEX, olderThanMs) }
     }
 
     /** What the file takes from the phone: whole blocks. */

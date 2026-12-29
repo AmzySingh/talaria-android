@@ -457,6 +457,7 @@ class AppGraph(
         scope.launch(Dispatchers.IO) {
             // Left over from a kill: what no draft and no message refers to, both seen at one moment.
             runCatching { attached.sweep(store.attachedIds(), started - 2_000) }
+            runCatching { sent.onlyOf(store::agentIdsOrNull) } // killed while one was removed
             runCatching { sent.sweep(store.attachedIds(), started - 2_000) }
             runCatching { context.noBackupFilesDir.listFiles()?.filter { it.name.startsWith("pdf") && it.name.endsWith(".tmp") && it.lastModified() < started - 60_000 }?.forEach { it.delete() } }
             runCatching { app.talaria.attach.CameraFiles.sweep(context.cacheDir, started) } // never a photo the camera hasn't answered yet (1.11.1 r2)

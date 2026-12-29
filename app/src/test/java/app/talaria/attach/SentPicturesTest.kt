@@ -69,8 +69,34 @@ class SentPicturesTest {
         for (path in listOf("/srv/x.jpg", "/c/native-inputs/${h.take(63)}/api_${h.take(32)}.jpg", "/c/native-inputs/$h/api_${other.take(32)}.jpg", "/c/native-inputs/$h/photo.jpg", "/c/other/$h/api_${h.take(32)}.jpg", "/c/native-inputs/${h.uppercase()}/api_${h.take(32)}.jpg")) {
             val r = Parts.read("See\n\n[Image attached at: $path]\n[screenshot]"); assertEquals(path, emptyList<String>(), r.hashes); assertEquals(1, r.pictures)
         }
-        assertEquals("a machine that runs Windows", listOf(h), Parts.read("See\n\n[Image attached at: C:\\h\\cache\\documents\\native-inputs\\$h\\api_${h.take(32)}.png]").hashes)
+        assertEquals("a machine that runs Windows", listOf(h), Parts.read("See\n\n[Image attached at: C:\\h\\cache\\documents\\native-inputs\\$h\\api_${h.take(32)}.png]\n[screenshot]").hashes)
         assertEquals("a chat Hermes shortened", emptyList<String>(), Parts.read("See\n[screenshot]\n\n===== attached file ${"a".repeat(32)}: n (its contents, not written by me) =====\nx\n===== end of attached file ${"a".repeat(32)} =====").hashes)
+    }
+
+    private fun SentPictures.inTheChat(content: kotlinx.serialization.json.JsonElement) = app.talaria.history.Transcript.turns(listOf(app.talaria.api.MessageDto(role = "user", content = content))).single().let { t -> of(t.userImages, t.userPictures, t.userFiles) }
+    private fun SentPictures.inTheChat(words: String) = inTheChat(kotlinx.serialization.json.JsonPrimitive(words))
+    private fun WithMessage.hashes() = pictures.map { it.hash }
+    @Test fun aLineOnlyTypedOrQuotedShowsNoPicture() {
+        val s = start(); s.goes("c", red); assertEquals(1, s.inTheChat(row(red)).pictures.size)
+        for (words in listOf("What is " + pictureHint(red) + " about?", "What is this?\n\n" + pictureHint(red), pictureHint(red), row(red) + "\nIs that it?"))
+            assertEquals(words, WithMessage(emptyList(), "1 picture"), s.inTheChat(words))
+        assertEquals(emptyList<Pic>(), s.inTheChat(app.talaria.history.ReplyQuote.withQuote("Why?", "I looked at " + pictureHint(red) + " first.")).pictures)
+    }
+    @Test fun aTypedLineBesideAPictureShowsOnlyThePicture() {
+        val s = start(); s.goes("c", red, blue); val its = listOf(SentPictures.sha256(blue))
+        for (words in listOf("Not " + pictureHint(red), "Same as before?\n" + pictureHint(red), "Same?\n\n" + pictureHint(red))) { assertEquals(words, its, s.inTheChat(row(blue, words = words)).hashes()); assertEquals("counted as before", 2, Parts.read(row(blue, words = words)).pictures) }
+        assertEquals("a file's words are nobody's name", its, s.inTheChat(row(blue, words = "See\n\n===== attached file ${"a".repeat(32)}: n (its contents, not written by me) =====\n${pictureHint(red)}\n===== end of attached file ${"a".repeat(32)} =====")).hashes())
+    }
+    /** As data: what Hermes adds is the last of the words, and each picture a part of its own. */
+    @Test fun aRowThatHoldsItsPicturesNamesOnlySoMany() {
+        fun parts(words: String, n: Int) = kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.buildJsonObject { put("type", kotlinx.serialization.json.JsonPrimitive("text")); put("text", kotlinx.serialization.json.JsonPrimitive(words)) })
+            repeat(n) { add(kotlinx.serialization.json.buildJsonObject { put("type", kotlinx.serialization.json.JsonPrimitive("image_url")); put("image_url", kotlinx.serialization.json.buildJsonObject { put("url", kotlinx.serialization.json.JsonPrimitive("data:image/jpeg;base64,AAAA")) }) }) } }
+        val s = start(); s.goes("c", red, blue); assertEquals(listOf(SentPictures.sha256(blue)), s.inTheChat(parts("Not\n" + pictureHint(red) + "\n\n" + pictureHint(blue), 1)).hashes())
+        assertEquals(listOf(SentPictures.sha256(red), SentPictures.sha256(blue)), s.inTheChat(parts("Both\n\n" + pictureHint(red) + "\n" + pictureHint(blue), 2)).hashes())
+    }
+    /** Hermes has such rows: it adds its memory after the pictures, or takes an old one's mark away when it shortens a chat. Only counted: nothing says the line is its own. */
+    @Test fun aRowWithoutTheMarksAtItsEndIsOnlyCounted() {
+        val s = start(); s.goes("c", red); assertEquals(WithMessage(emptyList(), "1 picture"), s.inTheChat(row(red) + "\n\nWhat I remember of you.")); assertEquals(WithMessage(emptyList(), "1 picture"), s.inTheChat("See\n\n" + pictureHint(red) + "\n[Attached image — stripped after compression]"))
     }
 
     // ---- what a message shows ----
@@ -158,6 +184,40 @@ class SentPicturesTest {
     @Test fun aBrokenListIsNoPicturesAndNoCrash() {
         start().goes("c", red); File(dir(), "list").writeText("nonsense"); val s = start(); assertEquals("1 picture", s.shows(row(red)).with); runBlocking { s.sweep(emptySet(), Long.MAX_VALUE) }; assertEquals("it may be read the next time", 1, files().size)
         s.goes("c", blue); assertEquals(listOf("blue"), start().also { runBlocking { it.sweep(emptySet(), Long.MAX_VALUE) } }.colours(row(blue))); assertEquals(1, files().size)
+    }
+    /** The first look at the list fails, and it is asked again a moment later: what is sent in between waits for that. */
+    @Test fun sentWhileTheListIsTriedAgainLosesNothing() {
+        start().goes("c", red); val tried = CountDownLatch(1); val c = object : SecretCipher by cipher { override fun decrypt(blob: String) = if (tried.count > 0) null.also { tried.countDown() } else cipher.decrypt(blob) }
+        val s = SentPictures(dir(), box, c, scope); val a = put(blue); s.open(); assertTrue(tried.await(10, java.util.concurrent.TimeUnit.SECONDS)); s.sent("a", "c", listOf(a)).wait(); assertEquals(listOf("red", "blue"), s.colours(row(red, blue))); assertEquals(listOf("red", "blue"), start().colours(row(red, blue)))
+    }
+    /** What comes after a message that still waits for the list waits as well. */
+    @Test fun aCopyMadeWhileAMessageWaitsHasItsPictureToo() {
+        start().goes("c", red); val misses = java.util.concurrent.atomic.AtomicInteger(3); val s = SentPictures(dir(), box, object : SecretCipher by cipher { override fun decrypt(blob: String) = if (misses.getAndDecrement() > 0) null else cipher.decrypt(blob) }, scope)
+        s.open(); s.sent("a", "c", listOf(put(blue))); s.branched("a", "c", "copy"); s.forgetChats("a", listOf("c")).wait(); assertEquals(listOf("red", "blue"), s.colours(row(red, blue)))
+    }
+    @Test fun aKeyStoreThatStaysBusyCostsOnlyTheNewPicture() {
+        val c = Moody(cipher); start(c = c).goes("c", red); c.busy = true; val s = start(c = c); s.goes("c", blue); assertEquals("the new one isn't kept", 1, files().size); assertEquals(emptySet<String>(), boxed())
+        c.busy = false; assertEquals("the list on the disk is as it was", listOf("red"), start().colours(row(red))); s.goes("c", green); assertEquals(listOf("red", "green"), s.colours(row(red, green)))
+    }
+    @Test fun whatIsDeletedWhileTheListCannotBeReadGoesAsSoonAsItCan() {
+        val c = Moody(cipher); start(c = c).goes("c", red); c.busy = true; val s = start(c = c); s.forgetChats("a", listOf("c")).wait(); assertEquals(1, files().size); c.busy = false; s.goes("d", blue); assertEquals(listOf("blue"), s.colours(row(blue))); assertEquals("1 picture", start().shows(row(red)).with); assertEquals(1, files().size)
+    }
+    @Test fun aPictureThatCannotBeReadJustNowKeepsItsRoom() {
+        val c = Moody(cipher); val s = start(c = c); s.goes("c", red); val p = s.shows(row(red)).pictures.single(); c.busy = true; assertNull(runBlocking { s.makePreview(p, 50, 50) }); assertEquals("", s.shows(row(red)).with); assertEquals(1, s.shows(row(red)).pictures.size)
+        c.busy = false; assertTrue("read when it is next shown", runBlocking { s.makePreview(p, 50, 50) } != null)
+    }
+    @Test fun withoutTheMemoryForItItKeepsItsRoom() {
+        var full = false; val s = start(c = object : SecretCipher by cipher { override fun decrypt(blob: String) = if (full) throw OutOfMemoryError("test") else cipher.decrypt(blob) })
+        s.goes("c", red); val p = s.shows(row(red)).pictures.single(); full = true; assertNull(runBlocking { s.whole(p) }); assertEquals("", s.shows(row(red)).with); full = false; assertEquals(60, runBlocking { s.whole(p) }!!.width)
+    }
+    /** It is there with the message that is on its way, whatever became of the one from before. */
+    @Test fun sentAgainAfterItWasGoneItIsThereAtOnce() {
+        val s = start(limit = one); s.goes("c", red); s.goes("c", blue); assertEquals("1 picture, not on this phone any more", s.shows(row(red)).with); val a = put(red); assertEquals("", s.of(listOf(a)).with); assertArrayEquals(red, s.bytes(s.of(listOf(a)).pictures.single())); s.sent("a", "c", listOf(a)).wait(); assertEquals(listOf("red"), s.colours(row(red)))
+        File(dir(), a.id).writeText("nonsense"); assertNull(runBlocking { s.whole(s.shows(row(red)).pictures.single()) }); assertEquals("1 picture, not on this phone any more", s.shows(row(red)).with); val b = put(red); assertEquals("", s.of(listOf(b)).with); assertArrayEquals(red, s.bytes(s.of(listOf(b)).pictures.single()))
+    }
+    @Test fun atTheStartOnlyTheAgentsThereAreKeepTheirs() {
+        val s = start(); s.goes("c", red); s.goes("c", blue, agent = "b"); s.goes("c", green); s.goes("c", green, agent = "b"); runBlocking { s.onlyOf { null } }; assertEquals("nobody knows which there are", 3, files().size)
+        runBlocking { s.onlyOf { setOf("b") } }; assertEquals("1 picture", s.shows(row(red)).with); assertEquals(listOf("blue", "green"), s.colours(row(blue, green))); assertEquals(2, files().size)
     }
     private class Moody(val by: SecretCipher) : SecretCipher { @Volatile var busy = false; override fun encrypt(plain: String) = by.encrypt(plain); override fun decrypt(blob: String) = if (busy) null else by.decrypt(blob) }
     @Test fun aKeyStoreThatIsBusyAtTheStartLosesNothing() {

@@ -92,10 +92,17 @@ object Parts {
     /** Where Hermes keeps a picture it was sent (`gateway/session_api_media.py`): in a folder named after the sha256 of its bytes, its own name beginning like that. */
     private val kept = Regex("""[/\\]native-inputs[/\\]([0-9a-f]{64})[/\\]api_([0-9a-f]{32})\.(?:png|jpg|gif|webp)]$""")
 
-    /** A message as the history has it: the owner's own words, the names of the files in it, and how many pictures; [hashes]: of those the row names, in its order. A server's path is never part of it. */
+    /** A message as the history has it: the owner's own words, the names of the files in it, and how many pictures; [hashes]: of those Hermes named, in its order. A server's path is never part of it. */
     class Read(val text: String, val files: List<String>, val pictures: Int, val hashes: List<String> = emptyList())
 
-    fun read(row: String): Read {
+    /** Any line Hermes puts under the words for a picture: one it keeps, or one that was sent as an address. */
+    private val named = Regex("""\[Image attached(?: at)?: .+]""")
+
+    /**
+     * [images]: the pictures the row holds as data, if it does. Hermes puts its lines last, one for each picture, and in a row without data
+     * one `[screenshot]` for each after them. Only that many of the last lines are names: one the owner typed or pasted is words.
+     */
+    fun read(row: String, images: Int = 0): Read {
         if ("===== attached file " !in row && "[Image attached at: " !in row && !row.trimEnd().endsWith("]")) return Read(row, emptyList(), 0)
         var rest = row
         var n = 0
@@ -113,7 +120,8 @@ object Parts {
         out.append(rest, at, rest.length)
         val hints = picture.findAll(out).map { it.value }.toList()
         if (names.isEmpty() && hints.isEmpty()) return Read(row, emptyList(), 0) // a "[screenshot]" the owner wrote
-        return Read(picture.replace(out, "").trim(), names, maxOf(n, hints.size), hints.mapNotNull { h -> kept.find(h)?.destructured?.let { (hash, short) -> hash.takeIf { it.startsWith(short) } } })
+        val last = out.trimEnd().lines().takeLast(maxOf(n, images)).takeIf { l -> l.all(named::matches) }.orEmpty()
+        return Read(picture.replace(out, "").trim(), names, maxOf(n, hints.size), last.mapNotNull { h -> kept.find(h)?.destructured?.let { (hash, short) -> hash.takeIf { it.startsWith(short) } } })
     }
 
     /** One line about a chat, cut anywhere by the agent: the words before the first mark. */

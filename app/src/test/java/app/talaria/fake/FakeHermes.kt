@@ -339,6 +339,10 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
     @Volatile var ignoreStop = false
     /** How long a stopped task takes to end after the answer to Stop. */
     @Volatile var stopTakesMs = 50L
+    /** Answer a change or a delete of a chat with a 404 that doesn't say the chat is gone: of this code, or "proxy": a page of something in between. */
+    @Volatile var strange404: String? = null
+    /** Deleted by someone else since they were listed: every other call says there is no such chat. */
+    val goneSinceListed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     /** Answer DELETE with 200 and `deleted: false`, removing nothing. */
     @Volatile var deleteNothing = false
     /** Hold `/steer` this long before answering. */
@@ -927,7 +931,8 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
                 respond(out, 201, buildJsonObject { put("object", "hermes.session"); put("session", sessionJson(s)) })
             }
             seg.size >= 3 && seg[0] == "api" && seg[1] == "sessions" -> {
-                val s = sessions[seg[2]] ?: run { respond(out, 404, err("Session not found: ${seg[2]}", "session_not_found")); return true }
+                val s = sessions[seg[2]]?.takeIf { it.id !in goneSinceListed } ?: run { respond(out, 404, err("Session not found: ${seg[2]}", "session_not_found")); return true }
+                if (seg.size == 3 && r.method != "GET") strange404?.let { if (it == "proxy") proxy(out, 404) else respond(out, 404, err("Not found", it)); return true }
                 when {
                     seg.size == 3 && r.method == "GET" -> { if (sessionDelayMs > 0) Thread.sleep(sessionDelayMs); if (sessionGetMisses.getAndUpdate { if (it > 0) it - 1 else it } > 0) { respond(out, 404, err("Session not found: ${seg[2]}", "session_not_found")); return true }; if (sessionGetDropsReply.getAndUpdate { if (it > 0) it - 1 else it } > 0) { sock.close(); return false }; respond(out, 200, buildJsonObject { put("object", "hermes.session"); put("session", sessionJson(s)) }) }
                     seg.size == 3 && r.method == "PATCH" -> {

@@ -23,13 +23,16 @@ class AttachStore(private val dir: File, private val cipher: SecretCipher) {
         return a
     }
 
-    fun get(a: Attached): ByteArray? = runCatching { cipher.decrypt(file(a.id).readText())?.let { Base64.getDecoder().decode(it) } }.getOrNull()?.takeIf { it.size == a.bytes }
+    /** What the file of [id] holds. Null: it can't be made out. Throws if it can't be read, or there is no room for it in memory. */
+    fun read(id: String): ByteArray? = cipher.decrypt(file(id).readText())?.let { Base64.getDecoder().decode(it) }
+    fun get(a: Attached): ByteArray? = runCatching { read(a.id) }.getOrNull()?.takeIf { it.size == a.bytes }
 
     /** All of them, or null if one is gone. */
     fun all(items: List<Attached>): List<Pair<Attached, ByteArray>>? = items.map { a -> a to (get(a) ?: return null) }
 
     /** Still on the phone (not read or decrypted: a quick look before sending; a file that can't be read fails the send as before). */
-    fun has(a: Attached): Boolean = runCatching { file(a.id).isFile }.getOrDefault(false)
+    fun has(a: Attached): Boolean = has(a.id)
+    fun has(id: String): Boolean = runCatching { file(id).isFile }.getOrDefault(false)
 
     /** #181: re-stores exact attachment bytes under their existing [Attached.id] before an automatic retry. Returns only once on disk. */
     @Synchronized

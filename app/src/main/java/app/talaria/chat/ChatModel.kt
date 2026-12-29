@@ -340,7 +340,7 @@ class ChatModel(
     private fun picturesHere() {
         val sid = sessionId ?: return
         if (goneThere || graph.sent.known.isEmpty()) return
-        graph.sent.seen(agentId, sid, history.filter { it.role == "user" }.flatMap { Parts.read(it.text).hashes })
+        graph.sent.seen(agentId, sid, history.filter { it.role == "user" }.flatMap { Parts.read(it.text, it.imageCount).hashes })
     }
     /** The agent has no such chat any more. */
     private var goneThere = false
@@ -375,7 +375,12 @@ class ChatModel(
                 info?.let { chatInfo = it; recordIn = true; learnTitle(it, look); graph.seen(agentId, sid, it.message_count) }
             } catch (e: ApiException) {
                 unread = e.kind == ApiException.Kind.Network
-                if (e.kind == ApiException.Kind.NotFound && e.fromAgent && e.code == "session_not_found") { goneThere = true; graph.sent.forgetChats(agentId, listOf(sid)) } // deleted elsewhere: its pictures go here too
+                if (e.noSuchChat) { // deleted elsewhere: its pictures go here too, also those sent before Hermes shortened it (only the saved list names its first part)
+                    goneThere = true
+                    val a = agentId
+                    val first = kotlinx.coroutines.withContext(graph.cacheIo) { graph.cache.sessions(a) }?.firstOrNull { it.id == sid }?.lineageRootId
+                    graph.sent.forgetChats(a, listOfNotNull(sid, first))
+                }
                 if (history.isEmpty()) loadError = agent?.let { errors.text(it, e) } else showingSaved = true
             } finally {
                 loadingFirst = false
