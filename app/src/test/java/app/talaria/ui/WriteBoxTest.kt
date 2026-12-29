@@ -58,7 +58,7 @@ abstract class WriteBoxTest : UiTest() {
     }
     protected fun openChat(title: String = "Web server") { until { has(title) }; idle(); compose.onNodeWithText(title).performClick(); until { hasTag("composer") }; idle() }
     /** The chat, open, with nothing running. */
-    protected fun chat(scale: Float = 1f, prepare: (FakeHermes.Session) -> Unit = {}) { local.newSession("Web server").let { sid = it.id; prepare(it) }; if (!this::h.isInitialized) h = UiHarness("Homelab" to local, timing = timing); show(scale); openChat() }
+    protected fun chat(scale: Float = 1f, prepare: (FakeHermes.Session) -> Unit = {}) { local.newSession("Web server").let { sid = it.id; prepare(it) }; if (!hasApp) h = UiHarness("Homelab" to local, timing = timing); show(scale); openChat() }
     /** The same with a task at work. */
     protected fun working(scale: Float = 1f, said: String = "Move the photos"): FakeHermes.Run {
         chat(scale); val before = local.runs.size; type(said); send()

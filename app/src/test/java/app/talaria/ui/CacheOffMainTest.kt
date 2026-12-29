@@ -133,7 +133,7 @@ class CacheOffMainTest : UiTest() {
         held.await()
         val t0 = System.nanoTime()
         val title = h.graph.names.chat("agent-0", s.id, "go")
-        val gone = app.talaria.notify.gone(h.graph, "agent-0", s.id) // a Stop notice's
+        val gone = h.graph.names.gone("agent-0", s.id) // a Stop notice's
         val ms = (System.nanoTime() - t0) / 1_000_000
         done.countDown()
         assertTrue("waited $ms ms", ms < 1000); assertEquals("Web server", title); assertFalse(gone)

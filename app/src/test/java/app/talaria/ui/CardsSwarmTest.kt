@@ -52,7 +52,7 @@ class CardsSwarmTest : UiTest() {
     private fun open(title: String) { until { has(title) }; compose.onNodeWithText(title).performClick(); until { hasTag("composer") }; idle() }
     /** The chat open with a task working in it. */
     private fun start(title: String = "Web server"): FakeHermes.Run {
-        val s = local.newSession(title); if (!started) show(); open(title)
+        val s = local.newSession(title); if (!hasApp) show(); open(title)
         compose.onNodeWithTag("composer").performTextInput("Restart nginx"); compose.onNodeWithTag("send").performClick()
         until { local.runs.values.any { it.sessionId == s.id } && hasTag("liveLine") }; idle()
         return local.runs.values.last { it.sessionId == s.id }

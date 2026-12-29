@@ -50,7 +50,7 @@ abstract class UiTest {
     protected open val local by lazy { FakeHermes() }
     protected val cloud by lazy { FakeHermes() }
     protected lateinit var h: UiHarness
-    protected val started get() = ::h.isInitialized
+    protected val hasApp get() = ::h.isInitialized
     protected open val timing = QUICK
 
     /** Everything on screen that matches, also what is merged into a row or a button. */
