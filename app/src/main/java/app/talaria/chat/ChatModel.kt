@@ -236,7 +236,10 @@ class ChatModel(
     private var boxFor by mutableStateOf<Pair<Prompt, String>?>(null)
     /** The box has the cursor: an answer begun earlier doesn't come up under it. */
     var boxInUse = false
-        set(on) { field = on; lookAtPrompts() }
+        set(on) { field = on; typedIn = on; lookAtPrompts() }
+    /** 0.0.9: the same, for what is drawn by it. */
+    var typedIn by mutableStateOf(false)
+        private set
     /**
      * DEC-10: the box holds the answer to this question instead of the draft. By itself only while the box is empty, and an answer
      * begun earlier only while nobody writes in it either; else once the owner taps the card. Then it keeps the box, also under an approval.
@@ -452,6 +455,8 @@ class ChatModel(
     fun seenSince(localId: String) { lookedSteps.remove(localId); doneSteps.remove(localId) }
     /** A sheet or dialog covers the chat: nothing under it is seen. Set by the screen. */
     var covered by mutableStateOf(false)
+    /** 0.0.9: nothing is asked, looked for or open that needs the whole width: with little height the chat may stand beside the box. Set by the screen. */
+    var mayStandBeside by mutableStateOf(false)
     private var ticks: Pair<Pair<String, Int?>, androidx.compose.runtime.snapshots.SnapshotStateMap<String, Boolean>>? = null
     /** What is ticked on a question with several answers, kept while an approval takes its card's place. Of one question at a time. */
     fun ticksFor(p: app.talaria.api.Prompt): androidx.compose.runtime.snapshots.SnapshotStateMap<String, Boolean> {

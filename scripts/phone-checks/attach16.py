@@ -170,7 +170,7 @@ check("bytes_on_disk_before", disk("no_backup/attached") == 1, disk("no_backup/a
 tap(rid="send"); time.sleep(8); p = pictures(); check("sent_one_picture_as_a_list", p and p[0] == "1" and p[1] == "true", p); check("shrunk", p and int(p[2]) <= 290000)
 check("nothing_left_on_disk", disk("no_backup/attached") == 0, disk("no_backup/attached"))
 fake("finish I can't say what I saw."); wait(contains="I can't say", timeout=30); time.sleep(2)
-check("shown_as_1_picture", has(contains="[1 picture]") and not has(contains="/srv/")); screenshot(f"{OUT}/attach-sent.png")
+check("shown_as_its_picture", has(rid="picture") and not has(contains="[1 picture") and not has(contains="/srv/")); screenshot(f"{OUT}/attach-sent.png")
 # ---- PDFs ----
 to_list(); check("no_server_path_in_the_list", not has(contains="/srv/")); tap(rid="newChat"); time.sleep(2); check("no_server_path_in_a_new_chat", not has(contains="/srv/")); to_list(); share("three.pdf"); choose(); time.sleep(4); check("three_pages", has(contains="three.pdf, page 1") , __import__("drive").screen_text()[-12:]); screenshot(f"{OUT}/attach-pdf.png")
 tap(rid="send"); time.sleep(8); p = pictures(); check("three_pictures", p and p[0] == "3", p); fake("finish Read."); time.sleep(6)
@@ -193,7 +193,7 @@ check("file_sent_as_a_list", runs() == n + 1 and pictures()[1] == "true", pictur
 fake("finish Fine."); time.sleep(6)
 # ---- a running task, no network, taken back ----
 to_list(); tap(rid="newChat"); wait(rid="composer", timeout=15); shell("cmd connectivity airplane-mode enable"); time.sleep(5); share("photo.png"); choose(); tap(rid="composer"); type_text("later"); hide_keyboard(); tap(rid="send"); wait(rid="takeBack", timeout=60); n = runs()
-check("failed_keeps_it", has(contains="[1 picture]")); shell(f"am force-stop {PKG}"); shell("cmd connectivity airplane-mode disable"); time.sleep(12); launch(); wait(rid="newChat", timeout=30); tap(rid="newChat"); wait(rid="takeBack", timeout=20); check("not_sent_by_itself", runs() == n, (runs(), n))
+check("failed_keeps_it", has(rid="picture")); shell(f"am force-stop {PKG}"); shell("cmd connectivity airplane-mode disable"); time.sleep(12); launch(); wait(rid="newChat", timeout=30); tap(rid="newChat"); wait(rid="takeBack", timeout=20); check("not_sent_by_itself", runs() == n, (runs(), n))
 tap(rid="takeBack"); time.sleep(3); check("taken_back_with_its_picture", has(contains="photo.png")); hide_keyboard(); tap(rid="send"); time.sleep(8); check("then_sent_once", runs() == n + 1 and pictures()[0] == "1", pictures()); fake("finish Done."); time.sleep(5)
 # ---- + and the camera ----
 to_list(); tap(rid="newChat"); wait(rid="composer", timeout=15); hide_keyboard(); tap(contains="Attach"); time.sleep(2); check("plus_menu", has(text="Photos") and has(text="Camera") and has(contains="File (PDF")); screenshot(f"{OUT}/attach-plus.png")
