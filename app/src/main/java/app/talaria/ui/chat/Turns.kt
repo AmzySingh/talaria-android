@@ -84,16 +84,21 @@ fun rememberGuardedCopy(onCopied: () -> Unit): (String) -> Unit {
 
 @Composable
 fun UserBubble(sent: String, with: String = "", status: String? = null, onCopied: (() -> Unit)? = null, /** #221: null: it isn't sent, or nobody knows when. */ sentAtMs: Long? = null,
-               /** #223: the agent hasn't read it: said in these words, and the bubble is faded. */ unread: String? = null, modifier: Modifier = Modifier.marksQuestion()) {
+               /** #223: the agent hasn't read it: said in these words, and the bubble is faded. */ unread: String? = null, modifier: Modifier = Modifier.marksQuestion(),
+               /** 0.0.9: those of its pictures that are on this phone, shown above the words. [with] says the rest. */ pictures: List<app.talaria.attach.Pic> = emptyList()) {
     // #55: a quote of the agent's words ("Ask about this") shows above your own, as a quote, not as what you wrote.
     val (quote, text) = remember(sent) { app.talaria.history.ReplyQuote.split(sent) }
     val copy = rememberGuardedCopy(onCopied ?: {})
+    val open = LocalOpenPictures.current
+    val shown = open != null && pictures.isNotEmpty()
+    val onlyPictures = shown && with.isEmpty() && (text.isBlank() || text.trim() == app.talaria.attach.Parts.NO_WORDS)
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        if (shown) MessagePictures(pictures, open, Modifier.padding(top = 4.dp, bottom = if (onlyPictures) 0.dp else 6.dp))
         if (quote != null) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             Text("“$quote”", color = T.text3, fontFamily = Inter, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = maxWidth * 0.82f).padding(bottom = 4.dp, end = 6.dp).testTag("replyQuote"))
         }
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        if (!onlyPictures) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             // #150: whole-message Copy lives in the selection menu and TalkBack, never a normal tap.
             app.talaria.ui.common.MessageSelection(onCopyMessage = { copy(text) }) {
                 val find = app.talaria.markdown.LocalFindWords.current; val mark = app.talaria.markdown.findMark()

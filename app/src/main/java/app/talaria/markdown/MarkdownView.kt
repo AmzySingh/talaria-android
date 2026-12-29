@@ -60,6 +60,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -252,10 +253,11 @@ internal fun Rich(text: String, style: TextStyle, ctx: Ctx, modifier: Modifier =
     val mark = findMark()
     val shown = remember(parsed, find, mark) { markMatches(parsed, find, mark) } // parsed once; only the marks follow the words
     val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
+    val piece = rememberPiece()
     val pills = remember(shown) { shown.getStringAnnotations(PILL, 0, shown.length) }
     val codes = remember(shown) { shown.getStringAnnotations(CODE, 0, shown.length) }
     Text(
-        shown, style = style, textAlign = align, onTextLayout = { if (pills.isNotEmpty() || codes.isNotEmpty()) layout.value = it },
+        shown, style = style, textAlign = align, onTextLayout = { piece?.text = it; if (pills.isNotEmpty() || codes.isNotEmpty()) layout.value = it },
         modifier = modifier.then(if (pills.isEmpty() && codes.isEmpty()) Modifier else Modifier.drawBehind {
             val l = layout.value?.takeIf { it.layoutInput.text == shown } ?: return@drawBehind
             val size = (if (style.fontSize.isSp) style.fontSize else body.fontSize).toPx() * PILL_SIZE
@@ -263,7 +265,7 @@ internal fun Rich(text: String, style: TextStyle, ctx: Ctx, modifier: Modifier =
             val room = 3.dp.toPx()
             codes.forEach { c -> lineBoxes(l, c.start, c.end).forEach { (_, r) -> drawRect(T.surface3, androidx.compose.ui.geometry.Offset(r.left - room, r.top), androidx.compose.ui.geometry.Size(r.width + 2 * room, r.height)) } }
             pills.forEach { p -> pillBoxes(l, p.start, p.end, size).forEach { drawRoundRect(T.surface3, it.topLeft, it.size, CornerRadius(it.height / 2)) } }
-        }),
+        }).then(if (piece == null) Modifier else Modifier.onPlaced { piece.at = it }),
     )
 }
 

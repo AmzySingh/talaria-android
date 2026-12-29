@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -614,6 +615,78 @@ class EndOfReplyTest : UiTest() {
     @Test fun atTheEndTheWordsStayInSight() {
         val run = working().says(); add(ADDED); if (hasTag("jumpLatest")) toTheEnd(); val l = list()
         watch(1_000, end = { run.fails() }) { w -> val e = node(ADDED); val top = e.positionInRoot.y; assertTrue("$w: $top..${top + e.size.height} in $l", top >= l.top && top + e.size.height <= l.bottom) }; assertFalse(hasTag("jumpLatest"))
+    }
+
+    // ---- 0.0.9: steps left open keep the look, and so the height, they had while the task ran, for as long as they are on the screen ----
+
+    /** Steps with some words before each: saved, those are headings, and higher. */
+    private fun FakeHermes.Run.told(which: IntRange) { for (i in which) { step("c$i", "cat /srv/s$i/x.kt", say = "Now the part $i of it."); settle(60); stepDone("c$i"); settle(60) } }
+    /** Up to the last step: neither the question nor the words are in sight, and the reply is just below. */
+    private fun atTheLastSteps(run: FakeHermes.Run) {
+        if (hasTag("jumpLatest")) toTheEnd(); val last = "/srv/s17/x.kt"; upTo(last); var n = 0; while (!below(START) && n++ < 60) drag(40f)
+        assertTrue("the reply is below, the rest is above", below(START) && y(last) < list().bottom && nodes(hasText(QUESTION)).all { it.positionInRoot.y < list().top - 100f })
+        stays(1_000, START, last, end = done(run))
+    }
+    private fun alone(): FakeHermes.Run { val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); run.stepDone("c1"); run.steps(2..17); run.replies(); return run }
+    @Test fun atTheLastStepsTheyStayToo() = atTheLastSteps(addedTo(1, 16, at = END))
+    @Test fun soTheyDoWithoutAddedWords() = atTheLastSteps(alone())
+    @Test @Config(qualifiers = "w844dp-h390dp-land-night-xhdpi") fun soTheyDoSideways() = atTheLastSteps(addedTo(1, 16, at = END))
+    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f) fun soTheyDoOnASmallScreenWithLargeText() = atTheLastSteps(addedTo(1, 16, at = END))
+
+    /** Four steps, words, and twelve more; the reply is below. [cut]: the question's own words are just out of sight, the rest of its bubble isn't. */
+    private fun withBothInSight(cut: Boolean = true, scrolls: Boolean = true, first: FakeHermes.Run.() -> Unit = { told(2..4) }): FakeHermes.Run {
+        val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); run.stepDone("c1"); run.first(); reads(run, ADDED, 5); run.steps(6..17); run.replies()
+        if (scrolls) { upTo(QUESTION); drag(list().top - y(QUESTION) + if (cut) -node(QUESTION).size.height - 4f else 12f) }
+        assertTrue("the reply is below, the words are in sight: ${y(QUESTION)}, ${y(ADDED)} in ${list()}", below(START) && y(ADDED) < list().bottom - 40f && (y(QUESTION) < list().top) == (cut && scrolls)); return run
+    }
+    private val STEP = "/srv/s3/x.kt"
+    private fun inSightNothingMoves(late: Long = 1_000) { val run = withBothInSight(); stays(late, ADDED, STEP, end = done(run)) }
+    @Test fun withABitOfTheQuestionInSightTheWordsStay() = inSightNothingMoves()
+    @Test fun alsoWithTheHistoryAtOnce() = inSightNothingMoves(late = 0)
+    @Test fun alsoWithoutAnimations() { animationsOff(); inSightNothingMoves() }
+    @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun alsoInTwoPanes() = inSightNothingMoves()
+    @Test fun withAllOfTheQuestionInSightTheWordsStayToo() { val run = withBothInSight(cut = false); stays(1_000, QUESTION, ADDED, STEP, end = done(run)) }
+    @Test fun alsoForAReaderWhoNeverScrolled() { val run = withBothInSight(scrolls = false); assertTrue(hasTag("jumpLatest")); stays(1_000, QUESTION, ADDED, STEP, end = done(run)) }
+    @Test fun alsoWhenItIsStopped() {
+        val run = withBothInSight(); stays(1_000, ADDED, STEP) { run.finish(status = "cancelled", output = "", transcript = with(local) { listOf(msg("assistant", reply)) } + run.failedTurn()) }
+    }
+    @Test fun alsoWithWordsAddedTwiceInSight() {
+        val run = working(); compose.onNodeWithTag("logHeader").performClick(); settle(); run.stepDone("c1"); run.told(2..3); reads(run, ADDED, 4); run.told(5..6); reads(run, "And the disk", 7); run.steps(8..17); run.replies()
+        upTo(QUESTION); drag(list().top - y(QUESTION) - node(QUESTION).size.height - 4f); assertTrue(below(START)); stays(1_000, ADDED, STEP, "/srv/s5/x.kt", end = done(run))
+    }
+    /** Three files read in one folder are one line once they are saved: lower than they were. */
+    @Test fun alsoWithStepsThatFoldOnceTheyAreSaved() {
+        val run = withBothInSight { for (i in 2..4) { with(local) { s.addMessage(toolCallMsg("c$i", "read_file", """{"path": "/srv/app/f$i.kt"}""")) }; toolStart("c$i", "read_file", "/srv/app/f$i.kt"); settle(60); with(local) { s.addMessage(toolResultMsg("c$i", "read_file", "ok")) }; toolDone("c$i", "read_file", duration = 0.2); settle(60) } }
+        stays(1_000, ADDED, "/srv/app/f3.kt", end = done(run))
+    }
+    /** The finger is on the chat as the saved reply comes: the words go where it goes, and stay as it lifts. */
+    @Test fun aFingerKeepsTheWordsInSight() {
+        val run = withBothInSight(); val chat = compose.onNodeWithTag("conversation"); hold(); chat.performTouchInput { down(center) }; repeat(6) { chat.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, 6f)) }; frame() }
+        compose.mainClock.autoAdvance = true; stays(300, ADDED, STEP, end = done(run)); val was = y(ADDED)
+        chat.performTouchInput { advanceEventTime(300); moveBy(androidx.compose.ui.geometry.Offset.Zero); up() }; settle(2_000); assertEquals("lifted", was, y(ADDED), 4f)
+    }
+    /** One of them opens and closes from its top, as ever: here the first one under the words. */
+    @Test fun aStepInThemOpensFromItsTop() {
+        val run = withBothInSight(cut = false); stays(1_000, QUESTION, ADDED, STEP, end = done(run)); val at = listOf(QUESTION, ADDED, STEP).associateWith { y(it) }; val under = y(START)
+        fun tap() { compose.onAllNodes(hasTestTag("stepChevron"), useUnmergedTree = true)[0].performClick(); settle(2_000); at.forEach { (t, was) -> assertEquals("'$t' stays", was, y(t), 4f) } }
+        tap(); assertTrue("it opened: $under, ${y(START)}", y(START) > under + 20f); tap(); assertTrue("closed again", y(START) <= under + 4f)
+    }
+    /** Nor as the message box gets the whole screen after, and gives it back: the chat was there all along. */
+    @Test fun norAsTheBoxHadTheWholeScreen() {
+        val run = withBothInSight(); stays(300, ADDED, STEP, end = done(run)); settle(2_000); val was = listOf(ADDED, STEP).associateWith { y(it) }
+        fun tap(t: String) { compose.onNodeWithTag(t, useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle(2_000) }
+        tap("deskGrip"); tap("deskGrip"); assertFalse(hasTag("conversation")); tap("writingHalf"); assertTrue(hasTag("conversation"))
+        val view = (compose.onAllNodes(androidx.compose.ui.test.isRoot())[0].fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view
+        compose.runOnUiThread { (view.context as androidx.activity.ComponentActivity).onBackPressedDispatcher.onBackPressed() }; settle(2_000); assertFalse(hasTag("writingDesk")); was.forEach { (t, y) -> assertEquals("'$t'", y, y(t), 1f) }; assertFalse("as they were", hasTag("chapter"))
+    }
+    /** At the end of the chat nobody reads them: they have their headings at once, as before. */
+    @Test fun atTheEndTheyHaveTheirHeadingsAtOnce() {
+        val run = alone(); if (hasTag("jumpLatest")) toTheEnd(); assertFalse(hasTag("chapter")); done(run)(); until { model().merged.isNotEmpty() }; settle(2_000); assertTrue(hasTag("chapter")); assertFalse(hasTag("jumpLatest"))
+    }
+    /** Out of sight and back they look as they do in the history, with their headings, and the way there is steady. */
+    @Test fun scrolledAwayAndBackTheyHaveTheirHeadings() {
+        val run = withBothInSight(); stays(300, ADDED, STEP, end = done(run)); settle(2_000); assertFalse("as they were", hasTag("chapter"))
+        toTheEnd(); assertTrue("away", nodes(hasText(QUESTION)).isEmpty()); upTo(QUESTION); assertTrue(hasTag("chapter")); val was = y(QUESTION); settle(2_000); assertEquals(was, y(QUESTION), 1f); assertTrue(has("Now the part 3 of it."))
     }
 
     private fun add(text: String) {

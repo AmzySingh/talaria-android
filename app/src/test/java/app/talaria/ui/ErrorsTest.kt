@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import app.talaria.fake.FakeHermes
@@ -238,6 +239,13 @@ class ErrorsTest : UiTest() {
     /** In small steps: the app's looks at the agent are real requests, and the clock mustn't run past them. */
     private fun pass(ms: Long) { var left = ms; while (left > 0) { val d = minOf(left, 5_000L); compose.mainClock.autoAdvance = false; compose.mainClock.advanceTimeBy(d); compose.mainClock.autoAdvance = true; left -= d; ShadowLooper.idleMainLooper(); compose.waitForIdle(); Thread.sleep(25); ShadowLooper.idleMainLooper(); compose.waitForIdle() }; idle() }
 
+    /** Under the full writing space nobody sees the task: nothing is asked for it. Seen again, its silence begins anew. */
+    @Test fun underTheFullWritingSpaceItsSilenceIsntLookedInto() {
+        start(); compose.onNodeWithTag("composer").performTextInput("half typed"); idle()
+        fun tap(t: String) { compose.onNodeWithTag(t, useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); idle() }
+        tap("deskGrip"); tap("deskGrip"); assertFalse(hasTag("conversation")); local.modelLimit = limit(); val n = looks(); pass(70_000); assertEquals(n, looks())
+        tap("writingHalf"); assertFalse(hasTag("silence")); pass(11_000); until { looks() == n + 1 }; until { hasTag("silence") }
+    }
     @Test fun aSilentTaskSaysTheLimitWhenItIsNew() {
         start(); local.modelLimit = limit(); val n = looks()
         pass(11_000); until { looks() == n + 1 }; until { hasTag("silence") }

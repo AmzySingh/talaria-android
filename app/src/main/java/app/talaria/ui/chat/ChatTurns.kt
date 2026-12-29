@@ -48,6 +48,7 @@ import app.talaria.run.RunUi
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.ui.draw.alpha
 import androidx.lifecycle.repeatOnLifecycle
@@ -74,6 +75,8 @@ internal fun HistoryTurn(
     onSteps: (StepsAsk, Boolean) -> Unit = { _, _ -> },
     /** What the card its reply may end with can do. */
     card: CardState = NoCard,
+    /** 0.0.9: its open steps look as they did while the task ran ([Held.asItRan]): no headings and no folds. */
+    asItRan: Boolean = false,
 ) {
     val meta = model.meta[turn.key]
     val details = model.details[turn.key]
@@ -83,8 +86,10 @@ internal fun HistoryTurn(
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         val said = model.saidIn(turn)
         if (said.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val sent = LocalOpenPictures.current?.sent
+            val went = if (sent == null || turn.userImages == 0) null else remember(sent, turn) { derivedStateOf { sent.of(turn.userImages, turn.userPictures, turn.userFiles) } }.value
             said.forEachIndexed { i, (words, at) ->
-                UserBubble(words, if (i == 0) app.talaria.attach.Parts.line(turn.userImages, turn.userFiles) else "", onCopied = onCopied, sentAtMs = at ?: meta?.sentAtMs,
+                UserBubble(words, if (i > 0) "" else went?.with ?: app.talaria.attach.Parts.line(turn.userImages, turn.userFiles), pictures = went?.pictures?.takeIf { i == 0 }.orEmpty(), onCopied = onCopied, sentAtMs = at ?: meta?.sentAtMs,
                     unread = MAY_STILL_GET.takeIf { turn.added && turn.unanswered }, modifier = if (i == 0) Modifier.marksQuestion() else Modifier)
             }
         }
@@ -106,7 +111,7 @@ internal fun HistoryTurn(
                     failedOnly = model.failedOnly[turn.key] == true, onFailedOnly = { onLog(); model.failedOnly[turn.key] = it },
                     endedBadly = endedBadly,
                     onSteps = { onSteps(asked, it) },
-                    foldRepeats = turn.log.isNotEmpty(), // 1.11.0 (#117): the saved history's own steps, never the live log kept in its place
+                    foldRepeats = turn.log.isNotEmpty() && !asItRan, // 1.11.0 (#117): the saved history's own steps, never the live log kept in its place
                 )
             }
         }) {
@@ -245,7 +250,7 @@ internal fun NewSince(model: ChatModel, localId: String, n: Int, settled: Boolea
     val locked = app.talaria.ui.common.LocalLocked.current // behind the lock nobody sees it: it waits
     // Scrolled out of view it isn't seen either: the time counts only while the line itself is on screen (with nothing to say, at once).
     var onScreen by remember(localId) { mutableStateOf(false) }
-    val covered = model.covered // under a sheet or dialog it isn't seen either
+    val covered = model.covered || LocalAway.current // under a sheet or dialog it isn't seen either, nor under the writing desk
     LaunchedEffect(localId, settled, locked, covered, onScreen || n == 0) {
         if (settled && !locked && !covered && (onScreen || n == 0)) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { kotlinx.coroutines.delay(NEW_SINCE_HOLD_MS); model.seenSince(localId) }
     }
@@ -263,10 +268,10 @@ const val NEW_SINCE_HOLD_MS = 4_000L
 internal fun Silence(model: ChatModel, s: RunUi, limit: app.talaria.run.ModelLimit?, onStop: () -> Unit) {
     // Anything that arrives, a step that runs, a question that waits or a lost connection ends the silence.
     val waiting = s.runId != null && s.conn == Conn.Live && s.prompts.isEmpty() && s.currentStep == null && s.statusTool == null && !s.stopping && s.phase == RunPhase.Running
-    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(s.localId, waiting, s.answer.length, s.log.size, s.toolCount) {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current; val away = LocalAway.current
+    LaunchedEffect(s.localId, waiting, s.answer.length, s.log.size, s.toolCount, away) {
         model.endSilence(s.localId)
-        if (waiting) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { model.watchSilence(s.localId) }
+        if (waiting && !away) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { model.watchSilence(s.localId) }
     }
     val words = if (waiting) model.silenceWords(s.localId, limit) else null
     if (words != null) Row(Modifier.besideCards().testTag("silence"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -298,9 +303,11 @@ internal fun LiveTurn(
     val stand = LocalStand.current
     fun Modifier.said(key: String) = onPlaced { at -> at.positionInParent().y.toInt().let { y -> stand?.said?.set(key, y..y + at.size.height) } }
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        val sent = LocalOpenPictures.current?.sent
+        val went = if (sent == null || s.files.isEmpty()) null else remember(sent, s.files) { derivedStateOf { sent.of(s.files) } }.value
         Box(Modifier.said(ASKED)) {
             UserBubble(
-                s.userText, app.talaria.attach.Parts.line(s.files),
+                s.userText, went?.with ?: app.talaria.attach.Parts.line(s.files), pictures = went?.pictures.orEmpty(),
                 status = if (!s.sendFailed) null else if (!s.maybe) "Not sent" else "May have arrived",
                 onCopied = onCopied, sentAtMs = s.sentAtMs,
             )
@@ -336,7 +343,7 @@ internal fun LiveTurn(
         var loading by remember(s.localId) { mutableStateOf<String?>(null) }
         val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
         // Review r1: behind the lock, or under a sheet, the outline or a table (model.covered), nobody sees it: nothing is asked.
-        val unseen = app.talaria.ui.common.LocalLocked.current || model.covered
+        val unseen = app.talaria.ui.common.LocalLocked.current || model.covered || LocalAway.current
         LaunchedEffect(s.localId, thinking, switchable, unseen) {
             loading = null
             if (thinking && switchable && !unseen) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { model.watchLoad(s.requestedProvider) { loading = it } }

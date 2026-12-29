@@ -66,6 +66,8 @@ data class Turn(
     val unanswered: Boolean = false,
     /** KEEP-3: [userText] is Hermes's own (work in the background, a repair of its own, a switch of model), not what the owner asked. */
     val fromHermes: Boolean = false,
+    /** 0.0.9: of the pictures that went with it, those its row names, by the hash of their bytes ([app.talaria.attach.SentPictures]). */
+    val userPictures: List<String> = emptyList(),
 ) {
     /** What can be read without opening the log: the reply, or the last thing the agent said while working if there is none. */
     val readable: String get() = answer.ifBlank { (log.lastOrNull { it is LogItem.Note } as? LogItem.Note)?.text.orEmpty() }
@@ -132,13 +134,13 @@ object Transcript {
                     flush()
                     if (HelperRows.early(m)) continue // #222: the helpers' list says it now, and the full report again
                     val steer = AddedRows.words(m) // #223: without Hermes's marker around it
-                    val read = app.talaria.attach.Parts.read(steer ?: JobWords.asked(m.text)) // the owner's own words, without the files' contents and the agent's paths
+                    val read = app.talaria.attach.Parts.read(steer ?: JobWords.asked(m.text), m.imageCount) // the owner's own words, without the files' contents and the agent's paths
                     val ended = HelperRows.ended(m)
                     val machine = m.display_kind == "async_delegation_complete" || m.display_kind == "process_complete"
                     // #159: a row can hold a picture and also name where the agent keeps it: that is one picture.
                     // A result ends the task before it as a new question would, and is nobody's question. #185: a helper's is an agent's reply.
                     cur = (if (machine) Builder(m.key, m.key, null, 0, m.timestamp).also { it.lost = m.display_kind == HelperRows.KIND && HelperRows.lost(m.text); it.report = ended.firstOrNull(); it.result = if (m.display_kind == HelperRows.KIND) ReplyMarkers.clean(helperResult(m.text)) else m.text.trim(); it.startsTask = true; it.machine = true }
-                        else Builder(m.key, m.key, read.text, maxOf(m.imageCount, read.pictures), m.timestamp, read.files).also { it.startsTask = m.display_kind == "internal_notification"; if (!(it.startsTask && hermesOwn(m.text)) && timed && !HelperRows.reportFirst(m)) it.sent = m.timestamp; it.added = steer != null; it.fromHermes = steer == null && byHermes(m, read.text) })
+                        else Builder(m.key, m.key, read.text, maxOf(m.imageCount, read.pictures), m.timestamp, read.files, read.hashes).also { it.startsTask = m.display_kind == "internal_notification"; if (!(it.startsTask && hermesOwn(m.text)) && timed && !HelperRows.reportFirst(m)) it.sent = m.timestamp; it.added = steer != null; it.fromHermes = steer == null && byHermes(m, read.text) })
                     done += ended
                 }
                 "assistant" -> {
@@ -307,7 +309,7 @@ object Transcript {
     private fun squeezed(s: String) = s.filterNot { it.isWhitespace() || Character.isSpaceChar(it) }.lowercase()
     private val marks = listOf(BOARD, NOTICE, SYSTEM, JobWords.BEGINS).map(::squeezed)
 
-    private class Builder(val key: String, val userKey: String?, val userText: String?, val userImages: Int, val start: Double?, val userFiles: List<String> = emptyList()) {
+    private class Builder(val key: String, val userKey: String?, val userText: String?, val userImages: Int, val start: Double?, val userFiles: List<String> = emptyList(), val userPictures: List<String> = emptyList()) {
         val log = mutableListOf<LogItem>()
         val answer = StringBuilder()
         val pages = mutableListOf<Page>()
@@ -331,6 +333,6 @@ object Transcript {
         val sentOff = mutableListOf<String>()
         val changes = mutableListOf<FileChange>()
         fun build() = Turn(key, userKey, userText, userImages, userFiles, log.toList(), answer.toString(), answerImages, start, end, replied?.let { (it * 1000).toLong() }, sent?.let { (it * 1000).toLong() }, if (pages.isEmpty()) Pages.None else Pages(pages), endsWithAnswer, notice, startsTask,
-            cut = cut, machine = machine, result = result, helperOut = sentOff.isNotEmpty(), helperIds = sentOff.toList(), lost = lost, report = report, plan = plan, changes = RecordedChanges.merge(changes), added = added, fromHermes = fromHermes)
+            cut = cut, machine = machine, result = result, helperOut = sentOff.isNotEmpty(), helperIds = sentOff.toList(), lost = lost, report = report, plan = plan, changes = RecordedChanges.merge(changes), added = added, fromHermes = fromHermes, userPictures = userPictures)
     }
 }

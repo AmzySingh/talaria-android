@@ -46,7 +46,7 @@ interface RunHost {
     suspend fun readAttachments(state: RunUi): List<Pair<app.talaria.attach.Attached, ByteArray>>? = emptyList()
     /** #181: re-persists exact attachment bytes to disk before an automatic retry posts, so lost responses and restarts remain recoverable. */
     suspend fun restoreAttachments(items: List<Pair<app.talaria.attach.Attached, ByteArray>>) {}
-    /** The agent has it, and that is saved: what was attached needn't be kept any longer. */
+    /** The agent has it, and that is saved: what was attached needn't be kept any longer to send it. */
     fun delivered(state: RunUi) {}
     /** #204: what a message goes out with in a chat whose own model wasn't known when it was sent; [ask] gets that from the agent (null: it names none). */
     suspend fun ownChoice(state: RunUi, effort: String?, ask: suspend () -> String?): ModelChoice = ModelChoice(ask(), null, effort)
@@ -169,12 +169,13 @@ class RunTracker(
     /** #204: sent before the phone knew the chat's own model: the agent is asked for that first, and nothing is posted before it has said. */
     @Volatile var asksModel: Boolean = asksModel
         private set
-    private val asked = asksModel
+    @Volatile private var asked = asksModel
     /** The agent has said the chat's model for it: [choice] is the chat's own, not something picked. */
     val toldModel: Boolean get() = asked && !asksModel
     /** WRITE-3: tried again, it goes with what its chat shows now. Only while nothing has left: its key means one content (docs/SENDING.md, rule 2). */
-    fun goWith(now: ModelChoice) {
+    fun goWith(now: ModelChoice, asks: Boolean = false) {
         if (posted) return
+        if (asks) { choice = now; asked = true; asksModel = true; return set { it.copy(requestedModel = null, requestedProvider = null) } }
         if (now.model == null || asksModel && now.provider == null) { choice = choice.copy(effort = now.effort); return } // it asks for the chat's model and that one's provider itself
         choice = if (now.model == choice.model) now.copy(provider = now.provider ?: choice.provider) else now; asksModel = false
         set { it.copy(requestedModel = choice.model, requestedProvider = choice.provider) }
@@ -598,7 +599,7 @@ class RunTracker(
                 stopAfterStart
             }
             // The agent has it: a full phone doesn't change that. What was attached stays until it can be saved.
-            if (try { save(); true } catch (_: java.io.IOException) { false }) host.delivered(s0)
+            if (try { save(); true } catch (_: java.io.IOException) { false }) host.delivered(state.value)
             if (stopNow) stopUnattended()
             host.leftAdded(state.value).takeIf { it.isNotEmpty() }?.let { left -> set { it.copy(added = left + it.added) } }
             return true

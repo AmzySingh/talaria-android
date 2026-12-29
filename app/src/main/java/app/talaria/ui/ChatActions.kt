@@ -42,6 +42,7 @@ class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
             showError(graph.context, toaster, agent, e)
             val gone = e.kind == ApiException.Kind.NotFound && e.fromAgent // deleted elsewhere: its row doesn't come back, nor can it be read
             if (gone) graph.forks.leftTheList(agent.id, s.id)
+            if (e.noSuchChat) graph.sent.forgetChats(agent.id, s.withItsFirstPart())
             if (gone) graph.scope.launchSafe { graph.store.forgetCounts { it == app.talaria.data.chatKey(agent.id, s.id) } }
             return gone
         }
@@ -103,7 +104,8 @@ class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
         val client = graph.client(agent.id) ?: return false
         if (graph.runs.running(agent.id, s.id) != null) { toaster.show(STOP_FIRST); return false }
         return try {
-            val gone = try { client.deleteSession(s.id) } catch (e: ApiException) { if (e.kind == ApiException.Kind.NotFound) true else throw e }
+            var picturesToo = true // not on the word of something in between: they are nowhere else
+            val gone = try { client.deleteSession(s.id) } catch (e: ApiException) { if (e.kind == ApiException.Kind.NotFound) true.also { picturesToo = e.noSuchChat } else throw e }
             if (!gone) { toaster.show("${agent.name} says nothing was deleted."); return false }
             val theirs = graph.attachedTo(agent.id, s.id)
             // Nothing from here on waits: the screen going (Back) can't stop the phone forgetting the chat halfway.
@@ -122,6 +124,7 @@ class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
                 graph.scope.launchSafe { saved.forEach { graph.store.removeRun(it) } } // also if its own removal was under way, and is now cut off
             }
             graph.importer.free(theirs)
+            if (picturesToo) graph.sent.forgetChats(agent.id, s.withItsFirstPart())
             app.talaria.notify.Notifier.cancel(graph.context, agent.id, s.id) // what it showed of the chat goes with it
             // Each on its own: one that can't be written doesn't keep back the others.
             graph.scope.launchSafe { graph.store.dropChat(key); graph.dropProjectBoxes() }
@@ -142,6 +145,12 @@ class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
         showError(graph.context, toaster, agent, e)
         null
     }
+
+    /**
+     * Hermes can go on under another id once it has shortened a chat, and names its first part: the same chat. Never the parent it names: that is the
+     * first part's, so for a copy the chat it was copied from. Parts in between it doesn't name: pictures only they have go with the limit.
+     */
+    private fun SessionDto.withItsFirstPart() = listOfNotNull(id, lineageRootId)
 
     companion object {
         const val STOP_FIRST = "Stop the task first"
