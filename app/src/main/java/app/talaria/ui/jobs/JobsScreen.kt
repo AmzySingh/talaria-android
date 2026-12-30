@@ -88,7 +88,11 @@ import kotlinx.coroutines.launch
 /** §5.8: scheduled jobs for one agent or all agents. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun JobsScreen(graph: AppGraph, agentId: String?, onAsk: (agentId: String, prefill: String) -> Unit = { _, _ -> }, onEditAgent: (agentId: String) -> Unit = {}, onBack: () -> Unit) {
+fun JobsScreen(
+    graph: AppGraph, agentId: String?, onAsk: (agentId: String, prefill: String) -> Unit = { _, _ -> },
+    /** The results of an agent's jobs. */ onResults: (agentId: String) -> Unit = {},
+    onEditAgent: (agentId: String) -> Unit = {}, onBack: () -> Unit,
+) {
     val agents by graph.agents.collectAsState()
     val toaster = LocalToaster.current
     // #110 / #151: opened from Chats (agentId == null) starts on All agents when 2+ agents exist;
@@ -172,7 +176,7 @@ fun JobsScreen(graph: AppGraph, agentId: String?, onAsk: (agentId: String, prefi
             }
         }
         val lists: @Composable (List<Pair<Whose, JobsModel?>>) -> Unit = { of ->
-            JobsList(of, showAll, round, refresh, onRun = { a, j -> confirmRun = a to j.id }, onNew = newJob, onEdit = graph.jobForms::edit, onDelete = { a, j -> confirmDelete = a to j }, onAsk = onAsk, onEditAgent = onEditAgent, modifier = Modifier.weight(1f))
+            JobsList(of, showAll, round, refresh, onRun = { a, j -> confirmRun = a to j.id }, onNew = newJob, onEdit = graph.jobForms::edit, onDelete = { a, j -> confirmDelete = a to j }, onAsk = onAsk, onResults = onResults, onEditAgent = onEditAgent, modifier = Modifier.weight(1f))
         }
         if (showAll) kept.SaveableStateProvider("all") { lists(models.map { (a, m) -> Whose(a.id, a.name, marks[a.id], T.agent(a.color)) to m }) }
         else if (model != null && focusedId != null) kept.SaveableStateProvider("one:$focusedId") { lists(listOf(Whose(focusedId, name) to model)) }
@@ -218,7 +222,8 @@ private class Whose(val id: String, val name: String, val mark: Mark? = null, va
 @Composable
 private fun JobsList(
     models: List<Pair<Whose, JobsModel?>>, all: Boolean, round: Int, onRefresh: () -> Unit, onRun: (String, Job) -> Unit, onNew: () -> Unit,
-    onEdit: (String, Job) -> Unit, onDelete: (String, Job) -> Unit, onAsk: (String, String) -> Unit, onEditAgent: (String) -> Unit, modifier: Modifier,
+    onEdit: (String, Job) -> Unit, onDelete: (String, Job) -> Unit, onAsk: (String, String) -> Unit, onResults: (String) -> Unit,
+    onEditAgent: (String) -> Unit, modifier: Modifier,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val toaster = LocalToaster.current
@@ -271,7 +276,7 @@ private fun JobsList(
                 val (a, model) = owners.getValue(e.agentId); val j = e.job; val m = model!!
                 Box(if (all) Modifier.testTag("allJob-${a.id}-${j.id}") else Modifier) {
                     JobRow(j, m, a, all, onPause = { m.act(j, JobAction.Pause) }, onResume = { m.act(j, JobAction.Resume) }, onRun = { onRun(a.id, j) },
-                        onEdit = { onEdit(a.id, j) }, onDelete = { onDelete(a.id, j) }, onAsk = { text -> onAsk(a.id, text) })
+                        onEdit = { onEdit(a.id, j) }, onDelete = { onDelete(a.id, j) }, onAsk = { text -> onAsk(a.id, text) }, onResults = { onResults(a.id) })
                 }
             }
             rows(placed.main)
@@ -339,7 +344,10 @@ fun problemWords(p: JobsProblem, agent: String, tailscaleOff: Boolean = false): 
 
 /** Two lines: its name and how it's doing, then when it runs. A tap opens the rest under it; nothing is done to the job by that. */
 @Composable
-private fun JobRow(j: Job, model: JobsModel, whose: Whose, all: Boolean, onPause: () -> Unit, onResume: () -> Unit, onRun: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onAsk: (String) -> Unit) {
+private fun JobRow(
+    j: Job, model: JobsModel, whose: Whose, all: Boolean, onPause: () -> Unit, onResume: () -> Unit, onRun: () -> Unit,
+    onEdit: () -> Unit, onDelete: () -> Unit, onAsk: (String) -> Unit, onResults: () -> Unit,
+) {
     var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val now = Instant.now()
     Column(Modifier.fillMaxWidth().testTag("job-${j.id}")) {
@@ -364,12 +372,14 @@ private fun JobRow(j: Job, model: JobsModel, whose: Whose, all: Boolean, onPause
         }
         // #54: why it failed is the agent's to say: a new chat with the question in the box, for the owner to send.
         question(j)?.let { q -> PillButton("Ask ${whose.name} why", { onAsk(q) }, height = 48.dp, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).testTag("ask-${j.id}")) }
-        if (open) JobDetails(j, model, onPause, onResume, onRun, onEdit, onDelete)
+        if (open) JobDetails(j, model, onPause, onResume, onRun, onEdit, onDelete, onResults)
     }
 }
 
 @Composable
-private fun JobDetails(j: Job, model: JobsModel, onPause: () -> Unit, onResume: () -> Unit, onRun: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun JobDetails(
+    j: Job, model: JobsModel, onPause: () -> Unit, onResume: () -> Unit, onRun: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onResults: () -> Unit,
+) {
     var full by remember(j.id) { mutableStateOf(false) }
     var all by remember(j.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 14.dp).testTag("details-${j.id}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -406,6 +416,9 @@ private fun JobDetails(j: Job, model: JobsModel, onPause: () -> Unit, onResume: 
         if (model.holding(j.id) && model.busy(j.id) == null) app.talaria.ui.common.Warning("Run now was asked for just now. It's offered again in a few minutes.", Modifier.testTag("held-${j.id}"))
         else if (!j.paused && !j.finished && !j.running && !j.queued && j.dueSoon(Instant.now()) && !j.overdue(Instant.now())) Text("About to run by itself, so Run now is off.", color = T.text3, fontFamily = Inter, fontSize = 13.sp)
         if (model.unsure(j.id) && model.busy(j.id) == null) app.talaria.ui.common.Warning("Not sure the last change went through. Refresh to see.", Modifier.testTag("unsure-${j.id}"))
+        // All its agent's, not only this job's: Hermes doesn't say which job a run belongs to. It keeps no chat of a job that only runs a script.
+        if (j.lastRun != null && !j.def.scriptOnly)
+            PillButton("Job results", onResults, height = 48.dp, modifier = Modifier.padding(top = 4.dp).testTag("results-${j.id}"))
         if (j.actionable) ButtonRow(Modifier.padding(top = 4.dp), 8.dp) {
             val on = model.canAct(j)
             if (j.finished) Unit // over: it can only be deleted

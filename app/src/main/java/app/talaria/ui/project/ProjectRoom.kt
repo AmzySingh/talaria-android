@@ -41,6 +41,7 @@ import app.talaria.ui.Navigator
 import app.talaria.ui.Screen
 import app.talaria.ui.chat.ChatScreen
 import app.talaria.ui.chat.ProjectBeside
+import app.talaria.ui.chat.rememberLowRoom
 import app.talaria.ui.common.*
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
@@ -162,15 +163,22 @@ private fun ProjectChats(graph: AppGraph, project: LocalProject, sessions: List<
                     }
                 }
             }
+            val wide = isWide(); val lowRoom = rememberLowRoom()
             HorizontalPager(pager, modifier = Modifier.weight(1f).testTag("projectPager"), key = { project.chats[it].agentId }) { page ->
                 val chat = children.stack[page + 1] as Screen.Chat
                 val model = modelOf(page)
                 CompositionLocalProvider(LocalPassAcross provides if (page == pager.currentPage) PassAcross(nameOf(1 - page)) { text -> preview(page, text) } else null) {
-                    ChatScreen(graph, model, screen = chat, onBack = onBack, backLabel = "Back to projects", onTasks = onTasks,
-                        onNewChat = { a, text -> onChat(a, null, text) }, onEditAgent = onAgent,
-                        onOpenSession = { a, s -> onChat(a, s, null) },
-                        beside = ProjectBeside(project.name, project.chats[1 - page]) { text -> put(1 - page, text) },
-                        coveredBeside = page != pager.currentPage || pass != null || decisions != null || removing)
+                    // As wide as beside the chat list. Typed in with little height, the chat stands beside its box and needs the width.
+                    val aside = lowRoom && model.ownWords.typedIn && model.mayStandBeside
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        Box((if (wide && !aside) Modifier.widthIn(max = READING_WIDTH) else Modifier).fillMaxSize()) {
+                            ChatScreen(graph, model, screen = chat, lowRoom = lowRoom, onBack = onBack, backLabel = "Back to projects", onTasks = onTasks,
+                                onNewChat = { a, text -> onChat(a, null, text) }, onEditAgent = onAgent,
+                                onOpenSession = { a, s -> onChat(a, s, null) },
+                                beside = ProjectBeside(project.name, project.chats[1 - page]) { text -> put(1 - page, text) },
+                                coveredBeside = page != pager.currentPage || pass != null || decisions != null || removing)
+                        }
+                    }
                 }
             }
             if (!typing) Column(Modifier.fillMaxWidth().background(T.surface).padding(horizontal = 12.dp, vertical = 6.dp).testTag("projectStrip"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
