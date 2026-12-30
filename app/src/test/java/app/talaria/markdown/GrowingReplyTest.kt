@@ -129,6 +129,15 @@ class GrowingReplyTest {
         }
     }
 
+    /** What ended a table can be another line by the next time, also a row of it. */
+    @Test fun aRowInPlaceOfTheLineThatEndedTheTable() {
+        val rows = "| a | b |\n|---|---|\n| 1 | 2 |\n"
+        for (steps in listOf(listOf("$rows\n", "$rows| 3 | 4"), listOf("$rows\n", rows, "$rows| 3 | 4 |\n"))) {
+            val r = GrowingReply()
+            for (now in steps) assertEquals(MarkdownParser.parse(now), r.read(now))
+        }
+    }
+
     @Test fun columnsOfNumbersAsTheWholeTableSaysIt() {
         val cells = listOf("1", "12%", "-", "", "–", "$3.50", "~5", "~", "x", "12 apples", "1.2 GB", "**4**", "$")
         repeat(300) { seed ->

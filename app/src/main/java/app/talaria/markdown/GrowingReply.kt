@@ -69,6 +69,7 @@ internal class GrowingReply {
         fun read(now: String): MdBlock.Table {
             val all = ArrayList(rows.subList(0, whole))
             last = null
+            over = false
             while (next < now.length) {
                 val end = now.indexOf('\n', next)
                 val row = MarkdownParser.row(now.substring(next, if (end < 0) now.length else end).removeSuffix("\r"), first.header.size)
