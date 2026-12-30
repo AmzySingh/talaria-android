@@ -56,6 +56,8 @@ import kotlinx.coroutines.delay
 data class ToastMsg(val text: String, val action: String? = null, val onAction: (() -> Unit)? = null, val id: Long = System.nanoTime(),
                     /** Archived chats: how to bring back each of those this one message is about. */
                     val undos: List<() -> Unit> = emptyList(),
+                    /** One of those Undos was tapped and failed: what was said of it. It is offered for longer then. */
+                    val failed: String? = null,
                     /** WRITE-9: the removed words this one message is about. */
                     val removed: List<app.talaria.chat.Removed> = emptyList())
 
@@ -82,16 +84,26 @@ class Toaster : app.talaria.chat.Messages {
         if (action == null || wordsWait) plain = ToastMsg(text) else { pending = ToastMsg(text, action, onAction); plain = null }
     }
 
-    /** "Chat archived" with Undo. While one still shows, the next joins it instead of taking its place, and Undo brings them all back. */
-    fun archived(undo: () -> Unit) {
-        if (wordsWait) return show("Chat archived")
-        val all = pending?.undos.orEmpty() + undo
-        pending = ToastMsg(if (all.size == 1) "Chat archived" else "${all.size} chats archived", "Undo", { all.forEach { it() } }, undos = all); plain = null
+    /**
+     * "Chat archived" with Undo. While one still shows, the next joins it instead of taking its place, and Undo brings them all back.
+     * [failed]: that Undo didn't work, and why; it is offered again, also after "Removed".
+     */
+    fun archived(failed: String? = null, undo: () -> Unit) {
+        if (!wordsWait) { pending = archived(pending, failed, undo); plain = null; return }
+        plain = ToastMsg(failed ?: ARCHIVED)
+        // A question that was deleted has nothing else to bring it back; a chat can be brought back elsewhere.
+        if (failed != null && after?.undos?.isEmpty() != true) after = archived(after, failed, undo)
+    }
+    private fun archived(before: ToastMsg?, failed: String?, undo: () -> Unit): ToastMsg {
+        val had = before?.takeIf { it.undos.isNotEmpty() }
+        val all = (had?.undos.orEmpty() + undo).distinct() // one that fails at once comes back while its toast is still up
+        val why = if (had?.failed == null || had.failed == failed) failed else ARCHIVED
+        return ToastMsg(if (all.size > 1 && (why == null || why == ARCHIVED)) "${all.size} chats archived" else why ?: ARCHIVED, "Undo", { all.forEach { it() } }, undos = all, failed = why)
     }
 
     override fun removed(what: List<app.talaria.chat.Removed>, undo: (List<app.talaria.chat.Removed>) -> Unit) {
         val all = (pending?.removed.orEmpty() + what).distinct().sortedBy { it.nr } // an Undo that fails at once comes back while its toast is still up
-        pending?.takeIf { it.action == "Undo" && it.undos.isEmpty() && it.removed.isEmpty() }?.let { after = it }
+        pending?.takeIf { it.action == "Undo" && (it.undos.isEmpty() || it.failed != null) && it.removed.isEmpty() }?.let { after = it }
         pending = ToastMsg(if (all.size == 1) "Removed" else "${all.size} messages removed", "Undo", { undo(all) }, removed = all); plain = null
     }
 
@@ -103,6 +115,9 @@ class Toaster : app.talaria.chat.Messages {
 
     companion object {
         const val ACTION_MS = 8_000L
+        /** An Undo that failed: longer than an agent takes to start again. */
+        const val FAILED_MS = 60_000L
+        const val ARCHIVED = "Chat archived"
         /** Long enough to read: more for longer text. */
         fun plainMs(text: String) = if (text.length <= 30) 2_200L else 3_800L
     }
@@ -130,10 +145,12 @@ fun ToastHost(toaster: Toaster, modifier: Modifier = Modifier) {
         // Never below that edge, even when a tall card leaves little more than the title bar: then one line, one toast.
         val room = maxHeight - above - 8.dp
         val tight = room < 116.dp
+        // Why an Undo failed, in large text, needs a third line, where there is room for it.
+        val three = room >= with(density) { 57.sp.toDp() } + 18.dp
         Box(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = (above + 8.dp).coerceIn(0.dp, maxOf(0.dp, maxHeight - 48.dp))), contentAlignment = Alignment.BottomCenter) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!tight || toaster.pending == null) Toast(toaster, toaster.plain, if (tight) 1 else 2)
-                Toast(toaster, toaster.pending, if (tight) 1 else 2)
+                Toast(toaster, toaster.pending, if (tight) 1 else if (three && toaster.pending?.failed != null) 3 else 2)
             }
         }
     }
@@ -151,7 +168,7 @@ private fun Toast(toaster: Toaster, msg: ToastMsg?, lines: Int) {
     val a11y = LocalAccessibilityManager.current
     LaunchedEffect(msg?.id) {
         if (msg == null) return@LaunchedEffect
-        val ms = if (msg.action != null) Toaster.ACTION_MS else Toaster.plainMs(msg.text)
+        val ms = if (msg.failed != null) Toaster.FAILED_MS else if (msg.action != null) Toaster.ACTION_MS else Toaster.plainMs(msg.text)
         delay(a11y?.calculateRecommendedTimeoutMillis(ms, containsIcons = false, containsText = true, containsControls = msg.action != null) ?: ms)
         toaster.dismiss(msg.id)
     }

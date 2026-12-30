@@ -25,5 +25,5 @@ internal fun ChatTable(open: OpenTable, model: ChatModel, live: List<RunUi>, tur
         if (s != null) AnswerCards.read(s.finalText, cards, arriving = running).words
         else turn?.let { Sources.read(AnswerCards.read(it.answer, cards).words, it.pages).text }
     }
-    FullScreenTable(open, s?.localId ?: turn?.key, text, turn?.pages ?: Pages.None, complete = !running, whole, onCopied)
+    FullScreenTable(open, s?.localId ?: turn?.key, text, turn?.pages ?: Pages.None, whole, onCopied)
 }

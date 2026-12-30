@@ -24,7 +24,9 @@ import java.io.File
  * 1.12.4 (#221): `dated`: a chat "Old plans" whose question was sent at 1608645900 (22 Dec 2020) and answered two minutes later.
  * 1.12.5 (#222): `helpers <task>|<task>…`: the reply ends with helpers sent off, as a real agent has them. Then `helperstep <n> <command>`, `helperends <n> <words>`,
  * `helperbreaks <n>` (from 1), `helperreport` (their report comes into the chat), `helperskilled` (the agent was killed), `helpersunknown` (and says so in the chat).
+ * 0.0.11: `swap [command]`: the approval that waits asks for another command, under the same number.
  * 0.0.5: `many`: a chat "Long plans" with more messages than are loaded at once.
+ * 0.0.11 (next0011.py): `jobchat <title> | <answer>`: a scheduled job's chat that ended with that answer.
  * Every request is appended to the log file (method, path, Last-Event-ID) so tests can check traffic.
  */
 fun main(args: Array<String>) {
@@ -107,6 +109,7 @@ private fun serve(port: Int, key: String, log: File): Boolean {
             "approval" -> run?.approval("appr_$step", arg.replace("\\n", "\n").ifBlank { "sudo systemctl restart nginx" }, timeoutS = 300)
             // #192: one that can only be allowed once (Hermes offers no wider answer).
             "approvalonce" -> run?.approval("appr_$step", arg.ifBlank { "rm -rf build" }, choices = listOf("once", "deny"), timeoutS = 300)
+            "swap" -> run?.pending?.lastOrNull { it["kind"].str() == "approval" }?.let { p -> run.replace(p["prompt_id"].str()!!, arg.ifBlank { "rm -rf logs" }) }
             // #115: the same approval with Hermes's explanation; `approval` stays the stock one without.
             "explained" -> run?.approval("appr_$step", arg.ifBlank { "sudo apt update && sudo apt upgrade -y" }, "Update the packages.", timeoutS = 300, explanation = FakeHermes.explanation())
             "explainedtext" -> run?.approval("appr_$step", arg.ifBlank { "df -h" }, "Check the disks.", timeoutS = 300, explanation = kotlinx.serialization.json.JsonPrimitive("Shows how full each disk is."))
@@ -263,6 +266,14 @@ private fun serve(port: Int, key: String, log: File): Boolean {
                 other("Resize the web disk", "cli", 600.0, "cli_close", "The disk is 200 GB now.")
                 other("Dinner ideas", "telegram", 300.0, null, "Try the lentil soup.")
             }
+            "jobchat" -> with(local) { newSession(arg.substringBefore(" | ")).also { s ->
+                s.source = "cron"
+                s.addMessage(msg("user", "Do it."))
+                s.addMessage(msg("assistant", arg.substringAfter(" | ").replace("\\n", "\n")))
+                s.lastActive = System.currentTimeMillis() / 1000.0 - 60
+                s.endReason = "cron_complete"
+                s.endedAt = s.lastActive
+            } }
             "dated" -> with(local) { newSession("Old plans").also { s ->
                 fun at(t: Long) = kotlinx.serialization.json.JsonObject(mapOf("timestamp" to kotlinx.serialization.json.JsonPrimitive(t)))
                 s.addMessage(msg("user", "What was the plan?", at(1_608_645_900))); s.addMessage(msg("assistant", "Move the backups first.", at(1_608_646_020)))

@@ -117,6 +117,13 @@ class ToastTest : UiTest() {
         idle(2000); assertEquals(null, toaster.pending)
     }
 
+    /** Why an Undo failed is readable in large text on a narrow phone, over three lines; its button stays whole. */
+    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun aFailedUndoHasRoomForWhy() {
+        host(2f); compose.runOnIdle { toaster.archived("Still archived. Can't reach Local.") {} }; idle()
+        assertEquals(3, layoutOf("toastText").lineCount); assertFalse(layoutOf("toastText").hasVisualOverflow)
+        val t = dp("toastAction"); val b = dp("toastButton"); assertTrue("$t in ${screen()}", t.top >= 0 && t.left >= 8 && t.right <= screen().right - 8); assertTrue("$b in $t", b.right <= t.right + 0.5f && b.left >= dp("toastText").right - 0.5f); assertEquals(1, layoutOf("toastLabel").lineCount)
+    }
+
     @Test fun androidsAccessibilityTimeoutIsRespected() {
         compose.mainClock.autoAdvance = false; timeoutFactor = 4
         host(); compose.runOnIdle { toaster.show("Chat archived", "Undo") {} }; idle(50)

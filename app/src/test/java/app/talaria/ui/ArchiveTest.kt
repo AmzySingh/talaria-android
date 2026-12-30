@@ -110,6 +110,28 @@ class ArchiveTest : UiTest() {
         assertEquals(1, local.runs.size)
     }
 
+    private fun undo() = compose.onNodeWithTag("toastButton").performClick()
+    private val still = "Still archived. Can't reach Local."
+    /** An Undo that couldn't reach the agent is offered again, for a minute after each try, and brings the chat back once. */
+    @Test fun anUndoThatFailedIsOfferedAgain() {
+        start(running = false); longPress("Archive"); until { s.archived && canReach("toastAction") }; until { !canReach("row-${s.id}") }
+        local.reachable = false; undo()
+        until { has(still) }; idle(50_000); assertTrue("almost a minute later", has(still)); assertTrue(s.archived)
+        undo(); until { has(still) }; idle(50_000); assertTrue("a minute again", has(still))
+        local.reachable = true; undo(); until { !s.archived }; until { canReach("row-${s.id}") }; idle(2_000)
+        assertFalse(canReach("toastAction")); assertEquals("once in the list", 1, compose.onAllNodesWithTag("row-${s.id}").fetchSemanticsNodes().size)
+    }
+    @Test fun afterAMinuteItIsOver() {
+        start(running = false); longPress("Archive"); until { s.archived && canReach("toastAction") }
+        local.reachable = false; undo(); until { has(still) }; idle(62_000); assertFalse(canReach("toastAction")); assertTrue(s.archived)
+    }
+    /** Anything else that went wrong is said in its own words, beside the Undo. A chat that is gone has none. */
+    @Test fun anotherErrorIsSaidBesideTheUndoAndAGoneChatHasNone() {
+        start(running = false); longPress("Archive"); until { s.archived && canReach("toastAction") }
+        local.refuseAll = 503; undo(); until { has("Local is restarting. Try again soon.") }; local.refuseAll = null; assertTrue(has("Chat archived") && canReach("toastButton")); assertTrue(s.archived)
+        idle(20_000); local.sessions.remove(s.id); undo(); until { has("That chat is no longer on Local.") }; idle(200); assertFalse(canReach("toastAction"))
+    }
+
     @Test fun stopAndArchiveWaitsForTheAgentsWord() {
         start(); longPress("Archive"); compose.onNodeWithTag("stopAndArchive").performClick()
         until { s.archived }

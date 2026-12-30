@@ -523,11 +523,11 @@ fun AnswerFooter(text: String, onCopied: () -> Unit, onEdit: (() -> Unit)?, chat
 // empty space above and below, which is as wide as that (the gap between the parts of a turn), so it never lies over a link in the
 // reply, the evidence or the next line; and [SIDE] into the margin, so that the first word stands where the other lines beside the cards begin.
 internal val REACH = 10.dp
-private val SIDE = 12.dp
+internal val SIDE = 12.dp
 
-/** The words and, behind them, the time; what doesn't fit goes to the next line. Reaches out as said above: the row takes less room than it covers. */
+/** The words and, behind them, the time; what doesn't fit goes to the next line. [timeAtEnd]: the time at the far side. Reaches out as said above: the row takes less room than it covers. */
 @Composable
-private fun ActionRow(time: @Composable () -> Unit, actions: @Composable () -> Unit) =
+internal fun ActionRow(time: @Composable () -> Unit, timeAtEnd: Boolean = false, actions: @Composable () -> Unit) =
     androidx.compose.ui.layout.Layout(listOf(actions, time), Modifier.fillMaxWidth().testTag("answerActions")) { (buttons, times), limits ->
         val reach = REACH.roundToPx(); val side = SIDE.roundToPx()
         val room = limits.maxWidth + 2 * side
@@ -541,7 +541,8 @@ private fun ActionRow(time: @Composable () -> Unit, actions: @Composable () -> U
         var bottom = y + line - reach
         times.firstOrNull()?.measure(within)?.let { p ->
             // Beside the words, on their line; or under what can be tapped: then the gap below it is as wide as it is below the words.
-            if (x + p.width <= room) at += Triple(p, x, y + reach) else { at += Triple(p, 0, y + line); bottom = y + line + p.height + reach }
+            val end = room - p.width
+            if (x <= end) at += Triple(p, if (timeAtEnd) end else x, y + reach) else { at += Triple(p, if (timeAtEnd) end else 0, y + line); bottom = y + line + p.height + reach }
         }
         layout(limits.maxWidth, bottom.coerceAtLeast(0)) { at.forEach { (p, px, py) -> p.placeRelative(px - side, py) } }
     }
@@ -551,7 +552,7 @@ private const val ASK_AGAIN = "Ask again: puts your question back in the message
 
 /** One of the words under a reply: at the top of the 48 dp it can be tapped in, close to what it is about. */
 @Composable
-private fun FooterAction(words: String, label: String, tag: String, onClick: () -> Unit) {
+internal fun FooterAction(words: String, label: String, tag: String, onClick: () -> Unit) {
     Text(words, color = T.text2, fontFamily = Inter, fontSize = 12.sp, lineHeight = 16.sp,
         modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(T.small)
             .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }

@@ -221,7 +221,7 @@ class ExplainTest : UiTest() {
         // Deny from the notice: what it says afterwards has none of it either.
         val p = h.graph.runs.states.value.single().approval!!
         var done = false
-        h.scope.launch { denyAndSay(h.context, h.graph, "agent-0", s.id, Notifier.Deny(local.baseUrl, run.id, p.id, p.generation!!, "Packages")); done = true }
+        h.scope.launch { denyAndSay(h.context, h.graph, "agent-0", s.id, Notifier.Deny(local.baseUrl, run.id, p.id, p.generation!!, "Packages", asked = h.graph.prints.of(p))); done = true }
         until { done }
         assertEquals(listOf(Triple(run.id, "a1", "deny")), local.answers.toList())
         assertTrue(posted().none { anyOfIt(it) })

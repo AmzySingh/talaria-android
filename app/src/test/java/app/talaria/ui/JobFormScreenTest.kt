@@ -55,7 +55,7 @@ class JobFormScreenTest : UiTest() {
         type("jobName", "Disk check"); assertEquals("Say what it should do.", text("jobMissing")); type("jobPrompt", "Check the free space on every disk.")
         type("jobTime", "0730")
         assertEquals("In the list: Every day at 07:30 (agent's time)", text("jobWhenWords")); assertTrue(text("jobClock"), text("jobClock").contains("Local's own clock"))
-        assertTrue(text("jobResult"), text("jobResult").contains("saved in a file on Local's computer") && text("jobResult").contains("isn't sent to you"))
+        assertTrue(text("jobResult"), text("jobResult") == "You can read it in Job results, in the menu of the chat list. It isn't sent to you.")
         node("jobName").performScrollTo(); compose.onRoot().captureRoboImage("../docs/screenshots/38-new-job.png")
         node("saveJob").performScrollTo().assertIsEnabled(); twoTapsAtOnce(node("saveJob"))
         until { canReach("jobList") && has("Every day 07:30") }
@@ -79,6 +79,17 @@ class JobFormScreenTest : UiTest() {
         assertEquals("Nothing is changed yet.", text("jobMissing")); node("saveJob").performScrollTo().assertIsNotEnabled()
         type("jobTime", "03:15"); tap("saveJob"); until { canReach("jobList") && has("Weekdays at 03:15 (Asia/Tokyo)") }
         assertEquals("""{"schedule":"15 3 * * 1-5"}""", writes().single().body); assertEquals("PATCH", writes().single().method)
+    }
+
+    /** A job that only passes failures on says so; one that only runs a script has no chat to read: it says what it always did. */
+    @Test fun whereTheResultGoesIsSaidAsItIs() {
+        val script = "aaaaaaaaaaa9"
+        local.addJob(id, "Backup report", extra = buildJsonObject { put("deliver", "local"); put("failure_deliver", "telegram:123") })
+        local.addJob(script, "Clean up", extra = buildJsonObject { put("no_agent", true); put("script", "clean.py") })
+        open(); card("edit-$id")
+        assertEquals("You can read it in Job results, in the menu of the chat list. Only a failure is sent on, as set on Local (telegram).", text("jobResult"))
+        back(); card("edit-$script")
+        assertEquals("It's saved in a file on Local's computer. It isn't sent to you or shown here: the list only says when it ran and whether it worked.", text("jobResult"))
     }
 
     @Test fun aScheduleTheAppDoesntKnowIsShownAsHermesWroteIt() {
