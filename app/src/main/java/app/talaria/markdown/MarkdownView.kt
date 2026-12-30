@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.talaria.ui.common.CopyIcon
@@ -73,8 +74,8 @@ import androidx.compose.material3.Text
 
 internal val body get() = TextStyle(fontFamily = Inter, fontSize = 15.5.sp, lineHeight = 24.5.sp, color = T.text, textDirection = androidx.compose.ui.text.style.TextDirection.Content) // Arabic or Hebrew runs its own way
 
-/** What the text around it knows: the turn's pages, whether the reply is finished, and how to open a link. */
-internal class Ctx(val pages: Pages, val complete: Boolean, val open: (WebAddress) -> Unit, val onCopied: () -> Unit)
+/** What the text around it knows: the turn's pages, and how to open a link. */
+internal class Ctx(val pages: Pages, val open: (WebAddress) -> Unit, val onCopied: () -> Unit)
 
 /**
  * 1.10.0: where a chat keeps which of a turn's code blocks are wrapped, by the turn's key and the block's place in its text,
@@ -89,32 +90,31 @@ class CodeWraps(private val wrapped: MutableMap<String, Boolean>, internal val t
 }
 val LocalCodeWraps = androidx.compose.runtime.compositionLocalOf<CodeWraps?> { null }
 
-/** Code blocks, and apart from them tables, in the order they come, quotes included: their places for [CodeWraps] and [OpenTable]. By identity, as two may be alike. */
-private fun places(blocks: List<MdBlock>): Map<MdBlock, Int> = java.util.IdentityHashMap<MdBlock, Int>().also { m ->
-    var codes = 0
-    fun walk(l: List<MdBlock>) { l.forEach { b -> if (b is MdBlock.Code) m[b] = codes++ else if (b is MdBlock.Quote) walk(b.blocks) } }
-    walk(blocks)
-    tablesOf(blocks).forEachIndexed { i, t -> m[t] = i }
+/** How many code blocks, and how many tables, are above a block, quotes included: its first one's place for [CodeWraps] and [OpenTable]. */
+private data class Above(val codes: Int, val tables: Int) {
+    fun past(b: MdBlock): Above = if (b is MdBlock.Code) copy(codes = codes + 1) else if (b is MdBlock.Table) copy(tables = tables + 1) else if (b is MdBlock.Quote) b.blocks.fold(this) { a, inner -> a.past(inner) } else this
 }
+private fun List<MdBlock>.places(from: Above = Above(0, 0)): List<Above> = runningFold(from) { a, b -> a.past(b) }
 internal fun tablesOf(blocks: List<MdBlock>): List<MdBlock.Table> = blocks.flatMap { if (it is MdBlock.Table) listOf(it) else if (it is MdBlock.Quote) tablesOf(it.blocks) else emptyList() }
 
 /**
- * Renders an agent's answer. Parsing is memoised on the text, so streaming re-parses only on change. Every link
+ * Renders an agent's answer. While it comes in only its end is read again, and only what changed is drawn again. Every link
  * shows the site it really opens. [pages] are what the turn's steps returned; only known once it has finished.
  */
 @Composable
 fun MarkdownView(text: String, modifier: Modifier = Modifier, pages: Pages = Pages.None, complete: Boolean = true, onCopied: () -> Unit = {}) {
-    val blocks = remember(text) { MarkdownParser.parse(text) }
+    val reply = remember { GrowingReply() }
+    val blocks = remember(text, complete) { reply.read(text, complete) }
     val open = rememberOpenLink()
     val copied by rememberUpdatedState(onCopied)
-    // The same one while a reply comes in: a new one would read every finished paragraph again at each word, and end a selection in it.
-    val ctx = remember(pages, complete, open) { Ctx(pages, complete, open) { copied() } }
-    val places = remember(blocks) { places(blocks) }
+    // The same one while a reply comes in and as it ends: a new one would read every finished paragraph again at each word, and end a selection in it.
+    val ctx = remember(pages, open) { Ctx(pages, open) { copied() } }
+    val places = remember(blocks) { blocks.places() }
     app.talaria.ui.common.AskableSelection { // #55: in a chat, selected words can also be asked about
         Column(modifier) {
             blocks.forEachIndexed { i, b ->
                 if (i > 0) Spacer(Modifier.height(gap(blocks[i - 1], b)))
-                Block(b, ctx, places, last = i == blocks.lastIndex)
+                Block(b, ctx, places[i], growing = !complete && i == blocks.lastIndex)
             }
         }
     }
@@ -152,12 +152,13 @@ internal fun markers(items: List<ListItem>): List<String> {
     }
 }
 
+/** [growing]: the reply's end, and more of it may follow. */
 @Composable
-private fun Block(b: MdBlock, ctx: Ctx, places: Map<MdBlock, Int>, last: Boolean) {
+private fun Block(b: MdBlock, ctx: Ctx, above: Above, growing: Boolean) {
     when (b) {
-        is MdBlock.Paragraph -> Rich(b.text, body, ctx, last = last)
+        is MdBlock.Paragraph -> Rich(b.text, body, ctx, growing = growing)
         is MdBlock.Heading -> HeadingBlock(b, ctx)
-        is MdBlock.Code -> CodeBlock(b.text, ctx.onCopied, b.lang, place = places[b] ?: -1, growing = last && !ctx.complete)
+        is MdBlock.Code -> CodeBlock(b.text, ctx.onCopied, b.lang, place = above.codes, growing = growing)
         is MdBlock.ListBlock -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val markers = remember(b) { markers(b.items) }
             b.items.forEachIndexed { idx, item ->
@@ -165,7 +166,7 @@ private fun Block(b: MdBlock, ctx: Ctx, places: Map<MdBlock, Int>, last: Boolean
                 Row(Modifier.padding(start = (item.depth * 18).dp)) {
                     // Not selected with the text: it would be copied as a line of its own.
                     DisableSelection { Text(markers[idx], style = body.copy(color = T.text3, fontFeatureSettings = "tnum"), modifier = Modifier.widthIn(min = 20.dp).padding(end = 8.dp)) }
-                    Rich(item.text, body, ctx, Modifier.weight(1f), last = last && idx == b.items.lastIndex)
+                    Rich(item.text, body, ctx, Modifier.weight(1f), growing = growing && idx == b.items.lastIndex)
                 }
             }
         }
@@ -174,9 +175,10 @@ private fun Block(b: MdBlock, ctx: Ctx, places: Map<MdBlock, Int>, last: Boolean
         is MdBlock.Quote -> Column(Modifier.drawBehind {
             drawRoundRect(T.gold, topLeft = androidx.compose.ui.geometry.Offset(if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - 3.dp.toPx() else 0f, 0f), size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
         }.padding(start = 16.dp)) {
-            b.blocks.forEachIndexed { i, inner -> if (i > 0) Spacer(Modifier.height(gap(b.blocks[i - 1], inner))); Block(inner, ctx, places, last && i == b.blocks.lastIndex) }
+            val places = remember(b, above) { b.blocks.places(above) }
+            b.blocks.forEachIndexed { i, inner -> if (i > 0) Spacer(Modifier.height(gap(b.blocks[i - 1], inner))); Block(inner, ctx, places[i], growing && i == b.blocks.lastIndex) }
         }
-        is MdBlock.Table -> TableBlock(b, ctx, places[b] ?: -1)
+        is MdBlock.Table -> TableBlock(b, ctx, above.tables)
         MdBlock.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(T.line))
     }
 }
@@ -247,8 +249,8 @@ private fun untabbed(code: String) = code.replace("\t", "    ")
 
 /** A run of text with its links: site labels are drawn as small pills behind real, selectable text. */
 @Composable
-internal fun Rich(text: String, style: TextStyle, ctx: Ctx, modifier: Modifier = Modifier, last: Boolean = false, align: TextAlign = TextAlign.Start) {
-    val parsed = remember(text, ctx, last, T.palette) { inline(text, ctx.pages, ctx.complete || !last, ctx.open) }
+internal fun Rich(text: String, style: TextStyle, ctx: Ctx, modifier: Modifier = Modifier, /** More of it may follow. */ growing: Boolean = false, align: TextAlign = TextAlign.Start) {
+    val parsed = remember(text, ctx, growing, T.palette) { inline(text, ctx.pages, !growing, ctx.open) }
     val find = LocalFindWords.current
     val mark = findMark()
     val shown = remember(parsed, find, mark) { markMatches(parsed, find, mark) } // parsed once; only the marks follow the words
@@ -342,28 +344,56 @@ fun CodeBlock(code: String, onCopied: () -> Unit, lang: String? = null, place: I
     }
 }
 
+private val cellText get() = body.copy(fontSize = 14.5.sp, lineHeight = 20.sp)
+private val headText get() = cellText.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = T.text3)
+
+/** The columns of a table: how wide each is, and whether it stands at the end. The same for every row, so they line up. */
+@androidx.compose.runtime.Immutable
+private data class Columns(val widths: List<Dp>, val ends: List<Boolean>)
+
+/** A row of a table, under a line if it isn't the first. By itself: only a row that changed is drawn again while the table comes in. */
+@Composable
+private fun TableRow(row: List<String>, head: Boolean, columns: Columns, ctx: Ctx) {
+    val style = if (head) headText else cellText
+    if (!head) Box(Modifier.width(columns.widths.fold(0.dp) { a, w -> a + w }).height(1.dp).background(T.lineSoft))
+    Row(Modifier.background(if (head) T.surface else T.bg)) {
+        row.forEachIndexed { c, text ->
+            val end = columns.ends.getOrElse(c) { false }
+            // One width per column for every row, so columns line up.
+            Box(Modifier.width(columns.widths[c]).padding(horizontal = 13.dp, vertical = 10.dp), contentAlignment = if (end) Alignment.TopEnd else Alignment.TopStart) {
+                Rich(text, cellStyle(style, end), ctx, align = if (end) TextAlign.End else TextAlign.Start)
+            }
+        }
+    }
+}
+
 @Composable
 private fun TableBlock(t: MdBlock.Table, ctx: Ctx, place: Int) {
-    val cell = body.copy(fontSize = 14.5.sp, lineHeight = 20.sp)
-    val headStyle = cell.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = T.text3)
+    val cell = cellText
+    val headStyle = headText
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val all = remember(t) { listOf(t.header) + t.rows }
-    val ends = remember(t) { t.header.indices.map(t::alignEnd) } // once per table: it looks at every row
+    val reading = remember { TableReading() }
+    val ends = remember(t) { reading.ends(t) }
+    // How wide each cell's text is, for the same letters: a table that comes in is measured once, not again with each word.
+    val measured = remember(measurer, density, ctx) { HashMap<Triple<String, Boolean, Boolean>, Int>() }
     // In a chat's turn the chat opens it, so it outlasts the turn moving into the history; elsewhere it is the table's own.
     val chats = LocalOpenTable.current; val turn = LocalCodeWraps.current?.turn
     var exploring by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val room = maxWidth
-        val (widths, wide) = remember(t, room, density) {
+        val (columns, wide) = remember(t, room, density) {
             with(density) {
                 // As wide as the longest cell, but a long sentence wraps instead of pushing the rest off screen.
                 val cap = (room.toPx() * 0.62f).coerceAtLeast(120.dp.toPx())
                 val pad = 26.dp.toPx() + 2f
                 val natural = t.header.indices.map { c ->
                     val end = ends[c]
-                    all.take(60).maxOf { r -> measurer.measure(inline(r.getOrElse(c) { "" }, ctx.pages), cellStyle(if (r === t.header) headStyle else cell, end), softWrap = false).size.width } // its widest line
-                        .toFloat().coerceIn(28.dp.toPx(), cap) + pad
+                    all.take(60).maxOf { r -> // its widest line
+                        val head = r === t.header; val text = r.getOrElse(c) { "" }
+                        measured.getOrPut(Triple(text, head, end)) { measurer.measure(inline(text, ctx.pages), cellStyle(if (head) headStyle else cell, end), softWrap = false).size.width }
+                    }.toFloat().coerceIn(28.dp.toPx(), cap) + pad
                 }.toMutableList()
                 // A small table that only just doesn't fit (large text): let its widest text column wrap.
                 val over = natural.sum() - room.toPx()
@@ -373,23 +403,12 @@ private fun TableBlock(t: MdBlock.Table, ctx: Ctx, place: Int) {
                 }
                 val spare = room.toPx() - natural.sum()
                 // Spare room goes to the first column, so numbers sit at the right edge.
-                natural.mapIndexed { c, w -> (if (c == 0 && spare > 0) w + spare else w).toDp() } to (spare < -1f)
+                Columns(natural.mapIndexed { c, w -> (if (c == 0 && spare > 0) w + spare else w).toDp() }, ends) to (spare < -1f)
             }
         }
         Column(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().border(1.dp, T.lineCard, RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).semantics { contentDescription = "Table" }.horizontalScroll(rememberScrollState())) {
-                all.forEachIndexed { r, row ->
-                    if (r > 0) Box(Modifier.width(widths.fold(0.dp) { a, w -> a + w }).height(1.dp).background(T.lineSoft))
-                    Row(Modifier.background(if (r == 0) T.surface else T.bg)) {
-                        row.forEachIndexed { c, text ->
-                            val end = ends.getOrElse(c) { false }
-                            // One width per column for every row, so columns line up.
-                            Box(Modifier.width(widths[c]).padding(horizontal = 13.dp, vertical = 10.dp), contentAlignment = if (end) Alignment.TopEnd else Alignment.TopStart) {
-                                Rich(text, cellStyle(if (r == 0) headStyle else cell, end), ctx, align = if (end) TextAlign.End else TextAlign.Start)
-                            }
-                        }
-                    }
-                }
+                all.forEachIndexed { r, row -> TableRow(row, head = r == 0, columns, ctx) }
             }
             // #117: only a table wider than the screen offers Explore: the whole table full screen, to sort, filter and read by row.
             if (wide) DisableSelection {

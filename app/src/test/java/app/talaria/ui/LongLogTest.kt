@@ -146,6 +146,42 @@ class LongLogTest : UiTest() {
         assertEquals(0, built.get())
     }
 
+    /** 0.0.11: as a task ends its chat asks for the history's turns again and again: they are made once. */
+    @Test fun aTaskThatEndsMakesTheHistorysTurnsOnce() {
+        val s = local.newSession("Builds")
+        with(local) { repeat(12) { s.addMessage(msg("user", "Question $it")); s.addMessage(msg("assistant", "Answer $it.")) } }
+        val h = open("Builds", "Answer 11.")
+        compose.onNodeWithTag("composer").performTextInput("Build it"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
+        val run = local.latestRun(); run.delta("Built."); until { has("Built.") }; settle()
+        val built = java.util.concurrent.atomic.AtomicInteger()
+        // Asked by the chat itself, not by what watches the task.
+        Transcript.onTurns = { rows -> if (rows.any { it.text == "Answer 3." } && Throwable().stackTrace.any { it.className.startsWith("app.talaria.chat.") }) built.incrementAndGet() }
+        try { run.finish(output = "Built."); until { h.graph.runs.trackers.value.isEmpty() }; settle() } finally { Transcript.onTurns = null }
+        assertTrue(has("Built.")); assertEquals(1, built.get())
+    }
+
+    /** What a row keeps of a step's result once it is read. */
+    private fun app.talaria.api.MessageDto.isRead(what: String) = (javaClass.getDeclaredField("$what\$delegate").also { it.isAccessible = true }.get(this) as Lazy<*>).isInitialized()
+
+    /** 0.0.11: a step's result can be a whole file: it is read as its row comes in, not by the screen that draws it. */
+    @Test fun whatTheStepsReturnedIsReadBeforeItIsDrawn() {
+        val s = local.newSession("Builds")
+        fun answered(q: String, a: String) = with(local) { s.addMessage(msg("user", q)); s.steps(30, q); s.addMessage(msg("assistant", a)) }
+        answered("One", "The first."); answered("Two", "The second.")
+        val here = Thread.currentThread(); val late = java.util.Collections.synchronizedList(mutableListOf<String>()); val seen = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+        Transcript.onTurns = { rows -> if (Thread.currentThread() === here) for (m in rows) {
+            seen += m.key; val part = if (m.role == "tool") "step" else if (m.tool_calls != null) "callLabels" else null
+            if (part != null && !m.isRead(part)) late += "${m.key}${if (m.talaria_cut != null) " (saved)" else ""}"
+        } }
+        try {
+            val h = open("Builds", "The second."); until { seen.size == s.messages.size }; settle()
+            assertEquals("the newest rows and the older ones", emptyList<String>(), late.distinct())
+            compose.onNodeWithTag("composer").performTextInput("Three"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
+            val run = local.latestRun(); run.delta("The third."); run.finish(output = "The third."); until { h.graph.runs.trackers.value.isEmpty() }; settle()
+            assertEquals("and those a task ended with", emptyList<String>(), late.distinct())
+        } finally { Transcript.onTurns = null }
+    }
+
     /** CHAT-3: a step's label is read from its arguments once (they can hold a whole file). */
     @Test fun aStepsLabelIsReadOncePerRow() {
         val rows = with(local) { listOf(toolCallMsg("c1", "write_file", "{\"path\": \"/srv/a.kt\", \"content\": \"x\"}")) }.map { app.talaria.api.HermesJson.decodeFromJsonElement(app.talaria.api.MessageDto.serializer(), it) }

@@ -293,7 +293,7 @@ class AnswerCardSendTest : UiTest() {
         assertEquals(0, n.get())
     }
 
-    /** Whether the agent has it means reading the whole history again: only for a card, and once for the same reply, however often the chat is drawn. */
+    /** Whether the agent has it means reading the whole history again: only for a card, and once at most for the same reply, however often the chat is drawn. */
     @Test fun withAKeptReplyTheHistoryIsNotReadAtEveryDrawing() {
         open("Hello. $words", timing = app.talaria.run.Timing(undoMs = 1500, answerGapsMs = listOf(100, 200, 400, 600), endedGapsMs = listOf(100))); local.finalRowDelayMs = -1; type("check it"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
         val r = local.runs.values.single(); r.delta(reply); until { hasTag("answerCard") }
@@ -303,7 +303,8 @@ class AnswerCardSendTest : UiTest() {
         onMain {
             assertTrue(model.kept.isNotEmpty()); val t = model.shownTurns(emptyList()); val plain = t.first { it.answer == "Hello. $words" }
             assertEquals("no card", 0, readings { repeat(5) { assertEquals(null, model.cardOpen(emptyList(), listOf(plain))) } })
-            assertEquals("a card", 1, readings { repeat(5) { assertEquals(null, model.cardOpen(emptyList(), t)) } })
+            val read = readings { repeat(5) { assertEquals(null, model.cardOpen(emptyList(), t)) } }
+            assertTrue("a card: $read", read <= 1) // none where the turns of these rows are made already
         }
     }
     private fun readings(f: () -> Unit): Int {

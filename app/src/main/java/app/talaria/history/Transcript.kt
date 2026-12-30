@@ -111,6 +111,23 @@ object Transcript {
         (((c["function"] as? JsonObject)?.get("name") ?: c["name"]) as? JsonPrimitive)?.contentOrNull?.let { id to it }
     }.toMap()
 
+    /**
+     * Reads what [turns] asks of each row and the row then keeps: a step's result or arguments can be a whole file. For rows just fetched, off the main
+     * thread: else the first screen to draw them does it.
+     */
+    fun readAhead(rows: List<MessageDto>) {
+        val tools = toolNames(rows)
+        for (m in rows) when (m.role) { // lazy: asking is enough
+            "assistant" -> { m.callLabels; m.stepCalls }
+            "tool" -> {
+                m.step; m.plan
+                val tool = tools[m.tool_call_id] ?: m.tool_name
+                if (tool in StepPages.TOOLS) m.pages(tool)
+                if ((m.tool_name ?: tool) == "patch" && m.talaria_cut == null) m.changes()
+            }
+        }
+    }
+
     /** Told the rows each time [turns] runs (tests: not once for every word that streams in). */
     @Volatile internal var onTurns: ((List<MessageDto>) -> Unit)? = null
 
