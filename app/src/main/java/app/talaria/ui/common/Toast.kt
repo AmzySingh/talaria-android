@@ -97,7 +97,7 @@ class Toaster : app.talaria.chat.Messages {
     private fun archived(before: ToastMsg?, failed: String?, undo: () -> Unit): ToastMsg {
         val had = before?.takeIf { it.undos.isNotEmpty() }
         val all = (had?.undos.orEmpty() + undo).distinct() // one that fails at once comes back while its toast is still up
-        val why = if (had == null || had.failed == failed) failed else ARCHIVED
+        val why = if (had?.failed == null || had.failed == failed) failed else ARCHIVED
         return ToastMsg(if (all.size > 1 && (why == null || why == ARCHIVED)) "${all.size} chats archived" else why ?: ARCHIVED, "Undo", { all.forEach { it() } }, undos = all, failed = why)
     }
 
