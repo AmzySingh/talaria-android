@@ -162,6 +162,18 @@ class WritingDeskTest : UiTest() {
         sendInTheFrameAfterDone()
         assertTrue("nothing sent", local.runs.isEmpty()); assertEquals("restart nginx", box())
     }
+    /** Closed, opened again before the pause was over, and closed: Send works again once that pause has run. */
+    @Test fun openedAgainWithinThePauseSendStillWorksLater() {
+        open()
+        compose.onNodeWithTag("composer").performTextInput("restart nginx"); idle()
+        tap("deskGrip"); until { hasTag("writingDesk") }
+        compose.mainClock.autoAdvance = false
+        press("writingClosed"); frames(3); assertFalse(hasTag("writingDesk"))
+        press("deskGrip"); frames(3); assertTrue("open again within the pause", hasTag("writingDesk"))
+        press("send"); frames(3); assertTrue("the pause still holds", local.runs.isEmpty())
+        compose.mainClock.autoAdvance = true; idle(1_500)
+        tap("send"); until { local.runs.isNotEmpty() }; idle(1_500); assertEquals("once", 1, local.runs.size)
+    }
     @Test fun answerInTheFrameAfterDoneSendsNothing() {
         open()
         val run = ask("Check the hosts")
