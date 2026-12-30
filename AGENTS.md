@@ -13,7 +13,7 @@ settings, encrypted keys, a cache and unsent words. "The owner" is the person us
 Each has tests; keep them true in every change.
 - One message is sent once. If it isn't certain that it arrived, the app says so; it never says "not sent".
 - An answer to an approval goes to the exact prompt that was on screen. Deny is one tap. Nothing is ever allowed from a notification.
-- App lock covers content everywhere: screens, notifications, widget, tiles.
+- App lock covers content everywhere: screens, notifications, widget, tiles, and the card in the recent apps (`RecentsCover.kt`).
 - Keys are always encrypted, and so is what [docs/SPEC.md](docs/SPEC.md) says is kept encrypted: attachments, pictures, collected notes, copies of saved answers. The cached chats, drafts and saved questions are not, on purpose: they are only left out of backups.
 - Release builds speak HTTPS only. Nothing goes to a third party.
 - Agents differ: ask `/v1/capabilities`, never the agent's name. A version number only where nothing else can tell, as `QuestionText.canSkip` does.
