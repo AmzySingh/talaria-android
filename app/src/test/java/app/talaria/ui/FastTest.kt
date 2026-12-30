@@ -262,7 +262,9 @@ class FastTest : UiTest() {
     @Test fun andSoIsWhatWasQueuedLast() {
         harness(); val s = chat(); val m = screen(SessionDto(s.id, model = claude)); ui { m.first.pickFast(true) }; until { s.id in agent().fastChats && locked().size == 1 }; settle(); leave(m)
         val a = screen(SessionDto(s.id, model = claude)); say(a.first, "go"); accepted(); leave(a)
-        s.model = haiku; edit { it.copy(lastModel = haiku) }; val b = model(s); assertEquals(haiku, b.choice.model); ui { b.mode = ComposeMode.Queue; b.draft = "then"; b.send() }
+        s.model = haiku; edit { it.copy(lastModel = haiku) }; val b = model(s)
+        until { b.choice.model == haiku } // the agent's record of the chat, a moment after its running task's model
+        ui { b.mode = ComposeMode.Queue; b.draft = "then"; b.send() }
         until { trackers().single().state.value.queued == "then" }; restart(); until { trackers().size == 1 }; byId(s).choice.let { assertEquals(haiku, it.model); assertFalse(it.fast) }
     }
     /** Sent before the chat's own model was known: the agent is asked for it first (#204), and it goes with that and with the Fast chosen for it. */
