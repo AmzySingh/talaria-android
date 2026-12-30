@@ -26,6 +26,7 @@ import java.io.File
  * `helperbreaks <n>` (from 1), `helperreport` (their report comes into the chat), `helperskilled` (the agent was killed), `helpersunknown` (and says so in the chat).
  * 0.0.11: `swap [command]`: the approval that waits asks for another command, under the same number.
  * 0.0.5: `many`: a chat "Long plans" with more messages than are loaded at once.
+ * 0.0.11 (next0011.py): `jobchat <title> | <answer>`: a scheduled job's chat that ended with that answer.
  * Every request is appended to the log file (method, path, Last-Event-ID) so tests can check traffic.
  */
 fun main(args: Array<String>) {
@@ -265,6 +266,14 @@ private fun serve(port: Int, key: String, log: File): Boolean {
                 other("Resize the web disk", "cli", 600.0, "cli_close", "The disk is 200 GB now.")
                 other("Dinner ideas", "telegram", 300.0, null, "Try the lentil soup.")
             }
+            "jobchat" -> with(local) { newSession(arg.substringBefore(" | ")).also { s ->
+                s.source = "cron"
+                s.addMessage(msg("user", "Do it."))
+                s.addMessage(msg("assistant", arg.substringAfter(" | ").replace("\\n", "\n")))
+                s.lastActive = System.currentTimeMillis() / 1000.0 - 60
+                s.endReason = "cron_complete"
+                s.endedAt = s.lastActive
+            } }
             "dated" -> with(local) { newSession("Old plans").also { s ->
                 fun at(t: Long) = kotlinx.serialization.json.JsonObject(mapOf("timestamp" to kotlinx.serialization.json.JsonPrimitive(t)))
                 s.addMessage(msg("user", "What was the plan?", at(1_608_645_900))); s.addMessage(msg("assistant", "Move the backups first.", at(1_608_646_020)))
