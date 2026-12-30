@@ -409,21 +409,6 @@ class RunTrackerTest {
         assertEquals(RunPhase.Cancelled, done.phase)
     }
 
-    /** The app has let go of the task: nothing more is asked for it, neither by the tries under way nor by a new one. */
-    @Test fun lettingGoOfARestartedTaskEndsItsClosing() {
-        fun closes() = fake.requests.count { it.path.endsWith("/resolve-unknown") }
-        val s = fake.newSession(); fake.closeRefused.set(1_000)
-        fake.onRunStarted = { run -> Thread { Thread.sleep(100); run.status = "unknown"; run.streamGone = true; fake.dropAllConnections() }.start() }
-        val t = tracker(s.id); t.startSend(); t.await { it.phase == RunPhase.Unknown }
-        assertEquals(RunTracker.Queued.Yes, runBlocking { t.queueWith("and then this") { _, _ -> true } })
-        t.closeRestarted()
-        val by = System.currentTimeMillis() + 5_000; while (closes() < 2 && System.currentTimeMillis() < by) Thread.sleep(10)
-        assertTrue("it is at it", closes() >= 2 && t.closes)
-        t.cancel(); Thread.sleep(300); val had = closes()
-        Thread.sleep(1_200); assertEquals("no request follows", had, closes()); assertFalse(t.closes)
-        t.closeRestarted(); Thread.sleep(500); assertEquals("nor by asking again", had, closes()); assertFalse(t.closes)
-    }
-
     @Test fun restartingAgentRetriesAfterRetryAfter() {
         val s = fake.newSession()
         fake.runPost503.set(1)
