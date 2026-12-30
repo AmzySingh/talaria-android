@@ -429,7 +429,13 @@ class EndOfReplyTest : UiTest() {
     @Test fun aReaderWhoNeverScrolledStaysAtTheQuestion() {
         QUESTION = "Explain the whole setup " + "and all of the parts it has ".repeat(9).trim(); val run = working(); run.stepDone("c1"); reads(run, ADDED, 2); run.stepDone("c2")
         reply = "$START\n\n"; run.delta(reply); settle(60)
-        fun more() { val w = "More words about it all, one part more. "; run.delta(w); reply += w; settle(300) }
+        val task = h.graph.runs.trackers.value.single()
+        fun more() {
+            val w = "More words about it all, one part more. "
+            run.delta(w); reply += w
+            until { task.state.value.answer.trim() == reply.trim() } // words that come only as the task ends are another thing: the steps close then too
+            settle(300)
+        }
         var n = 0; while (y(QUESTION) > list().top + 40f && n++ < 200) more(); more(); more() // just higher than the screen
         reply = reply.trim(); settle(); assertTrue("held at its question", n < 200 && y(QUESTION) >= list().top && y(QUESTION) < list().top + 60f); stays(1_000, QUESTION, START, end = done(run))
     }

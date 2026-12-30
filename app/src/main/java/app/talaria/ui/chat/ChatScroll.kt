@@ -283,9 +283,14 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
     /** A finished turn, measured for the first time: the list's last layout still has the live row it comes for, if that was on the screen. */
     private fun takeOver(): Unit = Snapshot.withoutReadObservation {
         val (state, key, atBottom, held, stand) = at
-        val row = if (stand == null || atBottom.value || held.landing()) null else state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == at.from }
-        if (row == null) { done = true; if (!at.part) stand?.gone = true }
-        else {
+        val live = if (stand == null || held.landing()) null else state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == at.from }
+        val row = live.takeIf { !atBottom.value }
+        if (row == null) {
+            // At the bottom. A reply that came whole, and the saved one before a frame showed it, never was in the live row: then this turn is what
+            // outgrows the list, from the height that row had, and it is held at its start as the live row would have been.
+            if (live != null && !at.part && at.from !in held.keys) shown = live.size else done = true
+            if (!at.part) stand?.gone = true
+        } else {
             val top = row.offset + row.size; val mine = if (at.asked) 0 else stand!!.said[key]?.first // where its question, or its added words, stood
             // Its reply is below the edge still; and with words added, some of what was said is in sight: else the reply is what stays, as the reader may be just over it.
             if (!at.part) stand!!.under = stand.top && held.crossed == at.from || top <= stand.reply && (at.asked || stand.said.values.any { top - it.first > 0 && top - it.last < state.layoutInfo.viewportEndOffset })
@@ -339,7 +344,8 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
                     (if (!top && (inSight || begins)) was + start - reply else was).coerceAtLeast(0).also { ask = it != h && !scrolling }
                 }
                 was < 0 || h <= was -> h // new, or shrank: nothing to move
-                !firstRow(state, key) -> h // another row is the list's anchor: this one grows away from it, nothing moves
+                // Another row is the list's anchor: this one grows away from it, nothing moves.
+                !firstRow(state, key) && at.from?.let { firstRow(state, it) } != true -> h
                 else -> {
                     // Only as its start goes out of view: one whose start was already out of view is followed.
                     crosses = atBottom.value && was <= room(state) && h > held.roomLeft(state) && key !in held.keys && !held.away
@@ -368,7 +374,11 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
                 // this same layout pass (Compose runs a remeasure asked for during placement before the pass ends), and the list
                 // with it, at the asked place. No scroll, frame or change of rows can come in between.
                 else if (ask && (if (at.over) fromFirst(state, key) else firstRow(state, key)) && !state.isScrollInProgress) {
-                    if (crosses) { held.keys.add(key); held.crossed = key; atBottom.value = false; if (at.over && stand != null) { stand.top = true; stand.gone = true } } // reading now: "Jump to latest" goes to the end
+                    if (crosses) { // reading now: "Jump to latest" goes to the end
+                        held.keys.add(key); held.crossed = key; atBottom.value = false
+                        if (at.over && stand != null) { stand.top = true; stand.gone = true }
+                        if (at.from != null) held.took = key
+                    }
                     val to = state.firstVisibleItemScrollOffset + if (crosses) h - held.roomLeft(state) else h - give
                     state.requestScrollToItem(state.firstVisibleItemIndex, if (state.firstVisibleItemIndex == 0) to.coerceAtLeast(0) else to)
                     shown = h; if (at.part) held.grew = key
