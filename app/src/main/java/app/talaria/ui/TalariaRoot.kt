@@ -408,7 +408,19 @@ fun TalariaRoot(
                     )
                 }
                 Screen.Agents -> AgentsScreen(graph, onBack = { nav.pop() }, onEdit = { nav.push(Screen.AgentEdit(it)) }, onJobs = { nav.push(Screen.Jobs(it)) })
-                is Screen.Jobs -> key(s) { app.talaria.ui.jobs.JobsScreen(graph, s.agentId, onBack = { nav.pop() }, onAsk = { a, text -> open(Screen.Chat(a, null, text)) }, onEditAgent = { nav.push(Screen.AgentEdit(it)) }) }
+                is Screen.Jobs -> key(s) {
+                    // Back from the results, the list is where it was, with the same job open.
+                    saved.SaveableStateProvider(s.place) {
+                        app.talaria.ui.jobs.JobsScreen(
+                            graph, s.agentId,
+                            onAsk = { a, text -> open(Screen.Chat(a, null, text)) },
+                            onResults = { a -> nav.push(Screen.OtherChats(jobs = true).also { it.only = a }) },
+                            onEditAgent = { nav.push(Screen.AgentEdit(it)) },
+                            onBack = { nav.pop() },
+                        )
+                    }
+                    androidx.compose.runtime.DisposableEffect(s) { onDispose { if (nav.stack.none { it === s }) saved.removeState(s.place) } }
+                }
                 is Screen.AgentEdit -> key(s) {
                     AgentEditScreen(
                         graph, s.agentId, s.firstRun,
