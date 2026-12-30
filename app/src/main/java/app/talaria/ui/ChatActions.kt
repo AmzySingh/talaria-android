@@ -74,16 +74,27 @@ class ChatActions(private val graph: AppGraph, private val toaster: Toaster) {
             val ending = graph.news.value.endings[key]
             val unread = runCatching { (key in graph.store.unread.first()).also { if (it) graph.store.setUnread(key, false) } }.getOrDefault(false)
             kotlinx.coroutines.withContext(graph.cacheIo) { graph.cache.dropMessages(agent.id, s.id) }
-            toaster.archived {
+            lateinit var undo: () -> Unit
+            undo = {
                 graph.scope.launchSafe {
-                    call(agent) { graph.client(agent.id)?.patchSession(s.id, archived = false) }?.let {
+                    val back = try { graph.client(agent.id)?.patchSession(s.id, archived = false) } catch (e: ApiException) { stillArchived(agent, e, undo); null }
+                    back?.let {
                         if (graph.runs.unarchived(key) || unread) graph.scope.launchSafe { if (ending != null) graph.store.setEnded(key, ending); graph.store.setUnread(key, true, marked = unread) }
                         onUndone(it)
                     }
                 }
             }
+            toaster.archived(undo = undo)
         }
         return ok
+    }
+
+    /** Its [undo] failed: it is offered again, with why, unless the agent says that the chat is gone. */
+    private fun stillArchived(agent: AgentConfig, e: ApiException, undo: () -> Unit) {
+        val gone = e.kind == ApiException.Kind.NotFound && e.fromAgent
+        val away = e.kind == ApiException.Kind.Network && !e.keyUnreadable
+        if (!gone) toaster.archived(if (away) "Still archived. Can't reach ${agent.name}." else Toaster.ARCHIVED, undo)
+        if (!away) showError(graph.context, toaster, agent, e)
     }
 
     /**

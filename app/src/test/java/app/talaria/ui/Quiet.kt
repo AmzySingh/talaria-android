@@ -17,13 +17,17 @@ import java.util.concurrent.TimeUnit
  * Nor for what runs out by real time (the wait for Undo, a card's limit, a note's week): that has to pass for real.
  */
 object Quiet {
+    /** What was seen going on last, during the last [pass]: for a test that says why one took so long. */
+    @Volatile var seen: String? = null
+        private set
+
     /**
      * It ends once nothing is under way for 80 ms on end, looked at at least 6 times: a wake-up between two threads takes a moment in which
      * neither is seen to work, and the system can keep back the last piece of an answer for 40 ms. [each]: run after every step of the main
      * thread's clock. It must not wait for a moment of its own in real time ("after 400 ms, let that thread go on"): nothing here can tell.
      */
     fun pass(ms: Long, each: () -> Unit = {}) {
-        val main = shadowOf(Looper.getMainLooper())
+        val main = shadowOf(Looper.getMainLooper()); seen = null
         val end = System.nanoTime() + ms * 1_000_000
         val whole = ms * 2; var moved = 0L; var goal = whole; var looks = 0; var since = 0L
         while (true) {
@@ -32,7 +36,9 @@ object Quiet {
             each(); main.idle() // what the main thread left for itself (a frame posts the next one) is no news
             val left = (end - System.nanoTime()) / 1_000_000
             if (left <= 0 && moved >= whole) return // on a slow machine too: the clock's whole way comes first
-            if (news || busy(end) != null) {
+            val goesOn = busy(end)
+            if (goesOn != null) seen = goesOn
+            if (news || goesOn != null) {
                 goal = maxOf(goal, moved + left * 2) // what comes of it on the main thread has the rest of the pause too
                 looks = 0; Thread.sleep(minOf(10, left.coerceAtLeast(0))); continue
             }
@@ -73,6 +79,8 @@ object Quiet {
                 }
                 Thread.State.BLOCKED -> return "blocked $name $top"
                 Thread.State.TIMED_WAITING -> {
+                    // It has slept towards the time of a watch that was called off since, up to ten minutes: nothing is left for it to do then.
+                    if (name == "talaria-read-watchdog" && watches.isEmpty()) continue
                     val whose = stack.firstOrNull { f -> JAVA.none { f.className.startsWith(it) } } // null: Java's own thread, which is idle only as one of a pool without a task
                     val idle = if (whose != null) IDLE.any { whose.className.startsWith(it) } else within("java.lang.ref.") || stack.any { it.methodName == "getTask" } && !within("ScheduledThreadPoolExecutor")
                     if (!idle) return "waits for a time $name ${whose ?: top}"
@@ -81,6 +89,12 @@ object Quiet {
             }
         }
         return null
+    }
+
+    /** The files being read right now, each with the times it is given up at. */
+    private val watches by lazy {
+        val timer = app.talaria.attach.Reader::class.java.getDeclaredField("watchdog").apply { isAccessible = true }.get(app.talaria.attach.Reader)
+        (timer as java.util.concurrent.ScheduledThreadPoolExecutor).queue
     }
 
     /** The libraries' own threads while they have nothing to do. Any other wait for a time may be the app's. */

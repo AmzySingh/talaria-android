@@ -73,6 +73,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
     val baseUrl: String = "http://127.0.0.1:${socket.localPort}"
     @Volatile private var running = true
     private val openSockets = CopyOnWriteArrayList<Socket>()
+    private val serving = java.util.concurrent.ConcurrentHashMap.newKeySet<Thread>()
 
     data class Req(val method: String, val path: String, val query: Map<String, String>, val headers: Map<String, String>, val body: String) {
         fun json(): JsonObject = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(body).jsonObject }.getOrDefault(JsonObject(emptyMap()))
@@ -198,6 +199,9 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
             emit("approval.request", p)
             return p
         }
+
+        /** Another command takes the place of the one that waits under [promptId], in the same generation. */
+        fun replace(promptId: String, command: String): JsonObject { pending.removeAll { it["prompt_id"].str() == promptId }; return approval(promptId, command) }
 
         fun clarify(promptId: String, question: String, choices: List<String>, multi: Boolean = false): JsonObject {
             val p = buildJsonObject {
@@ -711,7 +715,11 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
             while (running) {
                 val s = runCatching { socket.accept() }.getOrNull() ?: break
                 openSockets += s
-                thread(isDaemon = true) { runCatching { handle(s) }; runCatching { s.close() }; openSockets.remove(s) }
+                thread(isDaemon = true) {
+                    serving += Thread.currentThread()
+                    runCatching { handle(s) }; runCatching { s.close() }
+                    openSockets.remove(s); serving -= Thread.currentThread()
+                }
             }
         }
     }
@@ -771,6 +779,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
         running = false
         runCatching { socket.close() }
         dropAllConnections()
+        serving.forEach { it.interrupt() } // one that keeps an answer back sleeps on otherwise, into the tests after this one
     }
 
     private fun handle(sock: Socket) {

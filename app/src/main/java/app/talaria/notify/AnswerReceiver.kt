@@ -96,8 +96,8 @@ internal suspend fun answerAndSay(ctx: Context, graph: AppGraph, t: AnswerTap) {
     if (!graph.notices.answeringFromNotice(t.a.about)) { if (t.typed) { withTimeoutOrNull(1_000) { graph.drafts.loaded() }; keep(graph, t) }; return }
     val r = answerKeeping(graph, t)
     if (graph.names.gone(t.agent, t.session)) { Notifier.withdraw(ctx, about = t.a.about); return }
-    // The next question, or the task's end, is up already: that says it was sent.
-    if (r == Answered.Sent && Notifier.replaced(ctx, t.agent, t.session, t.a.about)) return
+    // Its task's next question, or its end, is up already: that says it was sent. Another task's says nothing about it.
+    if (r == Answered.Sent && Notifier.wentOn(ctx, t.agent, t.session, t.a.about)) return
     val run = graph.runs.trackers.value.firstOrNull { it.address == t.a.address && it.state.value.runId == t.a.runId }?.state?.value
     val open = run?.prompts.orEmpty().any { t.a.isAbout(it) }
     // Its task asks something else now, or is over: that is about to be said in the question's place, so this goes beside it.
