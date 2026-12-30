@@ -87,4 +87,4 @@ The widget and the tiles show what needs you, what is ready to read and what is 
 - **Colours and notifications** are yours to choose. There are ten looks: eight dark ones and two light ones.
 - **Answer cards** lets agents end a reply with facts and buttons. See [Reading replies](#reading-replies).
 - **Suggest what to type next** shows a suggestion from the agent in the empty message box. It is there too.
-- **Lock the app** asks for your fingerprint or screen lock when Talaria opens or comes back. You choose how long it may be away first: at once, 30 seconds, 1 minute or 5 minutes.
+- **Lock the app** asks for your fingerprint or screen lock when Talaria opens or comes back. You choose how long it may be away first: at once, 30 seconds, 1 minute or 5 minutes. While it is on, most phones don't show your chats in the list of recent apps.
