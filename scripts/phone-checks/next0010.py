@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""0.0.10 on the emulator: Next to read, Mark as read, a chat at work isn't deleted, and what 0.0.9 left on the phone.
+"""0.0.10 on the emulator: Next to read, Mark as read, a chat at work isn't deleted, and what the release before left on the phone.
 
-With 0.0.9: an answer is saved with a reminder of one day, and a PDF of three pages stands in the message box, not sent. After the update both
+With the release before: an answer is saved with a reminder of one day, and a PDF of three pages stands in the message box, not sent. After the update both
 are there; the pages still go as three pictures. At the end of a chat stands the next unread one, with how many come after it; one that comes
 while the owner reads moves no line and is found below the end. "Mark as read" in the list. Deleting a chat at work says why it can't be, and
 opens it. Last, two days on by the phone's clock: "Still right" on the saved answer, its Undo, and kept after the app was ended.
@@ -100,13 +100,18 @@ def places():
     return {n.get("text"): bounds(n)[3] for n in nodes() if (n.get("text") or "").startswith("Line ")}
 
 
+def pdf_held():
+    """The three pages in the message box: one chip since 0.0.10, a chip for each page before that."""
+    return has(contains="three.pdf, page 1") or (has(contains="three.pdf") and has(contains="3 pages"))
+
+
 def to_the_end():
     for _ in range(8):
         shell("input swipe 540 1500 540 700 250"); time.sleep(0.8)
     time.sleep(1)
 
 
-# ---- what 0.0.9 leaves ----
+# ---- what the release before leaves ----
 adb("uninstall", PKG, check=False); adb("install", "-r", OLD); shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
 launch(); add_first_agent()
 tap(rid="newChat"); wait(rid="composer", timeout=20); send("Where does the backup go?"); cmd("pinboard"); wait(rid="answerMore", timeout=30)
@@ -124,14 +129,15 @@ shell(f"am start -a android.intent.action.SEND -d {u} -t application/pdf --eu an
 tap(text="Local"); time.sleep(1)
 if has(text="Add it"): tap(text="Add it")
 if seen(timeout=30, text="OK"): tap(text="OK"); time.sleep(1)  # "may remember what you attach", over the chat
-wait(contains="three.pdf, page 1", timeout=40); time.sleep(2)
-hide_keyboard(); check("old_box_holds_the_pages", has(contains="three.pdf, page 1")); to_list()
+end = time.time() + 40
+while not pdf_held() and time.time() < end: time.sleep(1)
+time.sleep(2); hide_keyboard(); check("old_box_holds_the_pages", pdf_held(), screen_text()[-12:]); to_list()
 
 # ---- the update ----
 print(adb("install", "-r", NEW).strip().splitlines()[-1]); v = shell(f"dumpsys package {PKG} | grep -m1 versionName").strip(); check("updated", os.environ["WANT"] in v, v)
 launch(); to_list(); wait(rid="newChat", timeout=30); check("agent_and_key_kept", not has(contains="rejected"))
 tap(rid="newChat"); wait(rid="composer", timeout=20); hide_keyboard(); time.sleep(2)
-check("pages_from_before_are_there", has(contains="three.pdf, page 1"), screen_text()[-12:]); screenshot(f"{OUT}/n0010-kept-pages.png")
+check("pages_from_before_are_there", pdf_held(), screen_text()[-12:]); screenshot(f"{OUT}/n0010-kept-pages.png")
 send(); time.sleep(4); check("and_go_as_three_pictures", "PICTURES 3 " in runs()[-1], runs()[-1][-160:]); cmd("finish Read."); time.sleep(4)
 
 # ---- next to read ----
@@ -168,7 +174,7 @@ shell("settings put global auto_time 0"); now = int(shell("date +%s")); shell(f"
 moved = int(shell("date +%s")) - now > 86400; check("clock_two_days_on", moved)
 shell(f"am force-stop {PKG}"); launch(); to_list(); open_saved(); wait(rid="collected", timeout=15); tap(rid="savedTab-Answers"); time.sleep(1.5)
 check("due_on_the_list", has(contains="Time to check again")); tap(contains="Backup is on the blue drive."); wait(rid="savedAnswerView", timeout=15)
-check("saved_by_0_0_9_opens_whole", has(contains="4 TB") and has(rid="savedStillRight")); screenshot(f"{OUT}/n0010-still.png")
+check("saved_before_the_update_opens_whole", has(contains="4 TB") and has(rid="savedStillRight")); screenshot(f"{OUT}/n0010-still.png")
 tap(rid="savedStillRight"); check("says_the_next_day", seen(contains="Checked. Due again on ") and has(text="Undo")); tap(text="Undo"); time.sleep(2); check("undo_brings_it_back", has(contains="Time to check again") and has(rid="savedStillRight"))
 tap(rid="savedStillRight"); time.sleep(3); shell(f"am force-stop {PKG}"); launch(); to_list(); open_saved(); wait(rid="collected", timeout=15); tap(rid="savedTab-Answers"); time.sleep(1.5)
 check("still_checked_after_a_restart", has(contains="Backup is on the blue drive.") and not has(contains="Time to check again"))
