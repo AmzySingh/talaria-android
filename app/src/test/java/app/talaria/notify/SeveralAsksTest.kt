@@ -99,6 +99,31 @@ class SeveralAsksTest : NoticeTest() {
             run.settle(first); shows(said(second)); run.settle(second); shows(); next()
         }
     }
+    /** Put up again after Android closed the app, with what its button needs now, what was up already makes no sound. */
+    @Test fun whatWasUpAlreadyMakesNoSoundAgain() {
+        for (deny in listOf(false, true)) {
+            away(); val (_, run) = running(); run.ask("a"); shows(build); run.ask("b"); shows(build, logs); val button = denyButton(of(build)); assertFalse(of(logs).quiet())
+            killedAndBack { if (deny) tapDeny(button) }; until("read again") { h.graph.runs.states.value.any { it.prompts.isNotEmpty() } }
+            until("deny $deny: without a sound") { of(logs).quiet() && (deny || of(build).quiet()) }; shows(if (deny) "Denied." else build, logs); next(); home.answers.clear()
+        }
+    }
+    @Test fun aQuestionThatWasUpMakesNoneEither() { away(); val (_, run) = running(); run.ask("q"); shows(question); killedAndBack(); until("without a sound") { only().quiet() }; shows(question) }
+    @Test fun aCommandReplacedMeanwhileDoes() {
+        away(); val (_, run) = running(); run.ask("a"); shows(build); h.graph.runs.trackers.value.forEach { it.cancel() }; run.replace("a", "rm -rf logs"); killedAndBack(); shows(logs); assertFalse(only().quiet())
+    }
+    /** From an older version, or from before the key of the prints was lost: said again without a sound, and Deny on it works then. */
+    @Test fun oneWhoseCommandCantBeToldIsPutUpAgainQuietly() {
+        for (older in listOf(true, false)) {
+            away(); val (t, run) = running(); run.ask("a"); shows(build)
+            if (older) {
+                Notifier.cancelAll(h.context); val key = "${t.localId}|a|1"
+                Notifier.notice(h.context, Notifier.CH_ATTENTION, "Needs your approval · check disks", build, "agent-0", t.state.value.sessionId, about = key, deny = Notifier.Deny(home.baseUrl, run.id, "a", 1, about = key))
+            } else loseKey()
+            killedAndBack(); until("older $older: without a sound") { only().quiet() }; shows(build); assertEquals(0, posts()); tapDeny(denyButton(only())); shows("Denied."); assertEquals(1, posts()); home.requests.clear(); next()
+        }
+    }
+    private fun loseKey() { h.graph.runs.trackers.value.forEach { it.cancel() }; java.io.File(h.folder, "print-key").delete() }
+
     /** The second came while Android had the app closed. */
     @Test fun oneThatCameWhileTheAppWasClosed() {
         away(); val (_, run) = running(); run.ask("a"); shows(build); h.graph.runs.trackers.value.forEach { it.cancel() }; run.ask("b"); killedAndBack(); shows(build, logs)
@@ -156,6 +181,38 @@ class SeveralAsksTest : NoticeTest() {
     @Test fun anOlderVersionsNoticeOnlyOpensTheChat() {
         away(); val (_, run) = running(); run.ask("a"); shows(build)
         tapDeny(Intent(denyButton(only())).apply { removeExtra("asked") }); until("said") { inChat in texts() }; assertEquals(0, posts()); assertEquals(1, run.pending.size)
+    }
+    /** The key of the prints is gone: which command that notice showed can't be told any more. */
+    @Test fun withTheKeyLostItOnlyOpensTheChat() {
+        away(); val (_, run) = running(); run.ask("a"); shows(build); val old = denyButton(only()); loseKey()
+        killedAndBack { tapDeny(old) }; until("read again") { h.graph.runs.states.value.any { it.prompts.isNotEmpty() } }; shows(inChat); assertEquals(0, posts()); assertEquals(1, run.pending.size)
+    }
+    /** Whoever may read all notices can't try out commands on it, with the app lock on or off. */
+    @Test fun nothingInItTellsWhetherAGuessIsRight() {
+        for (lock in listOf(false, true)) {
+            away(); Notifier.private = lock; running().second.ask("a"); until("up") { active().size == 1 }; val n = only(); val guess = app.talaria.attach.SentPictures.sha256("rm -rf build".toByteArray())
+            @Suppress("DEPRECATION") for (k in n.extras.keySet()) assertFalse("$lock: $k", guess in n.extras.get(k).toString())
+            if (!lock) denyButton(n).let { i -> assertFalse(guess in i.dataString.orEmpty()); @Suppress("DEPRECATION") for (k in i.extras!!.keySet()) assertFalse(k, guess in i.extras!!.get(k).toString()) }
+            next(); Notifier.private = false
+        }
+    }
+    /** Tapped twice: one Deny goes, and the second tap never says that nothing was denied. */
+    @Test fun aSecondTapSaysNothingOfItsOwn() {
+        away(); val (_, run) = running(); run.ask("a"); shows(build); val b = denyButton(only()); home.respondDelayMs = 1_000
+        tapDeny(b); tapDeny(b); shows("Denied."); settle(1_000); assertEquals(listOf("Denied."), texts()); assertEquals(1, posts()); assertEquals(1, home.answers.size)
+    }
+    /** The reading took long, and then the Deny did: it may have arrived, so it is never said that it wasn't sent. */
+    @Test fun aDenyWithoutAnAnswerInTimeIsCalledUnknown() {
+        away(); val (_, run) = running(); run.ask("a"); shows(build); val hold = CountDownLatch(1); run.statusHeld.set(hold); home.respondDelayMs = 9_000
+        tapDeny(denyButton(only())); until("being read") { run.statusHeld.get() == null }; settle(1_000); hold.countDown(); until("on its way") { posts() == 1 }
+        val unknown = "It isn't known whether it was denied. Open the chat."
+        shows(unknown); until("it did arrive") { home.answers.size == 1 }; shows(unknown); assertEquals(1, posts())
+    }
+    /** Another task's approval is up beside the question: that says nothing about the answer. */
+    @Test fun anAnswerBesideAnotherTasksApprovalIsSaid() {
+        away(); val sid = home.newSession("Disks").id; val (_, one) = running("first", sid); val (_, two) = running("second", sid); one.ask("a"); shows(build); two.ask("q"); shows(build, question)
+        AnswerReceiver().onReceive(h.context, org.robolectric.Shadows.shadowOf(of(question).actions.first { it.title.toString() == "sda" }.actionIntent).savedIntent)
+        shows(build, "Your answer was sent."); assertEquals(listOf("Deny", "Review"), of(build).labels())
     }
     /** The command itself is in the notice, and nowhere in what its button carries. */
     @Test fun theButtonDoesNotCarryTheCommand() {

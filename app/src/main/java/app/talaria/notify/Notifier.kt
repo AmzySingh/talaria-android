@@ -174,7 +174,7 @@ object Notifier {
 
     /**
      * The notice of one prompt: what Deny on it is about, to the letter. [about]: that notice itself. [asked]: a print of the command it
-     * shows ([commandPrint]); null from an older version of the app, and then nothing is denied.
+     * shows ([CommandPrints]); null from an older version of the app, and then nothing is denied.
      */
     class Deny(val address: String, val runId: String, val promptId: String, val generation: Int, val chat: String = "", val about: String? = null, val asked: String? = null)
 
@@ -320,6 +320,12 @@ object Notifier {
     internal fun replaced(ctx: Context, agentId: String, sessionId: String?, about: String): Boolean = runCatching {
         val id = idOf(agentId, sessionId)
         up(ctx).any { (at, n) -> at.second == id && isAsk(at.first) && n.about != about }
+    }.getOrDefault(false)
+
+    /** The chat has a notice of what came after [about] in the same task: the next it asks, or an end. */
+    internal fun wentOn(ctx: Context, agentId: String, sessionId: String?, about: String): Boolean = runCatching {
+        val id = idOf(agentId, sessionId); val task = about.substringBefore('|') + "|"
+        up(ctx).any { (at, n) -> at.second == id && isAsk(at.first) && n.about != about && (n.about ?: n.over)?.startsWith(task) != false }
     }.getOrDefault(false)
 
     /** The notice about the question [about] is up and can still be answered on. */

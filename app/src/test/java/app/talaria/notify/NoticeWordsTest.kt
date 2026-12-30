@@ -132,6 +132,9 @@ class NoticeWordsTest : NoticeTest() {
         said("a Stop that didn't work", needs) { stopAndSay(h.context, h.graph, "agent-0", sid, stop) }
         home.stopAlways = null
         said("a Deny on an older version's notice", needs) { denyAndSay(h.context, h.graph, "agent-0", sid, Notifier.Deny(home.baseUrl, id, "p9", 1, "check disks")) }
+        r.approval("p9", "rm -rf build"); next("one more approval", needs); home.approvalStatus.set(502)
+        said("a Deny nobody knows of", needs) { denyAndSay(h.context, h.graph, "agent-0", sid, Notifier.Deny(home.baseUrl, id, "p9", 1, "check disks", asked = h.graph.prints.of(t.state.value.prompts.single()))) }
+        assertEquals("it was sent", 1, home.requests.count { it.method == "POST" && it.path.endsWith("/approval") }); home.approvalStatus.set(null); r.settle("p9"); until("nothing waits") { t.state.value.prompts.isEmpty() }
         said("an answer that wasn't sent", needs) { answerAndSay(h.context, h.graph, AnswerTap("agent-0", sid, Notifier.Answer(home.baseUrl, id, "q9", 1, 0, "about", "check disks"), "", typed = false)) }
         said("a retry that was cancelled", update) { stopAndSay(h.context, h.graph, "agent-0", sid, Notifier.Stop(home.baseUrl, id, "check disks", t.localId, cancel = true)) }
 
@@ -151,7 +154,7 @@ class NoticeWordsTest : NoticeTest() {
         home.runPost429.set(20); h.graph.runs.begin(h.graph.runs.prepare(h.graph.agents.value[0], home.newSession("Disks").id, "check disks", app.talaria.run.ModelChoice(null, null, null)))
         next("not sent", needs); home.runPost429.set(0)
         running(); home.reachable = false; home.dropAllConnections(); next("lost touch", update) { active().firstOrNull { it.tag == Notifier.LOST }?.notification }
-        assertEquals("all of them were looked at", 23, n)
+        assertEquals("all of them were looked at", 25, n)
     }
     @Test fun withTheAppLockOffEveryNoticeHasAVersionForALockedPhone() = everyNotice(lock = false)
     @Test fun withTheAppLockOnEveryNoticeSaysOnlyThat() = everyNotice(lock = true)

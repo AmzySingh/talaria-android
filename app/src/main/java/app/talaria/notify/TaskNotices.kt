@@ -31,6 +31,7 @@ class TaskNotices(
     private val names: ChatNames,
     private val foreground: StateFlow<Boolean>,
     private val answerCards: StateFlow<Boolean>,
+    private val prints: CommandPrints,
     /** The time since the phone started. */
     private val elapsed: () -> Long,
     private val deliver: (kind: NoticeKind, agentId: String) -> Delivery,
@@ -79,7 +80,13 @@ class TaskNotices(
     }
 
     /** What still waits is to be said again. */
-    fun forgetAsks() { promptNoticed.clear(); asksSaid.clear() }
+    fun forgetAsks() {
+        promptNoticed.clear()
+        asksSaid.clear()
+        forgot = true
+    }
+    /** Then it is said as something new: Android may still list a notice that was just taken back. */
+    private var forgot = false
 
     private fun restartNotices(states: List<RunUi>) {
         for (s in states.filter { it.phase == RunPhase.Unknown }) {
@@ -94,8 +101,16 @@ class TaskNotices(
     // ---------------------------------------------------------------- approvals and questions
 
     /** An approval by its command too: another one under the same number is another request, with a notice of its own. */
-    private fun askKey(localId: String, p: Prompt) =
-        "$localId|${p.id}|${p.generation}" + if (p.kind == Prompt.Kind.Approval) "|" + commandPrint(p) else ""
+    private fun askKey(localId: String, p: Prompt): String =
+        prints.of(p)?.takeIf { p.kind == Prompt.Kind.Approval }?.let { "${numberOf(localId, p)}|$it" } ?: numberOf(localId, p)
+    private fun numberOf(localId: String, p: Prompt) = "$localId|${p.id}|${p.generation}"
+    /** [about] is [p], as far as can be told: a notice from an older version, or from before the prints' key was lost, tells only its number. */
+    private fun isAbout(about: String, localId: String, p: Prompt): Boolean {
+        val number = numberOf(localId, p)
+        if (about == number) return true
+        val print = about.removePrefix("$number|")
+        return print != about && (!prints.knows(print) || print == prints.of(p))
+    }
     /** All that waits for the owner in the chat of [s], whichever of its tasks asks. */
     private fun waiting(states: List<RunUi>, s: RunUi): Set<String> =
         states.filter { it.outcome == null && it.agentId == s.agentId && it.sessionId == s.sessionId }.flatMap { o -> o.prompts.map { askKey(o.localId, it) } }.toSet()
@@ -104,7 +119,11 @@ class TaskNotices(
     private fun askNotices(states: List<RunUi>) {
         for (s in states.filter { it.outcome == null && !it.sendFailed && it.runId != null }) {
             val sid = s.sessionId ?: continue
-            for ((n, p) in s.prompts.withIndex()) if ((n == 0 || p.kind == Prompt.Kind.Approval) && promptNoticed.add(askKey(s.localId, p))) {
+            for ((n, p) in s.prompts.withIndex()) if (n == 0 || p.kind == Prompt.Kind.Approval) {
+                if (!promptNoticed.add(askKey(s.localId, p))) continue
+                val tapped = promptNoticed.filter { it != askKey(s.localId, p) && isAbout(it, s.localId, p) }
+                // Known by its number alone and tapped just now: from here on it is this command, and another one is said.
+                if (promptNoticed.removeAll(tapped.toSet())) continue
                 if (deliver(NoticeKind.Ask, s.agentId) == Delivery.Skip) continue // never said later either
                 askNotice(s, sid, p, waiting(states, s))
             }
@@ -118,17 +137,19 @@ class TaskNotices(
         val tracker = runs.trackers.value.firstOrNull { it.localId == s.localId }
         val line = names.titled(if (approval) "Needs your approval" else "Has a question", s.agentId, sid, s.userText)
         val countdown = if (approval) countdown(p, s.agentId, tracker) else null
+        // Android closed the app since: it is put up again for what its buttons need, and was heard already.
+        val heard = !forgot && Notifier.abouts(context).any { isAbout(it, s.localId, p) }
         asksSaid.add(key)
         joined.remove(key)
         val asked = if (approval) shortened(p.command.ifBlank { p.description }) else QuestionText.question(p)
         Notifier.notice(context, Notifier.CH_ATTENTION, line, names.agentSays(s.agentId, asked), s.agentId, sid,
             // Only a prompt with a number can be named exactly. Without one there is no Deny.
             deny = if (approval && p.generation != null && s.runId != null && "deny" in p.choices)
-                tracker?.address?.let { Notifier.Deny(it, s.runId, p.id, p.generation, title, key, commandPrint(p)) } else null,
+                tracker?.address?.let { Notifier.Deny(it, s.runId, p.id, p.generation, title, key, prints.of(p)) } else null,
             // In a place of its own: Android's timer on it can never cancel a later notice of the chat, and in the chat's own place it would
             // replace, or be replaced by, a question that is never said again.
             tag = if (approval) Notifier.approvalTag(p.id, p.generation) else null,
-            countdown = countdown, about = key, keep = waiting,
+            quiet = heard, countdown = countdown, about = key, keep = waiting,
             // One question on its own can be answered there; with more waiting, the chat shows which comes first.
             answer = if (s.prompts.size == 1) answerable(p, tracker?.address, s.runId, key, title) else null)
     }
@@ -155,18 +176,24 @@ class TaskNotices(
     /** A question answered elsewhere, or whose task is over, asks for nobody any more: its notice goes, what came in its place stays. */
     private fun takeBackAsks(states: List<RunUi>) {
         if (asksSaid.isEmpty()) return
-        val open = states.filter { it.outcome == null }.flatMap { s -> s.prompts.map { askKey(s.localId, it) } }
+        val open = states.filter { it.outcome == null }
         // Asked before Android closed the app, and its task not read again so far: it may still be open.
         val unread = states.filter { it.outcome == null && !it.hadPrompt }.map { it.localId + "|" }
-        for (k in asksSaid - open.toSet()) {
-            if (unread.any { k.startsWith(it) }) continue
+        for (k in asksSaid.toList()) {
+            if (unread.any { k.startsWith(it) } || open.any { s -> s.prompts.any { isAbout(k, s.localId, it) } }) continue
             asksSaid.remove(k)
             Notifier.withdraw(context, about = k)
         }
     }
 
-    /** Android may have started the app just for a Deny: what it is about, read again, isn't said again with a sound meanwhile. */
-    fun denyingFromNotice(about: String) { promptNoticed.add(about) }
+    /** Android may have started the app just for a Deny: what it is about, read again, isn't said again meanwhile. False: it is on its way already. */
+    fun denyingFromNotice(about: String): Boolean {
+        promptNoticed.add(about)
+        return denying.add(about)
+    }
+    fun deniedFromNotice(about: String) { denying.remove(about) }
+    /** On their way from a notice. */
+    private val denying = HashSet<String>()
 
     /** #159: the questions answered from their notice since the app started. */
     private val answeredFromNotice = HashSet<String>()

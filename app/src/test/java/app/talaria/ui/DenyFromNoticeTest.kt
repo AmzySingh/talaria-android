@@ -6,7 +6,6 @@ import android.content.Context
 import app.talaria.api.Prompt
 import app.talaria.fake.FakeHermes
 import app.talaria.notify.Notifier
-import app.talaria.notify.commandPrint
 import app.talaria.notify.deny
 import app.talaria.notify.shortened
 import app.talaria.run.ModelChoice
@@ -33,7 +32,7 @@ class DenyFromNoticeTest : UiTest() {
         until { local.runs.isNotEmpty() }; val r = local.latestRun(); r.approval("apr_1", "rm -rf ./build", "Delete the build folder"); until { h.graph.runs.trackers.value.any { it.state.value.phase == RunPhase.WaitingApproval } }
         return Asked(r, s)
     }
-    private fun about(a: Asked, prompt: String = "apr_1", generation: Int = 1, address: String = local.baseUrl, command: String? = "rm -rf ./build") = Notifier.Deny(address, a.run.id, prompt, generation, asked = command?.let { commandPrint(Prompt(Prompt.Kind.Approval, prompt, generation, it)) })
+    private fun about(a: Asked, prompt: String = "apr_1", generation: Int = 1, address: String = local.baseUrl, command: String? = "rm -rf ./build") = Notifier.Deny(address, a.run.id, prompt, generation, asked = command?.let { h.graph.prints.of(Prompt(Prompt.Kind.Approval, prompt, generation, it)) })
     private fun said(d: Notifier.Deny, on: UiHarness = h, agent: String = "agent-0"): String { var r: String? = null; on.scope.launch { r = deny(on.graph, agent, d) }; until { ShadowLooper.idleMainLooper(200, java.util.concurrent.TimeUnit.MILLISECONDS); r != null }; return r!! }
     private fun posts() = local.requests.count { it.method == "POST" && it.path.endsWith("/approval") }
     private val gone = "That request is gone. Nothing was denied."

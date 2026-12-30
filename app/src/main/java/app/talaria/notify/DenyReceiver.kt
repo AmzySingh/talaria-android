@@ -8,18 +8,11 @@ import app.talaria.TalariaApp
 import app.talaria.api.ApiException
 import app.talaria.api.Prompt
 import app.talaria.api.Refusals
-import app.talaria.attach.SentPictures
 import app.talaria.run.RunTracker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-
-/**
- * What the notice of [p] shows as asked, as a print: the same number asking for another command is another request. The agent may put one
- * in the place of the other, and the button says which it was shown for without carrying the command to one more place.
- */
-internal fun commandPrint(p: Prompt): String = SentPictures.sha256(p.command.ifBlank { p.description }.toByteArray())
 
 /** "Deny" on an approval notice. Sent once, about exactly the prompt the notice was about, also after the app was killed. */
 class DenyReceiver : BroadcastReceiver() {
@@ -39,7 +32,13 @@ class DenyReceiver : BroadcastReceiver() {
  * notice that was tapped, but never of a newer one: the agent may have asked for the next thing meanwhile.
  */
 internal suspend fun denyAndSay(ctx: Context, graph: AppGraph, agent: String, session: String, d: Notifier.Deny) {
-    d.about?.let { graph.notices.denyingFromNotice(it) }
+    // A second tap: the first says what became of it.
+    val tap = d.about ?: "${d.runId}|${d.promptId}|${d.generation}"
+    if (!graph.notices.denyingFromNotice(tap)) return
+    try { denyOnce(ctx, graph, agent, session, d) } finally { graph.notices.deniedFromNotice(tap) }
+}
+
+private suspend fun denyOnce(ctx: Context, graph: AppGraph, agent: String, session: String, d: Notifier.Deny) {
     val said = try { withTimeoutOrNull(8_000) { deny(graph, agent, d) } ?: UNKNOWN } catch (e: CancellationException) { throw e } catch (_: Exception) { UNKNOWN }
     if (graph.names.gone(agent, session)) { Notifier.cancelApprovals(ctx, agent, session); return }
     if (said != DENIED) return Notifier.notice(ctx, Notifier.CH_DONE, d.chat, said, agent, session, over = d.about, plain = if (said == GONE) Notifier.Plain.Update else Notifier.Plain.NeedsYou)
@@ -64,16 +63,16 @@ internal suspend fun deny(graph: AppGraph, agentId: String, d: Notifier.Deny): S
     if (locked()) return IN_CHAT
     val here = graph.agents.value.firstOrNull { it.id == agentId }
     if (here == null || here.baseUrl != d.address || d.generation < 0) return GONE
-    if (d.asked == null) return IN_CHAT // a notice from an older version: which command it shows isn't known
+    if (!graph.prints.knows(d.asked)) return IN_CHAT // from an older version, or the prints' key is gone: which command it shows isn't known
     fun List<Prompt>.sameNumber() = firstOrNull { it.kind == Prompt.Kind.Approval && it.id == d.promptId && it.generation == d.generation }
     val open = withTimeoutOrNull(READ_MS) { waitingNow(graph, agentId, d.runId) } ?: return "Couldn't reach ${here.name}. Open the chat."
-    val prompt = open.sameNumber()?.takeIf { commandPrint(it) == d.asked } ?: return GONE
+    val prompt = open.sameNumber()?.takeIf { graph.prints.of(it) == d.asked } ?: return GONE
     if (locked()) return IN_CHAT // meanwhile
     val task = graph.runs.trackers.value.firstOrNull { it.state.value.runId == d.runId && it.state.value.agentId == agentId && it.address == d.address }
     // The app follows it: the same way as the button in the chat, which is never tapped twice either.
     val waiting = task?.state?.value?.prompts?.sameNumber()
     if (task != null && waiting != null) {
-        if (commandPrint(waiting) != d.asked) return GONE // replaced since that was read
+        if (graph.prints.of(waiting) != d.asked) return GONE // replaced since that was read
         return when (task.approve(waiting, "deny")) {
             RunTracker.Result.Ok -> DENIED
             RunTracker.Result.Gone -> GONE
