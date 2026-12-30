@@ -94,7 +94,7 @@ fun TalariaRoot(
     val lastAgentId by graph.store.lastAgentId.collectAsState(initial = null)
 
     // #57: a wide screen (a tablet, a phone on its side if wide enough) shows the list and the chat side by side.
-    val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= WIDE_DP
+    val wide = app.talaria.ui.common.isWide()
     /** The chat shown now is this one (also a new chat since it got its id). */
     fun isOpen(agentId: String, sessionId: String): Boolean = (nav.current as? Screen.Chat)?.isFor(agentId, sessionId) == true
     /** Opened over a chat (from the tasks sheet, or to ask another agent) that is still under it: that one is the way back. Once it has gone, it is a chat like any other. */
@@ -353,7 +353,7 @@ fun TalariaRoot(
                     if (beside || chat == null) Box((if (aside) Modifier.stepsAside() else Modifier).then(if (wide) Modifier.width(380.dp).testTag("listPane") else Modifier.weight(1f)).fillMaxHeight().semantics { isTraversalGroup = true }) { listPane() }
                     if (beside && !aside) Box(Modifier.width(1.dp).fillMaxHeight().background(T.line))
                     if (wide || chat != null) Box(Modifier.weight(1f).fillMaxHeight().semantics { isTraversalGroup = true }, contentAlignment = Alignment.TopCenter) {
-                        Box((if (wide && !aside) Modifier.widthIn(max = 760.dp) else Modifier).fillMaxSize()) {
+                        Box((if (wide && !aside) Modifier.widthIn(max = app.talaria.ui.common.READING_WIDTH) else Modifier).fillMaxSize()) {
                             // By its nonce, not the chat's record: what was saved is found by these keys, and a chat that comes back has a newer record (SEND-3).
                             if (chat == null) ChatPlaceholder() else key(chat.nonce) { saved.SaveableStateProvider(chat.nonce) {
                     val model = nav.modelFor(chat) { scope ->
@@ -495,8 +495,6 @@ fun TalariaRoot(
 }
 
 internal const val RECENT_SHARE = 3
-
-private const val WIDE_DP = 840
 
 /** It takes no room and shows nothing, and is still there: its search, its place and what is open in it are kept. */
 private fun Modifier.stepsAside() = clearAndSetSemantics { }.layout { m, room -> val p = m.measure(room); layout(0, p.height) { } }

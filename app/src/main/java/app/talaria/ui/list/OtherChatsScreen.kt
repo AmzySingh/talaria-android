@@ -77,6 +77,7 @@ import app.talaria.ui.common.Signature
 import app.talaria.ui.common.Signatures
 import app.talaria.ui.common.Spinner
 import app.talaria.ui.common.StrokeIcon
+import app.talaria.ui.common.readingWidth
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
 import kotlinx.coroutines.launch
@@ -207,11 +208,11 @@ private fun OtherChatView(graph: AppGraph, chat: OtherChat, listed: SessionDto?,
     Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding()) {
         TopBar(OtherChats.titleOf(chat.session), listOf(chat.agent.name, chat.source.name, rememberTimeLabel(chat.session.activityEpoch, face)).filter { it.isNotBlank() }.joinToString(" · "), onClose)
         androidx.compose.runtime.CompositionLocalProvider(app.talaria.ui.chat.LocalClockFace provides face) { // one for all of them, as in a chat
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("otherChat"), reverseLayout = true, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("otherChat"), reverseLayout = true, contentPadding = PaddingValues(start = MARGINS / 2, end = MARGINS / 2, top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // Under the last message, scrolling with it: large text or a short screen never loses the chat behind it.
-            item("continue") { Continue(chat, saved != null, chat.copyId(saved.orEmpty(), listed), { chat.openCopy(toaster, it, listed) }, { chat.lookAgain(toaster) }) { chat.continueHere(toaster) } }
+            item("continue") { Continue(Modifier.readingWidth(MARGINS), chat, saved != null, chat.copyId(saved.orEmpty(), listed), { chat.openCopy(toaster, it, listed) }, { chat.lookAgain(toaster) }) { chat.continueHere(toaster) } }
             items(turns.asReversed(), key = { it.key }) { t ->
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.readingWidth(MARGINS), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val with = Parts.line(t.userImages, t.userFiles)
                     if (t.machine) { if (t.result.isNotBlank()) MarkdownView(t.result) } else t.userText?.takeIf { it.isNotBlank() || with.isNotBlank() }?.let { UserBubble(it, with, sentAtMs = t.sentAtMs) }
                     val (mark, words) = if (chat.job && t.readable.isNotBlank()) JobWords.result(t.readable) else null to t.readable
@@ -254,8 +255,8 @@ private fun OtherChatView(graph: AppGraph, chat: OtherChat, listed: SessionDto?,
 }
 
 @Composable
-private fun Continue(chat: OtherChat, read: Boolean, copy: String?, onOpen: (String) -> Unit, onLook: () -> Unit, onContinue: () -> Unit) =
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun Continue(modifier: Modifier, chat: OtherChat, read: Boolean, copy: String?, onOpen: (String) -> Unit, onLook: () -> Unit, onContinue: () -> Unit) =
+    Column(modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(when {
             copy != null -> "You have a copy of this chat in Talaria."
             chat.running -> "This run hasn't finished yet. Once it has, you can continue it here."
@@ -268,6 +269,9 @@ private fun Continue(chat: OtherChat, read: Boolean, copy: String?, onOpen: (Str
             else -> GoldButton(if (chat.busy) "One moment…" else "Continue in Talaria", onContinue, Modifier.testTag("continueHere"), enabled = read && !chat.busy)
         }
     }
+
+/** Left and right of what is read, together. */
+private val MARGINS = 32.dp
 
 /** How Hermes books a job's run without a last answer (`cron/scheduler_bookkeeping.py`). */
 private const val NO_OUTPUT = "cron_incomplete_no_output"
