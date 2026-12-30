@@ -83,10 +83,16 @@ class DocumentsTest {
     }
     /** With conditions of its own a look doesn't go by more or less than nothing: which part a number has isn't followed here, so none is taken as hidden. */
     @Test fun aNumberUnderALookWithConditionsIsNeverLost() {
-        for (f in listOf("[<100]0;;", "[<=100]General;;", "[>-10]0;;", "[>=0]0;;;", "[Red][<100]0;;", "[=1]\"Yes\";[=0]0;")) for (v in listOf("-5", "0", "50", "150")) {
+        for (f in listOf("[<100]0;;", "[<=100]General;;", "[>-10]0;;", "[Red][<100]0;;", "[=1]\"Yes\";[=0]0;")) for (v in listOf("-5", "0", "50", "150")) {
             assertEquals("$v $f", v, Shown.number(v, f, false))
             val r = sheet(f to "<c><v>$v</v></c>"); assertEquals("$v $f", "--- Sheet: A ---\n$v", r.parts.single()); assertEquals("$v $f", emptyList<String>(), r.left)
         }
+    }
+    /** One that meets no condition and falls to an empty part is hidden, as a sheet hides it, and that is said. */
+    @Test fun aNumberThatALookWithConditionsHidesIsntSent() {
+        for ((v, f) in listOf("-5" to "[>0]0;;", "-5" to "[>=0]0;;;", "-5" to "[>100]0;;", "0" to "[>0]0;;", "0" to "[Blue][>0]0;[Red][<0]-0;")) assertEquals("$v $f", "", Shown.number(v, f, false))
+        val r = sheet("General" to "<c><v>7</v></c>", "[>0]0;;" to "<c><v>-5</v></c>"); assertEquals("--- Sheet: A ---\n7", r.parts.single()); assertEquals(1, r.left.size)
+        assertEquals("0", Shown.number("0", "[>100]0;0;", false))
     }
     @Test fun numbersAreShownAsASpreadsheetShowsThem() {
         for ((v, f, said) in listOf(Triple("0.1", "General", "0.1"), Triple("42.099999999999994", "General", "42.1"), Triple("1E+300", "0.00", "1.0E300"), Triple("-5", "#,##0.00;[Red](#,##0.00)", "(5.00)"), Triple("-1234.1", "0.00;[Red]0.00", "-1234.10"), Triple("-1234", "#,##0;[Red]#,##0", "-1,234"), Triple("-1234.1", "\"$\"#,##0.00;[Red]\"$\"#,##0.00", "-$1,234.10"), Triple("-5", "0;[Red]-0", "-5"), Triple("5", "0.00;[Red]0.00", "5.00"), Triple("-5", "0 ;[Red]0", "-5"), Triple("-5", "0.00_);[Red]0.0", "-5.0"), Triple("-5", "[$€-2] 0;[Red][$€-2] 0", "-€ 5"),

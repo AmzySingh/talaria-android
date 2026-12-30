@@ -380,7 +380,9 @@ internal object Shown {
     /** By a format such as `[$£-809]#,##0.00` or `0.0%`. Null: one that isn't followed here (fractions, thousands left off, conditions). */
     private fun picture(v: Double, format: String): String? {
         val parts = parts(format)
-        if (parts.any { CONDITION in it }) return null // which part a number has goes by them then, not by its sign
+        // Which part a number has goes by them then, not by its sign. One that meets none goes on by its sign, but for a 0 that the second part may show.
+        val asks = parts.map { CONDITION.find(it) }
+        if (asks.any { it != null && meets(v, it) } || (v == 0.0 && asks[0] != null && asks.getOrNull(1) == null && !parts.getOrNull(1).isNullOrBlank())) return null
         val own = when { v < 0 && parts.size > 1 -> 1; v == 0.0 && parts.size > 2 -> 2; else -> 0 }
         val f = parts[own]; val before = StringBuilder(); val after = StringBuilder(); val digits = StringBuilder(); var percent = 0
         var i = 0
@@ -415,7 +417,12 @@ internal object Shown {
     }
     /** What a look for numbers writes beside the figures, but for money and percent. */
     private fun words(f: String) = WRITTEN.replace(f) { it.groupValues[1] + it.groupValues[2] }.filter { it.category != CharCategory.CURRENCY_SYMBOL }
-    private val CONDITION = Regex("\\[[<>=]")
+    private val CONDITION = Regex("\\[(<=|>=|<>|<|>|=)([^\\]]*)]")
+    /** One that can't be read counts as met: the number is shown. */
+    private fun meets(v: Double, c: MatchResult): Boolean {
+        val n = c.groupValues[2].trim().toDoubleOrNull() ?: return true
+        return when (c.groupValues[1]) { "<=" -> v <= n; ">=" -> v >= n; "<>" -> v != n; "<" -> v < n; ">" -> v > n; else -> v == n }
+    }
     private val WRITTEN = Regex("\"([^\"]*)\"|\\\\(.)|\\[[^\\]]*]|[_*].|[0#?.,%\\s]")
     private fun plainOr(v: Double): String? = plain(v).takeIf { 'E' !in it }
 }
