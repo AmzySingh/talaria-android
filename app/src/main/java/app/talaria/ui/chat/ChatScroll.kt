@@ -75,6 +75,11 @@ internal class Held {
     var landing: () -> Boolean = { false }
     /** 0.0.9: the chat is out of sight ([LocalAway]): a reply that outgrows it there isn't held at its start, as nobody saw that; for a reader at the end the end is there again. */
     var away = false
+    /**
+     * 0.0.11: this chat is in front and looked at. False while the app is away or locked, and on return until it is settled whether the chat opens at the
+     * start of what came meanwhile ([IsLookedAt]): that is done only for a reader at the bottom, so nothing may take them from there before.
+     */
+    var lookedAt: () -> Boolean = { true }
     /** By task: where its steps and its reply stand. */
     private val stands = HashMap<String, Stand>()
     fun stand(task: String) = stands.getOrPut(task) { Stand() }
@@ -287,8 +292,9 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
         val row = live.takeIf { !atBottom.value }
         if (row == null) {
             // At the bottom. A reply that came whole, and the saved one before a frame showed it, never was in the live row: then this turn is what
-            // outgrows the list, from the height that row had, and it is held at its start as the live row would have been.
-            if (live != null && !at.part && at.from !in held.keys) shown = live.size else done = true
+            // outgrows the list, from the height that row had, and it is held at its start as the live row would have been. Not one that came while
+            // nobody looked: [LandOnReply] shows that. However it is held (a finger may keep it waiting, and go on), the row moves the list itself.
+            if (live != null && !at.part && at.from !in held.keys && held.lookedAt()) { shown = live.size; held.took = key } else done = true
             if (!at.part) stand?.gone = true
         } else {
             val top = row.offset + row.size; val mine = if (at.asked) 0 else stand!!.said[key]?.first // where its question, or its added words, stood
@@ -377,9 +383,10 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
                     if (crosses) { // reading now: "Jump to latest" goes to the end
                         held.keys.add(key); held.crossed = key; atBottom.value = false
                         if (at.over && stand != null) { stand.top = true; stand.gone = true }
-                        if (at.from != null) held.took = key
                     }
-                    val to = state.firstVisibleItemScrollOffset + if (crosses) h - held.roomLeft(state) else h - give
+                    // A row that came in under a finished turn is the first one now: the offset counts from that, so what lies under the turn is added.
+                    val under = here?.offset?.coerceAtLeast(0) ?: 0
+                    val to = state.firstVisibleItemScrollOffset + if (crosses) h - held.roomLeft(state) + under else h - give
                     state.requestScrollToItem(state.firstVisibleItemIndex, if (state.firstVisibleItemIndex == 0) to.coerceAtLeast(0) else to)
                     shown = h; if (at.part) held.grew = key
                 }

@@ -242,6 +242,7 @@ fun ChatScreen(
     LaunchedEffect(newest) { if (atBottom.value && !model.landing) listState.scrollToItem(0) } // while it lands, LandOnReply alone moves it
     LaunchedEffect(model.sends) { if (model.sends > model.sendsShown) { model.sendsShown = model.sends; model.readerMoved(); held.letGo(); atBottom.value = true; under.out = 0f; listState.animateScrollToItem(0) } }
     held.landing = { model.landing }
+    held.lookedAt = { graph.looking.containsKey(model) }
     held.moves = { model.moves }
     held.forgets = { task -> model.tookOver.values.remove(task) }
     val place = remember(model, listState, atBottom, held, under) { ReadingPlace(model, listState, atBottom, held, under, scope) }
