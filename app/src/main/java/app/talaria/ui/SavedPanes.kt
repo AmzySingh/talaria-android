@@ -80,6 +80,7 @@ import app.talaria.ui.common.Signature
 import app.talaria.ui.common.Signatures
 import app.talaria.ui.common.StrokeIcon
 import app.talaria.ui.common.Toaster
+import app.talaria.ui.common.readingWidth
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
 import kotlinx.coroutines.Dispatchers
@@ -283,7 +284,7 @@ internal fun SavedAnswerView(graph: AppGraph, a: SavedAnswer, onClose: () -> Uni
     val mark = remember(agents) { Signatures.of(agents) }[a.agent.id]
     val short = roomDown() < 500 // then the buttons scroll with the answer, or there would be no room left for it
     val buttons: @Composable () -> Unit = {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.readingWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             GoldButton("Use in a chat", {
                 // Into the box of the chat the owner picks, as a note goes, and theirs to change and send. Cleaned as a share is:
                 // what an agent would carry out is switched off, and that is said; `root@web-1:` in a command stays as it is.
@@ -303,7 +304,7 @@ internal fun SavedAnswerView(graph: AppGraph, a: SavedAnswer, onClose: () -> Uni
             Text("Saved answer", color = T.text, fontFamily = Inter, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp).semantics { heading() })
         }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).background(T.surface, T.card).border(1.dp, T.lineCard, T.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.readingWidth().fillMaxWidth().padding(horizontal = 16.dp).background(T.surface, T.card).border(1.dp, T.lineCard, T.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Source(mark, a.agent, a.pin.board, listOfNotNull("saved ${savedDay(a.pin.savedAtMs)}", a.pin.checkedAtMs?.let { "checked ${savedDay(it)}" }).joinToString(" · "), wraps = true)
                 MarkdownView(a.pin.text, onCopied = { toaster.show("Copied") })
                 if (a.due) {

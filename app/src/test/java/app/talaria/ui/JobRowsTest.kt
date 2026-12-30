@@ -160,4 +160,31 @@ class JobRowsTest : UiTest() {
     }
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun narrowAndHuge() = whole(2f, 320)
     @Test @Config(qualifiers = "w640dp-h320dp-night-xhdpi") fun onItsSideAndHuge() = whole(2f, 640)
+
+    /** What a job wrote is one tap away: its agent's results, and Back to the same job. */
+    @Test fun jobResultsAreOpenedFromAJobThatHasRun() {
+        fun result(on: FakeHermes, id: String) = with(on) {
+            newSession("Digest", id).also { s ->
+                s.source = "cron"; s.addMessage(msg("user", "Sum up.")); s.addMessage(msg("assistant", "All there."))
+                s.lastActive = System.currentTimeMillis() / 1000.0 - 60; s.endedAt = s.lastActive; s.endReason = "cron_complete"
+            }
+        }
+        result(local, "mine"); result(cloud, "theirs")
+        local.addJob(a, "Digest", next = inDays(1), extra = ran("ok")); local.addJob(b, "New one", next = inDays(2))
+        local.addJob(c, "Clean up", next = inDays(3), extra = buildJsonObject { ran("ok").forEach { (k, v) -> put(k, v) }; put("no_agent", true); put("script", "clean.py") })
+        open("Local" to local, "Cloud" to cloud, agent = null)
+        for (id in listOf(a, b, c)) compose.openJob(id)
+        assertFalse("nothing to read before its first run", hasTag("results-$b")); assertFalse("a script leaves no chat", hasTag("results-$c"))
+        assertEquals("Job results", compose.onNodeWithTag("results-$a").fetchSemanticsNode().config[SemanticsProperties.Text].single().text)
+        assertTrue("above what changes the job", top("results-$a") < top("pause-$a"))
+        compose.onNodeWithTag("results-$a").assertHeightIsAtLeast(48.dp).performClick(); until { hasTag("other-mine") }; compose.waitForIdle()
+        assertTrue(has("Job results")); assertFalse("only its own agent's", hasTag("other-theirs")); chosen(compose.onNodeWithTag("filter-Local"), true)
+        compose.onNodeWithContentDescription("Back").performClick(); until { hasTag("jobList") }; compose.waitForIdle()
+        assertTrue("the same job is still open", hasTag("results-$a")); assertTrue("nothing was done to it", local.jobActions.isEmpty())
+    }
+    @Test @Config(qualifiers = "w320dp-h1600dp-night-xhdpi") fun andInLargeTextOnANarrowPhone() {
+        local.addJob(a, "Digest", next = inDays(1), extra = ran("ok")); open(scale = 2f); compose.openJob(a)
+        val at = compose.onNodeWithTag("results-$a").fetchSemanticsNode().boundsInRoot
+        assertTrue("$at", at.left >= 0 && at.right <= 640 && at.bottom <= top("pause-$a"))
+    }
 }

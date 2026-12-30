@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -55,8 +56,16 @@ import app.talaria.history.cardsAsWords
 import app.talaria.markdown.MarkdownView
 import app.talaria.ui.ChatActions
 import app.talaria.ui.Screen
+import app.talaria.ui.chat.ActionRow
+import app.talaria.ui.chat.FooterAction
+import app.talaria.ui.chat.MessageTime
+import app.talaria.ui.chat.REACH
+import app.talaria.ui.chat.RECEIVED
+import app.talaria.ui.chat.SIDE
 import app.talaria.ui.chat.UserBubble
 import app.talaria.ui.chat.rememberClockFace
+import app.talaria.ui.chat.rememberGuardedCopy
+import app.talaria.ui.chat.shareText
 import app.talaria.ui.common.ConfirmDialog
 import app.talaria.ui.common.GoldButton
 import app.talaria.ui.common.Ico
@@ -68,6 +77,7 @@ import app.talaria.ui.common.Signature
 import app.talaria.ui.common.Signatures
 import app.talaria.ui.common.Spinner
 import app.talaria.ui.common.StrokeIcon
+import app.talaria.ui.common.readingWidth
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
 import kotlinx.coroutines.launch
@@ -182,6 +192,7 @@ private fun OtherChatView(graph: AppGraph, chat: OtherChat, listed: SessionDto?,
     val locked = LocalLocked.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     BackHandler(enabled = !locked, onBack = onClose)
     DisposableEffect(chat) { chat.here = true; onDispose { chat.here = false; chat.toOpen = null } }
     LaunchedEffect(chat, pages, locked) { if (!locked && pages.rows.isEmpty() && !pages.failed) pages.loadMore() }
@@ -192,20 +203,27 @@ private fun OtherChatView(graph: AppGraph, chat: OtherChat, listed: SessionDto?,
     val saved by produceState<Map<String, String>?>(null, chat) { graph.store.copies.collect { value = it } }
     val face = rememberClockFace()
     val cards = app.talaria.ui.chat.LocalAnswerCards.current // its last reply's buttons can't be tapped here: words, as everywhere outside a chat
+    val copy = rememberGuardedCopy { toaster.show("Copied") }
     val turns = remember(pages.rows, cards) { Transcript.turns(pages.rows).map { it.cardsAsWords(cards) } }
     Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding()) {
         TopBar(OtherChats.titleOf(chat.session), listOf(chat.agent.name, chat.source.name, rememberTimeLabel(chat.session.activityEpoch, face)).filter { it.isNotBlank() }.joinToString(" · "), onClose)
         androidx.compose.runtime.CompositionLocalProvider(app.talaria.ui.chat.LocalClockFace provides face) { // one for all of them, as in a chat
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("otherChat"), reverseLayout = true, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("otherChat"), reverseLayout = true, contentPadding = PaddingValues(start = MARGINS / 2, end = MARGINS / 2, top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // Under the last message, scrolling with it: large text or a short screen never loses the chat behind it.
-            item("continue") { Continue(chat, saved != null, chat.copyId(saved.orEmpty(), listed), { chat.openCopy(toaster, it, listed) }, { chat.lookAgain(toaster) }) { chat.continueHere(toaster) } }
+            item("continue") { Continue(Modifier.readingWidth(MARGINS), chat, saved != null, chat.copyId(saved.orEmpty(), listed), { chat.openCopy(toaster, it, listed) }, { chat.lookAgain(toaster) }) { chat.continueHere(toaster) } }
             items(turns.asReversed(), key = { it.key }) { t ->
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.readingWidth(MARGINS), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val with = Parts.line(t.userImages, t.userFiles)
                     if (t.machine) { if (t.result.isNotBlank()) MarkdownView(t.result) } else t.userText?.takeIf { it.isNotBlank() || with.isNotBlank() }?.let { UserBubble(it, with, sentAtMs = t.sentAtMs) }
                     val (mark, words) = if (chat.job && t.readable.isNotBlank()) JobWords.result(t.readable) else null to t.readable
                     if (words.isNotBlank()) MarkdownView(words)
-                    if (words.isNotBlank() && t.answer.isNotBlank()) app.talaria.ui.chat.MessageTime(app.talaria.ui.chat.RECEIVED, t.repliedAtMs)
+                    // As under a reply in a chat, and only under an answer: not under what was said on the way to one. What is read is what is taken along.
+                    if (words.isNotBlank() && t.answer.isNotBlank()) Box(Modifier.padding(top = REACH - 8.dp)) {
+                        ActionRow({ MessageTime(RECEIVED, t.repliedAtMs, Modifier.padding(horizontal = SIDE)) }, timeAtEnd = true) {
+                            FooterAction("Copy", "Copy answer", "copyAnswer") { copy(words) }
+                            FooterAction("Share", "Share answer", "share") { shareText(context, words) }
+                        }
+                    }
                     // What went wrong, or that there was nothing to say: never just silence.
                     val how = t.notice.ifBlank { mark ?: when {
                         !chat.job || chat.running || t !== turns.last() || t.answer.isNotBlank() -> ""
@@ -237,8 +255,8 @@ private fun OtherChatView(graph: AppGraph, chat: OtherChat, listed: SessionDto?,
 }
 
 @Composable
-private fun Continue(chat: OtherChat, read: Boolean, copy: String?, onOpen: (String) -> Unit, onLook: () -> Unit, onContinue: () -> Unit) =
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun Continue(modifier: Modifier, chat: OtherChat, read: Boolean, copy: String?, onOpen: (String) -> Unit, onLook: () -> Unit, onContinue: () -> Unit) =
+    Column(modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(when {
             copy != null -> "You have a copy of this chat in Talaria."
             chat.running -> "This run hasn't finished yet. Once it has, you can continue it here."
@@ -251,6 +269,9 @@ private fun Continue(chat: OtherChat, read: Boolean, copy: String?, onOpen: (Str
             else -> GoldButton(if (chat.busy) "One moment…" else "Continue in Talaria", onContinue, Modifier.testTag("continueHere"), enabled = read && !chat.busy)
         }
     }
+
+/** Left and right of what is read, together. */
+private val MARGINS = 32.dp
 
 /** How Hermes books a job's run without a last answer (`cron/scheduler_bookkeeping.py`). */
 private const val NO_OUTPUT = "cron_incomplete_no_output"
