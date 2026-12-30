@@ -13,8 +13,10 @@ import app.talaria.data.DeferredRows
 import app.talaria.data.Drafts
 import app.talaria.history.AddedRows
 import app.talaria.history.AddedWords
+import app.talaria.history.Transcript
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -615,7 +617,7 @@ class RunTracker(
     private suspend fun transcript(sessionId: String, attempts: Int): List<MessageDto>? {
         for (attempt in 0 until attempts) {
             try {
-                return client.messages(sessionId, limit = 100).data
+                return client.messages(sessionId, limit = 100).data.also { withContext(Dispatchers.Default) { Transcript.readAhead(it) } }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -291,7 +291,7 @@ class ChatModel(
         val copied = other != null && other.history.isNotEmpty()
         if (other != null) { if (copied) { pages.fromCache(other.history); if (other.serverSynced) serverSynced = true }; other.details.forEach { (k, d) -> details.putIfAbsent(k, d) }; savedRead = true }
         scope.launch {
-            val (rows, kept) = withContext(graph.cacheIo) { graph.cache.messages(a, sid) to graph.cache.details(a, sid) }
+            val (rows, kept) = withContext(graph.cacheIo) { graph.cache.messages(a, sid)?.also(Transcript::readAhead) to graph.cache.details(a, sid) }
             graph.sent.ready()
             savedRead = true
             if (agent == null || agentId != a || sessionId != sid) return@launch // another chat by now, or its agent gone
@@ -331,6 +331,7 @@ class ChatModel(
                 val info = try { client.getSession(sid) } catch (_: ApiException) { null } // before the rows: what comes after them isn't seen yet
                 pages.pageLock.withLock {
                     val page = client.messages(sid, PAGE).data
+                    withContext(Dispatchers.Default) { Transcript.readAhead(page) }
                     graph.sent.ready()
                     applyLatest(page)
                     if (page.size >= PAGE) pages.hasOlder = true
