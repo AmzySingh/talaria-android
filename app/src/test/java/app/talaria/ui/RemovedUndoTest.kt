@@ -168,6 +168,17 @@ class RemovedUndoTest : UiTest() {
         toaster.removed(listOf(Removed("b") { "" })) { }; assertEquals("2 messages removed", toaster.pending?.text)
         toaster.dismiss(toaster.pending!!.id); assertEquals("Question deleted", toaster.pending?.text); toaster.pending!!.onAction!!(); assertEquals(2, back)
     }
+    /** A chat's Undo that failed comes once "Removed" is over, whichever came first; others that are archived join it. */
+    @Test fun aFailedUndoComesAfterIt() {
+        var back = 0; val undo: () -> Unit = { back++ }; val words = listOf(Removed("a") { "" }); val why = "Still archived. Can't reach Local."
+        fun pressed() = toaster.pending!!.let { it.onAction!!(); toaster.dismiss(it.id) }
+        toaster.removed(words) { }; toaster.archived(why, undo); assertEquals("Removed", toaster.pending?.text); assertEquals(why, said()); toaster.dismiss(toaster.pending!!.id); assertEquals(why, toaster.pending?.text)
+        toaster.removed(words) { }; assertEquals("Removed", toaster.pending?.text); toaster.dismiss(toaster.pending!!.id); assertEquals(why, toaster.pending?.text)
+        toaster.archived(why, undo); assertEquals("the same one, back before its toast had gone", 1, toaster.pending?.undos?.size)
+        toaster.archived(why) { back += 10 }; assertEquals(why, toaster.pending?.text); toaster.archived { back += 100 }; assertEquals("3 chats archived", toaster.pending?.text); pressed(); assertEquals(111, back); assertNull(toaster.pending)
+        toaster.archived { back = 0 }; toaster.archived(why, undo); assertEquals("why also stands with one archived meanwhile", why, toaster.pending?.text); assertEquals(2, toaster.pending?.undos?.size); toaster.dismiss(toaster.pending!!.id)
+        toaster.removed(words) { }; toaster.show("Question deleted", "Undo") { back = 0 }; toaster.archived(why, undo); toaster.dismiss(toaster.pending!!.id); assertEquals("the question has nothing else", "Question deleted", toaster.pending?.text)
+    }
     @Test fun itStays8Seconds() {
         var locked by mutableStateOf(true)
         compose.setContent { TalariaTheme { CompositionLocalProvider(LocalLocked provides locked) { ToastHost(toaster) } } }

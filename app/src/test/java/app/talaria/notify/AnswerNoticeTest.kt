@@ -247,7 +247,7 @@ class AnswerNoticeTest : NoticeTest() {
         run.settle("q1"); until("the next") { texts() == listOf("Homelab: Delete the old disk?") }
         assertEquals("alone, it can be answered", listOf("Yes", "No", "Reply"), only().labels())
         run.approval("p1", "ls", "List"); until("an approval too") { t.state.value.prompts.size == 2 }
-        until("no buttons") { only().labels().isEmpty() }
+        until("both, the question without buttons") { active().associate { it.notification.text() to it.notification.labels() } == mapOf("Homelab: Delete the old disk?" to emptyList(), "Homelab: ls" to listOf("Deny", "Review")) }
     }
 
     @Test fun withAnotherPromptWaitingNothingIsSent() {
@@ -261,7 +261,7 @@ class AnswerNoticeTest : NoticeTest() {
         val (t, run) = asked(); val yes = tapped("Yes")
         run.approval("p1", "ls", "List"); until("both wait") { t.state.value.prompts.size == 2 }
         sent(yes)
-        assertEquals(0, posts()); assertEquals(listOf("Nothing was sent.$open"), texts())
+        assertEquals(0, posts()); assertEquals("beside the approval's", setOf("Nothing was sent.$open", "Homelab: ls"), texts().toSet())
     }
 
     /** The question is still open then, and its buttons would do nothing any more. */

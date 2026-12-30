@@ -191,7 +191,11 @@ internal fun Composer(
     LaunchedEffect(writing) {
         val smaller = writing < wasSize
         wasSize = writing
-        if (smaller) { doneHold = true; delay(800); doneHold = false }
+        if (smaller) doneHold = true
+        if (doneHold) { // also when the box is pulled up again before the pause is over: that ends the wait begun here
+            delay(800)
+            doneHold = false
+        }
     }
     val title = when {
         sendOff -> "Answer $agentName first"

@@ -42,6 +42,8 @@ object Notifier {
     const val LOST = "lost"
     /** What a notice is about (a question, an unsent message, tasks lost sight of), so that exactly it can be taken back: [withdraw]. */
     private const val EXTRA_ABOUT = "talaria.about"
+    /** What a tap on the notice about that led to: for as long as it waits, this is its notice. */
+    private const val EXTRA_OVER = "talaria.over"
     /** #133: prefix for a timed approval notice's own slot, so its Android auto-timeout can never cancel a later notice for the chat. */
     const val ASK_PREFIX = "ask:"
     const val CH_ATTENTION = "attention"
@@ -170,8 +172,11 @@ object Notifier {
     /** With app lock on, or not known yet to be off, notices say only their [Plain] words, not chat titles or text. */
     @Volatile var private = false
 
-    /** The notice of one prompt: what Deny on it is about, to the letter. [about]: that notice itself (null: from an older version). */
-    class Deny(val address: String, val runId: String, val promptId: String, val generation: Int, val chat: String = "", val about: String? = null)
+    /**
+     * The notice of one prompt: what Deny on it is about, to the letter. [about]: that notice itself. [asked]: a print of the command it
+     * shows ([CommandPrints]); null from an older version of the app, and then nothing is denied.
+     */
+    class Deny(val address: String, val runId: String, val promptId: String, val generation: Int, val chat: String = "", val about: String? = null, val asked: String? = null)
 
     /**
      * #159: the notice of one question, and what an answer on it is about, to the letter: [asked] is a print of the question and
@@ -198,8 +203,8 @@ object Notifier {
 
     private fun denyIntent(ctx: Context, d: Deny, agentId: String, sessionId: String): PendingIntent {
         val i = Intent(ctx, DenyReceiver::class.java)
-            .setData(android.net.Uri.Builder().scheme("talaria-deny").authority("prompt").appendPath(agentId).appendPath(d.runId).appendPath(d.promptId).appendPath(d.generation.toString()).build())
-            .putExtra("address", d.address).putExtra("agent", agentId).putExtra("session", sessionId).putExtra("run", d.runId).putExtra("prompt", d.promptId).putExtra("generation", d.generation).putExtra("chat", d.chat).putExtra("about", d.about)
+            .setData(android.net.Uri.Builder().scheme("talaria-deny").authority("prompt").appendPath(agentId).appendPath(d.runId).appendPath(d.promptId).appendPath(d.generation.toString()).appendPath(d.asked.orEmpty()).build())
+            .putExtra("asked", d.asked).putExtra("address", d.address).putExtra("agent", agentId).putExtra("session", sessionId).putExtra("run", d.runId).putExtra("prompt", d.promptId).putExtra("generation", d.generation).putExtra("chat", d.chat).putExtra("about", d.about)
         return PendingIntent.getBroadcast(ctx, 0, i, PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE)
     }
 
@@ -236,11 +241,13 @@ object Notifier {
 
     /**
      * One notice per chat (and [tag]); a newer one replaces the older (same id).
-     * [answer] is offered only with the phone unlocked and the app lock off, for a question that can be read whole, and never beside a Deny. [over]: takes the place of the notice about that, but of nothing newer.
+     * [keep]: what the chat still waits for with a notice of its own ([about]s): those stay beside this one.
+     * [answer] is offered only with the phone unlocked and the app lock off, for a question that can be read whole, and never beside a Deny. [over]: takes the place of the notice about that, but of nothing else: with
+     * another prompt's up it goes beside that ([ANSWER]).
      * [plain]: what may be read of it on a locked phone. [goneAfterMs]: goes by itself (only under a tag of its own).
      */
     @android.annotation.SuppressLint("MissingPermission") // checked first: canPost
-    fun notice(ctx: Context, channel: String, title: String, text: String?, agentId: String, sessionId: String?, deny: Deny? = null, tag: String? = null, quiet: Boolean = false, countdown: Countdown? = null, nowMs: Long = System.currentTimeMillis(), about: String? = null, answer: Answer? = null, over: String? = null,
+    fun notice(ctx: Context, channel: String, title: String, text: String?, agentId: String, sessionId: String?, deny: Deny? = null, tag: String? = null, quiet: Boolean = false, countdown: Countdown? = null, nowMs: Long = System.currentTimeMillis(), about: String? = null, answer: Answer? = null, over: String? = null, keep: Set<String> = emptySet(),
         plain: Plain = if (channel == CH_ATTENTION) Plain.NeedsYou else Plain.Update, goneAfterMs: Long = 0) {
         if (!canPost(ctx)) return
         val offered = answer?.takeIf { !private && deny == null && sessionId != null && phoneOpen(ctx) && readable(ctx, text.orEmpty() + if (it.choices.isEmpty()) it.detail else "") }
@@ -271,7 +278,7 @@ object Notifier {
                     else setTimeoutAfter(countdown.remainingMs)
                 }
             }
-            .addExtras(android.os.Bundle().apply { putString(EXTRA_AGENT, agentId); if (about != null) putString(EXTRA_ABOUT, about) }) // whose it is, also after a restart: [cancelAgent]
+            .addExtras(android.os.Bundle().apply { putString(EXTRA_AGENT, agentId); if (about != null) putString(EXTRA_ABOUT, about); if (over != null) putString(EXTRA_OVER, over) }) // whose it is, also after a restart: [cancelAgent]
             .setCategory(if (channel == CH_ATTENTION) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_MESSAGE)
             .setContentIntent(openChat(ctx, agentId.takeIf { sessionId != null }, sessionId, id))
             // #56: opened out, the notice shows all its text (a finished reply's first ~600 characters), not one cut line.
@@ -293,21 +300,32 @@ object Notifier {
             }
             .build()
         // A new main-slot notice (Deny result, question, done, restarted) or a newer approval replaces any prior tagged approval for this chat;
-        // a tagged approval also replaces any prior main-slot notice so one chat never stacks two notices. STOPPED, ENDED, DENIED, HELPER and REPORT sit beside it.
+        // a tagged approval also replaces any prior main-slot notice, so one chat stacks no more than it waits for ([keep]).
+        // STOPPED, ENDED, DENIED, HELPER and REPORT sit beside it.
         synchronized(posting) {
-            @Suppress("NAME_SHADOWING") val tag = if (over != null && replaced(ctx, agentId, sessionId, over)) ANSWER else tag
-            if (tag == null || tag.startsWith(ASK_PREFIX)) cancelApprovals(ctx, agentId, sessionId)
-            if (tag != null && tag.startsWith(ASK_PREFIX)) take(ctx, null, id)
+            val beside = over != null && replaced(ctx, agentId, sessionId, over)
+            if (beside) withdraw(ctx, about = over)
+            @Suppress("NAME_SHADOWING") val tag = if (beside) ANSWER else tag
+            if (isAsk(tag)) takeAll(ctx) { at, up -> at.second == id && at.first != tag && isAsk(at.first) && ((about != null && up.about == about) || (up.about ?: up.over) !in keep) }
             runCatching { NotificationManagerCompat.from(ctx).notify(tag, id, n) }
-            put.remove(tag to id); put[tag to id] = Put(agentId, about, !n.actions.isNullOrEmpty(), android.os.SystemClock.elapsedRealtime())
+            put.remove(tag to id); put[tag to id] = Put(agentId, about, over, !n.actions.isNullOrEmpty(), android.os.SystemClock.elapsedRealtime())
             while (put.size > 200) put.remove(put.keys.first())
         }
     }
 
-    /** The chat's own notice isn't the one about [about] any more: the next question, or its end, came meanwhile. */
+    /** The chat's own place, or one approval's. */
+    private fun isAsk(tag: String?) = tag == null || tag.startsWith(ASK_PREFIX)
+
+    /** The chat has a notice about something else than [about]: another prompt, the next question, or its end, that came meanwhile. */
     internal fun replaced(ctx: Context, agentId: String, sessionId: String?, about: String): Boolean = runCatching {
         val id = idOf(agentId, sessionId)
-        up(ctx).any { (at, n) -> at.second == id && at.first.let { it == null || it.startsWith(ASK_PREFIX) } && n.about != about }
+        up(ctx).any { (at, n) -> at.second == id && isAsk(at.first) && n.about != about }
+    }.getOrDefault(false)
+
+    /** The chat has a notice of what came after [about] in the same task: the next it asks, or an end. */
+    internal fun wentOn(ctx: Context, agentId: String, sessionId: String?, about: String): Boolean = runCatching {
+        val id = idOf(agentId, sessionId); val task = about.substringBefore('|') + "|"
+        up(ctx).any { (at, n) -> at.second == id && isAsk(at.first) && n.about != about && (n.about ?: n.over)?.startsWith(task) != false }
     }.getOrDefault(false)
 
     /** The notice about the question [about] is up and can still be answered on. */
@@ -323,7 +341,7 @@ object Notifier {
      * What this app put where (tag and id) last. Android lists a notice only some moments after it was posted, so one taken back
      * at once has to be known from here: the list alone would leave it up for good. Only with [posting] held.
      */
-    private class Put(val agentId: String?, val about: String?, val buttons: Boolean, val atMs: Long)
+    private class Put(val agentId: String?, val about: String?, val over: String?, val buttons: Boolean, val atMs: Long)
     private val put = LinkedHashMap<Pair<String?, Int>, Put>()
     private const val LISTED_MS = 5_000L
 
@@ -331,7 +349,7 @@ object Notifier {
     private fun up(ctx: Context): Map<Pair<String?, Int>, Put> = synchronized(posting) {
         val now = android.os.SystemClock.elapsedRealtime()
         val listed = runCatching { ctx.getSystemService(NotificationManager::class.java)?.activeNotifications }.getOrNull().orEmpty()
-            .associate { n -> (n.tag to n.id) to n.notification.run { Put(extras.getString(EXTRA_AGENT), extras.getString(EXTRA_ABOUT), !actions.isNullOrEmpty(), 0) } }
+            .associate { n -> (n.tag to n.id) to n.notification.run { Put(extras.getString(EXTRA_AGENT), extras.getString(EXTRA_ABOUT), extras.getString(EXTRA_OVER), !actions.isNullOrEmpty(), 0) } }
         listed + put.filterValues { now - it.atMs in 0 until LISTED_MS }
     }
 

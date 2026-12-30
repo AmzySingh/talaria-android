@@ -171,6 +171,14 @@ class WriteLaterTest : WriteBoxTest() {
         local.closeRefused.set(1_000); run.status = "unknown"; run.streamGone = true; local.dropAllConnections(); until(20_000) { live()?.lost == true }; idle()
     }
     private fun waits() { lostTask(); type("Look at the logs"); send(); idle(); assertEquals("Look at the logs", box()); assertEquals(1, local.runs.size) }
+    /** The app has let go of that task: nothing more is asked for it, neither by the tries under way nor by a new one. */
+    @Test fun aTaskThatIsLetGoIsNotClosedAnyMore() {
+        fun tries() = posts("/resolve-unknown")
+        waits(); until { tries() >= 2 }; val t = trackers().first { it.state.value.lost }; assertTrue(t.closes)
+        compose.runOnUiThread { t.cancel() }; Quiet.pass(300); val had = tries(); assertTrue(had < 20)
+        Quiet.pass(1_500); assertEquals("no request follows", had, tries()); assertFalse(t.closes)
+        compose.runOnUiThread { t.closeRestarted() }; Quiet.pass(700); assertEquals("nor by asking again", had, tries()); assertFalse(t.closes)
+    }
     private fun model() = h.graph.runs.shownBy(chatKey("agent-0", sid)).filterIsInstance<ChatModel>().first()
     /** The agent closes that task now: the message goes, once, as it was written and with nothing else. */
     private fun goes() {

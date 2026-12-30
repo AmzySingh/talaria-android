@@ -298,6 +298,7 @@ class ChatListNowTest : UiTest() {
         row(s).performTouchInput { longClick() }; until { has("Mark as read") }; assertFalse(has("Mark as unread")); compose.onNodeWithText("Mark as read").performClick(); settle(1_500)
         until { !dot(s) && !says(s).startsWith("Finished") }; until { h.graph.news.value.let { it.unread.isEmpty() && it.endings.isEmpty() } }
         assertEquals("its end is taken back, nothing else", setOf<String?>("Done · Notes", "Message not sent"), notices())
+        until { local.requests.size > asked } // asked on another thread, in its own time
         settle(1_500); assertTrue("back in its own place", !has("Now") && canReach("chatList") && canReach("row-${s.id}")); assertEquals("only its message count is asked of the agent", listOf("GET /api/sessions/${s.id}"), local.requests.drop(asked).map { "${it.method} ${it.path}" })
         row(s).performTouchInput { longClick() }; until { has("Mark as unread") }; assertFalse(has("Mark as read"))
     }
@@ -376,7 +377,7 @@ class ChatListNowTest : UiTest() {
     }
 
     @Test @Config(qualifiers = NARROW) fun theAgentsLineDoesntPushTheRowsUnderAFinger() {
-        val a = chat("First", cloud); val b = chat("Second", cloud, ago = 5.0); show(scale = 2f); compose.onNodeWithTag("filter-Cloud").performClick(); settle(1_500)
+        val a = chat("First", cloud); val b = chat("Second", cloud, ago = 5.0); show(scale = 2f); compose.onNodeWithTag("filter-Cloud").performClick(); settle(1_500); until { hasTag("row-${a.id}") }
         fun line() = compose.onNodeWithTag("agentLine").getBoundsInRoot().let { it.bottom - it.top }
         val before = top(a); val low = line(); finger("Today"); task(b, cloud); settle(3_000); assertEquals(before, top(a))
         lift(); assertTrue(has("1 working")); assertTrue("it takes more lines", line() > low)

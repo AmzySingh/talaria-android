@@ -49,6 +49,7 @@ import app.talaria.jobs.JobForms
 import app.talaria.jobs.JobRuns
 import app.talaria.jobs.JobsModel
 import app.talaria.notify.ChatNames
+import app.talaria.notify.CommandPrints
 import app.talaria.notify.Delivery
 import app.talaria.notify.HelperJob
 import app.talaria.notify.HelperNotices
@@ -317,8 +318,9 @@ class AppGraph(
     /** What the working notice shows now. */
     fun working(): Notifier.Working = workingNotice.now()
     private val helperNotices: HelperNotices = HelperNotices(context, runs, store, names, notifyPrefs, answerCards, ::deliver)
+    val prints = CommandPrints(File(attachDir.parentFile, "print-key"))
     val notices: TaskNotices = TaskNotices(
-        context, runs, agents, names, foreground, answerCards,
+        context, runs, agents, names, foreground, answerCards, prints,
         elapsed = { elapsed() }, deliver = ::deliver,
         serviceGone = { serviceRefused && !keepAlive.value }, onlyChecking = { onlyChecking },
         limitOf = { s -> ModelCatalog.limitOf(s, models.options.value[s.agentId]) },

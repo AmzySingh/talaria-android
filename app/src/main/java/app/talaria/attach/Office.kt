@@ -287,14 +287,19 @@ internal class Xlsx(private val z: Zip, private val budget: Budget, private val 
                     col = column(x.attr("r")) ?: (col + 1); val type = x.attr("t").takeIf { it != "n" }; val style = x.attr("s")?.toIntOrNull() ?: 0
                     var v: String? = null; var f: String? = null; val font = fonts.getOrNull(style)
                     x.inside { when (x.name) { "v" -> v = x.text(); "is" -> v = shown(rich(x), font); "f" -> f = x.text() } }
-                    val said = when (type) {
+                    val look = formats.getOrNull(style) ?: "General"
+                    var said = when (type) {
                         "s" -> v?.trim()?.toIntOrNull()?.let { shown(strings.getOrNull(it) ?: throw Damaged(), font) }.orEmpty()
                         "b" -> if (v == null) "" else if (v.trim() == "1") "TRUE" else "FALSE"
                         "str" -> Signs.shown(font, v.orEmpty()) { left += Signs.LEFT }
-                        "inlineStr", "e", "d" -> v.orEmpty()
-                        else -> v?.let { Shown.number(it.trim(), formats.getOrNull(style) ?: "General", from1904) }.orEmpty()
-                    }.ifEmpty { if (f != null && (v == null || type == null)) { noResult = true; "=" + f.orEmpty().ifBlank { "?" } } else "" }
-                    if (said.isBlank()) { if (type == null && !v.isNullOrBlank() && v.toDoubleOrNull() != 0.0) hiddenCells = true }
+                        "d" -> v.orEmpty().takeUnless { Shown.number("1", look, from1904).isBlank() }.orEmpty() // a date is a number to its look
+                        "inlineStr", "e" -> v.orEmpty()
+                        else -> v?.let { Shown.number(it.trim(), look, from1904) }.orEmpty()
+                    }
+                    // A result that shows as nothing is no missing one; an empty text (type "str") is a result too.
+                    if (f != null && said.isEmpty() && (v == null || type == null && v.isNullOrBlank())) { noResult = true; said = "=" + f.orEmpty().ifBlank { "?" } }
+                    else if (type in TEXTS && said.isNotBlank() && Shown.hidesText(look)) { hiddenCells = true; said = "" }
+                    if (said.isBlank()) { if ((type == null || type == "d") && !v.isNullOrBlank() && v.toDoubleOrNull() != 0.0) hiddenCells = true }
                     else if (away || hidden[col.coerceAtLeast(0)]) hiddenCells = true
                     else {
                         if (!any && last > 0 && row > last + 1) put("\n")
@@ -312,7 +317,7 @@ internal class Xlsx(private val z: Zip, private val budget: Budget, private val 
     /** "AB12": 28. */
     private fun column(ref: String?): Int? { var n = 0; for (c in ref.orEmpty()) { if (c !in 'A'..'Z') break; n = n * 26 + (c - 'A' + 1); if (n > 16_384) throw Damaged() }; return n.takeIf { it > 0 } }
 
-    companion object { const val HIDDEN = "Hidden rows, columns or cells are left out."; const val BOXES = "In boxes drawn on the sheet:\n" }
+    companion object { private val TEXTS = setOf("s", "str", "inlineStr"); const val HIDDEN = "Hidden rows, columns or cells are left out."; const val BOXES = "In boxes drawn on the sheet:\n" }
 }
 
 /** A number as a spreadsheet shows it, as far as that says something; anything out of the ordinary stays the plain number. */
@@ -358,12 +363,28 @@ internal object Shown {
         return BigDecimal(v).round(java.math.MathContext(15)).stripTrailingZeros().toPlainString()
     }
 
-    /** By a format such as `[$£-809]#,##0.00` or `0.0%`. Null: one that isn't followed here (fractions, thousands left off, conditions). */
-    private fun picture(v: Double, format: String): String? {
+    /** The parts of a format: for more than nothing, less, nothing, and for text. */
+    private fun parts(format: String): List<String> {
         val parts = mutableListOf(StringBuilder()); var quoted = false; var k = 0
         while (k < format.length) { val c = format[k]; if (c == '\\' && !quoted && k + 1 < format.length) { parts.last().append(c).append(format[++k]) } else { if (c == '"') quoted = !quoted; if (c == ';' && !quoted) parts += StringBuilder() else parts.last().append(c) }; k++ }
+        return parts.map { it.toString() }
+    }
+    /**
+     * `;;;`, as a sheet hides what helps it reckon: a look with a part for text of its own shows the text only by an `@` there. Words of the
+     * look's (`"-"`, `"***"`) stand in its place. What isn't surely that shows it, and so does a look with fewer parts.
+     */
+    fun hidesText(format: String): Boolean =
+        parts(format).getOrNull(3)?.let { p -> ITS_OWN.replace(p, "").none { it in "@0#?\"[" || (it.isLetter() && it.code < 128) } } == true
+    private val ITS_OWN = Regex("\"[^\"]*\"|\\\\.|[_*].|\\[[^\\]]*]")
+
+    /** By a format such as `[$£-809]#,##0.00` or `0.0%`. Null: one that isn't followed here (fractions, thousands left off, conditions). */
+    private fun picture(v: Double, format: String): String? {
+        val parts = parts(format)
+        // Which part a number has goes by them then, not by its sign. One that meets none goes on by its sign, but for a 0 that the second part may show.
+        val asks = parts.map { CONDITION.find(it) }
+        if (asks.any { it != null && meets(v, it) } || (v == 0.0 && asks[0] != null && asks.getOrNull(1) == null && !parts.getOrNull(1).isNullOrBlank())) return null
         val own = when { v < 0 && parts.size > 1 -> 1; v == 0.0 && parts.size > 2 -> 2; else -> 0 }
-        val f = parts[own].toString(); val before = StringBuilder(); val after = StringBuilder(); val digits = StringBuilder(); var percent = 0
+        val f = parts[own]; val before = StringBuilder(); val after = StringBuilder(); val digits = StringBuilder(); var percent = 0
         var i = 0
         while (i < f.length) {
             val c = f[i]; fun put(s: String) { (if (digits.isEmpty()) before else after).append(s) }
@@ -382,7 +403,7 @@ internal object Shown {
         }
         if (digits.endsWith(",") || digits.count { it == '.' } > 1) return null
         // Its own look for less than nothing can be a colour alone: that doesn't go along, so the minus does. Not where words or signs of its own say it ("Cr", "▼").
-        val sign = if (v < 0 && (own == 0 || (before.toString() + after).none { it in "-−–(" } && words(f).let { it.isEmpty() || it == words(parts[0].toString()) })) "-" else ""
+        val sign = if (v < 0 && (own == 0 || (before.toString() + after).none { it in "-−–(" } && words(f).let { it.isEmpty() || it == words(parts[0]) })) "-" else ""
         if (digits.none { it in "0#?" }) return (before.toString() + after).trim()
         val whole = digits.toString().substringBefore('.'); val part = digits.toString().substringAfter('.', "")
         if (whole.length > 60 || part.length > 30) return null
@@ -396,6 +417,12 @@ internal object Shown {
     }
     /** What a look for numbers writes beside the figures, but for money and percent. */
     private fun words(f: String) = WRITTEN.replace(f) { it.groupValues[1] + it.groupValues[2] }.filter { it.category != CharCategory.CURRENCY_SYMBOL }
+    private val CONDITION = Regex("\\[(<=|>=|<>|<|>|=)([^\\]]*)]")
+    /** One that can't be read counts as met: the number is shown. */
+    private fun meets(v: Double, c: MatchResult): Boolean {
+        val n = c.groupValues[2].trim().toDoubleOrNull() ?: return true
+        return when (c.groupValues[1]) { "<=" -> v <= n; ">=" -> v >= n; "<>" -> v != n; "<" -> v < n; ">" -> v > n; else -> v == n }
+    }
     private val WRITTEN = Regex("\"([^\"]*)\"|\\\\(.)|\\[[^\\]]*]|[_*].|[0#?.,%\\s]")
     private fun plainOr(v: Double): String? = plain(v).takeIf { 'E' !in it }
 }

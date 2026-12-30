@@ -36,16 +36,36 @@ class QuietTest {
     private val done = AtomicBoolean()
     @After fun tearDown() = scope.cancel()
 
+    private fun soon(ms: Long) = assertTrue("$ms ms; going on: ${Quiet.seen}", ms < 10_000)
     private fun took(f: () -> Unit): Long { val t = System.nanoTime(); f(); return (System.nanoTime() - t) / 1_000_000 }
 
-    @Test fun nothingGoingOnItEndsEarly() { val t = took { Quiet.pass(20_000) }; assertTrue("$t ms", t < 10_000) }
-    @Test fun theMainThreadsClockMovesTwiceAsFar() { scope.launch(Dispatchers.Main) { delay(39_900); done.set(true) }; val t = took { Quiet.pass(20_000) }; assertTrue(done.get()); assertTrue("$t ms", t < 10_000) }
+    @Test fun nothingGoingOnItEndsEarly() { val t = took { Quiet.pass(20_000) }; soon(t) }
+    @Test fun theMainThreadsClockMovesTwiceAsFar() { scope.launch(Dispatchers.Main) { delay(39_900); done.set(true) }; val t = took { Quiet.pass(20_000) }; assertTrue(done.get()); soon(t) }
     @Test fun aDelayElsewhereIsWaitedFor() { scope.launch { delay(700); done.set(true) }; Quiet.pass(1_500); assertTrue(done.get()) }
-    @Test fun oneThatIsDueLaterIsNot() { scope.launch { delay(60_000); done.set(true) }; val t = took { Quiet.pass(20_000) }; assertFalse(done.get()); assertTrue("$t ms", t < 10_000) }
+    /** The timer that watches a file being read goes on waiting for the time of a watch that was called off: up to ten minutes, with nothing to do. */
+    @Test fun theWatchOverAFileThatHasBeenReadIsNot() {
+        val slow = object : java.io.InputStream() { override fun read(): Int { Thread.sleep(300); return -1 } } // the timer has begun its wait by then
+        app.talaria.attach.Reader.readAll(slow)
+        soon(took { Quiet.pass(20_000) })
+    }
+    /** A test that ends before its agent has answered leaves nothing behind. */
+    @Test fun anAgentThatIsClosedIsNot() {
+        FakeHermes().use { fake ->
+            fake.healthDelayMs = 30_000
+            OkHttpClient().newCall(Request.Builder().url(fake.baseUrl + "/health").build()).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {}
+                override fun onResponse(call: Call, response: Response) = response.close()
+            })
+            while (fake.requests.isEmpty()) Thread.sleep(10)
+            Thread.sleep(100) // it is seen to have come in just before the agent begins to wait
+        }
+        soon(took { Quiet.pass(20_000) })
+    }
+    @Test fun oneThatIsDueLaterIsNot() { scope.launch { delay(60_000); done.set(true) }; val t = took { Quiet.pass(20_000) }; assertFalse(done.get()); soon(t) }
     /** As a screen that is drawn on for ever does: each frame asks for the next. */
     @Test fun whatTheMainThreadKeepsAskingOfItselfIsNot() {
         val main = Handler(Looper.getMainLooper()); lateinit var next: Runnable; next = Runnable { main.postDelayed(next, 16) }; next.run()
-        val t = took { Quiet.pass(20_000) { main.post { } } }; main.removeCallbacks(next); assertTrue("$t ms", t < 10_000)
+        val t = took { Quiet.pass(20_000) { main.post { } } }; main.removeCallbacks(next); soon(t)
     }
     @Test fun aSleepingThreadIsWaitedFor() { Thread { Thread.sleep(700); done.set(true) }.start(); Quiet.pass(1_500); assertTrue(done.get()) }
     @Test fun soIsOneOfAnotherGroup() { val top = generateSequence(Thread.currentThread().threadGroup) { it.parent }.last(); Thread(ThreadGroup(top, "other"), { Thread.sleep(700); done.set(true) }, "other").start(); Quiet.pass(1_500); assertTrue(done.get()) }
