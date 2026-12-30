@@ -146,6 +146,20 @@ class LongLogTest : UiTest() {
         assertEquals(0, built.get())
     }
 
+    /** 0.0.11: as a task ends its chat asks for the history's turns again and again: they are made once. */
+    @Test fun aTaskThatEndsMakesTheHistorysTurnsOnce() {
+        val s = local.newSession("Builds")
+        with(local) { repeat(12) { s.addMessage(msg("user", "Question $it")); s.addMessage(msg("assistant", "Answer $it.")) } }
+        val h = open("Builds", "Answer 11.")
+        compose.onNodeWithTag("composer").performTextInput("Build it"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
+        val run = local.latestRun(); run.delta("Built."); until { has("Built.") }; settle()
+        val built = java.util.concurrent.atomic.AtomicInteger()
+        // Asked by the chat itself, not by what watches the task.
+        Transcript.onTurns = { rows -> if (rows.any { it.text == "Answer 3." } && Throwable().stackTrace.any { it.className.startsWith("app.talaria.chat.") }) built.incrementAndGet() }
+        try { run.finish(output = "Built."); until { h.graph.runs.trackers.value.isEmpty() }; settle() } finally { Transcript.onTurns = null }
+        assertTrue(has("Built.")); assertEquals(1, built.get())
+    }
+
     /** CHAT-3: a step's label is read from its arguments once (they can hold a whole file). */
     @Test fun aStepsLabelIsReadOncePerRow() {
         val rows = with(local) { listOf(toolCallMsg("c1", "write_file", "{\"path\": \"/srv/a.kt\", \"content\": \"x\"}")) }.map { app.talaria.api.HermesJson.decodeFromJsonElement(app.talaria.api.MessageDto.serializer(), it) }
