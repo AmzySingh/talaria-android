@@ -250,6 +250,6 @@ class PaletteTest {
         }
         assertEquals("", bad.joinToString("\n"))
         val md = File("src/main/java/app/talaria/markdown/MarkdownView.kt").readText()
-        assertTrue("a reply's links are cached with their colours", "remember(text, ctx, last, T.palette) { inline(" in md)
+        assertTrue("a reply's links are cached with their colours", "remember(text, ctx, growing, T.palette) { inline(" in md)
     }
 }

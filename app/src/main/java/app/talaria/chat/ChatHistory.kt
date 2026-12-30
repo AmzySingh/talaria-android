@@ -7,8 +7,10 @@ import androidx.compose.runtime.setValue
 import app.talaria.api.ApiException
 import app.talaria.api.HermesClient
 import app.talaria.api.MessageDto
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * One chat's history as loaded from the agent (§5.3): the newest rows, paged back from there. Owned by [ChatModel], which
@@ -60,6 +62,7 @@ class ChatHistory {
         val (client, sid) = where() ?: return@withLock false
         val offset = rowsLoaded
         val page = try { client.messages(sid, limit, offsetFromNewest = rowsLoaded).data } catch (_: ApiException) { return@withLock false }
+        withContext(Dispatchers.Default) { Transcript.readAhead(page) }
         fetched = true
         val before = history
         history = Transcript.merge(page, before)

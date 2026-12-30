@@ -291,7 +291,7 @@ class ChatModel(
         val copied = other != null && other.history.isNotEmpty()
         if (other != null) { if (copied) { pages.fromCache(other.history); if (other.serverSynced) serverSynced = true }; other.details.forEach { (k, d) -> details.putIfAbsent(k, d) }; savedRead = true }
         scope.launch {
-            val (rows, kept) = withContext(graph.cacheIo) { graph.cache.messages(a, sid) to graph.cache.details(a, sid) }
+            val (rows, kept) = withContext(graph.cacheIo) { graph.cache.messages(a, sid)?.also(Transcript::readAhead) to graph.cache.details(a, sid) }
             graph.sent.ready()
             savedRead = true
             if (agent == null || agentId != a || sessionId != sid) return@launch // another chat by now, or its agent gone
@@ -331,6 +331,7 @@ class ChatModel(
                 val info = try { client.getSession(sid) } catch (_: ApiException) { null } // before the rows: what comes after them isn't seen yet
                 pages.pageLock.withLock {
                     val page = client.messages(sid, PAGE).data
+                    withContext(Dispatchers.Default) { Transcript.readAhead(page) }
                     graph.sent.ready()
                     applyLatest(page)
                     if (page.size >= PAGE) pages.hasOlder = true
@@ -446,14 +447,15 @@ class ChatModel(
     val hiddenRows: Set<String> get() = chat.key?.let { graph.deferredRows.of(it) }.orEmpty()
     private val visibleHistory: List<MessageDto> get() = hiddenRows.let { hide -> if (hide.isEmpty()) history else history.filterNot { it.key in hide } }
 
-    private fun turnsNow(): List<Turn> = AddedRows.marked(Transcript.turns(visibleHistory), added.here)
+    private val built = BuiltTurns()
+    private fun turnsNow(): List<Turn> = AddedRows.marked(built.of(visibleHistory), added.here)
 
     /** The history turns shown above them. */
     fun shownTurns(live: List<Pair<RunTracker, RunUi>>): List<Turn> {
         val states = live.map { it.second }
         // While a run is live, history rows from its user message on are covered by the overlay.
         val first = states.filter { !it.synced || merged[it.localId] != true }.minByOrNull { it.startedAtMs }
-        val turns = AddedRows.notTwice(AddedRows.marked(Transcript.turns(inHistory.rowsAbove(first)), added.here), states)
+        val turns = AddedRows.notTwice(AddedRows.marked(built.of(inHistory.rowsAbove(first)), added.here), states)
         return if (savedRead) keptHere.shownIn(turns, live.mapTo(HashSet()) { it.first.localId }) else turns
     }
 
@@ -1181,7 +1183,7 @@ class ChatModel(
 
     /** Hermes sends a chat's newest pictures again with every message: a provider that refuses one refuses the next message too. */
     fun picturesAbout(): Boolean = shownTasks().any { r -> r.state.value.files.any { it.kind == Attached.Kind.Picture } } ||
-        Transcript.turns(visibleHistory).takeLast(12).any { it.userImages > 0 }
+        built.of(visibleHistory).takeLast(12).any { it.userImages > 0 }
 
     /** The turn [lastUserText] is from. */
     fun lastTurn(): String? = shownTasks().lastOrNull()?.localId ?: lastAsked()?.key

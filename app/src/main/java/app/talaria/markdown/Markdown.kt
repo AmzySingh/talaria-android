@@ -13,10 +13,12 @@ sealed interface MdBlock {
     data class Quote(val blocks: List<MdBlock>) : MdBlock
     data class Table(val header: List<String>, val rows: List<List<String>>, val end: List<Boolean> = emptyList()) : MdBlock {
         /** Right-aligned columns: marked so, or holding only numbers, prices and the like. */
-        fun alignEnd(c: Int): Boolean = end.getOrElse(c) { false } || (c > 0 && rows.map { it.getOrElse(c) { "" }.trim() }.filter { it.isNotEmpty() && it != "-" && it != "–" && it != "—" }.let { v -> v.isNotEmpty() && v.all(NUMBERISH::matches) })
+        fun alignEnd(c: Int): Boolean = end.getOrElse(c) { false } || (c > 0 && rows.mapNotNull { numberish(it.getOrElse(c) { "" }) }.let { v -> v.isNotEmpty() && v.all { it } })
 
-        private companion object {
-            val NUMBERISH = Regex("[*_~≈<>≤≥+±\\-−]*[\\p{Sc}]?\\s?\\d[\\d.,]*\\+?(?:\\s?[–—-]\\s?[\\p{Sc}]?\\d[\\d.,]*\\+?)?\\s?(?:%|[\\p{Sc}]|[a-zA-Zµ°]{1,4}(?:/[a-z]{1,2})?)?[*_]*")
+        internal companion object {
+            /** Whether a cell is a number, a price or the like. Null: it says nothing of its column (empty, or a dash). */
+            fun numberish(cell: String): Boolean? = cell.trim().takeIf { it.isNotEmpty() && it != "-" && it != "–" && it != "—" }?.let(NUMBERISH::matches)
+            private val NUMBERISH = Regex("[*_~≈<>≤≥+±\\-−]*[\\p{Sc}]?\\s?\\d[\\d.,]*\\+?(?:\\s?[–—-]\\s?[\\p{Sc}]?\\d[\\d.,]*\\+?)?\\s?(?:%|[\\p{Sc}]|[a-zA-Zµ°]{1,4}(?:/[a-z]{1,2})?)?[*_]*")
         }
     }
     data object Rule : MdBlock
@@ -52,10 +54,17 @@ object MarkdownParser {
     /**
      * [headingAt]: told the line (counted from 0) of each top-level heading, in order (the outline places them by it).
      * [codeAt]: the lines of each top-level code block, its marks too.
+     * [cutAt]: told each line where the text can be cut in two, and how many blocks are above it: read by itself, what begins there
+     * gives the same blocks, and nothing that still comes after the end of the text changes those above ([GrowingReply]).
      */
-    fun parse(src: String, codeAt: ((IntRange) -> Unit)? = null, headingAt: ((Int) -> Unit)? = null): List<MdBlock> {
-        return parseLines(src.replace("\r\n", "\n").split('\n'), codeAt = codeAt, headingAt = headingAt)
+    fun parse(src: String, codeAt: ((IntRange) -> Unit)? = null, cutAt: ((line: Int, blocks: Int) -> Unit)? = null, headingAt: ((Int) -> Unit)? = null): List<MdBlock> {
+        val lines = src.replace("\r\n", "\n").split('\n')
+        onLines?.invoke(lines.size)
+        return parseLines(lines, codeAt = codeAt, headingAt = headingAt, cutAt = cutAt)
     }
+
+    /** Told how many lines are read, each time (tests: not all of a long reply again for every word that comes in). */
+    @Volatile internal var onLines: ((Int) -> Unit)? = null
 
     /** Quotes inside quotes, at most: each is another level of parsing and of drawing. Deeper `>` stay as text. */
     private const val MAX_QUOTES = 8
@@ -124,7 +133,9 @@ object MarkdownParser {
         return at.takeIf { f.closedBy(this[at]) && indent(this[at]) >= inside && indent(this[next]) < inside }
     }
 
-    private fun parseLines(raw: List<String>, quotes: Int = 0, codeAt: ((IntRange) -> Unit)? = null, headingAt: ((Int) -> Unit)? = null): List<MdBlock> {
+    private fun parseLines(
+        raw: List<String>, quotes: Int = 0, codeAt: ((IntRange) -> Unit)? = null, headingAt: ((Int) -> Unit)? = null, cutAt: ((Int, Int) -> Unit)? = null,
+    ): List<MdBlock> {
         val lines = raw.mapTo(ArrayList(raw.size), ::untabbed)
         val out = mutableListOf<MdBlock>()
         var i = 0
@@ -132,6 +143,7 @@ object MarkdownParser {
         // How far in each list item is that what comes next can belong to, outermost first: also after a block under an item.
         val parents = mutableListOf<Int>()
         val counts = IntArray(4) // the last number at each level, for a list that goes on after such a block
+        var unclosed = false // code under a list item ended without its closing marks: they may still come, however far on
         fun flushPara() {
             if (para.isNotBlank()) out += MdBlock.Paragraph(para.toString().trim())
             para.clear()
@@ -144,12 +156,17 @@ object MarkdownParser {
             val b = bullet.matchEntire(line)
             val o = ordered.matchEntire(line)
             if (trimmed.isNotEmpty() && (b == null && o == null || isRule(line))) for (d in parents.size until counts.size) counts[d] = 0 // something else: the list is over
+            // Nothing from above reaches this line: it is at the edge, no list goes on in it, and no paragraph is open or a table ends that one. It is
+            // whole (and so is a table's second line), so what is above is over.
+            if (cutAt != null && !unclosed && i < lines.lastIndex && trimmed.isNotEmpty() && indent(line) == 0 && b == null && o == null && !isRule(line) &&
+                (para.isEmpty() || i + 1 < lines.lastIndex && isTable(lines, i) && Fence.open(line) == null && heading.matchEntire(trimmed) == null)) cutAt(i, out.size + if (para.isNotBlank()) 1 else 0)
             // fenced code
             val f = Fence.open(line)?.takeIf { it.indent <= 3 || parents.isNotEmpty() }
             if (f != null) {
                 flushPara()
                 val (end, closed) = codeEnd(lines, i, f, parents.lastOrNull()?.plus(2) ?: 0, counts[0])
                 out += MdBlock.Code(f.lang, raw.subList(i + 1, end).joinToString("\n") { outdented(it, f.indent) }.trimEnd('\n'))
+                if (!closed) unclosed = true
                 val next = if (closed) end + 1 else end
                 codeAt?.invoke(i until next)
                 i = next
@@ -177,11 +194,7 @@ object MarkdownParser {
                 val rows = mutableListOf<List<String>>()
                 val marks = cells(lines[i + 1].trim())
                 i += 2
-                while (i < lines.size && lines[i].trim().contains('|') && lines[i].isNotBlank()) {
-                    val r = cells(lines[i].trim())
-                    rows += List(header.size) { r.getOrElse(it) { "" } }
-                    i++
-                }
+                while (i < lines.size) { rows += row(lines[i], header.size) ?: break; i++ }
                 out += MdBlock.Table(header, rows, List(header.size) { c -> marks.getOrElse(c) { "" }.let { it.endsWith(":") && !it.startsWith(":") } })
                 continue
             }
@@ -273,8 +286,12 @@ object MarkdownParser {
         return marks.all { m -> m.removePrefix(":").removeSuffix(":").let { it.isNotEmpty() && it.all { c -> c == '-' } } } && marks.size == cells(lines[i]).size
     }
 
+    /** The cells of a table's row, as many as it has [columns]. Null: the line isn't one, and the table ends above it. */
+    internal fun row(line: String, columns: Int): List<String>? = if ('|' !in line) null else cells(untabbed(line)).let { r -> List(columns) { r.getOrElse(it) { "" } } }
+
+    private val bar = Regex("(?<!\\\\)\\|")
     private fun cells(row: String): List<String> =
-        row.trim().removePrefix("|").removeSuffix("|").split(Regex("(?<!\\\\)\\|")).map { it.trim().replace("\\|", "|") }
+        row.trim().removePrefix("|").removeSuffix("|").split(bar).map { it.trim().replace("\\|", "|") }
 }
 
 /** Inline spans, resolved by the renderer into an AnnotatedString. */
@@ -294,7 +311,10 @@ object InlineParser {
      * [pages] are what the turn's steps returned: a bare address matching one becomes a link to it. While a reply
      * is still streaming ([complete] = false) an address touching the end may still be growing, so it stays text.
      */
-    fun parse(s: String, pages: Pages = Pages.None, complete: Boolean = true): List<Inline> = parse(s, pages, complete, 0)
+    fun parse(s: String, pages: Pages = Pages.None, complete: Boolean = true): List<Inline> { onRead?.invoke(s); return parse(s, pages, complete, 0) }
+
+    /** Told each text that is read (tests: a finished paragraph once, not again for every word after it). */
+    @Volatile internal var onRead: ((String) -> Unit)? = null
 
     private fun parse(s: String, pages: Pages, complete: Boolean, depth: Int): List<Inline> {
         if (depth > MAX_DEPTH) return listOf(Inline.Text(s))
