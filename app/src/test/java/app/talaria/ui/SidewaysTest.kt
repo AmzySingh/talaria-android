@@ -321,4 +321,18 @@ class SidewaysTest : UiTest() {
         for (b in listOf("Stop task", "Voice input", "Send")) assertTrue(b, compose.onAllNodes(hasContentDescription(b)).fetchSemanticsNodes().any { it.boundsInRoot.left >= 844f })
         assertFalse("the list isn't read out", hasTag("listPane"))
     }
+
+    /** Its chat is no wider than in Chats, but typed in it has both halves, as there. */
+    @Test fun inAProjectItIsTheSame() {
+        s = with(local) { newSession("Web server").also { it.addMessage(msg("user", "How is it?")); it.addMessage(msg("assistant", long)) } }
+        val other = with(cloud) { newSession("Drive quotes").also { it.addMessage(msg("user", "Compare")); it.addMessage(msg("assistant", "The price is 400.")) } }
+        h = UiHarness("Local" to local, "Cloud" to cloud)
+        val chats = listOf(app.talaria.data.ProjectChat("agent-0", s.id, "Web server"), app.talaria.data.ProjectChat("agent-1", other.id, "Drive quotes"))
+        h.write { saveProject(app.talaria.data.LocalProject("p1", "Replace the NAS", chats)) }
+        compose.setContent { focus = LocalFocusManager.current; keys = LocalInputModeManager.current; TalariaTheme { TalariaRoot(h.graph, nav = nav) } }
+        until { hasTag("newChat") }; compose.runOnUiThread { nav.push(Screen.Project("p1")) }; until { hasTag("composer") && has("w9.38") }; idle()
+        fun assertInTheMiddle() { val c = rect("conversation"); assertEquals("$c", 42 * 2f, c.left, 1f); assertEquals("$c", 802 * 2f, c.right, 1f) }
+        assertInTheMiddle(); type("Which images"); keyboard(200); assertBeside(190); assertEquals("Which images", box()); assertTrue(focused())
+        keyboard(0); assertInTheMiddle(); assertBelow(); assertEquals("Which images", box())
+    }
 }

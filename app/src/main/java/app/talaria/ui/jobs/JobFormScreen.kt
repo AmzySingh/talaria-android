@@ -220,10 +220,16 @@ private fun Skills(graph: AppGraph, f: JobForm, who: String, edit: (JobText.() -
 
 /**
  * Where a job's result ends up (`cron/scheduler_delivery.py`). Made by the app it is `local`: written to a file on the agent's
- * machine and sent to nobody. Any other place was set on Hermes; the app says so and never touches it.
+ * machine and sent to nobody; its chat is in Job results. A job that only runs a script has no chat: its file is all there is.
+ * Any other place was set on Hermes; the app says so and never touches it.
  */
 private fun resultWords(def: JobDef?, who: String): String = when (def?.deliver?.trim()?.lowercase()) {
-    null, "", "local" -> "It's saved in a file on $who's computer. " + (def?.failDeliver?.takeIf { it.trim().lowercase() != "local" }?.let { "Only a failure is sent on, as set on $who (${places(it)}). It isn't shown here:" } ?: "It isn't sent to you or shown here:") + " the list only says when it ran and whether it worked."
+    null, "", "local" -> {
+        val failures = def?.failDeliver?.takeIf { it.trim().lowercase() != "local" }?.let { "Only a failure is sent on, as set on $who (${places(it)})." }
+        if (def?.scriptOnly == true) "It's saved in a file on $who's computer. " + (failures?.let { "$it It isn't shown here:" } ?: "It isn't sent to you or shown here:") +
+            " the list only says when it ran and whether it worked."
+        else "You can read it in Job results, in the menu of the chat list. " + (failures ?: "It isn't sent to you.")
+    }
     "origin" -> "It goes back to where this job was made, as set on $who. Saving here doesn't change that."
     else -> "It's sent on as set on $who (${places(def?.deliver.orEmpty())}). Saving here doesn't change that."
 }

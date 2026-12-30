@@ -389,6 +389,36 @@ class OtherChatsTest : UiTest() {
         tapContinue(); until { inChat() }; until { has("Check the disks.") }; assertFalse("nor in the copy", has("IMPORTANT"))
     }
 
+    /** What is read is what goes along: without Hermes's own marks. Nothing to take where there is no answer. */
+    @Test fun anAnswerCanBeCopiedAndShared() {
+        val report = chat("Report", "cron", "cron_complete", answer = "[SILENT]\n**All backups** are there."); val silent = chat("Quiet", "cron", "cron_complete", answer = "[SILENT]", ago = 90.0)
+        val shell = chat("Shell chat", "cli", "cli_close")
+        show(); jobs(); until { hasTag("other-${report.id}") }; compose.onNodeWithTag("other-${report.id}").performClick(); until { hasTag("copyAnswer") }; compose.waitForIdle()
+        fun copied() = h.context.getSystemService(android.content.ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()
+        fun shared(): String? {
+            @Suppress("DEPRECATION") val sent = org.robolectric.Shadows.shadowOf(h.context).nextStartedActivity.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT)!!
+            return sent.getStringExtra(android.content.Intent.EXTRA_TEXT)
+        }
+        compose.onNodeWithContentDescription("Copy answer").performClick(); compose.waitForIdle(); assertEquals("**All backups** are there.", copied()); assertTrue(has("Copied"))
+        compose.onNodeWithContentDescription("Share answer").performClick(); compose.waitForIdle(); assertEquals("**All backups** are there.", shared())
+        assertFalse("nothing is saved from here", hasTag("pin")); assertTrue(writes().isEmpty())
+        back(); until { hasTag("other-${silent.id}") }; compose.onNodeWithTag("other-${silent.id}").performClick(); until { has("Nothing to report.") }; assertFalse(hasTag("copyAnswer") || hasTag("share"))
+        back(); back(); others(); read(shell); compose.onNodeWithContentDescription("Copy answer").performClick(); compose.waitForIdle(); assertEquals("Answer of Shell chat", copied())
+    }
+
+    /** On the line of the time where there is room, at its far side; else above it. */
+    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun copyAndShareInLargeText() {
+        val s = local.newSession("Nightly", "other_l").also { s ->
+            s.source = "cli"; s.lastActive = now() - 60; s.endReason = "cli_close"; s.endedAt = now() - 60
+            for (role in listOf("user", "assistant")) with(local) { s.addMessage(msg(role, "Answer of Nightly", kotlinx.serialization.json.buildJsonObject { put("timestamp", kotlinx.serialization.json.JsonPrimitive(now())) })) }
+        }
+        show(scale = 2f); others(); until { hasTag("other-${s.id}") }; compose.onNodeWithTag("other-${s.id}").performClick(); until { hasTag("otherChat") }; reach("otherChat", hasContentDescription("Share answer")); compose.waitForIdle()
+        val copy = compose.onNodeWithContentDescription("Copy answer").fetchSemanticsNode().boundsInRoot; val share = compose.onNodeWithContentDescription("Share answer").fetchSemanticsNode().boundsInRoot
+        val time = compose.onNodeWithTag("receivedAt", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        for (b in listOf(copy, share)) assertTrue("$b", b.left >= 0 && b.right <= 640 && b.width >= 96)
+        assertTrue("$copy $share $time", share.left >= copy.right - 1 && time.right <= 640 && (time.left >= share.right - 1 || time.top >= share.bottom - 1))
+    }
+
     @Test fun aRemovedAgentsChatsGo() {
         val s = chat("Cloud shell chat", "cli", "cli_close", cloud); val mine = chat("Local shell chat", "cli", "cli_close")
         show("Local" to local, "Cloud" to cloud); others(); until { hasTag("other-${mine.id}") }; read(s)

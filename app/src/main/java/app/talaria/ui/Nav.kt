@@ -48,7 +48,10 @@ sealed interface Screen {
         /** Its fields, kept while a chat opened from the home screen is over it. In memory only (the key). */
         internal var form: app.talaria.ui.agents.AgentForm? = null
     }
-    data class Jobs(val agentId: String? = null) : Screen
+    data class Jobs(val agentId: String? = null) : Screen {
+        /** What the list saves of itself (its place, the job that is open) while another screen is over it is found by this. */
+        internal val place = "jobs-${java.util.UUID.randomUUID()}"
+    }
     /** #159: chats not started in Talaria: the results of scheduled jobs ([jobs]), else those of other apps. What was read is kept here while another screen is over it. */
     data class OtherChats(val jobs: Boolean) : Screen {
         internal var held: app.talaria.chat.OtherChats? = null
