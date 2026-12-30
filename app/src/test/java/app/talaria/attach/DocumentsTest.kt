@@ -62,9 +62,17 @@ class DocumentsTest {
     @Test fun aTextThatItsLookHidesIsLeftOut() {
         val texts = listOf("<c t=\"s\"><v>0</v></c>", "<c t=\"str\"><f>B1</f><v>Shared</v></c>", "<c t=\"inlineStr\"><is><t>Shared</t></is></c>")
         for (t in texts) {
-            for (f in listOf(";;;", "0;-0;0;", "0;-0;0;[Red]", "0;-0;0;_)", "0;-0;0;* ", "0;\";\";0;")) { val r = sheet("General" to "<c><v>7</v></c>", f to t); assertEquals("$f $t", "--- Sheet: A ---\n7", r.parts.single()); assertEquals(f, listOf(Xlsx.HIDDEN), r.left) }
-            for (f in listOf(";;", "0;-0;;@", "General", "@", "0;-0;0;\"to \"@", "\"a;b;c;\"0")) { val r = sheet(f to t); assertEquals("$f $t", "--- Sheet: A ---\nShared", r.parts.single()); assertEquals(f, emptyList<String>(), r.left) }
+            for (f in listOf(";;;", "0;-0;0;", "0;-0;0;[Red]", "0;-0;0;_)", "0;-0;0;* ", "0;\";\";0;",
+                // words of its own, or none, but never the cell's
+                "\"\";\"\";\"\";\"\"", ";;;\"***\"", ";;;\" \"", ";;;\\ ", ";;;-", "0;-0;0;\"-\"", "0;0;0;\"hidden @\"", ";;;\\@", ";;;[Red]\"x\"_)", ";;;[$€-2]")) { val r = sheet("General" to "<c><v>7</v></c>", f to t); assertEquals("$f $t", "--- Sheet: A ---\n7", r.parts.single()); assertEquals(f, listOf(Xlsx.HIDDEN), r.left) }
+            for (f in listOf(";;", "0;-0;;@", "General", "@", "0;-0;0;\"to \"@", "\"a;b;c;\"0", "\"-\"", "0;-0;\"-\"", ";;;\"x\"@", ";;;@\"\"", ";;;General", "0;0;0;0", ";;;\"open")) { val r = sheet(f to t); assertEquals("$f $t", "--- Sheet: A ---\nShared", r.parts.single()); assertEquals(f, emptyList<String>(), r.left) }
         }
+    }
+    /** A date held as one is a number to its look. */
+    @Test fun aDateThatItsLookHidesIsLeftOut() {
+        val day = "<c t=\"d\"><v>2026-12-24</v></c>"
+        for (f in listOf(";;;", "\"\";\"\";\"\"", ";;")) { val r = sheet("General" to "<c><v>7</v></c>", f to day); assertEquals(f, "--- Sheet: A ---\n7", r.parts.single()); assertEquals(f, listOf(Xlsx.HIDDEN), r.left) }
+        for (f in listOf("yyyy-mm-dd", "General", "0;;;", "dd/mm/yyyy;;;")) { val r = sheet(f to day); assertEquals(f, "--- Sheet: A ---\n2026-12-24", r.parts.single()); assertEquals(f, emptyList<String>(), r.left) }
     }
     /** A formula goes only where the file has no result for it, never for one whose result shows as nothing. */
     @Test fun aFormulaWhoseResultShowsNothingIsNotSent() {

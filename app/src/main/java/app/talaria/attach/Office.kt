@@ -292,13 +292,14 @@ internal class Xlsx(private val z: Zip, private val budget: Budget, private val 
                         "s" -> v?.trim()?.toIntOrNull()?.let { shown(strings.getOrNull(it) ?: throw Damaged(), font) }.orEmpty()
                         "b" -> if (v == null) "" else if (v.trim() == "1") "TRUE" else "FALSE"
                         "str" -> Signs.shown(font, v.orEmpty()) { left += Signs.LEFT }
-                        "inlineStr", "e", "d" -> v.orEmpty()
+                        "d" -> v.orEmpty().takeUnless { Shown.number("1", look, from1904).isBlank() }.orEmpty() // a date is a number to its look
+                        "inlineStr", "e" -> v.orEmpty()
                         else -> v?.let { Shown.number(it.trim(), look, from1904) }.orEmpty()
                     }
                     // A result that shows as nothing is no missing one; an empty text (type "str") is a result too.
                     if (f != null && said.isEmpty() && (v == null || type == null && v.isNullOrBlank())) { noResult = true; said = "=" + f.orEmpty().ifBlank { "?" } }
                     else if (type in TEXTS && said.isNotBlank() && Shown.hidesText(look)) { hiddenCells = true; said = "" }
-                    if (said.isBlank()) { if (type == null && !v.isNullOrBlank() && v.toDoubleOrNull() != 0.0) hiddenCells = true }
+                    if (said.isBlank()) { if ((type == null || type == "d") && !v.isNullOrBlank() && v.toDoubleOrNull() != 0.0) hiddenCells = true }
                     else if (away || hidden[col.coerceAtLeast(0)]) hiddenCells = true
                     else {
                         if (!any && last > 0 && row > last + 1) put("\n")
@@ -368,9 +369,13 @@ internal object Shown {
         while (k < format.length) { val c = format[k]; if (c == '\\' && !quoted && k + 1 < format.length) { parts.last().append(c).append(format[++k]) } else { if (c == '"') quoted = !quoted; if (c == ';' && !quoted) parts += StringBuilder() else parts.last().append(c) }; k++ }
         return parts.map { it.toString() }
     }
-    /** `;;;`, as a sheet hides what helps it reckon: its part for text is there and holds nothing but a colour or room. With fewer parts a text shows as it is. */
-    fun hidesText(format: String): Boolean = parts(format).getOrNull(3)?.let { NOTHING.replace(it, "").isEmpty() } == true
-    private val NOTHING = Regex("\\[[^$\\]][^\\]]*]|[_*].|\\s")
+    /**
+     * `;;;`, as a sheet hides what helps it reckon: a look with a part for text of its own shows the text only by an `@` there. Words of the
+     * look's (`"-"`, `"***"`) stand in its place. What isn't surely that shows it, and so does a look with fewer parts.
+     */
+    fun hidesText(format: String): Boolean =
+        parts(format).getOrNull(3)?.let { p -> ITS_OWN.replace(p, "").none { it in "@0#?\"[" || (it.isLetter() && it.code < 128) } } == true
+    private val ITS_OWN = Regex("\"[^\"]*\"|\\\\.|[_*].|\\[[^\\]]*]")
 
     /** By a format such as `[$£-809]#,##0.00` or `0.0%`. Null: one that isn't followed here (fractions, thousands left off, conditions). */
     private fun picture(v: Double, format: String): String? {
