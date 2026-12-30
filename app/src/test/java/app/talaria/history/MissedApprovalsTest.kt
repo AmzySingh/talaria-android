@@ -86,6 +86,16 @@ class MissedApprovalsTest {
         for (how in listOf(Held.Allowed, Held.Denied)) assertEquals("$how", emptyList<Missed>(), MissedApprovals.of(rows(*held("rm -rf build", Held.Missed, "c1"), *held("rm -rf build", how, "c2"))))
         assertEquals("another one was", listOf("rm -rf build"), MissedApprovals.of(rows(*held("rm -rf build", Held.Missed, "c1"), *held("ls", Held.Allowed, "c2"))).map { it.command })
     }
+    /** Only what writes is a request to write: a look at the same file, or a search in it, answers nothing. */
+    @Test fun readingTheFileAfterwardsIsNoAnswer() {
+        val path = "/srv/app/AGENTS.md"
+        fun step(tool: String, call: String, result: String) = listOf(hermes.toolCallMsg(call, tool, "{\"path\":\"$path\"}"), hermes.toolResultMsg(call, tool, result)).toTypedArray()
+        for (writes in listOf("write_file", "patch")) {
+            val missed = step(writes, "c1", hermes.heldWrite(missed = true, guarded = true))
+            for (looks in listOf("read_file", "search_files", "list_files")) assertEquals("$writes, then $looks", listOf("<write to $path>"), MissedApprovals.of(rows(*missed, *step(looks, "c2", "{\"content\":\"x\"}"))).map { it.command })
+            for (again in listOf("write_file", "patch")) assertEquals("$writes, then $again went through", emptyList<Missed>(), MissedApprovals.of(rows(*missed, *step(again, "c2", "{\"bytes_written\":3}"))))
+        }
+    }
     @Test fun aBrowserScriptIsKnownByItsCode() {
         fun held(missed: Boolean, call: String) = hermes.heldRows("print(page_text())", hermes.heldBrowser(missed), "", call, "browser_exec").take(2).toTypedArray()
         assertEquals(listOf(Missed("c1", "print(page_text())")), MissedApprovals.of(rows(*held(true, "c1"), hermes.msg("assistant", "Skipped."))))

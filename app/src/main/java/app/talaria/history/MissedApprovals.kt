@@ -113,7 +113,8 @@ object MissedApprovals {
         return when (tool) {
             "terminal" -> of("command")
             "execute_code", "browser_exec" -> of("code")
-            else -> of("path").let { if (it.isEmpty()) "" else "<write to $it>" }
+            "write_file", "patch" -> of("path").let { if (it.isEmpty()) "" else "<write to $it>" }
+            else -> "" // reads and searches name a path too: they ask for nothing, and answer nothing
         }
     }
 }
