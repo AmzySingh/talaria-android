@@ -194,6 +194,7 @@ class RunTracker(
                 startedAtMs = if (it.startedAtMs == 0L) host.now() else it.startedAtMs,
             )
         }
+        synchronized(closeLock) { letGo = false }
         job = scope.launch { runLifecycle() }
     }
 
@@ -222,6 +223,7 @@ class RunTracker(
             retryAttempt = 0
         }
         job?.cancel()
+        synchronized(closeLock) { letGo = false }
         if (stop) stopUnattended() // ordered before the app was killed
         job = scope.launch { follower.follow(); finish(notify = !cancelRetryOrdered) }
     }
@@ -270,7 +272,16 @@ class RunTracker(
         kick()
     }
 
-    fun cancel() { job?.cancel(); stopJob?.cancel(); follower.cancel(); addedWatch.cancel() }
+    fun cancel() {
+        job?.cancel()
+        stopJob?.cancel()
+        synchronized(closeLock) {
+            letGo = true
+            closing?.cancel()
+        }
+        follower.cancel()
+        addedWatch.cancel()
+    }
 
     // ---------------------------------------------------------------- sending
 
@@ -900,12 +911,15 @@ class RunTracker(
         }
     }
 
-    private var closing: Job? = null
+    private val closeLock = Any()
+    @Volatile private var closing: Job? = null
+    /** [cancel]led, and not sent or followed again since: a screen that still holds it can't start [closeRestarted] any more. */
+    private var letGo = false
     /** [closeRestarted] is at it; it gives up after some tries. */
     val closes: Boolean get() = closing?.isActive == true
     /** Words were sent after a restart stopped this task. It is closed as soon as the agent answers again, so that they go: nobody has to tap for it. */
-    fun closeRestarted() {
-        if (closing?.isActive == true) return
+    fun closeRestarted(): Unit = synchronized(closeLock) {
+        if (letGo || closing?.isActive == true) return
         closing = scope.launch {
             for (n in 0 until CLOSE_TRIES) {
                 if (state.value.phase != RunPhase.Unknown || (n > 0 && state.value.queued == null) || resolveUnknown() != Result.Failed) return@launch
