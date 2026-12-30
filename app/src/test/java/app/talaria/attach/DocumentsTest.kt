@@ -51,7 +51,7 @@ class DocumentsTest {
     private fun sheet(vararg cells: Pair<String, String>): Words {
         fun links(vararg l: String) = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + l.joinToString("") { t -> "<Relationship Id=\"$t\" Type=\"http://x/$t\" Target=\"$t.xml\"/>" } + "</Relationships>"
         val m = "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\""
-        fun q(s: String) = s.replace("&", "&amp;").replace("\"", "&quot;")
+        fun q(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")
         return read(zip("_rels/.rels" to rels.format("xl/workbook.xml").toByteArray(), "xl/_rels/workbook.xml.rels" to links("worksheet", "styles", "sharedStrings").toByteArray(),
             "xl/workbook.xml" to "<workbook $m><sheets><sheet name=\"A\" sheetId=\"1\" r:id=\"worksheet\"/></sheets></workbook>".toByteArray(),
             "xl/sharedStrings.xml" to "<sst $m><si><t>Shared</t></si></sst>".toByteArray(),
@@ -80,6 +80,13 @@ class DocumentsTest {
         for (v in listOf("0", "0.0")) { val zero = sheet("General" to "<c><v>7</v></c>", "0;-0;;@" to "<c><f>A1-A1</f><v>$v</v></c>"); assertEquals("--- Sheet: A ---\n7", zero.parts.single()); assertEquals("a zero that isn't shown is nothing to say", emptyList<String>(), zero.left) }
         val empty = sheet("General" to "<c><v>7</v></c>", "General" to "<c t=\"str\"><f>IF(A1,\"\")</f><v></v></c>"); assertEquals("its result is no words", "--- Sheet: A ---\n7", empty.parts.single()); assertEquals(emptyList<String>(), empty.left)
         for (c in listOf("<c><f>A1*2</f></c>", "<c><f>A1*2</f><v></v></c>", "<c t=\"str\"><f>A1*2</f></c>")) { val none = sheet("0;-0;;@" to c); assertEquals(c, "--- Sheet: A ---\n=A1*2", none.parts.single()); assertEquals(1, none.left.size) }
+    }
+    /** With conditions of its own a look doesn't go by more or less than nothing: which part a number has isn't followed here, so none is taken as hidden. */
+    @Test fun aNumberUnderALookWithConditionsIsNeverLost() {
+        for (f in listOf("[<100]0;;", "[<=100]General;;", "[>-10]0;;", "[>=0]0;;;", "[Red][<100]0;;", "[=1]\"Yes\";[=0]0;")) for (v in listOf("-5", "0", "50", "150")) {
+            assertEquals("$v $f", v, Shown.number(v, f, false))
+            val r = sheet(f to "<c><v>$v</v></c>"); assertEquals("$v $f", "--- Sheet: A ---\n$v", r.parts.single()); assertEquals("$v $f", emptyList<String>(), r.left)
+        }
     }
     @Test fun numbersAreShownAsASpreadsheetShowsThem() {
         for ((v, f, said) in listOf(Triple("0.1", "General", "0.1"), Triple("42.099999999999994", "General", "42.1"), Triple("1E+300", "0.00", "1.0E300"), Triple("-5", "#,##0.00;[Red](#,##0.00)", "(5.00)"), Triple("-1234.1", "0.00;[Red]0.00", "-1234.10"), Triple("-1234", "#,##0;[Red]#,##0", "-1,234"), Triple("-1234.1", "\"$\"#,##0.00;[Red]\"$\"#,##0.00", "-$1,234.10"), Triple("-5", "0;[Red]-0", "-5"), Triple("5", "0.00;[Red]0.00", "5.00"), Triple("-5", "0 ;[Red]0", "-5"), Triple("-5", "0.00_);[Red]0.0", "-5.0"), Triple("-5", "[$€-2] 0;[Red][$€-2] 0", "-€ 5"),

@@ -124,6 +124,51 @@ class SeveralAsksTest : NoticeTest() {
     }
     private fun loseKey() { h.graph.runs.trackers.value.forEach { it.cancel() }; java.io.File(h.folder, "print-key").delete() }
 
+    // ---- after a restart one is read before the other: each comes over a connection of its own, or one event after another ----
+
+    private fun read(id: String) = h.graph.runs.states.value.any { s -> s.prompts.any { it.id == id } }
+    /** All that was said about [id] stays on its way until the returned is called. */
+    private fun FakeHermes.Run.holdBack(id: String): () -> Unit = synchronized(lock) {
+        val held = backlog.filter { (_, e) -> e?.get("prompt_id").toString() == "\"$id\"" }
+        assertFalse(held.isEmpty()); backlog.removeAll(held)
+        return { synchronized(lock) { backlog.addAll(held); lock.notifyAll() } }
+    }
+    /**
+     * [first] waits, and [second] too, asked by the same task or by another of the chat ([tasks]). Android closes the app, [meanwhile] happens
+     * to the second, and the app is back and has read only the first. Returns what lets it read the second.
+     */
+    private fun readOneByOne(tasks: Int, first: String, second: String, told: Boolean = true, meanwhile: FakeHermes.Run.() -> Unit = {}): () -> Unit {
+        away(); val sid = home.newSession("Disks").id; val (_, one) = running("first", sid); val two = if (tasks == 2) running("second", sid).second else one
+        one.ask(first); shows(said(first)); if (told) { two.ask(second); shows(said(first), said(second)) }
+        h.graph.runs.trackers.value.forEach { it.cancel() }; two.meanwhile(); var go = {}
+        killedAndBack { go = two.holdBack(second) }; until("the first is read") { read(first) }; settle(500); assertFalse(read(second)); return go
+    }
+    /** Both were up: neither sounds again. */
+    private fun neitherSoundsAgain(tasks: Int, first: String, second: String) {
+        val go = readOneByOne(tasks, first, second); val case = "$tasks tasks, $first, $second"
+        // Of one task the second can't be told from one that was settled, until it is read. Another task that wasn't read yet keeps its own.
+        if (tasks == 2) shows(said(first), said(second)) else assertTrue(case, said(first) in texts())
+        go(); until("the second is read") { read(second) }; shows(said(first), said(second))
+        for (id in listOf(first, second)) assertTrue("$case: $id is up without a sound", of(said(id)).quiet()); next()
+    }
+    @Test fun oneTasksSecondReadLaterMakesNoSoundAgain() { neitherSoundsAgain(1, "a", "b"); neitherSoundsAgain(1, "q", "a") }
+    @Test fun anotherTasksReadLaterStaysUpAndMakesNoSoundAgain() { neitherSoundsAgain(2, "a", "b"); neitherSoundsAgain(2, "a", "q"); neitherSoundsAgain(2, "q", "a") }
+    /** Settled while the app was closed: its notice goes, at the latest as that is read. */
+    @Test fun whatWasSettledMeanwhileGoes() {
+        for (tasks in listOf(1, 2)) for (second in if (tasks == 2) listOf("b", "q") else listOf("b")) {
+            val go = readOneByOne(tasks, "a", second) { settle(second) }; go(); shows(build); assertTrue("$tasks tasks, $second", only().quiet()); next()
+        }
+    }
+    /** Asked while the app was closed: nobody was told of it. */
+    @Test fun aNewOneReadLaterSounds() {
+        for (tasks in listOf(1, 2)) { val go = readOneByOne(tasks, "a", "b", told = false) { ask("b") }; shows(build); go(); shows(build, logs); assertFalse("$tasks tasks", of(logs).quiet()); assertTrue(of(build).quiet()); next() }
+    }
+    /** The number was heard, this command wasn't. */
+    @Test fun anotherCommandUnderAHeardNumberReadLaterSounds() {
+        val disks = "Homelab: rm -rf disks"
+        for (tasks in listOf(1, 2)) { val go = readOneByOne(tasks, "a", "b") { replace("b", "rm -rf disks") }; go(); shows(build, disks); assertFalse("$tasks tasks", of(disks).quiet()); assertTrue(of(build).quiet()); next() }
+    }
+
     /** The second came while Android had the app closed. */
     @Test fun oneThatCameWhileTheAppWasClosed() {
         away(); val (_, run) = running(); run.ask("a"); shows(build); h.graph.runs.trackers.value.forEach { it.cancel() }; run.ask("b"); killedAndBack(); shows(build, logs)

@@ -380,6 +380,7 @@ internal object Shown {
     /** By a format such as `[$£-809]#,##0.00` or `0.0%`. Null: one that isn't followed here (fractions, thousands left off, conditions). */
     private fun picture(v: Double, format: String): String? {
         val parts = parts(format)
+        if (parts.any { CONDITION in it }) return null // which part a number has goes by them then, not by its sign
         val own = when { v < 0 && parts.size > 1 -> 1; v == 0.0 && parts.size > 2 -> 2; else -> 0 }
         val f = parts[own]; val before = StringBuilder(); val after = StringBuilder(); val digits = StringBuilder(); var percent = 0
         var i = 0
@@ -414,6 +415,7 @@ internal object Shown {
     }
     /** What a look for numbers writes beside the figures, but for money and percent. */
     private fun words(f: String) = WRITTEN.replace(f) { it.groupValues[1] + it.groupValues[2] }.filter { it.category != CharCategory.CURRENCY_SYMBOL }
+    private val CONDITION = Regex("\\[[<>=]")
     private val WRITTEN = Regex("\"([^\"]*)\"|\\\\(.)|\\[[^\\]]*]|[_*].|[0#?.,%\\s]")
     private fun plainOr(v: Double): String? = plain(v).takeIf { 'E' !in it }
 }
