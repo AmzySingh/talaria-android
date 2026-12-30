@@ -93,33 +93,44 @@ class TaskNotices(
 
     // ---------------------------------------------------------------- approvals and questions
 
-    private fun askKey(localId: String, p: Prompt) = "$localId|${p.id}|${p.generation}"
+    /** An approval by its command too: another one under the same number is another request, with a notice of its own. */
+    private fun askKey(localId: String, p: Prompt) =
+        "$localId|${p.id}|${p.generation}" + if (p.kind == Prompt.Kind.Approval) "|" + commandPrint(p) else ""
+    /** All that waits for the owner in the chat of [s], whichever of its tasks asks. */
+    private fun waiting(states: List<RunUi>, s: RunUi): Set<String> =
+        states.filter { it.outcome == null && it.agentId == s.agentId && it.sessionId == s.sessionId }.flatMap { o -> o.prompts.map { askKey(o.localId, it) } }.toSet()
 
+    /** The first prompt of each task, and every approval: a question waits for its turn, what may run out does not. */
     private fun askNotices(states: List<RunUi>) {
         for (s in states.filter { it.outcome == null && !it.sendFailed && it.runId != null }) {
             val sid = s.sessionId ?: continue
-            val p = s.prompts.firstOrNull() ?: continue
-            val key = askKey(s.localId, p)
-            if (!promptNoticed.add(key)) continue
-            if (deliver(NoticeKind.Ask, s.agentId) == Delivery.Skip) continue // never said later either
-            val approval = p.kind == Prompt.Kind.Approval
-            val title = names.chat(s.agentId, sid, s.userText)
-            val tracker = runs.trackers.value.firstOrNull { it.localId == s.localId }
-            val line = names.titled(if (approval) "Needs your approval" else "Has a question", s.agentId, sid, s.userText)
-            val countdown = if (approval) countdown(p, s.agentId, tracker) else null
-            asksSaid.add(key)
-            joined.remove(key)
-            val asked = if (approval) shortened(p.command.ifBlank { p.description }) else QuestionText.question(p)
-            Notifier.notice(context, Notifier.CH_ATTENTION, line, names.agentSays(s.agentId, asked), s.agentId, sid,
-                // Only a prompt with a number can be named exactly. Without one there is no Deny.
-                deny = if (approval && p.generation != null && s.runId != null && "deny" in p.choices)
-                    tracker?.address?.let { Notifier.Deny(it, s.runId, p.id, p.generation, title, key) } else null,
-                // Confirmed-deadline approvals use a prompt-unique tag so their Android auto-timeout can never cancel a later notice on the chat's default slot.
-                tag = if (countdown != null && !countdown.estimated) Notifier.approvalTag(p.id, p.generation) else null,
-                countdown = countdown, about = key,
-                // #159: one question on its own can be answered there; with more waiting, the chat shows which comes first.
-                answer = if (s.prompts.size == 1) answerable(p, tracker?.address, s.runId, key, title) else null)
+            for ((n, p) in s.prompts.withIndex()) if ((n == 0 || p.kind == Prompt.Kind.Approval) && promptNoticed.add(askKey(s.localId, p))) {
+                if (deliver(NoticeKind.Ask, s.agentId) == Delivery.Skip) continue // never said later either
+                askNotice(s, sid, p, waiting(states, s))
+            }
         }
+    }
+
+    private fun askNotice(s: RunUi, sid: String, p: Prompt, waiting: Set<String>) {
+        val key = askKey(s.localId, p)
+        val approval = p.kind == Prompt.Kind.Approval
+        val title = names.chat(s.agentId, sid, s.userText)
+        val tracker = runs.trackers.value.firstOrNull { it.localId == s.localId }
+        val line = names.titled(if (approval) "Needs your approval" else "Has a question", s.agentId, sid, s.userText)
+        val countdown = if (approval) countdown(p, s.agentId, tracker) else null
+        asksSaid.add(key)
+        joined.remove(key)
+        val asked = if (approval) shortened(p.command.ifBlank { p.description }) else QuestionText.question(p)
+        Notifier.notice(context, Notifier.CH_ATTENTION, line, names.agentSays(s.agentId, asked), s.agentId, sid,
+            // Only a prompt with a number can be named exactly. Without one there is no Deny.
+            deny = if (approval && p.generation != null && s.runId != null && "deny" in p.choices)
+                tracker?.address?.let { Notifier.Deny(it, s.runId, p.id, p.generation, title, key, commandPrint(p)) } else null,
+            // In a place of its own: Android's timer on it can never cancel a later notice of the chat, and in the chat's own place it would
+            // replace, or be replaced by, a question that is never said again.
+            tag = if (approval) Notifier.approvalTag(p.id, p.generation) else null,
+            countdown = countdown, about = key, keep = waiting,
+            // One question on its own can be answered there; with more waiting, the chat shows which comes first.
+            answer = if (s.prompts.size == 1) answerable(p, tracker?.address, s.runId, key, title) else null)
     }
 
     private fun countdown(p: Prompt, agentId: String, tracker: RunTracker?): Notifier.Countdown? {
@@ -133,11 +144,11 @@ class TaskNotices(
     private val joined = HashSet<String>()
     /** #159: another prompt came while a question waits: its notice can't be answered on any more, it only opens the chat, which shows both. */
     private fun joinedAsks(states: List<RunUi>) {
-        for (s in states) if (s.outcome == null && s.prompts.size > 1) for (p in s.prompts) {
+        for (s in states) if (s.outcome == null && s.prompts.size > 1) for (p in s.prompts.filter { it.kind == Prompt.Kind.Clarify }) {
             val k = askKey(s.localId, p)
-            if (p.kind != Prompt.Kind.Clarify || !joined.add(k) || !Notifier.answerable(context, k)) continue
+            if (!joined.add(k) || !Notifier.answerable(context, k)) continue
             Notifier.notice(context, Notifier.CH_ATTENTION, names.titled("Has a question", s.agentId, s.sessionId, s.userText),
-                names.agentSays(s.agentId, QuestionText.question(p)), s.agentId, s.sessionId ?: continue, quiet = true, about = k)
+                names.agentSays(s.agentId, QuestionText.question(p)), s.agentId, s.sessionId ?: continue, quiet = true, about = k, keep = waiting(states, s))
         }
     }
 

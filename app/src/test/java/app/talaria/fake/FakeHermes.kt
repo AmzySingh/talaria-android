@@ -199,6 +199,9 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
             return p
         }
 
+        /** Another command takes the place of the one that waits under [promptId], in the same generation. */
+        fun replace(promptId: String, command: String): JsonObject { pending.removeAll { it["prompt_id"].str() == promptId }; return approval(promptId, command) }
+
         fun clarify(promptId: String, question: String, choices: List<String>, multi: Boolean = false): JsonObject {
             val p = buildJsonObject {
                 put("kind", "clarify"); put("prompt_id", promptId); put("execution_generation", generation)

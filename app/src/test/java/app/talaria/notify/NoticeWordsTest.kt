@@ -130,9 +130,8 @@ class NoticeWordsTest : NoticeTest() {
         said("a request that is gone", update) { denyAndSay(h.context, h.graph, "agent-0", sid, Notifier.Deny("http://elsewhere", id, "p9", 1, "check disks")) }
         home.stopAlways = 502
         said("a Stop that didn't work", needs) { stopAndSay(h.context, h.graph, "agent-0", sid, stop) }
-        home.stopAlways = null; home.approvalStatus.set(502)
-        said("a Deny nobody knows of", needs) { denyAndSay(h.context, h.graph, "agent-0", sid, Notifier.Deny(home.baseUrl, id, "p9", 1, "check disks")) }
-        home.approvalStatus.set(null)
+        home.stopAlways = null
+        said("a Deny on an older version's notice", needs) { denyAndSay(h.context, h.graph, "agent-0", sid, Notifier.Deny(home.baseUrl, id, "p9", 1, "check disks")) }
         said("an answer that wasn't sent", needs) { answerAndSay(h.context, h.graph, AnswerTap("agent-0", sid, Notifier.Answer(home.baseUrl, id, "q9", 1, 0, "about", "check disks"), "", typed = false)) }
         said("a retry that was cancelled", update) { stopAndSay(h.context, h.graph, "agent-0", sid, Notifier.Stop(home.baseUrl, id, "check disks", t.localId, cancel = true)) }
 
@@ -178,7 +177,8 @@ class NoticeWordsTest : NoticeTest() {
     @Test fun turningTheLockOnTakesTheWordsAway() {
         away(); val (_, r) = running(); r.approval("p1", "rm -rf build", "Delete it"); until("asked") { titles().any { "Needs" in it } }
         Notifier.private = true; h.graph.lock.onTurnedOn(); assertTrue(active().isEmpty())
-        r.approval("p2", "df -h", "Free space"); until("said again") { active().isNotEmpty() }; plain("after turning it on", needs, only()); noSecretBut("after turning it on", only())
+        r.approval("p2", "df -h", "Free space"); until("both said, each by itself") { active().size == 2 }
+        for (n in active().map { it.notification }) { plain("after turning it on", needs, n); noSecretBut("after turning it on", n) }
     }
 
     @Test fun aLockedPhoneIsOfferedNoAnswer() {

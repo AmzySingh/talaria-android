@@ -192,9 +192,9 @@ class StopFromNoticeTest : NoticeTest() {
     @Test fun aNewerApprovalIsNeverTakenAway() {
         for (fails in listOf(false, true)) {
             away(); val sid = home.newSession("Disks").id; val (_, button) = asked(sid)
-            val (_, other) = running("second", sid); other.approval("p2", "df -h", "Free space"); until("the newer one") { titles() == listOf("Needs your approval · second") }
+            val (_, other) = running("second", sid); other.approval("p2", "df -h", "Free space"); until("the newer one") { titles().toSet() == setOf("Needs your approval · check disks", "Needs your approval · second") }
             if (fails) home.approvalStatus.set(502)
-            tapDeny(button); until("said") { active().size == 2 }; settle()
+            tapDeny(button); until("said") { "Needs your approval · check disks" !in titles() && active().size == 2 }; settle()
             assertTrue("$fails: ${titles()}", "Needs your approval · second" in titles())
             assertEquals(listOf("Deny", "Review"), titled("Needs").actions.map { it.title.toString() })
             Notifier.cancelAll(h.context); home.approvalStatus.set(null); app.talaria.ui.UiHarness.closeAll()
