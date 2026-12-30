@@ -247,7 +247,7 @@ class AttachSendTest : UiTest() {
         harness(); val said = mutableListOf<String>(); h.graph.importer.say = { said += it }; val k = Drafts.newChat("agent-0"); val keep = h.graph.importer.javaClass.declaredMethods.single { it.name == "keep" }.apply { isAccessible = true }
         val d = File(dir(), "attached"); d.mkdirs(); val dead = object : AbstractList<Triple<String, Attached.Kind, ByteArray>>() { override val size = 2; var asked = 0; override fun get(index: Int) = if (index == 0 || asked++ == 0) Triple("p1", Attached.Kind.Picture, ByteArray(9)) else throw IOException("No space left on device") }
         val job = Class.forName("app.talaria.attach.Importer\$Job").declaredConstructors.first().apply { isAccessible = true }.newInstance(k); var e: Throwable? = null
-        h.scope.launch { try { kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn<Any?> { c -> try { keep.invoke(h.graph.importer, job, dead, false, null, null, c) } catch (x: java.lang.reflect.InvocationTargetException) { throw x.targetException } } } catch (x: Throwable) { e = x } }
+        h.scope.launch { try { kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn<Any?> { c -> try { keep.invoke(h.graph.importer, job, dead, false, null, null, 0, 0, c) } catch (x: java.lang.reflect.InvocationTargetException) { throw x.targetException } } } catch (x: Throwable) { e = x } }
         until { e != null }; assertTrue("$e", e is app.talaria.attach.Refused); assertEquals(0, onDisk())
     }
     /** What was attached to a left-over chat doesn't end up under another question. */

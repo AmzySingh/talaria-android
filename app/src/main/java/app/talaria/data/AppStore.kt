@@ -367,6 +367,13 @@ class AppStore(private val ds: DataStore<Preferences>, private val cipher: Secre
         }
         return done
     }
+    /** #193: chats deleted or archived elsewhere, as a list asked for at [askedAt] showed: nothing in them can be read any more. One whose task ended since keeps its mark. */
+    suspend fun forgetUnread(chats: Set<String>, askedAt: Long) = ds.edit { p ->
+        val ends = decode(p[endingsKey], endingMap).orEmpty()
+        val gone = chats.filterTo(HashSet()) { k -> ends[k].let { it == null || it.atMs < askedAt } }
+        for (key in listOf(unreadKey, markedKey)) decode(p[key], stringSet)?.let { set -> (set - gone).takeIf { it != set }?.let { p[key] = HermesJson.encodeToString(stringSet, it) } }
+        trimEndings(p)
+    }
     /** A chat or an agent is gone: a chat made later with the same id starts afresh. */
     suspend fun forgetCounts(chatKeys: (String) -> Boolean) = ds.edit { p ->
         decode(p[countsKey], countMap)?.let { known -> p[countsKey] = HermesJson.encodeToString(countMap, known.filterKeys { !chatKeys(it) }) }

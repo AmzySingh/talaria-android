@@ -172,7 +172,7 @@ check("nothing_left_on_disk", disk("no_backup/attached") == 0, disk("no_backup/a
 fake("finish I can't say what I saw."); wait(contains="I can't say", timeout=30); time.sleep(2)
 check("shown_as_its_picture", has(rid="picture") and not has(contains="[1 picture") and not has(contains="/srv/")); screenshot(f"{OUT}/attach-sent.png")
 # ---- PDFs ----
-to_list(); check("no_server_path_in_the_list", not has(contains="/srv/")); tap(rid="newChat"); time.sleep(2); check("no_server_path_in_a_new_chat", not has(contains="/srv/")); to_list(); share("three.pdf"); choose(); time.sleep(4); check("three_pages", has(contains="three.pdf, page 1") , __import__("drive").screen_text()[-12:]); screenshot(f"{OUT}/attach-pdf.png")
+to_list(); check("no_server_path_in_the_list", not has(contains="/srv/")); tap(rid="newChat"); time.sleep(2); check("no_server_path_in_a_new_chat", not has(contains="/srv/")); to_list(); share("three.pdf"); choose(); time.sleep(4); check("three_pages", has(contains="three.pdf") and has(contains="3 pages"), __import__("drive").screen_text()[-12:]); screenshot(f"{OUT}/attach-pdf.png")
 tap(rid="send"); time.sleep(8); p = pictures(); check("three_pictures", p and p[0] == "3", p); fake("finish Read."); time.sleep(6)
 def choose_long():
     tap(text="Local"); time.sleep(1)
@@ -182,7 +182,10 @@ def choose_long():
 
 to_list(); share("twelve.pdf"); choose_long(); back(); time.sleep(3); check("back_is_an_answer", not has(contains="has 12 pages"))
 to_list(); share("twelve.pdf"); choose_long(); check("asks_which_pages", True); screenshot(f"{OUT}/attach-pages.png")
-tap(text="Attach"); time.sleep(8); hide_keyboard(); tap(rid="send"); time.sleep(8); p = pictures(); check("five_pictures", p and p[0] == "5", p); fake("finish Read."); time.sleep(6)
+check("pages_are_choices", all(has(text=t) for t in ("1 to 5", "6 to 10", "8 to 12", "Other pages…")) and not has(text="TO"), __import__("drive").screen_text()[-12:])
+tap(text="8 to 12"); tap(text="Attach"); time.sleep(8); hide_keyboard(); check("one_chip_for_the_file", has(contains="Pages 8 to 12 of 12"), __import__("drive").screen_text()[-12:])
+tap(contains="Pages 8 to 12 of 12"); wait(contains="These 5 of its 12 pages go with your message.", timeout=20); time.sleep(2); screenshot(f"{OUT}/attach-pages-sheet.png"); tap(contains="Remove page 9"); time.sleep(2)
+check("a_page_taken_off_is_said", has(contains="These 4 of its 12 pages go with your message."), __import__("drive").screen_text()[-12:]); back(); time.sleep(2); check("and_on_the_chip", has(contains="Pages 8, 10, 11, 12 of 12"), __import__("drive").screen_text()[-12:]); tap(rid="send"); time.sleep(8); p = pictures(); check("four_pictures", p and p[0] == "4", p); fake("finish Read."); time.sleep(6)
 # ---- refused ----
 for name, words in [("locked.pdf", "protected with a password"), ("broken.pdf", "damaged"), ("bin.txt", "can't be sent yet"), ("doc.docx", "is damaged, or only a part of it"), ("long.txt", "too long"), ("bomb.png", "too many pixels")]:
     to_list(); share(name); choose(); time.sleep(2); t = " ".join(x for x in __import__("drive").screen_text() if x); check("refused_" + name, words in t, t[-160:]); ok()
@@ -223,7 +226,12 @@ shell("settings put system font_scale 2.0"); shell("wm density 540"); time.sleep
 shell("settings put system font_scale 1.0"); shell("wm density reset"); time.sleep(3)
 adb("uninstall", PKG); adb("install", NEW); launch(); add_first_agent(); shell("am force-stop com.google.android.inputmethod.latin")
 shell("settings put system font_scale 2.0"); shell("wm density 540"); time.sleep(3); launch(); time.sleep(4)
-to_list(); share("twelve.pdf"); choose_long(); tap(text="5"); time.sleep(2); up = "mInputShown=true" in shell("dumpsys input_method")
+def reach(**what):
+    """Scrolls the box, which is taller than this screen in this text, until it shows."""
+    for _ in range(6):
+        if has(**what): return
+        shell("input swipe 540 1500 540 1100 300"); time.sleep(1.5)
+to_list(); share("twelve.pdf"); choose_long(); reach(text="Other pages…"); tap(text="Other pages…"); time.sleep(1); reach(text="5"); tap(text="5"); time.sleep(2); up = "mInputShown=true" in shell("dumpsys input_method")
 check("keyboard_up", up); screenshot(f"{OUT}/attach-pages-keyboard.png")
 # A dialog's window has no test names: by its words. Reachable means a tap on it works with the keyboard up, if need be after scrolling.
 # Android's list of words tells a button's whole size even when only its edge shows over the keyboard (Android 16: 38 px of it), and a tap
@@ -239,11 +247,11 @@ for _ in range(5):
     if attach_under_the_finger(): break
     shell("input swipe 540 900 540 500 300"); time.sleep(1.5)
 was = time.time(); tap(text="Attach"); noted = False
-while time.time() - was < 60 and not (noted and has(contains="twelve.pdf, page 1")):  # five pages to draw: a slow phone needs more than 8 s
+while time.time() - was < 60 and not (noted and has(contains="Pages 1 to 5 of 12")):  # five pages to draw: a slow phone needs more than 8 s
     if has(text="OK"): ok(); noted = True  # the note about memory comes again after an install, over the pages
     else: time.sleep(1)
 print(f"pages there after {time.time() - was:.0f} s", flush=True)
-check("attach_reachable_with_the_keyboard_up", has(contains="twelve.pdf, page 1"), __import__("drive").screen_text()[:12]); hide_keyboard()
+check("attach_reachable_with_the_keyboard_up", has(contains="Pages 1 to 5 of 12"), __import__("drive").screen_text()[:12]); hide_keyboard()
 to_list()
 shell("settings put system font_scale 1.0"); shell("wm density reset")
 check("no_crash", app_crashes() == 0)

@@ -377,6 +377,7 @@ fun TalariaRoot(
                         graph, model, screen = chat, list = listModel, lowRoom = lowRoom,
                         // Replaces the new chat (its unsent text is kept), so Back goes to the list as usual.
                         onOpenRecent = { row -> swap(Screen.Chat(row.agent.id, row.session)) },
+                        onNext = if (beside) null else ({ row -> swap(Screen.Chat(row.agent.id, row.session)) }),
                         onBack = { nav.pop(); listModel.refresh(withHealth = false) },
                         onNewChat = { a, p -> swap(Screen.Chat(a, null, p)) }, onAskOther = { a, p -> over(Screen.Chat(a, null, p)) },
                         onEditAgent = { nav.push(Screen.AgentEdit(it)) },

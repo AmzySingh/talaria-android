@@ -68,7 +68,7 @@ internal data class NewReply(val key: String, val text: String, val index: Int)
  * A reply that fits stays at the bottom, as before, also when the keyboard then takes some of its room. [asBefore]: something waits at the end, or a task is at work: nothing moves.
  */
 @Composable
-internal fun LandOnReply(model: ChatModel, list: LazyListState, atBottom: MutableState<Boolean>, reply: NewReply?, asBefore: Boolean, marks: RowMarks) {
+internal fun LandOnReply(model: ChatModel, list: LazyListState, atBottom: MutableState<Boolean>, reply: NewReply?, asBefore: Boolean, marks: RowMarks, under: UnderChat) {
     val newest by rememberUpdatedState(reply)
     val leave by rememberUpdatedState(asBefore)
     // Taken with the rows it is about: told on its own, it would be known a moment before they are.
@@ -113,8 +113,11 @@ internal fun LandOnReply(model: ChatModel, list: LazyListState, atBottom: Mutabl
             val tall = l.height - start
             if (tall <= l.room) fits = maxOf(fits, l.room)
             else if (place != null && l.wide != wide && atEnd) fits = Int.MAX_VALUE // 0.0.9: nor one that only wraps anew, beside the box: its end is what is read
-            if (tall > maxOf(fits, l.room)) { atBottom.value = false; go(r.index, tall - l.room) } // its start at the top, what doesn't fit below the edge
-            else if (place != null) { atBottom.value = true; go(0) }
+            if (tall > maxOf(fits, l.room)) { atBottom.value = false; under.out = 0f; go(r.index, tall - l.room) } // its start at the top, what doesn't fit below the edge
+            else {
+                if (tall > maxOf(fits, l.room) - under.out) under.out = 0f // #193: it fits, but not with what is offered under it
+                if (place != null) { atBottom.value = true; go(0) }
+            }
             atEnd = tall <= maxOf(fits, l.room)
             shape = l.shape; on = r.key; wide = l.wide
             place = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset

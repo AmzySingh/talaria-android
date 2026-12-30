@@ -553,6 +553,11 @@ class AnswerNoticeTest {
         assertEquals(80, n)
     }
 
+    @Test fun aBrowserScriptsNoticeOffersDenyAndReviewOnly() {
+        harness(); val (_, run) = running(); run.approval("b1", "browser_exec <<'PY'\nprint(page_text())\nPY"); until("asked") { active().isNotEmpty() }
+        checkApproval("a browser script", only()); assertEquals(listOf("Deny", "Review"), only().labels())
+    }
+
     private fun checkApproval(case: String, n: Notification) {
         assertTrue("$case: ${n.labels()}", n.labels().all { it == "Deny" || it == "Review" })
         for (a in n.actions.orEmpty()) {

@@ -268,6 +268,11 @@ class ChatListNowTest : UiTest() {
         back(); until { hasTag("row-${two.id}") && !says(two).startsWith("You") }; settle(); assertTrue("the other is still to be read", says(asked).startsWith("You"))
     }
 
+    @Test fun aBrowserScriptThatRanOutIsSaidOnTheRow() {
+        val s = chat("Status page"); show(); task(s).finish(output = "Left as it was.", transcript = local.heldRows("print(page_text())", local.heldBrowser(missed = true), "Left as it was.", tool = "browser_exec"))
+        until { says(s).isNotEmpty() && !says(s).startsWith("Working") }; settle(); assertEquals("You missed an approval · Left as it was.", says(s))
+    }
+
     private fun closed(old: UiHarness) { old.graph.runs.trackers.value.forEach { it.cancel() }; old.graph.runScope.cancel(); old.scope.cancel() }
 
     /** Mine ended well with the app closed; then another client asked the same words, and that one missed an approval. */
@@ -325,6 +330,63 @@ class ChatListNowTest : UiTest() {
         until { "Finished" in stored() }; assertFalse("in the clear", "zebra" in stored())
         show(restartOf = old); until { says(s) == "Finished · The marker line zebra." }
         row(s).performClick(); until { hasTag("composer") && "Finished" !in stored() }; back(); until { hasTag("row-${s.id}") }; settle(); assertFalse(says(s).startsWith("Finished"))
+    }
+
+    // ---- "Mark as read" ----
+
+    private fun notices(): Set<String?> = org.robolectric.Shadows.shadowOf(h.context.getSystemService(android.app.NotificationManager::class.java)).allNotifications.mapTo(HashSet()) { it.extras.getString(android.app.Notification.EXTRA_TITLE) }
+    private fun mayPost() { org.robolectric.Shadows.shadowOf(h.context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS); app.talaria.notify.Notifier.channels(h.context) }
+    private fun say(title: String, s: FakeHermes.Session, tag: String? = null, about: String? = null) = app.talaria.notify.Notifier.notice(h.context, app.talaria.notify.Notifier.CH_DONE, title, "x", "agent-0", s.id, tag = tag, about = about)
+    private fun menu(s: FakeHermes.Session, item: String) { row(s).performTouchInput { longClick() }; until { has(item) }; compose.onNodeWithText(item).performClick(); settle() }
+    private fun dot(s: FakeHermes.Session) = "Unread" in spoken(s)
+
+    @Test fun markAsReadDoesWhatOpeningDoesAndNoMore() {
+        val s = chat("Disk space", ago = 100.0); val other = chat("Notes", ago = 50.0); show(); mayPost()
+        task(s).finish(output = "All good."); until { says(s) == "Finished · All good." && dot(s) && app.talaria.data.chatKey("agent-0", s.id) in h.graph.news.value.endings }; settle(1_500)
+        say("Done · Disk space", s); say("Done beside a question", s, tag = app.talaria.notify.Notifier.ENDED); say("Done · Notes", other); say("Message not sent", s, tag = app.talaria.notify.Notifier.UNSENT)
+        assertTrue(top(s) < top(other)); val asked = local.requests.size
+        row(s).performTouchInput { longClick() }; until { has("Mark as read") }; assertFalse(has("Mark as unread")); compose.onNodeWithText("Mark as read").performClick(); settle(1_500)
+        until { !dot(s) && !says(s).startsWith("Finished") }; until { h.graph.news.value.let { it.unread.isEmpty() && it.endings.isEmpty() } }
+        assertEquals("its end is taken back, nothing else", setOf<String?>("Done · Notes", "Message not sent"), notices())
+        settle(1_500); assertTrue("back in its own place", !has("Now") && hasTag("chatList") && hasTag("row-${s.id}")); assertEquals("only its message count is asked of the agent", listOf("GET /api/sessions/${s.id}"), local.requests.drop(asked).map { "${it.method} ${it.path}" })
+        row(s).performTouchInput { longClick() }; until { has("Mark as unread") }; assertFalse(has("Mark as read"))
+    }
+
+    /** Read is read: the task ended in front of the list, which had counted its messages before; the list read again brings nothing back. */
+    @Test fun markAsReadStaysWhenTheListIsReadAgain() {
+        val s = chat("Disk space", ago = 100.0); show(); mayPost(); val run = task(s); pull()
+        run.finish(output = "All good."); until { dot(s) && app.talaria.data.chatKey("agent-0", s.id) in h.graph.news.value.endings }; settle(1_500)
+        until { h.graph.runs.trackers.value.isEmpty() }
+        menu(s, "Mark as read"); until { !dot(s) }; Quiet.pass(1_000); settle(1_500); assertFalse(dot(s)); pull(); settle(1_500); assertFalse(dot(s))
+    }
+
+    /** What comes after that is news again, as after opening it. */
+    @Test fun aLaterMessageFromElsewhereIsUnreadAgain() {
+        val s = chat("Disk space", ago = 100.0); show(); mayPost(); task(s).finish(output = "All good."); until { dot(s) }; settle(1_500)
+        until { h.graph.runs.trackers.value.isEmpty() }; pull(); assertTrue(dot(s))
+        menu(s, "Mark as read"); until { !dot(s) }; Quiet.pass(700); settle(1_500)
+        with(local) { s.messages += msg("user", "from the desktop"); s.messages += msg("assistant", "an answer") }; s.lastActive = System.currentTimeMillis() / 1000.0
+        pull(); Quiet.pass(700); settle(1_500); assertTrue(dot(s))
+    }
+
+    /** An earlier task's end is read; the approval that waits meanwhile, its notice and its place are as they were. */
+    @Test fun markAsReadLeavesWhatWaitsAlone() {
+        val s = chat("Web server"); show(); mayPost(); val run = task(s); run.approval("a1", "rm -rf /srv/tmp", "Delete old files", timeoutS = 600)
+        until { says(s).startsWith("Needs your approval") }; h.write { setUnread(app.talaria.data.chatKey("agent-0", s.id), true) }; until { dot(s) }
+        // The end of another task of the chat, said beside it; and the answer to a Deny that didn't get through, which stands in the chat's own place.
+        say("Its approval", s, tag = app.talaria.notify.Notifier.approvalTag("a1", 1), about = "x|a1|1"); say("Done beside it", s, tag = app.talaria.notify.Notifier.ENDED)
+        menu(s, "Mark as read"); until { !dot(s) }
+        assertEquals(setOf<String?>("Its approval"), notices()); assertTrue(says(s), says(s).startsWith("Needs your approval")); assertTrue(has("Now"))
+        assertEquals(1, h.graph.runs.states.value.single { it.sessionId == s.id }.prompts.size)
+        say("It isn't known whether it was denied", s); h.write { setUnread(app.talaria.data.chatKey("agent-0", s.id), true) }; until { dot(s) }
+        menu(s, "Mark as read"); until { !dot(s) }; assertEquals(setOf<String?>("It isn't known whether it was denied"), notices())
+    }
+
+    /** #57: beside the list the chat stays open, unlike with "Mark as unread". */
+    @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun markAsReadDoesntCloseTheChatBesideTheList() {
+        val s = chat("Web server"); show(); row(s).performClick(); until { hasTag("composer") }; settle(); Quiet.pass(700) // opening it has been taken as read by then
+        h.write { setUnread(app.talaria.data.chatKey("agent-0", s.id), true) }; until { dot(s) }
+        menu(s, "Mark as read"); until { !dot(s) }; assertTrue(hasTag("composer")); assertTrue(nav.current is Screen.Chat)
     }
 
     @Test fun moreThanSixFoldBehindShowMore() {

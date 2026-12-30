@@ -91,13 +91,13 @@ val LocalOpenTable = androidx.compose.runtime.compositionLocalOf<OpenTable?> { n
 @Composable
 fun rememberOpenTable(): OpenTable = rememberSaveable(saver = androidx.compose.runtime.saveable.listSaver({ o -> o.at?.let { listOf(it.first, it.second) }.orEmpty() }, { l -> OpenTable(if (l.isEmpty()) null else l[0] as String to l[1] as Int) })) { OpenTable(null) }
 
-/** [open], full screen. [turn]: the key of the turn that has it by now, and [text] its reply's words as they are shown; null: there is no such turn. It closes once that table isn't there any more. */
+/** [open], full screen. [turn]: the key of the turn that has it by now, and [text] its reply's words as they are shown; null: there is no such turn. [whole]: those are all its words. It closes once that table isn't there any more. */
 @Composable
-fun FullScreenTable(open: OpenTable, turn: String?, text: String?, pages: app.talaria.links.Pages, complete: Boolean, onCopied: () -> Unit) {
+fun FullScreenTable(open: OpenTable, turn: String?, text: String?, pages: app.talaria.links.Pages, complete: Boolean, whole: Boolean, onCopied: () -> Unit) {
     val place = open.at?.second ?: return
     val t = remember(text, place) { text?.let { tablesOf(MarkdownParser.parse(it)).getOrNull(place) } }
     val same = t != null && turn != null && open.seen.let { s -> if (s == null) turn == open.turn else t.continues(s.first, whole = s.second) }
-    androidx.compose.runtime.SideEffect { if (same) { open.at = turn to place; open.seen = t to complete } else if (open.seen != null || turn != null && turn != open.turn) open.close() }
+    androidx.compose.runtime.SideEffect { if (same) { open.at = turn to place; open.seen = t to whole } else if (open.seen != null || turn != null && turn != open.turn) open.close() }
     if (!same) return
     val link = rememberOpenLink(); val copied by androidx.compose.runtime.rememberUpdatedState(onCopied)
     TableExplorer(t, remember(pages, complete, link) { Ctx(pages, complete, link) { copied() } }, open::close)

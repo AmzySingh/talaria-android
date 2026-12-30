@@ -91,7 +91,15 @@ class TableStaysTest : UiTest() {
     @Test fun theRestOfItComesAsTheReplyEnds() {
         val whole = table("web", 1..12); val run = arriving(whole.substringBefore("| web-9 ") + "| web-9 | 1"); explore(); assertTrue(has("9 rows"))
         run.finish(output = whole); saved()
-        assertTrue(hasTag("tableExplorer")); assertTrue(has("12 rows"))
+        until { !hasTag("tableExplorer") || has("12 rows") } // its last rows are read off the main thread
+        assertTrue("still open", hasTag("tableExplorer")); assertTrue(has("12 rows"))
+    }
+
+    /** The same, with the ended reply on screen for a while before the saved one is there. */
+    @Test fun theRestOfItComesAfterTheReplyEnded() {
+        val whole = table("web", 1..12); val run = arriving(whole.substringBefore("| web-9 ") + "| web-9 | 1"); explore()
+        local.finalRowDelayMs = 1_500; run.finish(output = whole); until { has("12 rows") || !hasTag("tableExplorer") }; saved()
+        assertTrue("still open", hasTag("tableExplorer")); assertTrue(has("12 rows"))
     }
 
     @Test fun theSecondOfTwoStaysTheSecond() {

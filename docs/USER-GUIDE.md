@@ -7,7 +7,8 @@ How to install Talaria and connect an agent is in the [README](../README.md). Pi
 - **New chat** opens ready to type, with your agents just above the box: one tap switches. **Carry on** opens that agent's latest chat instead. If the list is filtered on an agent, that one is chosen.
 - **What needs you comes first.** Chats that wait for you, have just finished or are still working stand at the top, under **Now**.
 - The wing beside **Chats** is open when an agent is working or something waits for you, and folded when nothing is new. The widget's wing means the same.
-- Swipe a chat left for **Archive** and **Delete**. Press and hold for **Rename** and **Pin**.
+- Swipe a chat left for **Archive** and **Delete**. Press and hold for **Rename**, **Pin** and **Mark as read** (or **unread**).
+- **Next to read** at the end of a chat opens the next one in which a task finished and you haven't looked yet.
 - Not sure what an icon does? Hold it: its name shows, and letting go does nothing.
 - Text you haven't sent stays on the phone, per chat, until you send it, delete the chat or remove the agent.
 - The mic button opens your phone's own speech service, which receives the audio. Talaria only gets the words, and doesn't send them until you do.
@@ -55,13 +56,15 @@ A thinking level stays in the chat you picked it in; new chats start at the agen
 
 ## Files
 
-Attach pictures, PDFs, documents (Word, Excel, PowerPoint, LibreOffice, e-books) and text files, or share them into Talaria from another app. A picture you copied can also be pasted into the message box. Documents go as their words. Shared pictures can also go to **Saved** with **Save for later**.
+Attach pictures, PDFs, documents (Word, Excel, PowerPoint, LibreOffice, e-books) and text files, or share them into Talaria from another app. A picture you copied can also be pasted into the message box. Documents go as their words. A long PDF asks which pages to send; one sent as pictures is one item above the box: tap it to see its pages or take one off. Shared pictures can also go to **Saved** with **Save for later**.
 
 Pictures you sent stay visible above your message. Tap one to see it full screen. They are kept on this phone only, encrypted, up to 100 MB; after that the oldest make room, and the message says "not on this phone any more". Deleting the chat deletes them too, and so does opening it once your agent says it has no such chat any more. Pictures sent from another device, or before version 0.0.9, only show as "[1 picture]".
 
 ## Saved
 
 ⋮ → **Saved** keeps answers, questions you reuse, and quick notes, links and photos. Notes, links and photos stay for a week, or until you remove them if you tap **Keep it**. **+** in a chat adds them to your message.
+
+An answer you gave a reminder says when it is time to check it again. **Still right** starts its days anew.
 
 ## Scheduled jobs
 
@@ -84,4 +87,4 @@ The widget and the tiles show what needs you, what is ready to read and what is 
 - **Colours and notifications** are yours to choose. There are ten looks: eight dark ones and two light ones.
 - **Answer cards** lets agents end a reply with facts and buttons. See [Reading replies](#reading-replies).
 - **Suggest what to type next** shows a suggestion from the agent in the empty message box. It is there too.
-- **Lock the app** asks for your fingerprint or screen lock when Talaria opens or comes back. You choose how long it may be away first: at once, 30 seconds, 1 minute or 5 minutes.
+- **Lock the app** asks for your fingerprint or screen lock when Talaria opens or comes back. You choose how long it may be away first: at once, 30 seconds, 1 minute or 5 minutes. While it is on, most phones don't show your chats in the list of recent apps.
