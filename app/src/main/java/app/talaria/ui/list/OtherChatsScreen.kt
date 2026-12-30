@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -55,8 +56,16 @@ import app.talaria.history.cardsAsWords
 import app.talaria.markdown.MarkdownView
 import app.talaria.ui.ChatActions
 import app.talaria.ui.Screen
+import app.talaria.ui.chat.ActionRow
+import app.talaria.ui.chat.FooterAction
+import app.talaria.ui.chat.MessageTime
+import app.talaria.ui.chat.REACH
+import app.talaria.ui.chat.RECEIVED
+import app.talaria.ui.chat.SIDE
 import app.talaria.ui.chat.UserBubble
 import app.talaria.ui.chat.rememberClockFace
+import app.talaria.ui.chat.rememberGuardedCopy
+import app.talaria.ui.chat.shareText
 import app.talaria.ui.common.ConfirmDialog
 import app.talaria.ui.common.GoldButton
 import app.talaria.ui.common.Ico
@@ -182,6 +191,7 @@ private fun OtherChatView(graph: AppGraph, chat: OtherChat, listed: SessionDto?,
     val locked = LocalLocked.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     BackHandler(enabled = !locked, onBack = onClose)
     DisposableEffect(chat) { chat.here = true; onDispose { chat.here = false; chat.toOpen = null } }
     LaunchedEffect(chat, pages, locked) { if (!locked && pages.rows.isEmpty() && !pages.failed) pages.loadMore() }
@@ -192,6 +202,7 @@ private fun OtherChatView(graph: AppGraph, chat: OtherChat, listed: SessionDto?,
     val saved by produceState<Map<String, String>?>(null, chat) { graph.store.copies.collect { value = it } }
     val face = rememberClockFace()
     val cards = app.talaria.ui.chat.LocalAnswerCards.current // its last reply's buttons can't be tapped here: words, as everywhere outside a chat
+    val copy = rememberGuardedCopy { toaster.show("Copied") }
     val turns = remember(pages.rows, cards) { Transcript.turns(pages.rows).map { it.cardsAsWords(cards) } }
     Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding()) {
         TopBar(OtherChats.titleOf(chat.session), listOf(chat.agent.name, chat.source.name, rememberTimeLabel(chat.session.activityEpoch, face)).filter { it.isNotBlank() }.joinToString(" · "), onClose)
@@ -205,7 +216,13 @@ private fun OtherChatView(graph: AppGraph, chat: OtherChat, listed: SessionDto?,
                     if (t.machine) { if (t.result.isNotBlank()) MarkdownView(t.result) } else t.userText?.takeIf { it.isNotBlank() || with.isNotBlank() }?.let { UserBubble(it, with, sentAtMs = t.sentAtMs) }
                     val (mark, words) = if (chat.job && t.readable.isNotBlank()) JobWords.result(t.readable) else null to t.readable
                     if (words.isNotBlank()) MarkdownView(words)
-                    if (words.isNotBlank() && t.answer.isNotBlank()) app.talaria.ui.chat.MessageTime(app.talaria.ui.chat.RECEIVED, t.repliedAtMs)
+                    // As under a reply in a chat, and only under an answer: not under what was said on the way to one. What is read is what is taken along.
+                    if (words.isNotBlank() && t.answer.isNotBlank()) Box(Modifier.padding(top = REACH - 8.dp)) {
+                        ActionRow({ MessageTime(RECEIVED, t.repliedAtMs, Modifier.padding(horizontal = SIDE)) }, timeAtEnd = true) {
+                            FooterAction("Copy", "Copy answer", "copyAnswer") { copy(words) }
+                            FooterAction("Share", "Share answer", "share") { shareText(context, words) }
+                        }
+                    }
                     // What went wrong, or that there was nothing to say: never just silence.
                     val how = t.notice.ifBlank { mark ?: when {
                         !chat.job || chat.running || t !== turns.last() || t.answer.isNotBlank() -> ""
