@@ -35,6 +35,10 @@ import kotlin.concurrent.thread
  */
 class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority: Boolean = true, port: Int = 0) : AutoCloseable {
     companion object {
+        private val open = CopyOnWriteArrayList<FakeHermes>()
+        /** Every agent started since the last test ended. */
+        fun closeAll() { open.forEach { it.close() } }
+
         /** What Hermes adds to every question outside its own terminal and desktop (`gateway.clarify.skip_hint`). */
         const val SKIP_HINT = "\nReply \"skip\" to skip this question."
         /** #115: an approval's explanation as Hermes's patch sends it. */
@@ -702,6 +706,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
 
     // ---------------------------------------------------------------- server
     init {
+        open += this
         thread(isDaemon = true, name = "fake-hermes") {
             while (running) {
                 val s = runCatching { socket.accept() }.getOrNull() ?: break
@@ -762,6 +767,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
         listOf(toolCallMsg(call, "clarify", buildJsonObject { put("questions", buildJsonArray { questions.forEach { add(buildJsonObject { put("question", it.first) }) } }) }.toString()), toolResultMsg(call, "clarify", askedResult(outcome, *questions)))
 
     override fun close() {
+        open -= this
         running = false
         runCatching { socket.close() }
         dropAllConnections()

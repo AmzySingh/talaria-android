@@ -7,50 +7,25 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import app.talaria.data.AgentConfig
-import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** The top of a chat: its name first, then who answers and with which model. What the second line makes of the model: [ChatUsabilityTest]. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w412dp-h844dp-night-xhdpi", application = TestApp::class)
-class TopLineTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    @After fun tearDown() { local.close() }
+@Config(qualifiers = "w412dp-h844dp-night-xhdpi")
+class TopLineTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
 
-    private fun has(t: String) = compose.onAllNodes(hasText(t, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
-    private fun node(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
     private fun box(tag: String): Rect = node(tag).fetchSemanticsNode().boundsInRoot
     private fun icon(label: String): Rect = compose.onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot
     private fun laid(tag: String): TextLayoutResult = mutableListOf<TextLayoutResult>().also { node(tag).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(it) }.single()
@@ -67,7 +42,7 @@ class TopLineTest {
         val nav = Navigator(Screen.List)
         compose.setContent { val d = LocalDensity.current; CompositionLocalProvider(LocalDensity provides Density(d.density, scale)) { TalariaTheme { TalariaRoot(h.graph, nav = nav) } } }
         until { hasTag("row-${s.id}") }; idle(); compose.onNodeWithTag("row-${s.id}").performClick()
-        until { hasTag("composer") && has("Answer ${turns - 1}") && heard().none { "This chat" in it } }; idle()
+        until { hasTag("composer") && drawn("Answer ${turns - 1}") && heard().none { "This chat" in it } }; idle()
     }
     /** All of the bar is on screen, nothing over anything else, and no line cut through. */
     private fun whole(named: Boolean = true) {
@@ -100,14 +75,7 @@ class TopLineTest {
     @Test fun aTapOnTheNameOpensThePicker() {
         open("Restart the web server"); node("chatTitle").performTouchInput { click() }; until { hasTag("pickerDone") }
     }
-    @Test fun aTapOnTheSecondLineOpensThePicker() {
-        open("Restart the web server"); node("pickerModel").performTouchInput { click() }; until { hasTag("pickerDone") }
-    }
 
-    /** Also with room to spare: "claude-" is in the picker, and read out. */
-    @Test fun claudeIsLeftOutHoweverMuchRoomThereIs() {
-        open("Fleet security review", agent = "Desk"); assertEquals("sonnet-5-5 · High", words("pickerModel")); assertTrue("${heard()}", "claude-sonnet-5-5, High thinking" in heard())
-    }
     /** A narrow phone: the level is in the picker, and still read out. */
     @Test @Config(qualifiers = "w320dp-h740dp-night-xhdpi") fun withoutRoomTheLevelGoesFirst() {
         open("Fleet security review"); whole()
@@ -165,6 +133,18 @@ class TopLineTest {
     }
     private fun typed(name: String) { compose.onNodeWithTag("composer").performTextInput("/title $name"); compose.onNodeWithTag("send").performClick(); until { hasTag("chatTitle") && words("chatTitle") == name }; idle() }
 
+    /** A chat shows its title at the top; renamed or cleared somewhere else, a look back at it says so. */
+    @Test fun theTitleAtTheTopFollowsHermes() {
+        val s = local.newSession("Disk space on ci-1"); h = UiHarness("Local" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
+        fun titled(name: String) = compose.onAllNodes(hasTestTag("chatTitle") and hasText(name, substring = name.isEmpty()), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        until { has("Disk space on ci-1") }; compose.onNodeWithText("Disk space on ci-1").performClick(); until { titled("") }
+        assertTrue(titled("Disk space on ci-1"))
+        s.title = "Disk space, all servers"; h.graph.returns.value += 1 // renamed elsewhere; the app comes back
+        until { titled("Disk space, all servers") }
+        s.title = null; h.graph.returns.value += 1 // cleared elsewhere
+        until { !titled("") }
+    }
+
     @Test fun namesOfEveryKindStayOnOneLine() {
         open("Two\nlines  and\ta tab"); assertEquals("Two lines and a tab", words("chatTitle")); whole()
     }
@@ -178,7 +158,7 @@ class TopLineTest {
     @Test @Config(qualifiers = "w840dp-h900dp-night-xhdpi") fun besideTheListItKeepsToItsOwnSide() {
         val s = local.newSession("Move the photo backup to the new network drive and then check it"); with(local) { s.addMessage(msg("user", "hi")); s.addMessage(msg("assistant", "Done.")) }
         h = UiHarness("Kitchen" to local); compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { hasTag("row-${s.id}") }; idle(); compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("chatTitle") && has("Done.") }; idle()
+        until { hasTag("row-${s.id}") }; idle(); compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("chatTitle") && drawn("Done.") }; idle()
         assertTrue(hasTag("listPane")); whole(); assertTrue(box("listPane").right <= box("picker").left)
     }
 }

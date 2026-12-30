@@ -41,6 +41,12 @@ import app.talaria.ui.common.Signature
 import app.talaria.ui.common.StrokeIcon
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.wrapContentHeight
+import app.talaria.api.ModelOptions
+import app.talaria.chat.ChatModel
+import app.talaria.data.AgentConfig
+import app.talaria.ui.common.IconTap
 
 /**
  * The chat's name, and under it the agent's mark, agent, model and thinking level: one thing to tap, for the picker. A chat without a
@@ -115,3 +121,27 @@ private val SPACES = Regex("\\s+")
 private val GAP = 3.dp // as wide as a space
 /** Two names cut shorter than this say nothing. */
 private const val LEAST = "Agent… gemin…view"
+
+/** Back, who answers, Find and the chat's menu. */
+@Composable
+internal fun ChatTopBar(
+    model: ChatModel, agent: AgentConfig?, mark: Mark?, options: ModelOptions?, backLabel: String, onBack: () -> Unit, /** Null: no list beside it. */ onToggleList: (() -> Unit)?, listHidden: Boolean,
+    onPicker: () -> Unit, canFind: Boolean, onFind: () -> Unit, onMenu: () -> Unit,
+) = Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    IconTap(onClick = onBack, label = backLabel) { StrokeIcon(Ico.back, T.text, 22.dp) }
+    if (onToggleList != null) IconTap(onClick = onToggleList, label = if (listHidden) "Show chats" else "Hide chats", modifier = Modifier.testTag("toggleList")) { StrokeIcon(Ico.panel, if (listHidden) T.text3 else T.text, 20.dp) }
+    // #191: the model that answers, and the effort if one is chosen; the picker's own reading of the agent's list. Fast only if it would go along.
+    ChatNameAndAgent(model.session?.title, agent?.name ?: "Agent", mark?.takeIf { agent != null }, agent?.let { T.agent(it.color) } ?: T.grey,
+        if (model.choiceKnown) ModelCatalog.selected(options, model.choice.model, model.choice.provider).model else null,
+        unknown = if (model.choiceKnown) "Agent's own model" else "This chat's model", unknownShort = if (model.choiceKnown) "Own model" else "Its model", model.choice.effort.takeIf { model.choiceKnown }, fast = model.choiceKnown && model.sendChoice().fast,
+        modifier = Modifier.weight(1f), onPick = onPicker)
+    IconTap(onClick = onFind, label = FIND_HERE, enabled = canFind, modifier = Modifier.testTag("openFind")) { StrokeIcon(Ico.search, if (canFind) T.text2 else T.text3, 20.dp) }
+    IconTap(onClick = onMenu, label = "Chat options", enabled = model.sessionId != null) { StrokeIcon(Ico.dots, T.text, 20.dp) }
+}
+
+/** The chat this one was opened over, one tap away (Back goes there too). */
+@Composable
+internal fun ReturnToChat(returnTo: String, onReturn: () -> Unit) =
+    Text(returnTo, color = T.gold, fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 44.dp).clip(T.small).clickable(role = Role.Button, onClick = onReturn)
+            .wrapContentHeight().padding(horizontal = 6.dp).testTag("returnTo"))

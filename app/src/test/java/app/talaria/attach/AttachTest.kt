@@ -11,11 +11,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -150,15 +146,15 @@ class AttachTest {
     private fun textOf(e: kotlinx.serialization.json.JsonElement) = e.jsonArray[0].jsonObject["content"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content
     /** What Hermes's history row holds for it (staged, attachments-proof section 1). */
     private fun row(e: kotlinx.serialization.json.JsonElement): String { val n = e.jsonArray[0].jsonObject["content"]!!.jsonArray.size - 1; return textOf(e) + (if (n == 0) "" else "\n") + "\n[Image attached at: /srv/h/cache/documents/native-inputs/x/api_y.jpg]".repeat(n) + "\n[screenshot]".repeat(n) }
-    @Test fun withoutAttachmentsTheMessageIsAsBefore() { assertEquals(JsonPrimitive("hi"), Parts.input("hi", emptyList())) }
     @Test fun theShapeIsTheOneThatWasProven() {
         val e = Parts.input("look", listOf(pic('a'), pic('b'))); val item = e.jsonArray.single().jsonObject; assertEquals("user", item["role"]!!.jsonPrimitive.content)
         val c = item["content"]!!.jsonArray; assertEquals(listOf("text", "image_url", "image_url"), c.map { it.jsonObject["type"]!!.jsonPrimitive.content }); assertEquals("look", textOf(e))
         assertEquals("data:image/jpeg;base64,AQID", c[1].jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content)
         assertEquals("the same message to the letter", e.toString(), Parts.input("look", listOf(pic('a'), pic('b'))).toString())
         assertEquals("never an empty text part", Parts.NO_WORDS, textOf(Parts.input(" ", listOf(pic('a')))))
+        assertEquals("without attachments the message is as before", JsonPrimitive("hi"), Parts.input("hi", emptyList()))
+        val big = Attached("c".repeat(32), "p", Attached.Kind.Picture, 1000) to ByteArray(1000); assertFalse("no line breaks in the pictures", "\\n" in Parts.input("x", listOf(big)).jsonArray[0].jsonObject["content"]!!.jsonArray[1].toString())
     }
-    @Test fun noLineBreaksInThePictures() { val big = Attached("c".repeat(32), "p", Attached.Kind.Picture, 1000) to ByteArray(1000); assertFalse("\\n" in Parts.input("x", listOf(big)).jsonArray[0].jsonObject["content"]!!.jsonArray[1].toString()) }
     @Test fun readBackItIsTheOwnersWordsAndNames() {
         val e = Parts.input("Please\n\ncheck", listOf(txt('a', "one\n\ntwo"), pic('b'), txt('c', "x", "b c.csv"), pic('d'))); val r = Parts.read(row(e))
         assertEquals("Please\n\ncheck", r.text); assertEquals(listOf("n.txt", "b c.csv"), r.files); assertEquals(2, r.pictures); assertEquals("2 pictures · n.txt · b c.csv", Parts.line(r.pictures, r.files))

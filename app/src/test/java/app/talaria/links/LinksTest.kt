@@ -5,10 +5,7 @@ import app.talaria.markdown.InlineParser
 import app.talaria.markdown.MarkdownParser
 import app.talaria.markdown.MdBlock
 import app.talaria.markdown.inline
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class LinksTest {
@@ -29,6 +26,13 @@ class LinksTest {
         assertFalse(k("https://a.com/a?x=1&x=2") == k("https://a.com/a?x=2&x=1"))
         val pages = Pages(listOf(Page(WebAddress.parse("https://news.com/a?x=a%26y%3Db")!!, "One")))
         assertEquals(listOf("https://news.com/a?x=a&y=b"), links("see news.com/a?x=a&y=b ok", pages)) // its own page, not the step's
+    }
+
+    /** Drawn as well as read. */
+    @Test fun hostileTextStaysFastAndHarmless() {
+        val t = System.nanoTime()
+        listOf("[".repeat(3000), "**".repeat(3000), "_a".repeat(3000), "(".repeat(5000) + "https://a.com/" + ")".repeat(5000), "a.b.".repeat(3000) + "com/x", "[x](".repeat(2000), "https://".repeat(2000), "<".repeat(4000)).forEach { inline(it); Sources.read("text\n\nSources: $it", Pages.None) }
+        assertTrue("${(System.nanoTime() - t) / 1_000_000} ms", (System.nanoTime() - t) / 1_000_000 < 6000)
     }
 
     @Test fun veryLongHostileTextIsStillQuick() {
@@ -142,12 +146,6 @@ class LinksTest {
         assertEquals("a [b] c evil.test", shown("[a [b] c](https://evil.test/)"))
         // A link inside a label doesn't become a second link.
         assertEquals(listOf("https://evil.test/"), links("[https://good.com/x](https://evil.test/)"))
-    }
-
-    @Test fun hostileTextStaysFastAndHarmless() {
-        val t = System.nanoTime()
-        listOf("[".repeat(3000), "**".repeat(3000), "_a".repeat(3000), "(".repeat(5000) + "https://a.com/" + ")".repeat(5000), "a.b.".repeat(3000) + "com/x", "[x](".repeat(2000), "https://".repeat(2000), "<".repeat(4000)).forEach { inline(it); Sources.read("text\n\nSources: $it", Pages.None) }
-        assertTrue("${(System.nanoTime() - t) / 1_000_000} ms", (System.nanoTime() - t) / 1_000_000 < 6000)
     }
 
     // ---- step pages ----

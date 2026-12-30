@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.talaria.api.Prompt
 import app.talaria.chat.ChatModel
-import app.talaria.fake.FakeHermes
 import app.talaria.run.Conn
 import app.talaria.run.RunError
 import app.talaria.run.RunPhase
@@ -42,25 +41,13 @@ import app.talaria.ui.theme.Palettes
 import app.talaria.ui.theme.T
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** 0.0.3: the light on the message box's edge. It goes round only while an agent works in the chat and somebody can see it; still, it costs nothing. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class BoxEdgeTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
+    /** What test classes before this one left going in the same process. */
+    private val earlier = Recomposer.runningRecomposers.value
     private var working by mutableStateOf(true)
     private var stopping by mutableStateOf(false)
     private var sight by mutableStateOf(true)
@@ -85,7 +72,7 @@ class BoxEdgeTest : UiTest() {
     /** The edge alone: Stop's ring or a cursor isn't what is asked about. */
     private fun rim(): List<Int> { val p = compose.onNodeWithTag("boxEdge", useUnmergedTree = true).captureToImage().toPixelMap(); val low = p.height - 2; return (60 until p.width - 60).map { p[it, low].toArgb() } }
     private fun moves(): Boolean { val a = rim(); compose.mainClock.advanceTimeBy(500); return a != rim() }
-    private fun asksForFrames() = Recomposer.runningRecomposers.value.any { it.hasPendingWork }
+    private fun asksForFrames() = (Recomposer.runningRecomposers.value - earlier).any { it.hasPendingWork }
 
     @Test fun theLightGoesRoundOnlyWhileAnAgentWorksInSight() {
         val model = box(); assertTrue("it works", moves()); assertTrue(asksForFrames())
@@ -99,7 +86,8 @@ class BoxEdgeTest : UiTest() {
         still("locked", { locked = true }, { locked = false })
         still("the lock screen still going", { covered = true }, { covered = false })
     }
-    @Test fun whileItStopsItIsStill() { stopping = true; box(); frames(); assertFalse(rim().let { a -> compose.mainClock.advanceTimeBy(500); a != rim() }) }
+    /** Frames are still asked for: Stop has its own ring, which goes round. */
+    @Test fun whileItStopsItIsStill() { stopping = true; box(); assertFalse(moves()) }
     @Test fun withAnimationsRemovedItIsBrightAndStill() {
         animations(false); box(); assertFalse(moves()); assertFalse(asksForFrames()); val works = rim()
         now { working = false }; assertNotEquals("still told apart from a quiet box", works, rim())

@@ -7,18 +7,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
-import app.talaria.AppGraph
 import app.talaria.api.MessageDto
 import app.talaria.api.Prompt
 import app.talaria.api.SessionDto
@@ -29,7 +20,6 @@ import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.run.ModelChoice
 import app.talaria.run.RunError
-import app.talaria.run.Timing
 import app.talaria.ui.chat.ErrorCard
 import app.talaria.ui.chat.QuestionCard
 import app.talaria.ui.common.Toaster
@@ -43,31 +33,17 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** What the council of 2026-11-30 found (Fable, Astra, Neon), one test each. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class CouncilTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
     private val other = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(400, 600, 800))
-    @After fun tearDown() { local.close(); other.close() }
-    private fun hasTag(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
+    override val timing = QUICK.copy(sendBackoffMs = listOf(400, 600, 800))
     private fun agent() = h.graph.agents.value.first()
     /** A store write (or a task's, which writes) never blocks the main thread: a write of the app's may be waiting for it (runBlocking here hung a full run). */
     private fun <T> apart(f: suspend () -> T): T { var out: Result<T>? = null; val t = Thread { out = runCatching { runBlocking { f() } } }.apply { start() }; val end = System.currentTimeMillis() + 15_000; while (t.isAlive && System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(); Thread.sleep(2) }; t.join(100); return (out ?: throw AssertionError("not done after 15 s")).getOrThrow() }

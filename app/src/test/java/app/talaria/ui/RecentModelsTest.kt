@@ -6,16 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import app.talaria.api.HermesJson
 import app.talaria.api.SessionDto
@@ -31,28 +23,18 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** #196, WRITE-4: the models used last, each with its thinking level, are one tap away. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class RecentModelsTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
     private val claude = "anthropic/claude-sonnet-5-5"
     private val haiku = "anthropic/claude-haiku-5-5"
-    private val local = FakeHermes(); private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
-    @After fun tearDown() { local.close(); cloud.close() }
 
     private fun harness() { h = UiHarness("Homelab" to local, "Cloud" to cloud); until { h.graph.agents.value.size == 2 } }
     private fun agent(i: Int = 0) = h.graph.agents.value[i]
@@ -62,14 +44,13 @@ class RecentModelsTest : UiTest() {
     private fun chat(title: String = "x") = local.newSession(title).also { it.model = claude }
     private fun used(vararg c: ModelChoice) = edit { it.copy(recent = c.toList()) }
     private fun c(model: String, effort: String? = null) = ModelChoice(model, "openrouter", effort)
-    private fun tag(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
     private var open by mutableStateOf(true)
     private fun sheet(m: ChatModel, font: Float = 1f) {
         compose.setContent {
             val d = LocalDensity.current; val agents by h.graph.agents.collectAsState(); val health by h.graph.health.status.collectAsState()
             CompositionLocalProvider(LocalDensity provides Density(d.density, font)) { TalariaTheme { if (open) app.talaria.ui.chat.PickerSheet(h.graph, m, agents, health, { open = false }, {}) } }
         }
-        until { tag("provider-openrouter") }; compose.waitForIdle()
+        until { canReach("provider-openrouter") }; compose.waitForIdle()
     }
 
     /** What messages went with is remembered for that agent, also over a restart; the newest first, each pair once. */
@@ -101,7 +82,7 @@ class RecentModelsTest : UiTest() {
     /** Under All models a tap leaves the sheet open, and the level as it is. */
     @Test fun aRowUnderAllModelsKeepsItOpen() {
         harness(); used(c(claude, "high")); val m = screen(chat()); ui { m.pickEffort("low") }; sheet(m)
-        compose.onNodeWithTag("model-$haiku").performScrollTo().performClick(); until { m.choice.model == haiku }; compose.waitForIdle(); assertTrue(open && tag("pickerBody")); assertEquals("low", m.choice.effort)
+        compose.onNodeWithTag("model-$haiku").performScrollTo().performClick(); until { m.choice.model == haiku }; compose.waitForIdle(); assertTrue(open && canReach("pickerBody")); assertEquals("low", m.choice.effort)
         compose.onNodeWithTag("model-$claude").performScrollTo().performClick(); compose.waitForIdle(); compose.onNodeWithTag("recent-0").assertIsNotSelected(); compose.onNodeWithText("High").performClick(); compose.waitForIdle(); compose.onNodeWithTag("recent-0").assertIsSelected()
     }
     @Test fun aModelThatIsGoneIsntOfferedAndNothingIsWithoutTheList() {
@@ -109,7 +90,7 @@ class RecentModelsTest : UiTest() {
         val list = listOf(c("gone", "high"), c("a"), c("a", "low"), c("x/b"), c("c")); val recent = app.talaria.chat.ModelCatalog.recent(o(listOf("a", "x/b", "c")), list)
         assertEquals("three that are there", listOf(c("a"), c("a", "low"), c("x/b")), recent.map { it.choice }); assertEquals("two have it: whose", "OPENROUTER", recent.first().providerName)
         assertTrue("not known whose", app.talaria.chat.ModelCatalog.recent(o(listOf("a")), listOf(ModelChoice("a", null, null))).isEmpty()); assertTrue(app.talaria.chat.ModelCatalog.recent(null, list).isEmpty())
-        harness(); used(c("gone", "high")); sheet(screen(chat())); assertFalse(tag("recentModels")); assertFalse(has("RECENT"))
+        harness(); used(c("gone", "high")); sheet(screen(chat())); assertFalse(canReach("recentModels")); assertFalse(has("RECENT"))
     }
     /** The agent says no: the chat has the model and the level it had. */
     @Test fun refusedTheChatIsAsItWas() {
@@ -120,7 +101,7 @@ class RecentModelsTest : UiTest() {
     }
     /** A new chat: the agents first, as before; an existing one: whose it is and whom else to ask, under the models. */
     @Test fun whereTheAgentsAre() {
-        harness(); used(c(claude)); sheet(screen(null)); assertTrue(tag("agent-agent-0") && tag("agent-agent-1")); assertFalse(tag("askOther-agent-1") || has("This chat is with")); assertTrue(compose.onNodeWithTag("agent-agent-0").getBoundsInRoot().top < compose.onNodeWithTag("recent-0").getBoundsInRoot().top)
+        harness(); used(c(claude)); sheet(screen(null)); assertTrue(canReach("agent-agent-0") && canReach("agent-agent-1")); assertFalse(canReach("askOther-agent-1") || has("This chat is with")); assertTrue(compose.onNodeWithTag("agent-agent-0").getBoundsInRoot().top < compose.onNodeWithTag("recent-0").getBoundsInRoot().top)
     }
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun atTwiceTheTextOnTheNarrowestPhone() {
         harness(); used(c(claude, "high"), c(haiku)); val m = screen(chat()); sheet(m, font = 2f)

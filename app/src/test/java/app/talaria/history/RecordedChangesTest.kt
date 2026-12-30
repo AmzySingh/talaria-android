@@ -3,10 +3,7 @@ package app.talaria.history
 import app.talaria.api.MessageDto
 import app.talaria.chat.SecondOpinion
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 /** #109: Recorded changes from Hermes v1.0.0's `patch` results, and the second opinion's text. */
@@ -43,6 +40,13 @@ class RecordedChangesTest {
         // Named with no diff (a move): listed, no numbers.
         assertNull(RecordedChanges.of("""{"success": true, "files_modified": ["a -> b"]}""").single().added)
         assertTrue("a header with no path names nothing", RecordedChanges.of("""{"success": true, "diff": "--- a/\n+++ b/\n@@ -1 +1 @@\n-x\n+y\n"}""").isEmpty())
+        // A count too big to read isn't counted (and doesn't stop the reading).
+        val huge = "--- a/x\n+++ b/x\n@@ -1,99999999999 +1 @@\n-a\n+b\n"
+        RecordedChanges.of("""{"success": true, "diff": ${j(huge)}}""").single().let { assertEquals(null to null, it.added to it.removed) }
+        // A file with no diff isn't counted as +0 -0.
+        val none = RecordedChanges.of("""{"success": true, "diff": ${j("# Deleted: big.bin\n")}, "files_created": ["new.txt"], "files_deleted": ["old.txt"]}""")
+        assertEquals(listOf("big.bin", "new.txt", "old.txt"), none.map { it.path })
+        assertTrue(none.toString(), none.all { it.added == null && it.removed == null })
     }
 
     /**
@@ -120,19 +124,6 @@ class RecordedChangesTest {
         RecordedChanges.of("""{"success": true, "diff": ${j(nl)}}""").single().let { assertEquals(1 to 1, it.added to it.removed); assertTrue(it.diff, it.diff.endsWith("No newline at end of file\n")) }
     }
 
-    /** Review round 3: a count too big to read isn't counted (and doesn't stop the reading). */
-    @Test fun aCountTooBigIsNotCounted() {
-        val huge = "--- a/x\n+++ b/x\n@@ -1,99999999999 +1 @@\n-a\n+b\n"
-        RecordedChanges.of("""{"success": true, "diff": ${j(huge)}}""").single().let { assertEquals(null to null, it.added to it.removed) }
-    }
-
-    /** Review round 3: a file with no diff isn't counted as +0 −0. */
-    @Test fun aFileWithoutADiffIsNotCounted() {
-        val none = RecordedChanges.of("""{"success": true, "diff": ${j("# Deleted: big.bin\n")}, "files_created": ["new.txt"], "files_deleted": ["old.txt"]}""")
-        assertEquals(listOf("big.bin", "new.txt", "old.txt"), none.map { it.path })
-        assertTrue(none.toString(), none.all { it.added == null && it.removed == null })
-    }
-
     @Test fun aMinifiedLineIsCapped() {
         val long = "+" + "x".repeat(10_000)
         val c = RecordedChanges.of("""{"success": true, "diff": ${j("--- a/m.js\n+++ b/m.js\n@@ -0,0 +1 @@\n$long\n")}}""").single()
@@ -205,25 +196,16 @@ class RecordedChangesTest {
         assertNull(RecordedChanges.merge(listOf(edit, move, FileChange("b", FileChange.Kind.Edited, 1, 0, "d2", null))).single().lint)
     }
 
-    /** A task that ended with nothing to say, or only a picture, has ended: the next question is another matter. */
-    @Test fun aSilentEndKeepsItsOwnChanges() {
-        val picture = app.talaria.api.HermesJson.decodeFromString(MessageDto.serializer(), """{"id": 4, "role": "assistant", "content": [{"type": "image_url"}]}""")
-        for (end in listOf(row(4, "assistant", "[SILENT]"), picture)) {
+    /** A task that ended with nothing to say, only a picture, or a failure (Hermes's notice) has ended: the next question gets none of its changes. */
+    @Test fun anEndedTaskKeepsItsOwnChangesWhateverItsEnd() {
+        val decode = { json: String -> app.talaria.api.HermesJson.decodeFromString(MessageDto.serializer(), json) }
+        val picture = decode("""{"id": 4, "role": "assistant", "content": [{"type": "image_url"}]}""")
+        val failed = decode("""{"id": 4, "role": "assistant", "content": "Your request was not processed.", "display_kind": "failed_turn"}""")
+        for (end in listOf(row(4, "assistant", "[SILENT]"), picture, failed)) {
             val turns = Transcript.turns(listOf(row(1, "user", "Fix it"), row(2, "assistant", "", calls = "c1"), row(3, "tool", patch("a.py"), "patch", "c1"), end,
                 row(5, "user", "What's the weather?"), row(6, "assistant", "Sunny.")))
             assertEquals(listOf("a.py"), turns[0].changes.map { it.path }); assertTrue(turns[1].changes.isEmpty())
         }
-    }
-
-    /** Review round 1: a task that failed (Hermes's notice) keeps its changes; the next, unrelated question doesn't get them. */
-    @Test fun anUnrelatedQuestionAfterAFailedTaskHasNoneOfItsChanges() {
-        val failed = app.talaria.api.HermesJson.decodeFromString(MessageDto.serializer(), """{"id": 4, "role": "assistant", "content": "Your request was not processed.", "display_kind": "failed_turn"}""")
-        val turns = Transcript.turns(listOf(
-            row(1, "user", "Fix it"), row(2, "assistant", "", calls = "c1"), row(3, "tool", patch("a.py"), "patch", "c1"), failed,
-            row(5, "user", "What's the weather?"), row(6, "assistant", "Sunny."),
-        ))
-        assertEquals(listOf("a.py"), turns[0].changes.map { it.path })
-        assertTrue(turns[1].changes.isEmpty())
     }
 
     /** As for plans: a `patch` row is read even when its call isn't in the rows (an older page), unless only its shortened copy is here. */

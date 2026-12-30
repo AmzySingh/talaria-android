@@ -2,51 +2,25 @@ package app.talaria.ui
 
 import app.talaria.run.send
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.*
 import app.talaria.fake.FakeHermes
 import app.talaria.run.ModelChoice
 import app.talaria.run.RunTracker
 import app.talaria.ui.theme.TalariaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
-import java.util.concurrent.TimeUnit
 
 /** §7.10: archiving or deleting a chat whose task is running. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ArchiveTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var s: FakeHermes.Session
     private lateinit var t: RunTracker
-    @After fun tearDown() { local.close() }
 
-    private fun hasTag(x: String) = compose.onAllNodes(hasTestTag(x)).fetchSemanticsNodes().isNotEmpty()
-    override fun until(ms: Long, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS); cond() }
-    private fun waitFor(x: String, ms: Long = 10_000) = until(ms) { has(x) }
-    private fun settle(ms: Long = 800) { compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
     private fun key() = "agent-0/${s.id}"
     private fun posts(end: String) = local.requests.count { it.method == "POST" && it.path.endsWith(end) }
     private fun run(): FakeHermes.Run = local.runs.values.minByOrNull { it.id }!!
@@ -56,26 +30,26 @@ class ArchiveTest : UiTest() {
         s = local.newSession("Web server")
         h = UiHarness("Local" to local)
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
-        until { hasTag("row-${s.id}") && h.graph.health.status.value["agent-0"].let { it?.reach == app.talaria.ui.agents.Reach.Online && it.version != null } } // its check is done
-        settle()
+        until { canReach("row-${s.id}") && h.graph.health.status.value["agent-0"].let { it?.reach == app.talaria.ui.agents.Reach.Online && it.version != null } } // its check is done
+        idle()
         if (running) {
             t = h.graph.runs.send(h.graph.agents.value.single(), s.id, "long job", ModelChoice(null, null, null))
             until { t.state.value.runId != null }
         }
     }
 
-    private fun longPress(item: String) { compose.onNodeWithTag("row-${s.id}").performTouchInput { longClick() }; waitFor("Rename"); compose.onNodeWithText(item).performClick(); settle(300) }
-    private fun swipe(tag: String) { compose.onNodeWithTag("row-${s.id}").performTouchInput { swipeLeft(durationMillis = 300) }; settle(); compose.onNodeWithTag(tag).performClick(); settle(300) }
-    private fun screenReader(i: Int) { val a = compose.onNodeWithTag("row-${s.id}").fetchSemanticsNode().config[SemanticsActions.CustomActions]; compose.runOnUiThread { a[i].action() }; settle(300) }
-    private fun fromChat(item: String) { compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("composer") }; compose.onNodeWithContentDescription("Chat options").performClick(); waitFor("Rename"); compose.onNodeWithText(item).performClick(); settle(300) }
-    private fun asked() = hasTag("stopAndArchive") && hasTag("archiveAnyway") && hasTag("archiveCancel") && has("This task is still running")
+    private fun longPress(item: String) { compose.onNodeWithTag("row-${s.id}").performTouchInput { longClick() }; waitFor("Rename"); compose.onNodeWithText(item).performClick(); idle(300) }
+    private fun swipe(tag: String) { compose.onNodeWithTag("row-${s.id}").performTouchInput { swipeLeft(durationMillis = 300) }; idle(); compose.onNodeWithTag(tag).performClick(); idle(300) }
+    private fun screenReader(i: Int) { val a = compose.onNodeWithTag("row-${s.id}").fetchSemanticsNode().config[SemanticsActions.CustomActions]; compose.runOnUiThread { a[i].action() }; idle(300) }
+    private fun fromChat(item: String) { compose.onNodeWithTag("row-${s.id}").performClick(); until { canReach("composer") }; compose.onNodeWithContentDescription("Chat options").performClick(); waitFor("Rename"); compose.onNodeWithText(item).performClick(); idle(300) }
+    private fun asked() = canReach("stopAndArchive") && canReach("archiveAnyway") && canReach("archiveCancel") && has("This task is still running")
 
     /** Its task ended while it was archived, and it is restored on another device: as with Undo, that is still to be read. */
     @Test fun restoredElsewhereWhatEndedMeanwhileIsUnread() {
-        start(); longPress("Archive"); until { asked() }; compose.onNodeWithTag("archiveAnyway").performClick(); until { s.archived && !hasTag("row-${s.id}") }
+        start(); longPress("Archive"); until { asked() }; compose.onNodeWithTag("archiveAnyway").performClick(); until { s.archived && !canReach("row-${s.id}") }
         run().finish(output = "Done."); until { h.graph.runs.running("agent-0", s.id) == null }; compose.quiet(500); assertFalse(key() in h.graph.news.value.unread)
         s.archived = false; compose.runOnUiThread { h.graph.returns.value += 1 }
-        until { hasTag("row-${s.id}") && key() in h.graph.news.value.unread }
+        until { canReach("row-${s.id}") && key() in h.graph.news.value.unread }
     }
 
     /** #193: it can't be opened to be read any more, so nothing of how it ended stays. */
@@ -86,10 +60,12 @@ class ArchiveTest : UiTest() {
         until { key() in h.graph.news.value.endings }; local.sessions.remove(s.id); longPress("Archive"); until { h.graph.news.value.let { key() !in it.endings && key() !in it.unread } }
     }
 
-    @Test fun aSwipeAsks() { start(); swipe("swipeArchive"); assertTrue(asked()); compose.onRoot(); assertFalse(s.archived) }
-    @Test fun longPressAsks() { start(); longPress("Archive"); assertTrue(asked()); assertFalse(s.archived) }
-    @Test fun theScreenReaderActionAsks() { start(); screenReader(0); assertTrue(asked()); assertFalse(s.archived) }
-    @Test fun theChatMenuAsks() { start(); fromChat("Archive"); assertTrue(asked()); assertFalse(s.archived) }
+    @Test fun everyWayToArchiveAsksWhileATaskRuns() {
+        start()
+        val ways: List<() -> Unit> = listOf({ swipe("swipeArchive") }, { longPress("Archive") }, { screenReader(0) }, { fromChat("Archive") })
+        for (w in ways.dropLast(1)) { w(); assertTrue(asked()); assertFalse(s.archived); compose.onNodeWithTag("archiveCancel").performClick(); idle() }
+        ways.last()(); assertTrue(asked()); assertFalse(s.archived)
+    }
 
     @Test fun withoutATaskNothingIsAsked() {
         start(running = false); longPress("Archive")
@@ -120,9 +96,9 @@ class ArchiveTest : UiTest() {
     }
 
     @Test fun cancelChangesNothing() {
-        start(); longPress("Archive"); compose.onNodeWithTag("archiveCancel").performClick(); settle()
+        start(); longPress("Archive"); compose.onNodeWithTag("archiveCancel").performClick(); idle()
         assertFalse(asked()); assertFalse(s.archived)
-        assertEquals(0, posts("/stop")); assertEquals(null, t.state.value.outcome); assertTrue(hasTag("row-${s.id}"))
+        assertEquals(0, posts("/stop")); assertEquals(null, t.state.value.outcome); assertTrue(canReach("row-${s.id}"))
     }
 
     @Test fun archiveAnywayLeavesTheTaskRunningAndCanBeUndone() {
@@ -141,35 +117,35 @@ class ArchiveTest : UiTest() {
         val order = local.requests.filter { it.path.endsWith("/stop") || it.method == "PATCH" }.map { it.method + it.path.substringAfterLast('/') }
         assertEquals("POSTstop", order.first()); assertTrue(order.last().startsWith("PATCH"))
         waitFor("Undo"); compose.onNodeWithText("Undo").performClick(); until { !s.archived }
-        settle(1500); assertEquals(1, local.runs.size) // Undo brings the chat back, not the task
+        idle(1500); assertEquals(1, local.runs.size) // Undo brings the chat back, not the task
     }
 
     @Test fun undoAfterArchivingFromInsideTheChatBringsTheRowBackEvenAfterARefresh() {
         start(running = false); local.listDelayMs = 2000; fromChat("Archive")
-        until { s.archived }; until { hasTag("newChat") }
+        until { s.archived }; until { canReach("newChat") }
         until { local.requests.count { it.path == "/api/sessions" && it.method == "GET" } >= 2 } // the list is asked again: its answer, without the chat, is on its way
-        assertFalse(hasTag("row-${s.id}"))
+        assertFalse(canReach("row-${s.id}"))
         compose.onNodeWithText("Undo").performClick()
         until { !s.archived }
-        until { hasTag("row-${s.id}") }
+        until { canReach("row-${s.id}") }
         local.listDelayMs = 0
         val end = System.currentTimeMillis() + 3000; until(6000) { System.currentTimeMillis() > end } // the list asked before Undo lands
-        assertTrue("the late list took the row away", hasTag("row-${s.id}"))
+        assertTrue("the late list took the row away", canReach("row-${s.id}"))
     }
 
     @Test fun fromInsideTheChatItGoesBackOnlyOnceArchived() {
         start(); fromChat("Archive"); compose.onNodeWithTag("stopAndArchive").performClick()
         until { s.archived }
-        until { hasTag("newChat") }
+        until { canReach("newChat") }
     }
 
     @Test fun ifTheStopCannotBeSentNothingIsArchivedAndItSaysWhy() {
         start(); longPress("Archive")
         local.reachable = false; local.dropAllConnections()
         compose.onNodeWithTag("stopAndArchive").performClick()
-        waitFor("Can't reach Local, so the task may still be running. The chat wasn't archived.", 20_000)
+        until(20_000) { has("Can't reach Local, so the task may still be running. The chat wasn't archived.") }
         assertFalse(s.archived); assertTrue(local.requests.none { it.method == "PATCH" })
-        assertTrue(hasTag("row-${s.id}"))
+        assertTrue(canReach("row-${s.id}"))
     }
 
     @Test fun ifTheAgentNeverConfirmsNothingIsArchived() {
@@ -211,7 +187,7 @@ class ArchiveTest : UiTest() {
         compose.onRoot(); shot()
         compose.onNodeWithTag("stopAndArchive").performClick()
         until { s.archived }
-        settle(2000)
+        idle(2000)
         assertEquals(1, local.runs.size)
         assertEquals("half typed\n\nand then this", h.graph.drafts[key()].text)
         until { kotlinx.coroutines.runBlocking { h.graph.store.drafts()[key()]?.text?.contains("and then this") == true && h.graph.store.activeRuns().none { it.queued != null } } }
@@ -222,7 +198,7 @@ class ArchiveTest : UiTest() {
         start(); h.queue(t, "and then this"); longPress("Archive")
         local.reachable = false; local.dropAllConnections()
         compose.onNodeWithTag("stopAndArchive").performClick()
-        waitFor("Your queued message is in the message box.", 20_000)
+        until(20_000) { has("Your queued message is in the message box.") }
         assertEquals("and then this", h.graph.drafts[key()].text)
         assertEquals(null, t.state.value.queued)
     }
@@ -260,26 +236,26 @@ class ArchiveTest : UiTest() {
         start()
         val ways: List<() -> Unit> = listOf({ swipe("swipeDelete") }, { longPress("Delete…") }, { screenReader(1) }, { fromChat("Delete…") })
         for (w in ways.dropLast(1)) { // #193: on the list it says what to do; nothing was stopped or deleted by it
-            w(); until { busy() }; assertFalse(has("Delete this chat?")); assertFalse(has("Stop the task first")); compose.onNodeWithTag("busyCancel").performClick(); settle(); assertFalse(busy()); assertTrue(hasTag("row-${s.id}"))
+            w(); until { busy() }; assertFalse(has("Delete this chat?")); assertFalse(has("Stop the task first")); compose.onNodeWithTag("busyCancel").performClick(); idle(); assertFalse(busy()); assertTrue(canReach("row-${s.id}"))
         }
-        ways.last()(); waitFor("Stop the task first"); assertFalse(busy()); assertFalse(has("Delete this chat?")); compose.mainClock.advanceTimeBy(6000); settle() // in the chat Stop is there
+        ways.last()(); waitFor("Stop the task first"); assertFalse(busy()); assertFalse(has("Delete this chat?")); compose.mainClock.advanceTimeBy(6000); idle() // in the chat Stop is there
         assertEquals(0, posts("/stop"))
         apart { assertFalse(ChatActions(h.graph, app.talaria.ui.common.Toaster()).delete(h.graph.agents.value.single(), app.talaria.api.SessionDto(s.id))) }
         assertTrue(local.requests.none { it.method == "DELETE" })
     }
 
-    private fun busy() = has("This task is still running") && has("A chat can be deleted once its task has ended. Open it to stop the task, or wait until it is done.") && hasTag("busyOpen")
+    private fun busy() = has("This task is still running") && has("A chat can be deleted once its task has ended. Open it to stop the task, or wait until it is done.") && canReach("busyOpen")
 
     @Test fun fromThatBoxTheChatOpensWithItsStop() {
         start(); longPress("Delete…"); until { busy() }; compose.onNodeWithTag("busyOpen").performClick()
-        until { hasTag("composer") && hasTag("stop") }; assertFalse(busy()); assertEquals(null, t.state.value.outcome)
+        until { canReach("composer") && canReach("stop") }; assertFalse(busy()); assertEquals(null, t.state.value.outcome)
     }
 
     /** The task ends while the box is open: nothing is deleted by it, and it still opens the chat. */
     @Test fun aTaskThatEndsUnderThatBoxDoesNoHarm() {
         start(); longPress("Delete…"); until { busy() }
-        run().finish(output = "ok"); until { h.graph.runs.running("agent-0", s.id) == null }; settle(); assertTrue(busy()); assertFalse(has("Delete this chat?"))
-        compose.onNodeWithTag("busyOpen").performClick(); until { hasTag("composer") }; assertTrue(local.requests.none { it.method == "DELETE" })
+        run().finish(output = "ok"); until { h.graph.runs.running("agent-0", s.id) == null }; idle(); assertTrue(busy()); assertFalse(has("Delete this chat?"))
+        compose.onNodeWithTag("busyOpen").performClick(); until { canReach("composer") }; assertTrue(local.requests.none { it.method == "DELETE" })
     }
 
     /** ... and one that begins while "Delete this chat?" is open. */
@@ -294,8 +270,8 @@ class ArchiveTest : UiTest() {
         h.graph.drafts.setText(key(), "keep me")
         longPress("Delete…"); compose.onNodeWithText("Delete").performClick()
         waitFor("Local says nothing was deleted.")
-        settle()
-        assertTrue(hasTag("row-${s.id}")); assertFalse(has("Chat deleted")); assertEquals("keep me", h.graph.drafts[key()].text)
+        idle()
+        assertTrue(canReach("row-${s.id}")); assertFalse(has("Chat deleted")); assertEquals("keep me", h.graph.drafts[key()].text)
         assertTrue(local.sessions.containsKey(s.id))
     }
 
@@ -304,7 +280,7 @@ class ArchiveTest : UiTest() {
         local.sessions.remove(s.id)
         longPress("Delete…"); compose.onNodeWithText("Delete").performClick()
         waitFor("Chat deleted")
-        until { !hasTag("row-${s.id}") }
+        until { !canReach("row-${s.id}") }
         assertTrue(h.graph.drafts[key()].isEmpty)
     }
 
@@ -312,7 +288,7 @@ class ArchiveTest : UiTest() {
         start(running = false); h.graph.drafts.setText(key(), "x")
         longPress("Delete…"); compose.onNodeWithText("Delete").performClick()
         waitFor("Chat deleted")
-        until { !hasTag("row-${s.id}") }
+        until { !canReach("row-${s.id}") }
         assertTrue(h.graph.drafts[key()].isEmpty); assertFalse(local.sessions.containsKey(s.id))
     }
 }

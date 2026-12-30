@@ -3,54 +3,33 @@ package app.talaria.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.test.core.app.ApplicationProvider
-import app.talaria.api.HermesClient
 import app.talaria.api.SessionDto
 import app.talaria.attach.Attached
 import app.talaria.chat.ChatModel
 import app.talaria.data.ActiveRun
-import app.talaria.data.AppStore
 import app.talaria.data.Drafts
-import app.talaria.data.SoftCipher
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
-import app.talaria.run.ModelChoice
-import app.talaria.run.RunPhase
-import app.talaria.run.RunRegistry
-import app.talaria.run.Timing
 import app.talaria.ui.common.Toaster
 import app.talaria.ui.theme.TalariaTheme
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -58,21 +37,13 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Where attachments meet sending (docs/SENDING.md): each of these was a fault once. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class AttachSendTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
     private val other = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(400, 400), confirmGapsMs = listOf(50, 50, 100, 200))
+    override val timing = QUICK.copy(sendBackoffMs = listOf(400, 400), confirmGapsMs = listOf(50, 50, 100, 200))
     private val ctx get() = ApplicationProvider.getApplicationContext<Context>()
-    @After fun tearDown() { local.close(); other.close() }
 
     private fun settle(ms: Long = 400) { Quiet.pass(ms) }
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun jpg() = ByteArrayOutputStream().also { Bitmap.createBitmap(60, 40, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     private fun harness(vararg agents: Pair<String, FakeHermes> = arrayOf("Homelab" to local)) { h = UiHarness(*agents, timing = timing); until { h.graph.agents.value.size == agents.size } }
     private fun agent(i: Int = 0) = h.graph.agents.value[i]

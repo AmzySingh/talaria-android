@@ -10,19 +10,8 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
 import androidx.core.app.ActivityOptionsCompat
 import app.talaria.AppGraph
 import app.talaria.data.Drafts
@@ -34,34 +23,21 @@ import app.talaria.fake.str
 import app.talaria.run.ModelChoice
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.flow.first
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.io.File
 
 /** Going from one screen to another: tasks, projects, notices, a pin's chat, and coming back after the phone closed the app. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class BetweenScreensTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
     private val other = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var nav: Navigator
     private lateinit var backs: androidx.activity.OnBackPressedDispatcher
-    @After fun tearDown() { local.close(); other.close() }
 
     private val haiku = "anthropic/claude-haiku-5-5" // the agents' last-used model is claude-sonnet-5-5 (UiHarness)
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun settle(ms: Long = 400) { compose.mainClock.advanceTimeBy(800); compose.quiet(ms) }
     /** In a sheet Robolectric doesn't deliver a touch; what the touch would do is asked for directly. */
     private fun press(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); settle() }
@@ -257,7 +233,7 @@ class BetweenScreensTest : UiTest() {
         assertEquals("q" to 2, target?.let { it.id to it.generation })
         h = UiHarness("Local" to local); until { h.graph.agents.value.isNotEmpty() }
         val m = app.talaria.chat.ChatModel(h.graph, h.scope, app.talaria.ui.common.Toaster(), "agent-0", app.talaria.api.SessionDto(local.newSession("Web server").id))
-        compose.runOnUiThread { m.addSpoken(target, words) }; assertEquals("twenty two", m.answerText(question)); assertEquals("", m.draft)
+        compose.runOnUiThread { m.addSpoken(target, words) }; assertEquals("twenty two", m.ownWords.answerText(question)); assertEquals("", m.draft)
         speak(null, "for the message"); assertEquals(null to "for the message", heard.last())
     }
 

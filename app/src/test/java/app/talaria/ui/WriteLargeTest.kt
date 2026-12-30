@@ -1,12 +1,7 @@
 package app.talaria.ui
 
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.test.*
 import app.talaria.data.chatKey
 import app.talaria.history.ReplyQuote
 import org.junit.Assert.assertEquals

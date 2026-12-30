@@ -28,11 +28,22 @@ class RecentAppsIntentTest {
     private fun open(i: Intent) { Robolectric.buildActivity(MainActivity::class.java, i).create() }
     private fun replay(i: Intent) = open(i.addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY))
 
-    @Test fun aNoticesChat() { replay(chat); assertNull(app.graph.openRequest.value) }
-    @Test fun theTasksSheet() { replay(tasks); assertNull(app.graph.tasksRequest.value) }
-    @Test fun aPlaybooksForm() { replay(playbook); assertNull(app.graph.playbookRequest.value) }
+    /** None of them is taken again when Talaria is opened from the list of recent apps (also the Capture tile's, which is only its own tap). */
+    @Test fun replayedFromTheRecentAppsListNoneOfThemOpensAgain() {
+        replay(chat); assertNull(app.graph.openRequest.value)
+        replay(tasks); assertNull(app.graph.tasksRequest.value)
+        replay(playbook); assertNull(app.graph.playbookRequest.value)
+        replay(newChat); assertNull(app.graph.newChatRequest.value)
+        replay(CaptureTile.intent(app)); assertNull(app.graph.captureRequest.value)
+    }
 
-    @Test fun aNewChatWithAnAgent() { replay(newChat); assertNull(app.graph.newChatRequest.value) }
+    /** 1.11.1 (#118): the Capture tile's tap asks for Collected, and only that. */
+    @Test fun theCaptureTilesTapAsksForCollected() {
+        open(CaptureTile.intent(app))
+        assertNotNull(app.graph.captureRequest.value)
+        assertNull("not taken for a notice's tasks sheet", app.graph.tasksRequest.value)
+        assertNull(app.graph.shared.value)
+    }
 
     /** OUT-4: the widget. What is tapped after it wins over one still waiting (for the unlock). */
     @Test fun theWidget() {

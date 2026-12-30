@@ -3,51 +3,24 @@ package app.talaria.ui
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import app.talaria.fake.FakeHermes
-import app.talaria.run.Timing
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** #117, the decision desk: an approval pulled up over the chat. It changes only the view; every answer is a tap, as on the card. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class DeskTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
+class DeskTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
     private lateinit var backs: androidx.activity.OnBackPressedDispatcher
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(400, 600, 800))
-    @After fun tearDown() { local.close() }
-    private fun has(t: String) = compose.onAllNodes(hasText(t, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
+    override val timing = QUICK.copy(sendBackoffMs = listOf(400, 600, 800))
     private fun tap(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); idle() }
     private fun rootHeight() = compose.onAllNodes(androidx.compose.ui.test.isRoot())[0].fetchSemanticsNode().size.height
     private fun top(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
@@ -61,7 +34,7 @@ class DeskTest {
             val d = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(d.density, if (big) 2f else d.fontScale)) { TalariaTheme { TalariaRoot(h.graph) } }
         }
-        until { has("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle()
+        until { drawn("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle()
         compose.onNodeWithTag("composer").performTextInput("Deploy it"); compose.onNodeWithTag("send").performClick()
         until { local.runs.values.any { it.sessionId == s.id } }
         val run = local.runs.values.last { it.sessionId == s.id }
@@ -79,7 +52,7 @@ class DeskTest {
         // The chat steps aside: no top bar, conversation or message box; nothing was answered by opening it.
         assertFalse(hasTag("approvalCard")); assertFalse(hasTag("conversation")); assertFalse(hasTag("composer")); assertFalse(hasTag("picker"))
         compose.onNodeWithTag("approvalAgent", useUnmergedTree = true).assertIsDisplayed()
-        assertTrue("the whole command is there", has("line 60 of a rather long script"))
+        assertTrue("the whole command is there", drawn("line 60 of a rather long script"))
         // A screen reader says it opened.
         assertEquals("Review approval", compose.onNodeWithTag("approvalDesk", useUnmergedTree = true).fetchSemanticsNode().config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.PaneTitle) { null })
         compose.runOnUiThread { backs.onBackPressed() }; idle()
@@ -170,7 +143,7 @@ class DeskTest {
         val run = waiting("sudo systemctl restart nginx")
         tap("deskOpen"); until { hasTag("approvalDesk") }
         run.settle("a1"); until { !hasTag("approvalDesk") && hasTag("composer") && hasTag("conversation") }
-        run.approval("a2", "sudo reboot", "Reboot."); until { has("sudo reboot") }; idle()
+        run.approval("a2", "sudo reboot", "Reboot."); until { drawn("sudo reboot") }; idle()
         assertTrue(hasTag("approvalCard")); assertFalse(hasTag("approvalDesk")); assertTrue(local.answers.isEmpty())
     }
 
@@ -208,7 +181,7 @@ class DeskTest {
         tap("deskOpen"); until { hasTag("approvalDesk") }
         compose.mainClock.autoAdvance = false
         run.generation = 2; run.approval("a1", "sudo reboot", "Reboot.")
-        until { compose.mainClock.advanceTimeByFrame(); has("sudo reboot") }
+        until { compose.mainClock.advanceTimeByFrame(); drawn("sudo reboot") }
         assertFalse(hasTag("approvalDesk")); assertTrue(hasTag("approvalCard")); assertTrue(hasTag("composer"))
         compose.onNodeWithTag("choice-once", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
         compose.mainClock.advanceTimeBy(100); ShadowLooper.idleMainLooper(); Thread.sleep(300); ShadowLooper.idleMainLooper()

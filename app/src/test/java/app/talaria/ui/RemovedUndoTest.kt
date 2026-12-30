@@ -5,15 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -27,7 +19,6 @@ import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.history.ReplyQuote
 import app.talaria.run.RunTracker
-import app.talaria.run.Timing
 import app.talaria.run.queue
 import app.talaria.ui.common.LocalLocked
 import app.talaria.ui.common.ToastHost
@@ -41,17 +32,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Rule
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 import java.io.IOException
 
@@ -59,12 +41,7 @@ import java.io.IOException
  * WRITE-9: words that wait (the queued chip) or wait for the owner (kept back, didn't reach the agent) can be had back for 8 s after they were
  * removed: in the message box, unsent. Only what storage has really let go of; never what was sent (docs/SENDING.md).
  */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class RemovedUndoTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
     @After fun tearDown() { gate.complete(Unit); local.close() }
 
     /** Storage that is full while [full], and whose writes, while [holds] says so, are answered only once [gate] opens: before they are done with [early], else after. */
@@ -83,17 +60,14 @@ class RemovedUndoTest : UiTest() {
     @Volatile private var gate = CompletableDeferred<Unit>()
     private fun open() { holds = { false }; gate.complete(Unit) }
 
-    private lateinit var h: UiHarness
     private lateinit var m: ChatModel
     private val toaster = Toaster()
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(400, 400), undoMs = 20_000)
+    override val timing = QUICK.copy(sendBackoffMs = listOf(400, 400), undoMs = 20_000)
     private fun harness(restartOf: UiHarness? = null) { h = UiHarness("Local" to local, restartOf = restartOf, timing = timing, wrap = ::Store); until { h.graph.agents.value.isNotEmpty() }; flushed() }
     private fun ui(f: () -> Unit) = compose.runOnUiThread(f)
     private fun settle(ms: Long = 500) = Quiet.pass(ms)
     private fun flushed() { var ok = false; until { if (!ok) h.scope.launch { ok = try { h.graph.drafts.flush() } catch (_: IOException) { false } }; ok } }
     private fun <T> apart(f: suspend () -> T): T { var out: Result<T>? = null; val t = Thread { out = runCatching { runBlocking { f() } } }.apply { start() }; val end = System.currentTimeMillis() + 15_000; while (t.isAlive && System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(); Thread.sleep(2) }; t.join(100); return (out ?: throw AssertionError("not done after 15 s")).getOrThrow() }
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
 
     private fun trackers() = h.graph.runs.trackers.value
     private fun k(s: FakeHermes.Session) = chatKey("agent-0", s.id)
@@ -129,7 +103,7 @@ class RemovedUndoTest : UiTest() {
 
     private fun show(s: FakeHermes.Session) { compose.setContent { TalariaTheme { TalariaRoot(h.graph, toaster = toaster) } }; until { hasTag("row-${s.id}") }; idle(); compose.onNodeWithTag("row-${s.id}").performClick(); until { hasTag("composer") }; idle() }
     private fun chat() = with(local) { newSession("Web server").also { it.addMessage(msg("user", "Hi")); it.addMessage(msg("assistant", "Hello")) } }
-    private fun cursorAtTheEnd(words: String) { compose.onNodeWithTag("composer").assertIsFocused(); assertEquals(TextRange(words.length), compose.onNodeWithTag("composer").fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]) }
+    private fun cursorAtTheEnd(words: String) { until { compose.onAllNodes(hasTestTag("composer") and isFocused()).fetchSemanticsNodes().isNotEmpty() }; assertEquals(TextRange(words.length), compose.onNodeWithTag("composer").fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]) }
     private fun removedAndBack(s: FakeHermes.Session, words: String, runs: Int) {
         until { has("Removed") && hasTag("toastButton") }; idle()
         assertEquals("", box(s)); compose.onNodeWithTag("toastButton").performClick()
@@ -157,7 +131,7 @@ class RemovedUndoTest : UiTest() {
     @Test fun whatMayHaveArrivedHasNone() {
         harness(); val s = local.newSession("x"); m = model(s); val one = app.talaria.data.Addition("1", "perhaps", "l", "go", 1)
         h.graph.drafts.update(k(s)) { it.copy(additions = listOf(one)) }; flushed()
-        ui { m.dismissAddition(one) }; until { m.maybeAdded().isEmpty() }; settle(); assertNull(toaster.pending); assertEquals("", box(s))
+        ui { m.added.dismiss(one) }; until { m.added.maybeAdded().isEmpty() }; settle(); assertNull(toaster.pending); assertEquals("", box(s))
     }
 
     // ---- 2: one toast
@@ -216,8 +190,8 @@ class RemovedUndoTest : UiTest() {
     @Test fun afterWhatIsInTheBox() { val s = cards(late = null); ui { m.draft = "typed" }; ui { m.dismissHeld() }; until { toaster.pending != null }; undo(); until { box(s) == "typed\n\nheld" } }
     @Test fun neverIntoAnAnswer() {
         val (s, t) = waiting("then"); local.latestRun().clarify("q1", "Which disk?", listOf("sda")); until { m.answering?.id == "q1" }
-        ui { m.setAnswer(t.state.value.prompts.single(), "my answer") }; ui { m.removeQueued(t, "then") }; until { toaster.pending != null }; undo()
-        until { box(s) == "then" }; assertEquals("my answer", m.answerText(t.state.value.prompts.single())); assertEquals("q1", m.answering?.id)
+        ui { m.ownWords.setAnswer(t.state.value.prompts.single(), "my answer") }; ui { m.removeQueued(t, "then") }; until { toaster.pending != null }; undo()
+        until { box(s) == "then" }; assertEquals("my answer", m.ownWords.answerText(t.state.value.prompts.single())); assertEquals("q1", m.answering?.id)
         until { said() == "Back in the message box. It won't be sent by itself." }
     }
     /** The same on screen: the box shows the answer, so it is said where the words went. */

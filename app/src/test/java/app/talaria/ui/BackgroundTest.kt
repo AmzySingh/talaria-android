@@ -1,7 +1,6 @@
 package app.talaria.ui
 
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import app.talaria.api.HermesJson
@@ -19,30 +18,14 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Rule
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
 /** #39: what Hermes puts in a chat after the reply (recorded from a real Hermes). */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class BackgroundTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    @After fun tearDown() { local.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun unread(): Set<String> { var v: Set<String>? = null; val t = Thread { v = kotlinx.coroutines.runBlocking { h.graph.store.unread.first() } }.apply { start() }; until { !t.isAlive }; return v.orEmpty() }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun rows(json: String) = HermesJson.decodeFromString(ListSerializer(MessageDto.serializer()), json)
 
     private val RESULT = "[ASYNC DELEGATION BATCH COMPLETE — deleg_5438d630]\nA background fan-out unit you dispatched earlier — 1 subagent(s) — has finished.\n\n--- ✓ TASK 1/1: count the files (status=completed) ---\nThere are 42 files.\nFull live transcript (complete tool/assistant trace): /root/.hermes/delegations/deleg_5438d630.jsonl"
@@ -158,7 +141,7 @@ class BackgroundTest : UiTest() {
     @Test fun whatTheOwnerSeesIsNotNew() {
         h = UiHarness("Homelab" to local); val s = chat(); show(); open(s); away(); later(s); back(); until { hasTag("helperResult") }
         later(s) // and another while it's on screen: what the owner has in front of them isn't new either
-        val j = h.graph.counted("agent-0", listOf(app.talaria.api.SessionDto(s.id, message_count = s.messages.size))); until { j.isCompleted }
+        val j = h.graph.unread.counted("agent-0", listOf(app.talaria.api.SessionDto(s.id, message_count = s.messages.size))); until { j.isCompleted }
         assertFalse(chatKey("agent-0", s.id) in unread())
     }
 }

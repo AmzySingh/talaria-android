@@ -8,44 +8,27 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import app.talaria.data.ChatDraft
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
-import app.talaria.run.Timing
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.robolectric.shadows.ShadowLooper
 
 /** #196: what the tests of the message box share: a chat "Web server" on a fake agent "Homelab", and the app over it, also started again. */
-abstract class WriteBoxTest {
-    @get:Rule val compose = createComposeRule()
-    protected val local = FakeHermes()
-    protected lateinit var h: UiHarness
+abstract class WriteBoxTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
     protected lateinit var sid: String
     protected val shown = mutableStateOf<UiHarness?>(null)
     /** Set before the app is shown. */
     protected var undoMs = 1_500L
-    protected open val timing get() = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(400, 600, 800), undoMs = undoMs)
-    @After fun closeFake() { local.close() }
+    override val timing get() = QUICK.copy(sendBackoffMs = listOf(400, 600, 800), undoMs = undoMs)
 
-    protected fun nodes(m: SemanticsMatcher) = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes()
-    protected fun has(t: String) = nodes(hasText(t, substring = true)).isNotEmpty()
-    protected fun hasTag(t: String) = nodes(hasTestTag(t)).isNotEmpty()
-    protected fun until(ms: Long = 15_000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    protected fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(900); compose.waitForIdle() }
     protected fun settle(ms: Long = 700) { val end = System.currentTimeMillis() + ms; until(ms + 5_000) { System.currentTimeMillis() >= end }; idle() }
     protected fun action(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
     protected fun tap(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); idle() }
@@ -61,8 +44,8 @@ abstract class WriteBoxTest {
     protected fun allTexts(n: SemanticsNode): List<String> = n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + n.children.flatMap(::allTexts)
     /** The choices over the box, in order, and the one that is on. */
     protected fun chips(): List<String> = nodes(hasTestTag("queueWhen")).singleOrNull()?.children.orEmpty().flatMap(::allTexts)
-    protected fun chosen(): String? = nodes(hasTestTag("queueWhen")).singleOrNull()?.children.orEmpty().singleOrNull { it.config.getOrNull(SemanticsProperties.Selected) == true }?.let { allTexts(it).single() }
-    protected fun pick(chip: String) { until { chip in chips() }; compose.onNodeWithText(chip).performSemanticsAction(SemanticsActions.OnClick); compose.waitForIdle(); assertEquals(chip, chosen()) }
+    protected fun chosenChip(): String? = nodes(hasTestTag("queueWhen")).singleOrNull()?.children.orEmpty().singleOrNull { it.config.getOrNull(SemanticsProperties.Selected) == true }?.let { allTexts(it).single() }
+    protected fun pick(chip: String) { until { chip in chips() }; compose.onNodeWithText(chip).performSemanticsAction(SemanticsActions.OnClick); compose.waitForIdle(); assertEquals(chip, chosenChip()) }
 
     protected fun show(scale: Float = 1f) {
         shown.value = h
@@ -70,7 +53,7 @@ abstract class WriteBoxTest {
     }
     protected fun openChat(title: String = "Web server") { until { has(title) }; idle(); compose.onNodeWithText(title).performClick(); until { hasTag("composer") }; idle() }
     /** The chat, open, with nothing running. */
-    protected fun chat(scale: Float = 1f, prepare: (FakeHermes.Session) -> Unit = {}) { local.newSession("Web server").let { sid = it.id; prepare(it) }; if (!this::h.isInitialized) h = UiHarness("Homelab" to local, timing = timing); show(scale); openChat() }
+    protected fun chat(scale: Float = 1f, prepare: (FakeHermes.Session) -> Unit = {}) { local.newSession("Web server").let { sid = it.id; prepare(it) }; if (!hasApp) h = UiHarness("Homelab" to local, timing = timing); show(scale); openChat() }
     /** The same with a task at work. */
     protected fun working(scale: Float = 1f, said: String = "Move the photos"): FakeHermes.Run {
         chat(scale); val before = local.runs.size; type(said); send()

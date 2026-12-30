@@ -6,42 +6,23 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 
 /** #117: press New chat and slide up to choose the agent; an ordinary tap is as before. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class PullToChooseTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
+class PullToChooseTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
     /** What the app asked the phone's haptics for (Compose's own haptics, which follow the phone's setting). */
     private val ticks = mutableListOf<HapticFeedbackType>()
     private val haptics = object : HapticFeedback { override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) { ticks += hapticFeedbackType } }
-    @After fun tearDown() { local.close(); cloud.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(500); compose.waitForIdle() }
     private fun center(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
     private fun touch(block: androidx.compose.ui.test.TouchInjectionScope.() -> Unit) { compose.onRoot().performTouchInput(block); idle() }
 
@@ -56,19 +37,12 @@ class PullToChooseTest {
 
     @Test fun aTapOpensANewChatExactlyAsBefore() {
         start()
-        compose.onNodeWithTag("newChat").performClick(); until { hasTag("composer") }; idle()
+        val b = center("newChat")
+        touch { down(b); moveTo(b - Offset(0f, 4f)); up() } // a wobbly tap is still a tap
+        until { hasTag("composer") }; idle()
         compose.onNodeWithTag("choose-agent-0").assertIsSelected() // the agent used last, as before
         assertTrue(ticks.isEmpty())
         assertFalse(hasTag("pullChoices"))
-    }
-
-    @Test fun aWobblyTapIsStillATap() {
-        start()
-        val b = center("newChat")
-        touch { down(b); moveTo(b - Offset(0f, 4f)); up() }
-        until { hasTag("composer") }
-        assertFalse("never opened the choices", hasTag("pullChoices"))
-        assertTrue(ticks.isEmpty())
     }
 
     @Test fun slidingUpShowsTheAgentsWithATickForEachAndLettingGoOpensThatOne() {
@@ -102,6 +76,10 @@ class PullToChooseTest {
         assertTrue("let go elsewhere: nothing opens", stillOnTheList())
         assertFalse(hasTag("pullChoices"))
         assertEquals("a tick only for each agent passed over", 2, ticks.size)
+        // The phone taking the touch away (a call, the screen going off) is not letting go.
+        pressAndSlideUp(); touch { moveTo(center("pull-agent-1")) }; assertTrue(hasTag("pullChoices")); touch { cancel() }
+        assertTrue("cancelled over GPU: nothing opens", stillOnTheList()); assertFalse(hasTag("pullChoices"))
+        assertTrue("nothing was sent", local.runs.isEmpty() && cloud.runs.isEmpty())
         // Slid up only a little, still on the button: the choices open, and letting go there is no tap either.
         val edge = compose.onNodeWithTag("newChat", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val low = Offset(edge.center.x, edge.bottom - 10f)
@@ -124,18 +102,6 @@ class PullToChooseTest {
         until { hasTag("composer") }; idle()
         compose.onNodeWithTag("choose-agent-1").assertIsSelected()
         assertTrue("nothing was sent", local.runs.isEmpty() && cloud.runs.isEmpty())
-    }
-
-    /** Review r1: the phone taking the touch away (a call, the screen going off) is not letting go: nothing opens. */
-    @Test fun aTouchTheSystemCancelsOpensNothing() {
-        start()
-        pressAndSlideUp(); touch { moveTo(center("pull-agent-1")) }
-        assertTrue(hasTag("pullChoices"))
-        touch { cancel() }
-        assertTrue("cancelled over GPU: nothing opens", stillOnTheList())
-        assertFalse(hasTag("pullChoices"))
-        assertTrue("nothing was sent", local.runs.isEmpty() && cloud.runs.isEmpty())
-        compose.onNodeWithTag("newChat").performClick(); until { hasTag("composer") } // and the tap still works after
     }
 
     @Test fun withOneAgentThereIsNothingToChoose() {

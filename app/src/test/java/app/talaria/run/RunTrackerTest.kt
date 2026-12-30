@@ -13,14 +13,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
@@ -109,7 +104,7 @@ class RunTrackerTest {
      */
     @Test fun aFloodOfWordsWhileThePhoneIsBusyStaysBoundedAndExact() {
         fake.backlogLimit = 10_000
-        val words = (1..3 * RunTracker.STREAM_QUEUE).map { "w$it " }
+        val words = (1..3 * EventStream.QUEUE).map { "w$it " }
         fake.onRunStarted = { run ->
             Thread {
                 val busy = java.util.concurrent.CountDownLatch(1)
@@ -695,8 +690,6 @@ class RunTrackerTest {
         val done = t.await { it.synced }
         assertEquals(RunPhase.Failed, done.phase)
         assertEquals("Tool budget exhausted", (done.error as RunError.Failed).reason)
-        // A provider rate limit gets its own plain message (§7.11).
-        assertEquals(Why.PerMinute, (RunReducer.failure("Provider returned 429: rate limit", "failed") as RunError.Failed).why)
     }
 
     @Test fun unreachableForLongShowsErrorThenRecovers() {

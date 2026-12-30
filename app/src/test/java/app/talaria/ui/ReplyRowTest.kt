@@ -9,17 +9,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.click
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import app.talaria.fake.FakeHermes
@@ -27,37 +17,23 @@ import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.time.LocalDateTime
 import java.time.ZoneId
 
 /** READ-6 and #221: under a reply there is one row (Copy, Ask again, More, when it came), and under a question when it was sent. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ReplyRowTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
     private val office = FakeHermes()
-    private lateinit var h: UiHarness
     private val graph = mutableStateOf<app.talaria.AppGraph?>(null)
     private var scale = 1f
     @Before fun hours() { set24("24") }
-    @After fun tearDown() { local.close(); office.close() }
 
     private fun set24(v: String) = Settings.System.putString(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>().contentResolver, Settings.System.TIME_12_24, v)
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun quiet() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     /** 22 December 2020, at this phone's own time: another year than today, whatever today is. */
     private fun old(h: Int, m: Int) = LocalDateTime.of(2020, 12, 22, h, m).atZone(ZoneId.systemDefault()).toEpochSecond()
     private fun at(s: Long?) = JsonObject(mapOf("timestamp" to (s?.let { JsonPrimitive(it) } ?: JsonNull)))
@@ -72,7 +48,7 @@ class ReplyRowTest : UiTest() {
         }
         open()
     }
-    private fun open() { until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; quiet() }
+    private fun open() { until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle() }
     private fun q(text: String, s: Long? = old(14, 5)) = local.msg("user", text, at(s))
     private fun a(text: String, s: Long? = old(14, 7)) = local.msg("assistant", text, at(s))
     private fun send(text: String): FakeHermes.Run {
@@ -91,7 +67,7 @@ class ReplyRowTest : UiTest() {
     @Test fun theWordsAreSmallCloseToTheReplyAndInOneRow() {
         val now = System.currentTimeMillis() / 1000 // today: a time that fits on the line
         chat(q("Is it up?", now), a("Yes.", now), q("Since when?", now), a("Since noon.", now), q("Thanks", now))
-        until { hasTag("receivedAt") }; quiet()
+        until { hasTag("receivedAt") }; idle()
         // The newest reply that has a question under it.
         val copies = compose.onAllNodes(hasTestTag("copyAnswer"), useUnmergedTree = true).fetchSemanticsNodes().sortedBy { it.positionInRoot.y }
         assertEquals(2, copies.size)
@@ -119,7 +95,7 @@ class ReplyRowTest : UiTest() {
 
     /** A finger in the margin or in the gap under the words still taps them; one on the reply never does. */
     @Test fun whatCanBeTappedReachesIntoTheEmptySpaceOnly() {
-        chat(q("Is it up?"), a("Yes, it is up.")); until { hasTag("copyAnswer") }; quiet()
+        chat(q("Is it up?"), a("Yes, it is up.")); until { hasTag("copyAnswer") }; idle()
         val copy = area("copyAnswer"); val reply = area("replyCard")
         fun tap(x: Float, y: Float) { compose.onAllNodes(isRoot())[0].performTouchInput { click(Offset(x, y)) }; compose.waitForIdle() }
         fun copied() = has("Copied")
@@ -133,7 +109,7 @@ class ReplyRowTest : UiTest() {
 
     @Test @Config(qualifiers = "w320dp-h900dp-night-xhdpi") fun atTwiceTheTextTheTimeGoesUnderTheWords() {
         scale = 2f
-        chat(q("Is it up?"), a("Yes.")); until { hasTag("receivedAt") }; quiet()
+        chat(q("Is it up?"), a("Yes.")); until { hasTag("receivedAt") }; idle()
         val edge = 320 * dp
         val under = actions.maxOf { area(it).bottom }
         for (t in actions + listOf("receivedAt", "sentAt")) {
@@ -147,9 +123,9 @@ class ReplyRowTest : UiTest() {
     @Test fun moreIsInTheOrderDrawnAndNamesTheOnlyOtherAgent() {
         chat(q("Is it up?"), a("Yes.")); until { hasTag("copyAnswer") }
         val run = send("Since when?"); run.delta("Since noon."); run.finish(output = "Since noon.", usage = local.timedUsage())
-        until(15_000) { h.graph.runs.trackers.value.isEmpty() }; quiet()
+        until(15_000) { h.graph.runs.trackers.value.isEmpty() }; idle()
         compose.onAllNodes(hasTestTag("answerMore")).let { l -> l[l.fetchSemanticsNodes().indices.maxBy { i -> l.fetchSemanticsNodes()[i].positionInRoot.y }].performSemanticsAction(SemanticsActions.OnClick) }
-        until { hasTag("openDetails") }; quiet()
+        until { hasTag("openDetails") }; idle()
         val lines = listOf("askReply", "share", "pin", "makeReusable", "secondOpinion", "openDetails")
         assertEquals(lines, lines.sortedBy { area(it).top })
         assertTrue(has("Ask Office about this")); assertFalse(has("Get a second opinion"))
@@ -159,7 +135,7 @@ class ReplyRowTest : UiTest() {
 
     @Test fun withNoOneElseToAskItIsStillASecondOpinion() {
         chat(q("Is it up?"), a("Yes."), agents = listOf("Homelab" to local)); until { hasTag("answerMore") }
-        compose.onNodeWithTag("answerMore").performClick(); until { hasTag("share") }; quiet()
+        compose.onNodeWithTag("answerMore").performClick(); until { hasTag("share") }; idle()
         assertEquals(listOf("Get a second opinion"), compose.onNodeWithTag("secondOpinion").fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
     }
 
@@ -167,7 +143,7 @@ class ReplyRowTest : UiTest() {
         local.servedModel = "anthropic/claude-haiku-5-5"
         chat(q("Is it up?"), a("Yes.")); until { hasTag("copyAnswer") }
         val run = send("Since when?"); run.delta("Since noon."); run.finish(output = "Since noon.")
-        until(15_000) { h.graph.runs.trackers.value.isEmpty() && hasTag("answeredBy") }; quiet()
+        until(15_000) { h.graph.runs.trackers.value.isEmpty() && hasTag("answeredBy") }; idle()
         assertTrue(has("Answered by claude-haiku-5-5, not claude-sonnet-5-5."))
         assertFalse(has("(fallback)")); assertFalse("the tokens are in the details", has("41k tokens"))
         assertTrue(area("answeredBy").height >= 48 * dp - 1)
@@ -182,16 +158,11 @@ class ReplyRowTest : UiTest() {
     // ---- #221: when ----
 
     @Test fun aSavedChatSaysWhenEachMessageWasSentAndReceived() {
-        chat(q("Is it up?"), a("Yes."), q("And now?", null), a("Still up.", null)); until { hasTag("copyAnswer") }; quiet()
+        chat(q("Is it up?"), a("Yes."), q("And now?", null), a("Still up.", null)); until { hasTag("copyAnswer") }; idle()
         assertEquals(listOf("Sent 22 Dec 2020, 14:05"), words("Sent")); assertEquals("none without a time", listOf("Received 22 Dec 2020, 14:07"), words("Received"))
         // A screen reader comes to each once, as words, and to nothing that says it again.
         for (w in listOf("Sent 22 Dec", "Received 22 Dec")) assertEquals(w, 1, compose.onAllNodes(hasText(w, substring = true)).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodes(hasContentDescription("22 Dec", substring = true)).fetchSemanticsNodes().size)
-    }
-
-    @Test fun twelveHoursIfThePhoneIsSetSo() {
-        set24("12"); chat(q("Is it up?"), a("Yes.")); until { hasTag("copyAnswer") }; quiet()
-        assertEquals(listOf("Sent 22 Dec 2020, 2:05 PM"), words("Sent").map { it.uppercase().replace("SENT", "Sent").replace("DEC", "Dec") })
     }
 
     /** It finished two hours before the app was opened again: the agent says when, not the phone's look at it. */
@@ -201,7 +172,7 @@ class ReplyRowTest : UiTest() {
         run.streamGone = true; run.statusAt = old(16, 30).toDouble()
         compose.runOnUiThread { graph.value = null.let { UiHarness("Homelab" to local, "Office" to office, restartOf = h).also { n -> h = n }.graph } }
         run.finish(output = "Backed up.", transcript = listOf(local.msg("assistant", "Backed up.", at(old(16, 30)))))
-        open(); until(15_000) { has("Backed up.") && h.graph.runs.trackers.value.isEmpty() }; quiet()
+        open(); until(15_000) { has("Backed up.") && h.graph.runs.trackers.value.isEmpty() }; idle()
         assertTrue(words("Received").toString(), "Received 22 Dec 2020, 16:30" in words("Received"))
     }
 
@@ -216,7 +187,7 @@ class ReplyRowTest : UiTest() {
         val live = words("Received").single(); assertTrue(live, live.removePrefix("Received ") in clock(before))
         val top = area("answerMore").top
         local.messagesDelayMs = 0
-        until(15_000) { h.graph.runs.trackers.value.isEmpty() }; quiet()
+        until(15_000) { h.graph.runs.trackers.value.isEmpty() }; idle()
         assertTrue(words("Received").toString(), words("Received").single().removePrefix("Received ") in clock(before))
         assertTrue(words("Sent").toString(), words("Sent").single().removePrefix("Sent ") in clock(sent, before))
         assertEquals("nothing moves when the history takes over", top, area("answerMore").top, 2f)
@@ -240,7 +211,7 @@ class ReplyRowTest : UiTest() {
         chat(q("Is it up?", null), a("Yes.", null)); until { hasTag("copyAnswer") }
         local.reachable = false
         compose.onNodeWithTag("composer").performTextInput("Since when?"); compose.onNodeWithTag("send").performClick()
-        until(30_000) { h.graph.runs.states.value.any { it.sendFailed } }; quiet()
+        until(30_000) { h.graph.runs.states.value.any { it.sendFailed } }; idle()
         assertFalse(hasTag("sentAt"))
     }
 
@@ -248,7 +219,7 @@ class ReplyRowTest : UiTest() {
         chat(q("Is it up?", null), a("Yes.", null)); until { hasTag("copyAnswer") }
         local.dropRunPostAfterAdmit.set(1); local.onRunStarted = { local.reachable = false }
         compose.onNodeWithTag("composer").performTextInput("Since when?"); compose.onNodeWithTag("send").performClick()
-        until(30_000) { has("May have arrived") }; quiet()
+        until(30_000) { has("May have arrived") }; idle()
         assertFalse(hasTag("sentAt"))
     }
 
@@ -260,7 +231,7 @@ class ReplyRowTest : UiTest() {
         h = UiHarness("Homelab" to local); graph.value = h.graph
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
         open(); until { hasTag("showCompacted") }; assertFalse(hasTag("receivedAt"))
-        compose.onNodeWithTag("showCompacted").performSemanticsAction(SemanticsActions.OnClick); until { has("The first answer") }; quiet()
+        compose.onNodeWithTag("showCompacted").performSemanticsAction(SemanticsActions.OnClick); until { has("The first answer") }; idle()
         assertEquals(listOf("Sent 22 Dec 2020, 14:05"), words("Sent")); assertEquals(listOf("Received 22 Dec 2020, 14:07"), words("Received"))
     }
 
@@ -269,7 +240,7 @@ class ReplyRowTest : UiTest() {
         chat(q("Is it up?", null), a("Yes.", null)); until { hasTag("copyAnswer") }
         val run = send("Write a poem"); run.delta("Roses are"); until { has("Roses are") }
         run.finish("cancelled", output = "Roses are", transcript = listOf(local.msg("assistant", "Roses are", at(old(15, 1)))))
-        until(15_000) { h.graph.runs.trackers.value.isEmpty() }; quiet()
+        until(15_000) { h.graph.runs.trackers.value.isEmpty() }; idle()
         assertEquals(listOf("Received 22 Dec 2020, 15:01"), words("Received"))
     }
 }

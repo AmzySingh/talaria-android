@@ -6,11 +6,7 @@ import app.talaria.run.RunPhase
 import app.talaria.run.RunUi
 import app.talaria.ui.chat.Opinions
 import app.talaria.ui.chat.findSpots
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 /** The `next:` line at the end of a reply: only the owner's own kind of words are a suggestion, and the line is never part of the reply. */

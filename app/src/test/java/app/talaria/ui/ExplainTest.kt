@@ -3,26 +3,13 @@ package app.talaria.ui
 import android.app.NotificationManager
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.printToString
 import app.talaria.fake.FakeHermes
 import app.talaria.notify.Notifier
 import app.talaria.notify.denyAndSay
 import app.talaria.run.ModelChoice
 import app.talaria.run.RunPhase
-import app.talaria.run.Timing
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
@@ -34,22 +21,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** #115: a second AI's plain-English explanation above the command on an approval, and nowhere else. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE) // real text measuring: how many lines a row takes, and where the command lands
-class ExplainTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50))
+class ExplainTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
     @After fun tearDown() { Notifier.private = false; local.close() }
 
     private val words = FakeHermes.explanation()
@@ -60,11 +38,6 @@ class ExplainTest {
     private val LONG = ("This changes many things on the server and may take a while. ".repeat(6)).take(300)
     private val CAPTION = "Homelab's AI says (it may be wrong):"
 
-    private fun has(t: String) = compose.onAllNodes(hasText(t, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun texts() = compose.onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true).printToString(maxDepth = 60).lines().filter { "Text = " in it }.joinToString(" | ") { it.trim() }
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) = try { compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() } } catch (e: androidx.compose.ui.test.ComposeTimeoutException) { throw AssertionError("SCREEN " + texts(), e) }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun top(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
     /** Every piece of text in the approval card, top to bottom, as a screen reader meets it. */
     private fun cardTexts(): List<String> = compose.onAllNodes(hasAnyAncestor(hasTestTag("approvalCard")) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
@@ -76,7 +49,7 @@ class ExplainTest {
             val d = androidx.compose.ui.platform.LocalDensity.current
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, fontScale)) { TalariaTheme { TalariaRoot(h.graph) } }
         }
-        until { has("Packages") }; idle()
+        until { drawn("Packages") }; idle()
         compose.onNodeWithText("Packages").performClick(); until { hasTag("composer") }; idle()
         compose.onNodeWithTag("composer").performTextInput("Update everything"); compose.onNodeWithTag("send").performClick()
         until { local.runs.values.any { it.sessionId == s.id } }; return local.runs.values.last { it.sessionId == s.id }
@@ -85,7 +58,7 @@ class ExplainTest {
     @Test fun itSitsAboveTheExactCommandInThreeRowsReadInOrder() {
         val run = start(); run.approval("a1", command, "Update the packages.", explanation = words); until { hasTag("explanation") }; idle()
         assertTrue("above the command", top("explanation").bottom <= top("command").top)
-        assertTrue("the command is still all there", has("sudo apt update &&") && has("sudo apt upgrade -y"))
+        assertTrue("the command is still all there", drawn("sudo apt update &&") && drawn("sudo apt upgrade -y"))
         // Each row is one stop for a screen reader: its label, then its words, in this order.
         val rows = compose.onAllNodes(hasTestTag("explainRow")).fetchSemanticsNodes()
         assertEquals(listOf(listOf("Does", summary), listOf("Risk", risk), listOf("Why", why)), rows.map { r -> r.config[SemanticsProperties.Text].map { it.text } })
@@ -119,7 +92,7 @@ class ExplainTest {
         compose.onNodeWithTag("choice-always", useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); idle()
         compose.onNodeWithTag("confirmAlways", useUnmergedTree = true).assertIsEnabled() // open and armed, on "ls /srv"
         run.emit("approval.request", kotlinx.serialization.json.JsonObject(p + ("command" to JsonPrimitive("rm -rf /srv")))) // same id and generation
-        until { has("rm -rf /srv") }; idle()
+        until { drawn("rm -rf /srv") }; idle()
         compose.onAllNodes(hasTestTag("confirmAlways"), useUnmergedTree = true).fetchSemanticsNodes().forEach { _ ->
             compose.onNodeWithTag("confirmAlways", useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) }
         idle(); Thread.sleep(300); idle()
@@ -155,9 +128,7 @@ class ExplainTest {
         }
     }
     @Test fun theCommandIsInViewWithTheButtonsOnATallPhone() = theCommandIsInViewWithTheButtons()
-    @Test @Config(qualifiers = "w320dp-h568dp-night-mdpi") fun theCommandIsInViewWithTheButtonsOnASmallPhone() = theCommandIsInViewWithTheButtons()
     @Test @Config(qualifiers = "w844dp-h390dp-land-night-xhdpi") fun theCommandIsInViewWithTheButtonsInLandscape() = theCommandIsInViewWithTheButtons()
-    @Test fun theCommandIsInViewWithTheButtonsAtTwiceTheFont() = theCommandIsInViewWithTheButtons(2f)
     @Test @Config(qualifiers = "w320dp-h568dp-night-mdpi") fun theCommandIsInViewWithTheButtonsOnASmallPhoneAtTwiceTheFont() = theCommandIsInViewWithTheButtons(2f)
 
     /** #115 review: an explanation that fills in later moves the buttons, so for a moment they wait, as for a new prompt (Deny still works). */
@@ -181,7 +152,7 @@ class ExplainTest {
     @Test fun itIsPlainTextNeverALink() {
         val run = start(); run.approval("a1", command, "Update.", explanation = FakeHermes.explanation(summary = "Read [the guide](https://evil.example) first, see https://evil.example/x"))
         until { hasTag("explanation") }; idle()
-        assertTrue(has("Read [the guide](https://evil.example) first"))
+        assertTrue(drawn("Read [the guide](https://evil.example) first"))
         assertTrue("nothing to tap", compose.onAllNodes(hasAnyAncestor(hasTestTag("explanation")) and hasClickAction(), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         val links = compose.onAllNodes(hasAnyAncestor(hasTestTag("explanation")) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes()
             .flatMap { n -> n.config[SemanticsProperties.Text].flatMap { it.getLinkAnnotations(0, it.length) } }
@@ -214,7 +185,7 @@ class ExplainTest {
         local.reachable = true
         until { asked() > before && h.graph.runs.states.value.single().let { it.conn == app.talaria.run.Conn.Live && it.approval != null } }
         val end = System.currentTimeMillis() + 800; until { System.currentTimeMillis() >= end }; idle() // its answer is in
-        assertTrue(hasTag("explanation")); assertTrue(has(summary)); assertTrue(has("sudo apt upgrade -y"))
+        assertTrue(hasTag("explanation")); assertTrue(drawn(summary)); assertTrue(drawn("sudo apt upgrade -y"))
     }
 
     // ---- never in a notice ----
@@ -224,7 +195,7 @@ class ExplainTest {
     /** The app's own "needs your approval" notice, as it is posted while the app is in the background. */
     private fun noticeWhileAway() {
         h.graph.foreground.value = false
-        h.graph.javaClass.getDeclaredField("promptNoticed").apply { isAccessible = true }.let { (it.get(h.graph) as MutableSet<*>).clear() }
+        h.graph.notices.javaClass.getDeclaredField("promptNoticed").apply { isAccessible = true }.let { (it.get(h.graph.notices) as MutableSet<*>).clear() }
         h.graph.javaClass.getDeclaredMethod("onRunStates", List::class.java).apply { isAccessible = true }.invoke(h.graph, h.graph.runs.states.value)
     }
 

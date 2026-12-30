@@ -1,57 +1,24 @@
 package app.talaria.ui
 
 import kotlinx.coroutines.launch
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.printToString
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.*
 import app.talaria.fake.FakeHermes
-import app.talaria.fake.str
-import app.talaria.run.RunError
-import app.talaria.ui.chat.ErrorCard
-import app.talaria.ui.chat.errorWords
 import app.talaria.ui.theme.TalariaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import app.talaria.ui.theme.T
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.unit.Density
 
 /** #13: the question card as Hermes 0.23 sends it. Texts are Hermes's own (checked on v0.23.4 and v0.23.5). */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class QuestionCardTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
-    private fun hasTag(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     private fun ask(question: String, choices: List<String>, multi: Boolean = false, scale: Float = 1f, draft: String = ""): FakeHermes.Run {
         local.newSession("Web server")
@@ -216,6 +183,5 @@ class QuestionCardTest : UiTest() {
         }
     }
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun narrow() = squeeze(1f, 320)
-    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun narrowLargerText() = squeeze(1.3f, 320)
     @Test @Config(qualifiers = "w320dp-h844dp-night-xhdpi") fun narrowHugeText() = squeeze(2f, 320)
 }

@@ -176,7 +176,9 @@ class ChatListPagingTest {
         local.sessions.remove(all[80].id)
         refresh()
         assertTrue("still loaded", "Chat 35" in titles()); assertFalse("deleted elsewhere", "Chat 80" in titles())
-        toTheEnd(); assertEquals(89, titles().size)
+        local.newSession("New").lastActive = 5_000.0 // a new chat elsewhere doesn't push the oldest loaded one out
+        refresh(); assertTrue("New" in titles() && "Chat 35" in titles())
+        toTheEnd(); assertEquals(90, titles().size)
     }
 
     /** Guard: after a long time away much is new: no gap between that and what was loaded. */
@@ -198,13 +200,6 @@ class ChatListPagingTest {
     }
     @Test fun olderChatsGoneElsewhereGoAndSkipNone() = goneElsewhere(refreshed = true)
     @Test fun olderChatsGoneSinceTheLastLookSkipNone() = goneElsewhere(refreshed = false)
-
-    /** Guard: a new chat elsewhere doesn't push the oldest loaded one out. */
-    @Test fun aNewChatKeepsTheOldestLoaded() {
-        many(90); open(); older(); local.newSession("New").lastActive = 5_000.0
-        refresh(); assertTrue("New" in titles() && "Chat 30" in titles()); assertEquals(61, titles().size)
-        toTheEnd(); assertEquals(91, titles().size)
-    }
 
     @Test fun anOldPinUnpinnedElsewhereIsStillFound() {
         val all = many(90); all[40].pinned = true; open(); older()

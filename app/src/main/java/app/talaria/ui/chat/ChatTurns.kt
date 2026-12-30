@@ -84,7 +84,7 @@ internal fun HistoryTurn(
     // Details outlive the in-memory turn metadata. Reopened replies keep their own summary, never clickable chat totals.
     val replyFooter = meta?.footer ?: details?.let { app.talaria.chat.Footer(it.model, it.fallback, it.usage?.tokens, it.usage?.cost, it.asked) }
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        val said = model.saidIn(turn)
+        val said = model.added.saidIn(turn)
         if (said.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val sent = LocalOpenPictures.current?.sent
             val went = if (sent == null || turn.userImages == 0) null else remember(sent, turn) { derivedStateOf { sent.of(turn.userImages, turn.userPictures, turn.userFiles) } }.value
@@ -252,7 +252,7 @@ internal fun NewSince(model: ChatModel, localId: String, n: Int, settled: Boolea
     var onScreen by remember(localId) { mutableStateOf(false) }
     val covered = model.covered || LocalAway.current // under a sheet or dialog it isn't seen either, nor under the writing desk
     LaunchedEffect(localId, settled, locked, covered, onScreen || n == 0) {
-        if (settled && !locked && !covered && (onScreen || n == 0)) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { kotlinx.coroutines.delay(NEW_SINCE_HOLD_MS); model.seenSince(localId) }
+        if (settled && !locked && !covered && (onScreen || n == 0)) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { kotlinx.coroutines.delay(NEW_SINCE_HOLD_MS); model.away.seen(localId) }
     }
     val which = name?.trim()?.lineSequence()?.firstOrNull()?.let { w -> " in “${if (w.length > 30) w.take(29).trimEnd() + "…" else w}”" }.orEmpty()
     if (n > 0) app.talaria.ui.common.NewWords("$n new ${if (n == 1) "step" else "steps"}$which since you looked", fontSize = 13.5.sp,
@@ -270,10 +270,10 @@ internal fun Silence(model: ChatModel, s: RunUi, limit: app.talaria.run.ModelLim
     val waiting = s.runId != null && s.conn == Conn.Live && s.prompts.isEmpty() && s.currentStep == null && s.statusTool == null && !s.stopping && s.phase == RunPhase.Running
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current; val away = LocalAway.current
     LaunchedEffect(s.localId, waiting, s.answer.length, s.log.size, s.toolCount, away) {
-        model.endSilence(s.localId)
-        if (waiting && !away) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { model.watchSilence(s.localId) }
+        model.quiet.end(s.localId)
+        if (waiting && !away) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { model.quiet.watch(s.localId) }
     }
-    val words = if (waiting) model.silenceWords(s.localId, limit) else null
+    val words = if (waiting) model.quiet.words(s.localId, limit) else null
     if (words != null) Row(Modifier.besideCards().testTag("silence"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         app.talaria.ui.common.Warning(words.first, Modifier.weight(1f, fill = false), fontSize = 14.sp, lineHeight = 19.sp)
         if (words.second) app.talaria.ui.common.PillButton("Stop", onStop, height = 44.dp, fontSize = 13f, modifier = Modifier.testTag("silenceStop"))
@@ -346,7 +346,7 @@ internal fun LiveTurn(
         val unseen = app.talaria.ui.common.LocalLocked.current || model.covered || LocalAway.current
         LaunchedEffect(s.localId, thinking, switchable, unseen) {
             loading = null
-            if (thinking && switchable && !unseen) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { model.watchLoad(s.requestedProvider) { loading = it } }
+            if (thinking && switchable && !unseen) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { model.quiet.watchLoad(s.requestedProvider) { loading = it } }
         }
         val waiting = running && app.talaria.run.waitsForOwner(s) // no clock: the card has the one that matters
         val log = if (s.lost) parts.log.map { if (it is app.talaria.run.LogItem.Tool && (it.status == app.talaria.run.StepStatus.Running || it.status == app.talaria.run.StepStatus.Waiting)) it.copy(status = app.talaria.run.StepStatus.Fail) else it } else parts.log
@@ -409,7 +409,7 @@ internal fun LiveTurn(
                 }
             }
             // At the end of the task, where the newest of it is.
-            if (s.localId in model.lookedSteps) NewSince(model, s.localId, model.newSince(s.localId, listOf(t)), settled = s.conn != Conn.Reconnecting)
+            if (s.localId in model.away.lookedSteps) NewSince(model, s.localId, model.away.newSince(s.localId, listOf(t)), settled = s.conn != Conn.Reconnecting)
             if (parts.unread.isNotEmpty()) Box(Modifier.padding(top = 8.dp)) { AddedBubbles(parts.unread, onCopied) } // where it was sent: at the end of what there is. Where the agent reads it is only known then
         }
     }

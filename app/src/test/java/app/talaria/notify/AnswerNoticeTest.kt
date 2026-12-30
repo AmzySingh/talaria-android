@@ -8,10 +8,9 @@ import android.os.Bundle
 import app.talaria.api.Prompt
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
-import app.talaria.run.ModelChoice
 import app.talaria.run.RunTracker
 import app.talaria.run.RunUi
-import app.talaria.run.Timing
+import app.talaria.ui.QUICK
 import app.talaria.ui.TestApp
 import app.talaria.ui.UiHarness
 import kotlinx.coroutines.Job
@@ -21,11 +20,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -40,21 +35,10 @@ import java.util.concurrent.CountDownLatch
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestApp::class)
-class AnswerNoticeTest {
-    private val home = FakeHermes()
-    private lateinit var h: UiHarness
+class AnswerNoticeTest : NoticeTest() {
+    override val timing = QUICK
     private lateinit var states: (List<RunUi>) -> Unit
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50))
-    @After fun tearDown() { LateList.asOf = null; Notifier.private = false; UiHarness.closeAll(); home.close() }
-
-    private fun until(what: String, ms: Long = 15_000, cond: () -> Boolean) {
-        val end = System.currentTimeMillis() + ms
-        while (!cond()) {
-            if (System.currentTimeMillis() > end) throw AssertionError("not in time: $what; shown: ${active().map { listOf(it.tag, it.notification.title(), it.notification.text(), it.notification.labels()) }}; answers: ${home.answers}")
-            ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); Thread.sleep(10)
-        }
-    }
-    private fun settle(ms: Long = 400) { app.talaria.ui.Quiet.pass(ms) }
+    @After fun clearLateList() { LateList.asOf = null }
 
     /** Away from the screen, its notices wired as [app.talaria.AppGraph] does when it watches the process. [follows]: its service runs. */
     private fun harness(restartOf: UiHarness? = null, follows: Boolean = true, second: FakeHermes? = null) {
@@ -70,20 +54,9 @@ class AnswerNoticeTest {
     }
     private fun inThread(work: suspend () -> Unit) { val w = Thread { runBlocking { work() } }.apply { start() }; until("saved") { !w.isAlive } }
 
-    private fun active() = h.context.getSystemService(NotificationManager::class.java).activeNotifications.filter { it.id != Notifier.ONGOING_ID }
-    private fun Notification.title() = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-    private fun Notification.text() = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
     private fun Notification.opened() = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
     private fun Notification.labels() = actions.orEmpty().map { it.title.toString() }
-    private fun texts() = active().map { it.notification.text() }
-    private fun only() = active().single().notification
 
-    private fun running(on: FakeHermes = home, agent: Int = 0): Pair<RunTracker, FakeHermes.Run> {
-        val before = on.runs.size
-        val t = h.graph.runs.prepare(h.graph.agents.value[agent], on.newSession("Disks").id, "check disks", ModelChoice(null, null, null)).also { h.graph.runs.begin(it) }
-        until("the task runs") { on.runs.size > before && t.state.value.runId != null }
-        return t to on.latestRun()
-    }
     private val hint = "\nReply \"skip\" to skip this question."
     private val yesNo = listOf("Yes (Recommended)", "No")
     /** The app away, one task asking [question] on its notice. */
@@ -104,7 +77,6 @@ class AnswerNoticeTest {
     private fun sent(t: AnswerTap) { val j = send(t); until("answered") { j.isCompleted }; settle(200) }
     private fun posts(on: FakeHermes = home) = on.requests.count { it.method == "POST" && (it.path.endsWith("/clarify") || it.path.endsWith("/approval")) }
     private fun kept(t: RunTracker) = h.graph.drafts[chatKey("agent-0", t.state.value.sessionId!!)].answers.map { it.promptId to it.text }
-    private fun guard() = Shadows.shadowOf(h.context.getSystemService(android.app.KeyguardManager::class.java))
     private val open = " Open the chat to answer."
     private val inChat = " Your words are kept in the chat."
     private val inBox = " Your words are there, with the question."
@@ -135,6 +107,7 @@ class AnswerNoticeTest {
         assertEquals(emptyList<String>() to true, shape(offer(long, "No")))
         assertTrue(long in offer(long, "No").detail)
         assertEquals(emptyList<String>() to true, shape(offer()))
+        assertNull("a question without a number only opens the chat", answerable(Prompt(Prompt.Kind.Clarify, "q", null, question = "Which?"), "http://a", "r", "about", "chat"))
     }
 
     @Test fun severalChoicesAtOnceOnlyOpenTheChat() { asked(multi = true); assertEquals(emptyList<String>(), only().labels()) }
@@ -147,8 +120,6 @@ class AnswerNoticeTest {
         states(listOf(t.state.value.copy(prompts = listOf(q("x3")))))
         assertEquals("Homelab: Which x3?", only().text()); assertEquals("one is offered", listOf("a", "b", "Reply"), only().labels())
     }
-
-    @Test fun aQuestionWithoutANumberOnlyOpensTheChat() = assertNull(answerable(Prompt(Prompt.Kind.Clarify, "q", null, question = "Which?"), "http://a", "r", "about", "chat"))
 
     @Test fun onALockedPhoneNothingIsOffered() {
         harness(); guard().setKeyguardLocked(true); val (_, run) = running()
@@ -176,12 +147,7 @@ class AnswerNoticeTest {
         assertEquals(3, shadows.map { it.savedIntent.data }.toSet().size)
         val receiver = h.context.packageManager.getReceiverInfo(android.content.ComponentName(h.context, AnswerReceiver::class.java), 0)
         assertFalse(receiver.exported)
-    }
-
-    /** Whoever fills in Reply's intent can add words to it, not make it about something else. */
-    @Test fun aReplyChangedIntoSomethingElseIsNoAnswer() {
-        asked()
-        val a = only().actions.last(); val i = Shadows.shadowOf(a.actionIntent).savedIntent
+        val a = only().actions.last(); val i = Shadows.shadowOf(a.actionIntent).savedIntent // whoever fills in Reply's intent can add words to it, not make it about something else
         assertEquals("q1", AnswerTap.read(Intent(i))?.a?.promptId)
         assertNull(AnswerTap.read(Intent(i).putExtra("typed", false).putExtra("choice", "Yes (Recommended)")))
         assertNull(AnswerTap.read(Intent(i).putExtra("prompt", "q2"))); assertNull(AnswerTap.read(Intent(i).putExtra("run", "other")))
@@ -365,7 +331,7 @@ class AnswerNoticeTest {
 
     /** The phone's storage can't be read: the tap still ends, and the words are in the app. */
     @Test fun aSecondTapEndsAlsoWhenTheDraftsCantBeRead() {
-        val (t, _) = asked(); val reply = tapped("Reply", "Not on a Friday"); h.graph.answeringFromNotice(reply.a.about)
+        val (t, _) = asked(); val reply = tapped("Reply", "Not on a Friday"); h.graph.notices.answeringFromNotice(reply.a.about)
         h.graph.drafts.javaClass.getDeclaredField("ready").apply { isAccessible = true }.set(h.graph.drafts, kotlinx.coroutines.CompletableDeferred<Unit>())
         val j = send(reply); until("done") { j.isCompleted }
         assertEquals(listOf("q1" to "Not on a Friday"), kept(t)); assertEquals(0, posts())
@@ -373,18 +339,16 @@ class AnswerNoticeTest {
 
     @Test fun anotherAgentsSameQuestionGetsNothing() {
         val cloud = FakeHermes()
-        try {
-            harness(second = cloud)
-            val (_, mine) = running(); val (_, theirs) = running(cloud, agent = 1)
-            for (r in listOf(mine, theirs)) r.clarify("q1", "Go through the bastion?", yesNo)
-            until("both asked") { active().size == 2 }
-            val yes = tapped("Yes", on = active().single { it.notification.text().startsWith("Cloud") }.notification)
-            assertEquals("agent-1", yes.agent)
-            sent(AnswerTap("agent-0", yes.session, yes.a, yes.words, typed = false)); assertEquals("not as the other agent's", 0, posts() + posts(cloud))
-            var r: Answered? = null
-            h.scope.launch { r = answer(h.graph, "agent-1", yes.a, yes.words, typed = false) }; until("answered") { r != null }
-            assertEquals(Answered.Sent, r); assertEquals(listOf(Triple(theirs.id, "q1", "Yes (Recommended)")), cloud.answers.toList()); assertEquals(0, posts())
-        } finally { cloud.close() }
+        harness(second = cloud)
+        val (_, mine) = running(); val (_, theirs) = running(sid = cloud.newSession("Disks").id, on = cloud, agent = 1)
+        for (r in listOf(mine, theirs)) r.clarify("q1", "Go through the bastion?", yesNo)
+        until("both asked") { active().size == 2 }
+        val yes = tapped("Yes", on = active().single { it.notification.text().startsWith("Cloud") }.notification)
+        assertEquals("agent-1", yes.agent)
+        sent(AnswerTap("agent-0", yes.session, yes.a, yes.words, typed = false)); assertEquals("not as the other agent's", 0, posts() + posts(cloud))
+        var r: Answered? = null
+        h.scope.launch { r = answer(h.graph, "agent-1", yes.a, yes.words, typed = false) }; until("answered") { r != null }
+        assertEquals(Answered.Sent, r); assertEquals(listOf(Triple(theirs.id, "q1", "Yes (Recommended)")), cloud.answers.toList()); assertEquals(0, posts())
     }
 
     @Test fun anAnswerOnItsWayFromTheChatIsTheOnlyOne() {

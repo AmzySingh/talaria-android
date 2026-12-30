@@ -4,8 +4,8 @@ import app.talaria.api.HermesClient
 import app.talaria.run.ModelChoice
 import kotlinx.coroutines.sync.Mutex
 
-/** A model picked in a chat, on the screen [by], that the agent hasn't answered yet. */
-class Pick(val by: ChatModel, val client: HermesClient, val model: String, val provider: String?, /** Its level was picked with it, not since. */ var withLevel: Boolean, var level: String?) {
+/** A model picked in a chat, on the screen whose choice is [by], that the agent hasn't answered yet. */
+class Pick(val by: ChatChoice, val client: HermesClient, val model: String, val provider: String?, /** Its level was picked with it, not since. */ var withLevel: Boolean, var level: String?) {
     /** Fast, as it was left when a newer one was picked. */
     var fast = false
 }

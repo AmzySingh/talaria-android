@@ -22,19 +22,10 @@ import app.talaria.ui.theme.TalariaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** #191 (1.11.5): HOME-5's one way to say how long is left, and the words for a wait whose connection is lost (DEC-12). */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class TimeToAnswerTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
 
     /** Asked when the phone had run for 1,000 s; [limitS]: the agent's own limit. */
     private fun asks(limitS: Double? = null, kind: Prompt.Kind = Prompt.Kind.Approval, timed: Boolean = true, atMs: Long = 1_000_000) = RunUi("l", "agent-0", "s", runId = "r", userText = "x",

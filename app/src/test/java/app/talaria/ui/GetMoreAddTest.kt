@@ -1,11 +1,8 @@
 package app.talaria.ui
 
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import app.talaria.home.AddToPhone
 import app.talaria.ui.settings.GetMoreScreen
 import app.talaria.ui.theme.TalariaTheme
@@ -14,13 +11,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** 1.12.3 (EYES-2): "Add" always ends in a plain word: added, there already, refused, or how to do it by hand. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w320dp-h640dp-night-xhdpi", application = TestApp::class)
+@Config(qualifiers = "w320dp-h640dp-night-xhdpi")
 class GetMoreAddTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
     private class Phone(var placed: Int = 0, var canPin: Boolean = true, override val asksTiles: Boolean = true) : AddToPhone {

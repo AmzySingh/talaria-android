@@ -1,14 +1,9 @@
 package app.talaria.ui
 
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.*
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.lifecycle.Lifecycle
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import app.talaria.api.ModelOptions
 import app.talaria.api.ProviderOption
 import app.talaria.chat.ModelCatalog
@@ -20,28 +15,15 @@ import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** #142: while AtomGPU's switcher loads another model, the live line says "Loading <model>…" in place of "Thinking…". */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ModelLoadTest : UiTest() {
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    private val local = FakeHermes()
 
-    @After fun tearDown() { local.close() }
 
     private val base = RunUi("l", "a", "s", runId = "r", userText = "go", phase = RunPhase.Running)
 
@@ -75,7 +57,6 @@ class ModelLoadTest : UiTest() {
         assertEquals("https://gpu.example.ts.net:8443/switch/status", app.talaria.api.HermesClient.switchStatusUrl("https://gpu.example.ts.net:8443".toHttpUrl()).toString())
     }
 
-    private lateinit var h: UiHarness
 
     private fun open() {
         val s = local.newSession("Web server")
@@ -107,19 +88,10 @@ class ModelLoadTest : UiTest() {
         compose.onNodeWithTag("send").performClick()
         until { local.requests.any { it.path.endsWith("/steer") } }
         local.switchStatus = status(null)
+        until { has("Thinking…") } // once the load is over the line goes back while it still thinks
         local.runs.values.single().delta("Hello")
         until { has("Writing the answer…") }
         assertFalse(has("Loading Glimmer 1.5…"))
-    }
-
-    /** Once the load is over the line goes back to "Thinking…" while it still thinks. */
-    @Test fun theLineGoesBackWhenTheLoadEnds() {
-        local.modelApiUrl = "http://100.64.0.10:8080/v1"
-        local.switchStatus = status("glimmer-1.5")
-        open()
-        until { has("Loading Glimmer 1.5…") }
-        local.switchStatus = status(null)
-        until { has("Thinking…") }
     }
 
     /** FakeHermes, Homelab: no `api_url` on the row, so nothing is asked and nothing changes. */
@@ -168,7 +140,7 @@ class ModelLoadTest : UiTest() {
         assertEquals("never two askings at once", 1, local.switchMaxOpen)
     }
 
-    /** Review r1, 3: under the full-screen outline, or behind the app lock, the chat isn't seen: nothing is asked; shown again, it asks again. */
+    /** under the full-screen outline, or behind the app lock, the chat isn't seen: nothing is asked; shown again, it asks again. */
     @Test fun aHiddenChatDoesntAsk() {
         local.modelApiUrl = "http://100.64.0.10:8080/v1"
         local.switchStatus = status("glimmer-1.5")

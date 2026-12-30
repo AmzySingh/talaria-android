@@ -8,19 +8,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import app.talaria.Share
@@ -33,49 +22,29 @@ import app.talaria.data.ActiveRun
 import app.talaria.data.Drafts
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
-import app.talaria.run.Timing
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import org.junit.After
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 import java.io.ByteArrayOutputStream
 
 /** 1.6: attachments, from the phone to the agent and back on screen. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class AttachFlowTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
     private val other = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50), confirmGapsMs = listOf(50, 50))
+    override val timing = QUICK.copy(confirmGapsMs = listOf(50, 50))
     private val ctx get() = ApplicationProvider.getApplicationContext<Context>()
-    @After fun tearDown() { local.close(); other.close() }
 
     private class Full(val inner: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>, val full: java.util.concurrent.atomic.AtomicBoolean) : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> { override val data = inner.data; override suspend fun updateData(transform: suspend (androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) = if (full.get()) throw java.io.IOException("No space left on device") else inner.updateData(transform) }
     private val full = java.util.concurrent.atomic.AtomicBoolean()
-    private fun texts() = compose.onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true).printToString(maxDepth = 60).lines().filter { "Text = " in it }.joinToString(" | ") { it.trim() }
-    override fun until(ms: Long, cond: () -> Boolean) = try { compose.waitUntil(ms) { ShadowLooper.idleMainLooper(); cond() } } catch (e: Throwable) { System.err.println("SCREEN " + texts()); throw e }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun hasLabel(l: String) = compose.onAllNodes(hasContentDescription(l)).fetchSemanticsNodes().isNotEmpty()
     private fun count(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().size
     private fun tapTag(t: String) { compose.onNodeWithTag(t).performClick(); idle() }
@@ -502,7 +471,7 @@ class AttachFlowTest : UiTest() {
     /** The agent's list gives the first message as it is in its records, cut anywhere. */
     @Test fun noServerPathInAnyRow() {
         harness(); with(local) { newSession(null).addMessage(msg("user", "Look at this\n\n[Image attached at: /srv/hermes/cache/x/api_1.jpg]\n[screenshot]")); newSession("Titled").addMessage(msg("user", "See\n\n[Image attached at: /srv/hermes/y")); newSession(null).addMessage(msg("user", "===== attached file ${"a".repeat(32)}: n.txt (its contents, not written by me) =====\nTOP SECRET")) }
-        show(); until { has("Look at this") && has("Titled") && has(Parts.NO_WORDS) }; assertFalse(texts(), "/srv" in texts() || "SECRET" in texts() || "=====" in texts()); tapTag("newChat"); until { hasTag("recent") }; idle(); assertFalse(texts(), "/srv" in texts() || "SECRET" in texts()); val s = local.sessions.values.first { it.title == null }; assertFalse("/srv" in h.graph.chatTitle("agent-0", s.id, ""))
+        show(); until { has("Look at this") && has("Titled") && has(Parts.NO_WORDS) }; assertFalse(texts(), "/srv" in texts() || "SECRET" in texts() || "=====" in texts()); tapTag("newChat"); until { hasTag("recent") }; idle(); assertFalse(texts(), "/srv" in texts() || "SECRET" in texts()); val s = local.sessions.values.first { it.title == null }; assertFalse("/srv" in h.graph.names.chat("agent-0", s.id, ""))
     }
     @Test fun removingOneTakesItOffThePhone() { val s = start(uri(jpg()), uri("text".toByteArray(), "n.txt")); compose.onAllNodes(hasContentDescription("Remove ${files(s)[0].name}"))[0].performClick(); until { files(s).size == 1 && onDisk() == 1 } }
 

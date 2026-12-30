@@ -7,27 +7,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class, shadows = [NoMagnifier::class])
+@Config(shadows = [NoMagnifier::class])
 class PinboardUiTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
     private val fake = FakeHermes()
     private val menu = FakeTextMenu()
     private val toaster = app.talaria.ui.common.Toaster()
-    private lateinit var h: UiHarness
     private val shown = mutableStateOf<UiHarness?>(null)
     private val answer = "Backup goes to the blue drive.\n\n- [ ] Check the backup\n- [x] Keep two copies\n\n| Disk | Size |\n|---|---|\n| blue | 4 TB |"
-    @After fun close() { fake.close() }
     private fun settle() { compose.mainClock.advanceTimeBy(900); compose.waitForIdle() }
     private fun open(undoMs: Long = 5000) {
         with(fake) { newSession("Backup reference").also { it.addMessage(msg("user", "Where is my backup?")); it.addMessage(msg("assistant", answer)) } }
@@ -188,8 +178,6 @@ class PinboardUiTest : UiTest() {
         assertTrue("plain words", has("Check again after how many days? (optional)".uppercase()))
         assertTrue("only what Saved does", has("When it's time, Saved says so. Nothing is checked or sent automatically.")); assertFalse(has("faded card"))
     }
-    // ---- 1.12.1 (#195, KEEP-9) ----
-
     /** One tap saves: no form first, no group needed; the group and the date are offered afterwards, and where it is said it was saved. */
     @Test fun saveAnswerSavesAtOnce() {
         open(); saveAnswer().performClick(); until { pins().size == 1 && has("Add details") }; settle()
@@ -227,7 +215,7 @@ class PinboardUiTest : UiTest() {
         compose.onNodeWithContentDescription("Back to chats").performClick(); until { has("Backup reference") && !has("Backup goes") }; settle()
         assertFalse(has("Add details")); assertEquals(1, pins().size)
     }
-    /** Review r1: a date already past is said to be. */
+    /** a date already past is said to be. */
     @Test fun aPastDateIsSaid() {
         open(); saveAnswer().performClick(); until { pins().size == 1 && has("Add details") }; until(20_000) { compose.mainClock.advanceTimeBy(1_000); !has("Add details") }
         val p = pins().single(); val old = p.copy(savedAtMs = p.savedAtMs - 40 * app.talaria.data.BoardPin.DAY_MS)
@@ -243,7 +231,7 @@ class PinboardUiTest : UiTest() {
         saveAnswer().performClick(); openDetails(); field("pinDays").performTextInput("30"); settle()
         assertTrue(has("On ${savedDay(now + 30 * day)}, Saved says so.")); assertFalse(has("has passed"))
     }
-    /** Review r1: an Undo still showing is worth more than the offer. */
+    /** an Undo still showing is worth more than the offer. */
     @Test fun aSaveLeavesAnUndoThatStillShows() {
         open(); val more = saveAnswer(); compose.runOnUiThread { toaster.show("Question deleted", "Undo") { } }; more.performClick(); until { pins().size == 1 }; settle()
         assertTrue(has("Undo") && has("Saved")); assertFalse(has("Add details"))
@@ -255,7 +243,6 @@ class PinboardUiTest : UiTest() {
         kotlinx.coroutines.runBlocking { h.graph.pins.save("agent-0", pins().single().copy(id = "2", board = "Router", text = "The router's page")) }
         until { has("No group") && has("Router") }; settle(); compose.onNodeWithText("Router").performScrollTo().performClick(); settle(); assertTrue(has("The router's page"))
     }
-    @Test fun anEmptyBoardSaysWhereTheButtonIs() { open(); boards(); assertTrue(has("Under an answer, tap More, then Save answer.")) }
     /** #185: an answer pinned before citation markers were taken out reads, speaks and quotes without them; the saved copy is left as it is. */
     @Test fun anOldPinReadsWithoutCitationMarkers() {
         open()

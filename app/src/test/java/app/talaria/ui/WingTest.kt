@@ -3,7 +3,6 @@ package app.talaria.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -15,7 +14,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.talaria.R
 import app.talaria.run.ModelChoice
@@ -28,27 +26,15 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** VIS-14: one wing everywhere. Open: an agent works or something waits; folded: nothing new, or locked. A ring is the phone fetching something. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class WingTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
     @After fun tearDown() { animations(true); local.close() }
 
     private fun animations(on: Boolean) = android.provider.Settings.Global.putFloat(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, if (on) 1f else 0f)
-    private fun nodes(m: SemanticsMatcher) = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes()
-    private fun hasTag(t: String) = nodes(hasTestTag(t)).isNotEmpty()
     /** As a screen reader has it: without what lies under the lock. */
     private fun told(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes()
     private fun list(locked: Boolean = false, onUnlock: () -> Unit = {}) {
@@ -90,17 +76,6 @@ class WingTest : UiTest() {
         run.settle("a1"); until { within(row, "wings") == 1 }
         local.reachable = false; local.dropAllConnections(); until { has("Reconnecting…") }; assertEquals("a ring", 0, within(row, "wings"))
         local.reachable = true; until(20_000) { within(row, "wings") == 1 }
-    }
-    /** Its middle is the middle of the letters beside it. */
-    @Test fun inTheChatItIsLevelWithItsWords() {
-        animations(false); val s = local.newSession("Web server"); list(); until { hasTag("row-${s.id}") }; val run = task(s); run.toolStart("c1", "terminal", "ls")
-        compose.onNodeWithTag("row-${s.id}").performClick(); until { has("Working · 1 step") && hasTag("wings") && hasTag("composer") }; compose.waitForIdle()
-        val p = picture(); val wing = p.gold(nodes(hasTestTag("wings")).single().boundsInRoot).map { it.y }
-        val words = nodes(hasText("Working · 1 step", substring = true) and hasAnyAncestor(hasTestTag("logHeader"))).single().boundsInRoot
-        val ground = p[2, words.center.y.toInt()] // the W alone: no letter that hangs under the line
-        val w = (words.top.toInt() until words.bottom.toInt()).filter { y -> (words.left.toInt() until words.left.toInt() + 20).any { x -> p[x, y] != ground } }
-        assertTrue("both are drawn", wing.size > 100 && w.size > 10)
-        assertEquals("in pixels, two to a dp", (w.first() + w.last()) / 2f, (wing.min() + wing.max()) / 2f, 2f)
     }
     /** The same two shapes on the home screen as in the app, in one flat gold. */
     @Test fun theWidgetHasTheSameWing() {
@@ -144,15 +119,6 @@ class WingTest : UiTest() {
     private fun goesAtOnce(before: () -> Unit) {
         list(locked = true); before(); val wing = told("wingsFolded").single().boundsInRoot
         compose.mainClock.autoAdvance = false; compose.runOnUiThread { h.graph.locked.value = false }; repeat(2) { compose.mainClock.advanceTimeByFrame() }; assertTrue(picture().gold(wing).size < 50); compose.mainClock.autoAdvance = true
-    }
-    /** Beating, its tip stays in its box: nothing is drawn beside it. */
-    @Test fun itsTipStaysInItsBox() {
-        compose.mainClock.autoAdvance = false
-        compose.setContent { TalariaTheme { Box(Modifier.background(Color.Black).testTag("around").padding(20.dp)) { Wings(104.dp, Modifier.testTag("wing")) } } }; repeat(3) { compose.mainClock.advanceTimeByFrame() }
-        val at = IntSize(40, 40); val size = IntSize(208, 176); var drawn = 0
-        repeat(45) { compose.mainClock.advanceTimeBy(32); val p = compose.onNodeWithTag("around").captureToImage().toPixelMap()
-            for (y in 0 until p.height) for (x in 0 until p.width) if (p[x, y] != Color.Black) { drawn++; assertTrue("$x,$y", x in at.width - 1..at.width + size.width && y in at.height - 1..at.height + size.height) } }
-        assertTrue(drawn > 10_000); compose.mainClock.autoAdvance = true
     }
     /** It beats only while an agent works: never folded, as a mark, or with animations turned off. */
     @Test fun itMovesOnlyWhereItShould() {

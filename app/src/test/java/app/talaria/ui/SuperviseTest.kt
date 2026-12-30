@@ -1,18 +1,7 @@
 package app.talaria.ui
 
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.printToString
-import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import app.talaria.api.Prompt
 import app.talaria.fake.FakeHermes
@@ -23,30 +12,17 @@ import app.talaria.run.quiet
 import app.talaria.ui.common.tasksWords
 import app.talaria.ui.common.trackedTasks
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** 1.10.0 (#107): all the tasks in one place, and back to the chat that was being read. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class SuperviseTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var nav: Navigator
     private lateinit var backs: androidx.activity.OnBackPressedDispatcher
-    @After fun tearDown() { local.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun texts() = compose.onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true).printToString(maxDepth = 60).lines().filter { "Text = " in it }.joinToString(" | ") { it.trim() }
-    override fun until(ms: Long, cond: () -> Boolean) = try { super.until(ms, cond) } catch (e: androidx.compose.ui.test.ComposeTimeoutException) { throw AssertionError("SCREEN " + texts(), e) }
     private fun settle() { compose.quiet(400) }
     /** In a sheet Robolectric doesn't deliver a touch; what the touch would do is asked for directly. */
     private fun press(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); settle() }

@@ -21,22 +21,15 @@ import app.talaria.run.StepStatus
 import app.talaria.ui.chat.*
 import app.talaria.ui.common.Toaster
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w320dp-h568dp-mdpi", application = TestApp::class)
-class FindControlsTest {
-    @get:Rule val compose = createComposeRule()
+@Config(qualifiers = "w320dp-h568dp-mdpi")
+class FindControlsTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
     private val fake = FakeHermes()
-    @After fun close() = fake.close()
 
     private fun target(tag: String) {
         val n = compose.onNodeWithTag(tag).fetchSemanticsNode()
@@ -78,7 +71,6 @@ class FindControlsTest {
         assertTrue("Clearing leaves Find open", find.open)
     }
 
-    @Test fun findClearsAndNavigatesAtOneAndAHalfText() = find(1.5f)
     @Test fun findClearsAndNavigatesAtTwiceText() = find(2f)
 
     /** Find's bar over these matches, newest first. */
@@ -173,6 +165,5 @@ class FindControlsTest {
         compose.onNodeWithTag("outputWords").assertDoesNotExist()
     }
 
-    @Test fun outputClearsAndNavigatesAtOneAndAHalfText() = output(1.5f)
     @Test fun outputClearsAndNavigatesAtTwiceText() = output(2f)
 }

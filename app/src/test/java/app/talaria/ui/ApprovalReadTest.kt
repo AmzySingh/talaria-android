@@ -18,41 +18,24 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.talaria.fake.FakeHermes
-import app.talaria.run.Timing
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** #192, DEC-2 and SEC-1: a card that is cut off says so and offers Deny, never an Allow; and nothing allows a command whose end was never on screen. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class ApprovalReadTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(400, 600, 800))
-    @After fun tearDown() { local.close() }
+class ApprovalReadTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
+    override val timing = QUICK.copy(sendBackoffMs = listOf(400, 600, 800))
 
-    private fun nodes(m: SemanticsMatcher) = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes()
-    private fun has(t: String) = nodes(hasText(t, substring = true)).isNotEmpty()
-    private fun hasTag(t: String) = nodes(hasTestTag(t)).isNotEmpty()
     /** It can be seen: in the tree without a place, it isn't. */
     private fun strip() = nodes(hasTestTag("stripDeny")).any { it.layoutInfo.isPlaced && it.boundsInRoot.height > 0 }
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
-    private fun node(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
     private fun press(tag: String) { node(tag).performSemanticsAction(SemanticsActions.OnClick) }
     private fun tap(tag: String) { press(tag); idle() }
     private fun aMoment() { compose.mainClock.advanceTimeBy(50); ShadowLooper.idleMainLooper(); Thread.sleep(300); ShadowLooper.idleMainLooper() }
@@ -72,7 +55,7 @@ class ApprovalReadTest {
     private fun started(scale: Float = 1f): FakeHermes.Run {
         local.newSession("Web server"); h = UiHarness("Homelab" to local, timing = timing)
         compose.setContent { val d = LocalDensity.current; CompositionLocalProvider(LocalDensity provides Density(d.density, scale)) { TalariaTheme { Box(Modifier.fillMaxWidth().height(tall.dp)) { TalariaRoot(h.graph) } } } }
-        until { has("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle()
+        until { drawn("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle()
         compose.onNodeWithTag("composer").performTextInput("Clean up"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
         return local.latestRun()
     }
@@ -136,7 +119,7 @@ class ApprovalReadTest {
     /** A finger that rests on it when another command comes answers nothing: that one was never seen. */
     @Test fun aFingerOnTheStripWhenAnotherCommandComesAnswersNothing() {
         val run = waiting(); val p = run.pending.single(); val at = node("stripDeny").fetchSemanticsNode().boundsInRoot.center; compose.onRoot().performTouchInput { down(at) }
-        val q = JsonObject(p + ("command" to JsonPrimitive(long.replace("line", "step")))); run.pending[0] = q; run.emit("approval.request", q); until { has("step 60") }; idle()
+        val q = JsonObject(p + ("command" to JsonPrimitive(long.replace("line", "step")))); run.pending[0] = q; run.emit("approval.request", q); until { drawn("step 60") }; idle()
         compose.onRoot().performTouchInput { up() }; idle(); aMoment(); idle(); assertEquals(emptyList<String>(), posted()); tap("stripDeny"); until { posted() == listOf("deny") }
     }
     @Test fun aCardThatFitsHasNoStripAndWorksAsBefore() { waiting("rm -rf build"); assertFalse(strip()); works("choice-once", "once") }
@@ -187,7 +170,7 @@ class ApprovalReadTest {
         tall = 844; idle(); works("choice-once", "once")
     }
     @Test fun behindASheetNothingCountsAsRead() = cameBehind(
-        { compose.openSavedAnswers(); until { has("Saved copies for this agent") }; idle() }, { tap("sheetWaiting"); until { !has("Saved copies for this agent") } })
+        { compose.openSavedAnswers(); until { drawn("Saved copies for this agent") }; idle() }, { tap("sheetWaiting"); until { !drawn("Saved copies for this agent") } })
     @Test fun behindTheAppLockNothingCountsAsRead() = cameBehind({ compose.runOnUiThread { h.graph.locked.value = true }; idle() }, { compose.runOnUiThread { h.graph.locked.value = false }; idle() })
     /** VIS-14: its end was where it could be read only while the lock screen still lay over it, its wing opening. */
     @Test fun behindTheOpeningLockScreenNothingCountsAsRead() {
@@ -234,6 +217,13 @@ class ApprovalReadTest {
         while (hasTag("deskMore") && n++ < 60) { assertFalse("still more below, tap $n", enabled("choice-once")); tap("deskMore") }
         assertTrue(n > 1); until { enabled("choice-once") }; assertEquals(emptyList<String>(), posted())
     }
+    @Test fun theDeskSaysThereIsMoreOfTheCommandAndATapScrollsToIt() {
+        waiting(); desk()
+        fun at() = node("deskMiddle").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        assertTrue(drawn("More of the command below")); node("deskMore").assertHeightIsAtLeast(48.dp)
+        val before = at(); tap("deskMore"); assertTrue(at() > before)
+        toTheEnd(); works("choice-once", "once")
+    }
     /** Read once, it stays read: back up to look again changes nothing. */
     @Test fun scrollingBackUpAfterTheEndKeepsIt() {
         waiting(); desk(); toTheEnd(); repeat(4) { node("deskMiddle").performTouchInput { swipeDown() }; idle() }
@@ -242,18 +232,18 @@ class ApprovalReadTest {
     /** Another command under the same prompt was never read, whatever was read of the one before. */
     @Test fun anotherCommandStartsAgain() {
         val run = waiting(); val p = run.pending.single(); desk(); toTheEnd(); until { enabled("choice-once") }
-        val q = JsonObject(p + ("command" to JsonPrimitive(long.replace("line", "step")))); run.pending[0] = q; run.emit("approval.request", q); until { has("step 60") }; idle()
+        val q = JsonObject(p + ("command" to JsonPrimitive(long.replace("line", "step")))); run.pending[0] = q; run.emit("approval.request", q); until { drawn("step 60") }; idle()
         assertTrue("still on the full screen", hasTag("approvalDesk")); refused("choice-once"); toTheEnd(); works("choice-once", "once")
     }
     /** On the card too: another command under the same prompt is shown from its top, with the strip. */
     @Test fun anotherCommandOnTheCardStartsAgain() {
         val run = waiting(); val p = run.pending.single(); node("stopAsking").performScrollTo(); until { !strip() && enabled("choice-once") }
-        val q = JsonObject(p + ("command" to JsonPrimitive(long.replace("line", "step")))); run.pending[0] = q; run.emit("approval.request", q); until { has("step 60") && strip() }; idle()
+        val q = JsonObject(p + ("command" to JsonPrimitive(long.replace("line", "step")))); run.pending[0] = q; run.emit("approval.request", q); until { drawn("step 60") && strip() }; idle()
         refused("choice-once"); node("stopAsking").performScrollTo(); until { !strip() }; idle(); works("choice-once", "once")
     }
     @Test fun theNextPromptStartsAgain() {
         val run = waiting(); desk(); toTheEnd(); until { enabled("choice-once") }
-        run.approval("a2", long.replace("line", "step"), "recursive delete"); run.settle("a1"); until { has("step 60") && strip() }; idle()
+        run.approval("a2", long.replace("line", "step"), "recursive delete"); run.settle("a1"); until { drawn("step 60") && strip() }; idle()
         desk(); refused("choice-once"); toTheEnd(); works("choice-once", "once"); assertEquals("a2", local.answers.single().second)
     }
     @Test fun oneVeryLongLineIsReadToItsEndToo() {
@@ -272,5 +262,5 @@ class ApprovalReadTest {
         waiting(); desk(); refused("choice-once"); node("choice-once").performScrollTo(); idle(); works("choice-once", "once")
     }
     /** Nothing to read: the card says that there is no command. */
-    @Test fun withNoCommandAtAllItStillAnswers() { waiting(""); works("choice-once", "once") }
+    @Test fun withNoCommandAtAllItStillAnswers() { waiting(""); assertTrue(drawn("The agent didn't send a command.")); works("choice-once", "once") }
 }

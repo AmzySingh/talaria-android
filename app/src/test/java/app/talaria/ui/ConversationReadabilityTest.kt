@@ -16,20 +16,12 @@ import app.talaria.ui.chat.AnswerFooter
 import app.talaria.ui.chat.LocalPin
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** #150: the same controls stay readable on a small phone with the largest text. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w320dp-h900dp-night-xhdpi", application = TestApp::class, shadows = [NoMagnifier::class])
-class ConversationReadabilityTest {
-    @get:Rule val compose = mainThreadComposeRule()
-    private fun hasTag(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+@Config(qualifiers = "w320dp-h900dp-night-xhdpi", shadows = [NoMagnifier::class])
+class ConversationReadabilityTest : UiTest() {
 
     @Test fun evidenceComesBeforeDirectActionsAndMorePreservesEverySecondaryAction() {
         var covered = false

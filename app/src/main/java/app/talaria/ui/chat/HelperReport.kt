@@ -39,6 +39,16 @@ import app.talaria.ui.common.PillButton
 import app.talaria.ui.common.StrokeIcon
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.focus.FocusRequester
+import app.talaria.AppGraph
+import app.talaria.chat.ChatModel
+import app.talaria.data.Drafts
+import app.talaria.helpers.Helper
+import app.talaria.history.HelperRows
+import app.talaria.ui.common.Toaster
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /** #222: what can be done about a report that never came. [steps]: null if the step that sent the helper isn't loaded; [ask]: null while the box is taken. */
 internal class HelperActions(val steps: (String) -> (() -> Unit)? = { null }, val ask: ((String) -> Unit)? = null)
@@ -98,4 +108,23 @@ private fun ReportCard(icon: ImageVector, tint: Color, title: String, turn: Turn
         }
         Column(Modifier.padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { body() }
     }
+}
+
+/** A report that never came: that helper's steps, and words to ask after it, below what is in the box ([canAsk]: it is free for them). Nothing is sent. */
+internal fun helperActions(
+    graph: AppGraph, model: ChatModel, sent: ChatHelpers, agentName: String?, canAsk: Boolean, focus: FocusRequester, toaster: Toaster, scope: CoroutineScope, over: MutableState<ChatOverlay?>,
+): HelperActions {
+    fun step(id: String) = sent.steps.firstOrNull { it.id == id || id in it.units }
+    fun show(step: SentOff) {
+        fun found(all: List<Helper>) = all.filter { it.step == step.id }.let { l -> if (l.size == 1) ChatOverlay.HelperSteps(l[0], null) else if (l.isEmpty()) null else ChatOverlay.Helpers(step.id) }
+        found(sent.seen.all)?.let { over.value = it; return }
+        val sid = model.sessionId ?: return; val agentId = model.agentId
+        scope.launch {
+            val answered = graph.helpers.look(agentId, sid, listOf(step), HelperRows.ended(model.history))
+            val o = found(graph.helpers.seen(agentId, sid).value.all)
+            if (o != null && over.value == null) over.value = o else if (o == null) toaster.show(if (answered) helperGone(agentName ?: "The agent") else "Couldn't reach $agentName. Try again.")
+        }
+    }
+    return HelperActions(steps = { id -> step(id)?.let { s -> { show(s) } } },
+        ask = if (!canAsk) null else { id -> model.draft = Drafts.joined(model.draft, howIsItGoing(step(id))); runCatching { focus.requestFocus() } })
 }

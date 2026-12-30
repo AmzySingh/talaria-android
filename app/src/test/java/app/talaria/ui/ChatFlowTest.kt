@@ -1,56 +1,22 @@
 package app.talaria.ui
 
-import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.printToString
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.hasSetTextAction
 import app.talaria.fake.FakeHermes
 import app.talaria.fake.MockupSeed
 import app.talaria.fake.str
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 import kotlinx.coroutines.launch
 
 /** Stage 1 flows through the real UI against the fake agent. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class ChatFlowTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-
-    @After fun tearDown() { local.close(); cloud.close() }
-
-    private fun waitFor(text: String, ms: Long = 8000) = try {
-        compose.waitUntil(ms) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
-    } catch (e: Throwable) {
-        System.err.println("SCREEN while waiting for '$text': " + compose.onRoot(useUnmergedTree = true).printToString(maxDepth = 40).lines().filter { "Text = " in it }.joinToString(" | ") { it.trim() })
-        throw e
-    }
-
-    private fun waitTag(tag: String, ms: Long = 8000) =
-        compose.waitUntil(ms) { compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }
+class ChatFlowTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
 
     /** #56 "Little wings": while it's only thinking, a word of ours; a real step, a question, a lost connection or sending shows as before. */
     @Test fun theWordIsOnlyForThinking() {
@@ -169,7 +135,7 @@ class ChatFlowTest {
         compose.onNodeWithTag("composer").performTextInput("second")
         compose.waitForIdle(); compose.mainClock.advanceTimeBy(900); compose.waitForIdle() // accepted just now, Send waits 0.8 s (1.12.5)
         compose.onNodeWithTag("send").performClick()
-        waitFor("ok second", 15000)
+        waitFor("ok second")
         assertEquals(1, local.sessions.size) // one chat, not two
         assertEquals(listOf("first", "second"), local.runs.values.sortedBy { it.id }.map { it.input })
         waitFor("ok first")
@@ -192,7 +158,7 @@ class ChatFlowTest {
         waitFor("What shall we work on?")
         compose.onNodeWithTag("composer").performTextInput("Big task")
         compose.onNodeWithTag("send").performClick()
-        waitFor("All 70 steps done.", 10000)
+        waitFor("All 70 steps done.")
         compose.waitUntil(10000) { ShadowLooper.idleMainLooper(); h.graph.runs.trackers.value.isEmpty() }
         waitFor("Worked for")
         compose.onNodeWithText("Big task").assertExists() // the question survived though it was >100 rows back
@@ -315,7 +281,7 @@ class ChatFlowTest {
         compose.onNodeWithTag("composer").performTextInput("go")
         compose.onNodeWithTag("send").performClick()
         compose.waitUntil(8000) { compose.onAllNodes(hasText("Back online", substring = true)).fetchSemanticsNodes().isNotEmpty() || compose.onAllNodes(hasText("Reconnecting", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        waitFor("Done.", 10000)
+        waitFor("Done.")
         assertTrue(compose.onAllNodes(hasTestTag("errorCard")).fetchSemanticsNodes().isEmpty())
     }
 }

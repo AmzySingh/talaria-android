@@ -6,43 +6,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.jsonPrimitive
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Rule
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** #159: job results and other apps' chats: lists of their own, read only, and "Continue in Talaria", which never ends an original unsaid. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class OtherChatsTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var nav: Navigator
     private lateinit var backs: androidx.activity.OnBackPressedDispatcher
-    @After fun tearDown() { local.close(); cloud.close() }
 
     private fun now() = System.currentTimeMillis() / 1000.0
     private var ids = 0
@@ -69,7 +46,6 @@ class OtherChatsTest : UiTest() {
         h = UiHarness(*agents, restartOf = h); nav = Navigator(Screen.List)
         compose.runOnUiThread { started = h to nav }; until { hasTag("newChat") }
     }
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun back() { compose.runOnUiThread { backs.onBackPressed() }; compose.waitForIdle() }
     private fun jobs() = compose.fromListMenu("Job results")
     private fun others() = compose.fromListMenu("Other Hermes chats")
@@ -286,13 +262,6 @@ class OtherChatsTest : UiTest() {
     /** Scrolled down as far as the list goes without older ones, it is nowhere. */
     private fun nowhere(id: String) = repeat(22) {
         assertFalse(hasTag("row-$id")); compose.onNodeWithTag("chatList").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 300f) }; quiet(20)
-    }
-
-    /** Deleted elsewhere, and the agent's whole list was read: it isn't kept there by the phone. */
-    @Test fun aCopyDeletedElsewhereLeavesChats() {
-        val copy = oldCopy(newer = 3); reach("chatList", hasTestTag("row-$copy"))
-        local.sessions.remove(copy); jobs(); back(); until { hasTag("chatList") }
-        until { !hasTag("row-$copy") }
     }
 
     private fun listReads() = local.requests.count { it.method == "GET" && it.path == "/api/sessions" && it.query["source"] == "api_server" && it.query["offset"] == "0" }

@@ -1,10 +1,6 @@
 package app.talaria.attach
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -212,9 +208,9 @@ class DocumentsTest {
 
     // ---- the text ----
 
-    @Test fun nothingUnseenAndNoMarksOfHermes() {
+    @Test fun nothingUnseenAndNoMarksOfHermesAndNumbersOfPagesInWords() {
         assertEquals("ab c\n\nd [ screenshot]", Documents.clean("\n\n a\u200Bb\u202E c  \r\n \n\n\n\nd\u0007 [screenshot]\n").trim())
         assertEquals("a\tb", Documents.clean("a\tb\t\n")); assertEquals("", Documents.clean(" \n\t\n"))
+        assertEquals("3", Documents.list(listOf(3))); assertEquals("3 and 4", Documents.list(listOf(4, 3))); assertEquals("1, 5 to 7 and 9", Documents.list(listOf(1, 5, 6, 7, 9))); assertEquals("1, 3, 5, 7, 9, 11, 13, 15 and more", Documents.list((1..40 step 2).toList()))
     }
-    @Test fun numbersOfPagesInWords() { assertEquals("3", Documents.list(listOf(3))); assertEquals("3 and 4", Documents.list(listOf(4, 3))); assertEquals("1, 5 to 7 and 9", Documents.list(listOf(1, 5, 6, 7, 9))); assertEquals("1, 3, 5, 7, 9, 11, 13, 15 and more", Documents.list((1..40 step 2).toList())) }
 }

@@ -2,24 +2,15 @@ package app.talaria.ui
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import app.talaria.data.chatKey
-import app.talaria.fake.FakeHermes
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import java.io.File
 
 /** #159: a chat's copy that an older version saved with a picture in it loses it when the updated app starts, without that chat being opened. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestApp::class)
 class OldCopiesTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
 
     @Test fun theUpdatedAppCleansThemAtItsStart() {
         val before = UiHarness("Local" to local); until { before.graph.agents.value.isNotEmpty() }

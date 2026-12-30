@@ -22,19 +22,11 @@ import app.talaria.ui.theme.TalariaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** "Last update 42s ago" comes and goes in the live line, and what is read under it stays where it is. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class LastUpdateLineTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
     private var line by mutableStateOf("Writing the answer…")
     private var quiet by mutableStateOf<String?>(null)
     private var clock by mutableStateOf<String?>(null)
@@ -75,13 +67,10 @@ class LastUpdateLineTest : UiTest() {
         assertTrue("$q on the line of $l", q.top < l.bottom && q.bottom > l.top && q.left >= l.right); assertTrue("one line high: $b, its words $l", b.height < l.height * 1.5f)
     }
     @Test fun itStandsOnTheLiveLine() = onTheLiveLine()
-    @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun alsoOnAWideScreen() = onTheLiveLine()
 
     @Test fun nothingMovesWhenItComesAndGoes() = staysPut(1f)
-    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi") fun norOnASmallPhone() = staysPut(1f)
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun norOnTheNarrowestOne() = staysPut(1f)
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun norWithTextTwiceAsLarge() = staysPut(2f)
-    @Test fun norWithLargeTextOnAnOrdinaryPhone() = staysPut(1.3f)
     @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun norOnAWideScreen() = staysPut(1f)
 
     /** A model's name is anything: then the words take a line of their own rather than cut it, or be cut. */

@@ -2,38 +2,17 @@ package app.talaria.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** #110 (15): Find can look in what a compaction summarised, in the whole-chat sheet, a page at a time when asked. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class SummarisedFindTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     /** In the whole-chat sheet, not in the chat behind it. */
     private fun inWhole(text: String) = compose.onAllNodes(androidx.compose.ui.test.hasText(text, substring = true) and androidx.compose.ui.test.hasAnyAncestor(hasTestTag("wholeChat")), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun counted() = compose.onNodeWithTag("wholeFindWords", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
@@ -72,12 +51,7 @@ class SummarisedFindTest : UiTest() {
     }
 
     @Test fun olderSummarisedMessagesAreSearchedOnlyWhenAsked() {
-        val s = local.newSession("Very long chat")
-        with(local) {
-            (1..40).forEach { s.addMessage(msg(if (it % 2 == 1) "user" else "assistant", if (it == 1) "the needle is here" else "old message $it")) }
-            s.addMessage(msg("user", "Latest question")); s.addMessage(msg("assistant", "Latest answer."))
-            repeat(40) { s.compacted.add(s.messages.removeAt(0)) }
-        }
+        longChat()
         openChat("Very long chat", "Latest answer."); until { hasTag("showCompacted") }
         find("needle"); until { hasTag("foundSummarised") }
         compose.onNodeWithTag("foundSummarised").performClick()
@@ -120,25 +94,16 @@ class SummarisedFindTest : UiTest() {
         assertFalse(hasTag("wholeFindWords"))
     }
 
-    /** Review: the search emptied, older pages still wait to be asked for. */
-    @Test fun anEmptiedSearchFetchesNothingByItself() {
-        longChat()
-        openChat("Very long chat", "Latest answer."); until { hasTag("showCompacted") }
-        find("needle"); until { hasTag("foundSummarised") }
-        compose.onNodeWithTag("foundSummarised").performClick(); until { hasTag("wholeFindOlder") }
-        compose.onNodeWithTag("wholeFindText").performTextClearance()
-        Thread.sleep(500); until { true }
-        assertEquals(1, wholePages())
-        assertTrue(hasTag("wholeFindOlder"))
-    }
-
-    /** As in Find itself. */
-    @Test fun theSearchHasItsCross() {
+    /** Emptied, by its cross as in Find itself: older pages still wait to be asked for. */
+    @Test fun theSearchHasItsCrossAndEmptiedFetchesNothingByItself() {
         longChat()
         openChat("Very long chat", "Latest answer."); until { hasTag("showCompacted") }
         find("needle"); until { hasTag("foundSummarised") }
         compose.onNodeWithTag("foundSummarised").performClick(); until { hasTag("wholeFindOlder") }
         compose.onNodeWithTag("clearWholeFind").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); compose.waitForIdle()
         compose.onNodeWithTag("wholeFindText").assertTextEquals(""); assertFalse(hasTag("clearWholeFind"))
+        Thread.sleep(500); until { true }
+        assertEquals(1, wholePages())
+        assertTrue(hasTag("wholeFindOlder"))
     }
 }

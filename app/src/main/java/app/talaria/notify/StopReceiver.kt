@@ -36,23 +36,20 @@ class StopReceiver : BroadcastReceiver() {
  */
 internal suspend fun stopAndSay(ctx: Context, graph: AppGraph, agent: String, session: String, s: Notifier.Stop) {
     // Known from the tap itself: the task may end, or only be back after Android closed the app, while the phone is being unlocked.
-    s.localId?.let { graph.stopTapped(it) }
+    s.localId?.let { graph.notices.stopTapped(it) }
     var task: RunTracker? = null // the very one it was sent to
-    val said = try { withTimeoutOrNull(8_000) { stop(graph, agent, s) { task = it; graph.stopTapped(it.localId) } } ?: NOT_KNOWN } catch (e: CancellationException) { throw e } catch (_: Exception) { NOT_KNOWN }
-    if (gone(graph, agent, session)) return // nothing of a deleted chat or a removed agent is shown again
+    val said = try { withTimeoutOrNull(8_000) { stop(graph, agent, s) { task = it; graph.notices.stopTapped(it.localId) } } ?: NOT_KNOWN } catch (e: CancellationException) { throw e } catch (_: Exception) { NOT_KNOWN }
+    if (graph.names.gone(agent, session)) return // nothing of a deleted chat or a removed agent is shown again
     val works = said == STOPPING || said == CANCELLED
     // Its end is still to be said: it is stopping, ending by itself, or that isn't known yet.
     val ends = task != null && (said == STOPPING || said == GONE || said == NOT_KNOWN)
     val id = task?.localId ?: s.localId
-    graph.sayStop(id, ends) {
+    graph.notices.sayStop(id, ends) {
         // "Already ended", and its end about to be said: one sound, the end's.
         Notifier.notice(ctx, Notifier.CH_DONE, s.chat, said, agent, session, tag = Notifier.stoppedTag(id), quiet = works || (said == GONE && ends),
             about = if (ends && id != null) Notifier.stopAbout(id) else null, plain = if (works || said == GONE) Notifier.Plain.Update else Notifier.Plain.NeedsYou)
     }
 }
-
-/** The agent was removed, or the chat deleted: its notices were taken back, and none comes again. */
-internal fun gone(graph: AppGraph, agent: String, session: String) = graph.agents.value.none { it.id == agent } || graph.cache.gone(agent, session)
 
 private const val STOPPING = "Stopping it."
 private const val CANCELLED = "Cancelled automatic retry."

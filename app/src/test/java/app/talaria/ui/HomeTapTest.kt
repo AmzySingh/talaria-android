@@ -2,18 +2,7 @@ package app.talaria.ui
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.home.HomeFace
@@ -21,30 +10,18 @@ import app.talaria.run.ModelChoice
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** 1.12.3 (OUT-4): the widget and the tasks tile open what they announce, whatever screen was last open. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class HomeTapTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var nav: Navigator
     private lateinit var store: HeldStore
     private lateinit var backs: androidx.activity.OnBackPressedDispatcher
-    @After fun tearDown() { local.close(); cloud.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     /** Long enough for what must not happen: the main thread goes on meanwhile (what is unread is read on another one). */
     private fun settle() { compose.quiet(1_500) }
     private fun show(vararg over: Screen, restartOf: UiHarness? = null, first: () -> Unit = {}) {

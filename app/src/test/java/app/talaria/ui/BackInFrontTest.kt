@@ -2,10 +2,7 @@ package app.talaria.ui
 
 import android.app.Notification
 import android.app.NotificationManager
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.*
 import app.talaria.api.SessionDto
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
@@ -16,26 +13,15 @@ import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
-import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
 /** What is new and what isn't any more: a chat left open while the app was away, and an archived chat. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class BackInFrontTest {
-    @get:Rule val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
+class BackInFrontTest : UiTest() {
 
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
     private fun settle(ms: Long) { val end = System.currentTimeMillis() + ms; until(ms + 5000) { System.currentTimeMillis() >= end } }
     /** From another thread: a store waited for on the main thread can hang the test. */
     private fun unread(h: UiHarness): Set<String> { var out: Set<String>? = null; Thread { out = runBlocking { h.graph.store.unread.first() } }.start(); until { out != null }; return out!! }

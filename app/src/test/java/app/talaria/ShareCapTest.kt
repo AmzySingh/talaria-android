@@ -10,7 +10,7 @@ import org.junit.Test
  * cut short at the end (`@diffx` to `@diff`, `@stagedx` to `@staged`, `@file:abc` to `@file:`) must not act.
  */
 class ShareCapTest {
-    // What Hermes carries out (as OneFiveTest's check), and the app's own wider rule: nothing defuse would still change.
+    // What Hermes carries out (the rule in ShareSheetTest), and the app's own wider rule: nothing defuse would still change.
     private val hermes = listOf(Regex("""(?<![\p{L}\p{N}_/])@(?:(?:diff|staged)\b|(?:file|folder|git|url):\S+)"""), Regex("""(?<![\p{L}\p{N}_/])@[a-zA-Z][a-zA-Z0-9_-]*:\S+"""))
     private fun safe(t: String, what: String) {
         assertTrue("$what: ${t.length} characters", t.length <= Share.MAX)
@@ -44,6 +44,12 @@ class ShareCapTest {
             val text = "@file:x " + "y".repeat(Share.MAX - 8 - 2 + over) + "😀😀😀"
             safe(Share.clean(text).text, "emoji, $over over")
         }
+    }
+
+    /** Ordinary words too: what is cut is said, and the emoji at the cut is left out whole. */
+    @Test fun whatIsCutIsSaid() {
+        assertEquals(SharedText("x".repeat(Share.MAX)), Share.clean("x".repeat(Share.MAX)))
+        val cut = Share.clean("x".repeat(Share.MAX - 1) + "😀 more"); assertTrue(cut.cut); assertEquals(Share.MAX - 1, cut.text.length)
     }
 
     /** What fits is left as it was (only its commands switched off). */

@@ -6,18 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
 import app.talaria.api.HermesJson
 import app.talaria.api.MessageDto
@@ -31,40 +20,21 @@ import app.talaria.ui.chat.WorkLog
 import app.talaria.ui.chat.clock
 import app.talaria.ui.chat.doneTitle
 import app.talaria.ui.chat.lastUpdateText
+import app.talaria.ui.chat.tokensText
 import app.talaria.ui.chat.worked
 import app.talaria.ui.theme.T
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Rule
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** 1.12.2 (#194), steps in long replies: READ-3, 8, 9, 10, 16 and 18, as the owner sees them. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class StepsTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
     private val graph = mutableStateOf<app.talaria.AppGraph?>(null)
-    @After fun tearDown() { local.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun texts() = compose.onAllNodes(isRoot(), useUnmergedTree = true).printToString(maxDepth = 60).lines().filter { "Text = " in it || "ContentDescription" in it }.joinToString(" | ") { it.trim() }
-    override fun until(ms: Long, cond: () -> Boolean) = try { super.until(ms, cond) } catch (e: androidx.compose.ui.test.ComposeTimeoutException) { throw AssertionError("SCREEN " + texts(), e) }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun clip(): String = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
     private fun j(s: String) = JsonPrimitive(s).toString()
     private fun press(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); idle() }
@@ -116,14 +86,16 @@ class StepsTest : UiTest() {
         assertEquals(1, compose.onAllNodes(hasText("It printed nothing.")).fetchSemanticsNodes().size)
     }
 
-    /** As on the approval card: what can't be seen is shown, and Copy still gives the command as it is. */
+    /** As on the approval card: what can't be seen is shown, and Copy still gives the command as it is; past the part laid out here, it is said. */
     @Test fun hiddenCharactersInACommandAreShown() {
         val command = "echo safe\u202E; rm -rf /srv"
-        show(log(call("c1", command), result("c1", "safe")))
+        show(log(call("c1", command), result("c1", "safe"), call("c2", "echo " + "a".repeat(5_000) + "\u202E; rm x"), result("c2", "a")))
         row("echo safe").performClick(); idle()
         assertTrue(texts(), has("⟨U+202E⟩")); assertTrue(has("This command has hidden characters, shown here in ⟨ ⟩."))
         compose.onNodeWithContentDescription("Copy the command").performClick(); idle()
         assertEquals(command, clip())
+        row("echo aaa").performClick(); idle()
+        assertTrue(texts().take(2_000), has("This command has hidden characters, further on: see Show all."))
     }
 
     /** 100 KB: the chat lays out its start only, says so, and Copy still gives all of it. */
@@ -159,13 +131,6 @@ class StepsTest : UiTest() {
         show(log(call("c1", "apt-get update"), result("c1", "", exit = 100, error = "E: something\nCould not get lock /var/lib/apt/lists/lock\n")))
         assertTrue(texts(), has("Could not get lock /var/lib/apt/lists/lock")); assertFalse("one line of it", has("E: something"))
         assertTrue("failed" in said("apt-get update")); assertTrue(hasContentDescription("1 step failed").let { compose.onAllNodes(it, useUnmergedTree = true).fetchSemanticsNodes().size == 1 })
-    }
-
-    /** Hidden characters past the part that is laid out here: Copy takes them too, so they are said. */
-    @Test fun hiddenCharactersFurtherOnAreSaid() {
-        show(log(call("c1", "echo " + "a".repeat(5_000) + "\u202E; rm x"), result("c1", "a")))
-        row("echo aaa").performClick(); idle()
-        assertTrue(texts().take(2_000), has("This command has hidden characters, further on: see Show all."))
     }
 
     /** READ-8: a result Hermes moved to a file, with nothing left of how it ended: no tick and no "done"; it opens as before. */
@@ -307,6 +272,9 @@ class StepsTest : UiTest() {
         assertEquals("2h 4m", worked(7_443_000)); assertEquals("2:04:03", clock(7_443_000)); assertEquals("1h 0m", app.talaria.ui.chat.fmtDuration(3_600.0))
         assertEquals("59m 59s", worked(3_599_000)); assertEquals("59:59", clock(3_599_000)); assertEquals("0:07", clock(7_000))
     }
+
+    @Test fun justUnderAMillionTokensIsAMillion() =
+        assertEquals(listOf("999k tokens", "1.0M tokens", "1.0M tokens"), listOf(999_499L, 999_500L, 1_000_000L).map(::tokensText))
 
     @Test fun aHelpersResultIsHeadedInPlainWords() {
         fun result(vararg tasks: String) = Transcript.helperResult("[ASYNC DELEGATION BATCH COMPLETE — deleg_1]\nA background unit has finished.\n\n" + tasks.joinToString("\n\n"))

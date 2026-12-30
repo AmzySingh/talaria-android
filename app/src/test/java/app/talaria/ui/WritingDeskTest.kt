@@ -1,54 +1,28 @@
 package app.talaria.ui
 
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import app.talaria.attach.Attached
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
-import app.talaria.run.Timing
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** #117, the writing desk: the box pulled up into half the screen with the chat still above, then the whole screen. One draft, one
  *  cursor. Sending from it: [WriteLargeTest]. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class WritingDeskTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
+class WritingDeskTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
     private lateinit var sid: String
     private lateinit var backs: androidx.activity.OnBackPressedDispatcher
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(400, 600, 800))
-    @After fun tearDown() { local.close() }
-    private fun has(t: String) = compose.onAllNodes(hasText(t, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
+    override val timing = QUICK.copy(sendBackoffMs = listOf(400, 600, 800))
     private fun tap(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); idle() }
     private fun rootHeight() = compose.onAllNodes(androidx.compose.ui.test.isRoot())[0].fetchSemanticsNode().size.height
     private fun top(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
@@ -67,7 +41,7 @@ class WritingDeskTest {
             val d = androidx.compose.ui.platform.LocalDensity.current
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, fontScale ?: d.fontScale)) { TalariaTheme { TalariaRoot(h.graph) } }
         }
-        until { has("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { has("Answer number 20") && hasTag("composer") }; idle()
+        until { drawn("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { drawn("Answer number 20") && hasTag("composer") }; idle()
     }
 
     /** A tap by its action, the clock held: what happens within the next frames is what a quick second tap meets. */
@@ -152,8 +126,8 @@ class WritingDeskTest {
         until { local.runs.isNotEmpty() }
         val run = local.runs.values.last()
         run.clarify("q1", "Which port?", listOf("22", "443")); until { hasTag("questionCard") }; idle()
-        until { has("Or type your own answer…") }; idle()
-        tap("deskGrip"); until { hasTag("writingDesk") && has("Your answer") }
+        until { drawn("Or type your own answer…") }; idle()
+        tap("deskGrip"); until { hasTag("writingDesk") && drawn("Your answer") }
         run.settle("q1"); until { !hasTag("questionCard") }; idle()
         assertFalse("the answer's desk went with its question", hasTag("writingDesk")); assertTrue(local.answers.isEmpty())
     }
@@ -192,7 +166,7 @@ class WritingDeskTest {
         open()
         val run = ask("Check the hosts")
         run.clarify("q1", "Which port?", listOf("22", "443")); until { hasTag("questionCard") }; idle()
-        until { has("Or type your own answer…") }; idle()
+        until { drawn("Or type your own answer…") }; idle()
         compose.onNodeWithTag("composer").performTextInput("8443 please"); idle()
         tap("deskGrip"); until { hasTag("writingDesk") }
         sendInTheFrameAfterDone()
@@ -204,7 +178,7 @@ class WritingDeskTest {
         open()
         val run = ask("Check the hosts")
         run.clarify("q1", "Which port?", listOf("22", "443")); until { hasTag("questionCard") }; idle()
-        until { has("Or type your own answer…") }; idle()
+        until { drawn("Or type your own answer…") }; idle()
         compose.onNodeWithTag("composer").performTextInput("8443 please"); idle()
         tap("deskGrip"); until { hasTag("writingDesk") }
         compose.mainClock.autoAdvance = false
@@ -273,7 +247,7 @@ class WritingDeskTest {
         compose.mainClock.autoAdvance = false
         val t0 = compose.mainClock.currentTime
         fun close() { press("writingClosed"); frames(1) }
-        fun replace() { run.settle("a1"); run.approval("a2", "sudo reboot", "Restart the machine.", timeoutS = 300); meanwhile { prompts().map { it.id } == listOf("a2") }; frames(1); assertTrue(has("sudo reboot")) }
+        fun replace() { run.settle("a1"); run.approval("a2", "sudo reboot", "Restart the machine.", timeoutS = 300); meanwhile { prompts().map { it.id } == listOf("a2") }; frames(1); assertTrue(drawn("sudo reboot")) }
         if (deskFirst) close() else replace()
         at(t0, 550)
         if (deskFirst) replace() else close()
@@ -293,7 +267,7 @@ class WritingDeskTest {
         val run = ask("Check the hosts")
         compose.onNodeWithTag("composer").performTextInput("restart nginx"); idle()
         run.clarify("q1", "Which port?", listOf("22", "443")); until { hasTag("questionCard") }; idle()
-        compose.onNodeWithTag("ownWords").performClick(); until { has("Or type your own answer…") }; idle()
+        compose.onNodeWithTag("ownWords").performClick(); until { drawn("Or type your own answer…") }; idle()
         compose.mainClock.autoAdvance = false
         run.settle("q1"); meanwhile { prompts().isEmpty() }
         fun shown() = compose.onNodeWithTag("composer").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text

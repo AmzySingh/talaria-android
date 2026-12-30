@@ -26,10 +26,12 @@ class ReplyReadingTest {
     }
     private fun under(indent: String) = "```bash\n${install.text}\n```".lines().joinToString("\n") { indent + it }
 
-    @Test fun codeStraightUnderAStep() = stepsWithCode("1. Install it:\n${under("   ")}\n2. Restart:")
-    @Test fun codeUnderAStepAfterABlankLineFourSpacesIn() = stepsWithCode("1. Install it:\n\n${under("    ")}\n\n2. Restart:")
-    @Test fun codeUnderAStepAfterABlankLineThreeSpacesIn() = stepsWithCode("1. Install it:\n\n${under("   ")}\n\n2. Restart:")
-    @Test fun codeUnderAStepIndentedByATab() = stepsWithCode("1. Install it:\n${under("\t")}\n2. Restart:")
+    @Test fun codeUnderAStepWhereverItIsIndented() {
+        stepsWithCode("1. Install it:\n${under("   ")}\n2. Restart:") // straight under
+        stepsWithCode("1. Install it:\n\n${under("    ")}\n\n2. Restart:") // after a blank line, four spaces in
+        stepsWithCode("1. Install it:\n\n${under("   ")}\n\n2. Restart:") // three spaces in
+        stepsWithCode("1. Install it:\n${under("\t")}\n2. Restart:") // a tab
+    }
 
     @Test fun codeUnderANestedBullet() {
         val b = parse("- Config\n  - Edit it:\n\n    ```yaml\n    a:\n      b: 1\n    ```\n  - Save\n- Done")
@@ -136,10 +138,7 @@ class ReplyReadingTest {
         assertEquals(listOf("next"), items(t[2]).map { it.text })
         val q = parse("- item\n  > quote")
         assertEquals(listOf("item"), items(q[0]).map { it.text }); assertEquals(MdBlock.Quote(listOf(MdBlock.Paragraph("quote"))), q[1])
-    }
-
-    @Test fun aLineBreakInAnItemIsKeptAndAWrappedLineIsJoined() {
-        assertEquals(listOf("one\ntwo three"), items(parse("- one  \n  two\n  three").single()).map { it.text })
+        assertEquals("a line break is kept and a wrapped line joined", listOf("one\ntwo three"), items(parse("- one  \n  two\n  three").single()).map { it.text })
     }
 
     @Test fun manyIndentedLinesAreQuick() {
@@ -156,9 +155,8 @@ class ReplyReadingTest {
         assertEquals("under a step", listOf(MdBlock.Code("make", "all:\n\tgo build")), codes("1. Write:\n   ```make\n   all:\n   \tgo build\n   ```"))
         assertEquals("in a quote", MdBlock.Quote(listOf(MdBlock.Code(null, "a\tb"))), parse("> ```\n> a\tb\n> ```").single())
         assertEquals("elsewhere a tab is a space", MdBlock.Paragraph("a b"), parse("a\tb").single())
+        assertEquals("lists nested with tabs nest", listOf(0, 1, 2), items(parse("- A\n\t- B\n\t\t- C").single()).map { it.depth })
     }
-
-    @Test fun listsNestedWithTabsNest() = assertEquals(listOf(0, 1, 2), items(parse("- A\n\t- B\n\t\t- C").single()).map { it.depth })
 
     // ---- FMT-4: what opens and closes a code block ----
 
@@ -244,16 +242,13 @@ class ReplyReadingTest {
         for (rule in listOf("* * *", "- - -")) for (gap in listOf("\n", "\n\n"))
             assertEquals("$rule$gap", listOf(list, MdBlock.Rule, MdBlock.Paragraph("Text")), parse("- a\n- b$gap$rule\n\nText"))
         assertEquals("two are still an item", 3, items(parse("- a\n- b\n- - x").single()).size)
+        assertEquals("a list after it counts from its own start", listOf(1, 1), parse("1. a\n2. b\n\n* * *\n\n1. c").filterIsInstance<MdBlock.ListBlock>().map { it.start })
     }
 
     @Test fun anItemWhoseBoldIsComingInIsNoLine() {
         for (gap in listOf("\n", "\n\n")) assertEquals(listOf("**One:** x", "**"), items(parse("* **One:** x$gap* **").single()).map { it.text })
         for (s in listOf("* **", "** **")) assertFalse(s, MdBlock.Rule in parse(s))
         for (s in listOf("***", "* * *", "- - -", "****")) assertEquals(s, listOf(MdBlock.Rule), parse(s))
-    }
-
-    @Test fun aListAfterASpacedLineCountsFromItsOwnStart() {
-        assertEquals(listOf(1, 1), parse("1. a\n2. b\n\n* * *\n\n1. c").filterIsInstance<MdBlock.ListBlock>().map { it.start })
     }
 
     @Test fun aTickedStepKeepsItsPlaceInTheNumbers() {

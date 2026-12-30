@@ -34,7 +34,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -44,8 +43,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.talaria.home.AddToPhone
 import app.talaria.home.AndroidAddToPhone
 import app.talaria.ui.common.Ico
-import app.talaria.ui.common.IconTap
 import app.talaria.ui.common.PillButton
+import app.talaria.ui.common.ScreenTop
 import app.talaria.ui.common.SectionLabel
 import app.talaria.ui.common.StrokeIcon
 import app.talaria.ui.theme.Inter
@@ -63,16 +62,13 @@ internal fun GetMoreRow(onOpen: () -> Unit) = Row(
 }
 
 /**
- * EYES-2: what isn't seen by looking at the app: the widget and the tiles, with Android's own way to add them, and what the
+ * What isn't seen by looking at the app: the widget and the tiles, with Android's own way to add them, and what the
  * fingers can do. [pickAgent]: there is more than one agent to pick from.
  */
 @Composable
 fun GetMoreScreen(pickAgent: Boolean, onBack: () -> Unit, add: AddToPhone = LocalContext.current.let { c -> remember(c) { AndroidAddToPhone(c) } }) {
     Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTap(onClick = onBack, label = "Back") { StrokeIcon(Ico.back, T.text, 22.dp) }
-            Text("Get more from Talaria", color = T.text, fontFamily = Inter, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp).semantics { heading() })
-        }
+        ScreenTop("Get more from Talaria", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).testTag("getMorePage")) {
             Group("On your phone")
             var widgets by remember { mutableIntStateOf(add.widgets()) }

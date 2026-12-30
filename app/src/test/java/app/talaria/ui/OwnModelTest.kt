@@ -8,7 +8,6 @@ import app.talaria.chat.ComposeMode
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.run.RunPhase
-import app.talaria.run.Timing
 import app.talaria.ui.common.Toaster
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,15 +17,9 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -35,15 +28,12 @@ import java.util.concurrent.TimeUnit
  * #204: a chat opened by its id alone (from a notice, a link) and written in before the agent has said its model. The message goes
  * with the chat's own model, never with the one another chat used last; once, and never held back without saying so.
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestApp::class)
 class OwnModelTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
     private val claude = "anthropic/claude-sonnet-5-5"
     private val haiku = "anthropic/claude-haiku-5-5"
-    private val local = FakeHermes().also { it.fastModels = setOf(claude) }
-    private lateinit var h: UiHarness
-    private var timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50))
+    override val local = FakeHermes().also { it.fastModels = setOf(claude) }
+    override var timing = QUICK
     private val gates = mutableListOf<CountDownLatch>()
     @After fun tearDown() { gates.forEach { it.countDown() }; local.runRepliesHeld = false; local.close() }
 
@@ -90,6 +80,11 @@ class OwnModelTest : UiTest() {
         accepted(); local.latestRun().finish(output = "Done."); until(15_000) { bodies().size == 2 }
         assertEquals(listOf("go" to claude, "then" to claude), bodies().map { it.str("input") to it.str("model") })
     }
+    @Test fun leftAtOnceItStillGoes() {
+        val s = chat(); val own = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate); local.sessionDelayMs = 1_500; val m = byId(s, own)
+        say(m, "go"); until { trackers().size == 1 }; ui { m.close() }; own.cancel()
+        accepted(); assertEquals(claude, bodies().single().str("model"))
+    }
 
     /** The effort picked while the model isn't known is the owner's, the model stays the chat's. */
     @Test fun anEffortPickedMeanwhileGoesWithTheNextOneAndTheChatsModel() {
@@ -123,12 +118,6 @@ class OwnModelTest : UiTest() {
         h = UiHarness("Homelab" to local, restartOf = h, timing = timing); until { h.graph.agents.value.size == 1 }
         until(15_000) { bodies().size >= 2 }; local.runRepliesHeld = false; accepted()
         assertEquals(claude, bodies().first().str("model")); assertEquals(1, bodies().map { it.toString() }.distinct().size); assertEquals(1, local.runs.size)
-    }
-
-    @Test fun leftAtOnceItStillGoes() {
-        val s = chat(); val own = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate); local.sessionDelayMs = 1_500; val m = byId(s, own)
-        say(m, "go"); until { trackers().size == 1 }; ui { m.close() }; own.cancel()
-        accepted(); assertEquals(claude, bodies().single().str("model"))
     }
 
     /** No answer: it says that it wasn't sent (certain: nothing left the phone), and tried again it goes once, with the chat's own model. */

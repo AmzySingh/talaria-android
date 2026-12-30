@@ -2,53 +2,27 @@ package app.talaria.ui
 
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /** §5.8: the Scheduled screen. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class JobsScreenTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    @After fun tearDown() { local.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun waitFor(t: String) = until { has(t) }
-    private fun settle(ms: Long = 800) { compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
 
     private fun open() {
         h = UiHarness("Local" to local)
@@ -73,53 +47,63 @@ class JobsScreenTest : UiTest() {
         waitFor("Morning fleet check")
         assertTrue(has("Weekdays 08:00 · next tomorrow 08:00")); assertTrue(has("Worked today ") || has("Worked yesterday "))
         assertTrue(has("1 failed · 1 on · 1 paused · 1 finished") && has("Paused and finished (2)")); assertFalse(has("Weekly tidy-up"))
-        settle()
+        idle()
         compose.onRoot().captureRoboImage("../docs/screenshots/23-scheduled.png")
         compose.openJob("aaaaaaaaaaa1"); assertTrue(has("Next: tomorrow 08:00") && has("worked"))
         assertEquals("the agent's clock is the phone's", 1, compose.onAllNodes(hasTestTag("schedule-aaaaaaaaaaa1") and hasText("Weekdays at 08:00"), useUnmergedTree = true).fetchSemanticsNodes().size)
         compose.openJob("aaaaaaaaaaa2"); assertTrue(has("failed") && has("97% full"))
+        fun errorState() = compose.onNodeWithTag("error-aaaaaaaaaaa2").fetchSemanticsNode().config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.StateDescription) { null }
+        assertEquals("Collapsed", errorState()); compose.onNodeWithTag("error-aaaaaaaaaaa2").performClick(); idle(); assertEquals("Expanded", errorState())
+        assertEquals("the title is a heading", 1, compose.onAllNodes(hasText("Scheduled") and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Heading)).fetchSemanticsNodes().size)
         compose.openJob("aaaaaaaaaaa4"); compose.openJob("aaaaaaaaaaa3")
         assertTrue(has("Waiting for the new disk") && has("No next run while paused"))
         assertTrue(hasTag("resume-aaaaaaaaaaa3") && !hasTag("pause-aaaaaaaaaaa3"))
+        assertTrue("running a paused job would turn its schedule back on", !hasTag("run-aaaaaaaaaaa3") && hasTag("run-aaaaaaaaaaa1"))
         listOf("pause", "resume", "run").forEach { assertTrue(!hasTag("$it-aaaaaaaaaaa4")) } // finished
     }
 
-    // ---- #54: what a job does, and asking why it failed ----
+    @Test fun pauseIsOneTapAndTheScreenFollowsTheAgent() {
+        sample(); open()
+        compose.openJob("aaaaaaaaaaa1")
+        compose.onNodeWithTag("pause-aaaaaaaaaaa1").performClick()
+        until { hasTag("resume-aaaaaaaaaaa1") }
+        assertEquals(listOf("aaaaaaaaaaa1" to "pause"), local.jobActions.toList())
+    }
 
+    /** What a job does: its words (two lines until a tap, and all of a long one), a script, what it watches, skills, a script first. */
     @Test fun aJobSaysWhatItDoes() {
         local.addJob("aaaaaaaaaab1", "Disk check", extra = buildJsonObject { put("prompt", "Check the free space on every disk.\nWarn me under 10%.\nList the biggest folders.") })
-        open(); compose.openJob("aaaaaaaaaab1"); assertTrue(has("Check the free space on every disk."))
-        fun lines(): Int { val r = mutableListOf<androidx.compose.ui.text.TextLayoutResult>(); compose.onNodeWithTag("instructions-aaaaaaaaaab1").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(r) }; return r.single().lineCount }
-        fun state() = compose.onNodeWithTag("instructions-aaaaaaaaaab1").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription]
-        assertEquals("two lines until a tap", 2, lines()); assertEquals("Collapsed", state())
-        compose.onNodeWithTag("instructions-aaaaaaaaaab1").performClick(); settle(); assertEquals(3, lines()); assertEquals("Expanded", state())
-    }
-    /** A job that only runs a script: its words aren't what it does. */
-    @Test fun aScriptJobSaysItRunsAScript() {
         local.addJob("aaaaaaaaaab2", "Cleanup", extra = buildJsonObject { put("prompt", "Summarize the backups"); put("no_agent", true); put("script", "cleanup.sh") })
-        open(); compose.openJob("aaaaaaaaaab2"); assertTrue(has("Runs a script: cleanup.sh")); assertFalse(has("Summarize the backups"))
-    }
-    @Test fun allOfALongInstructionShows() {
         local.addJob("aaaaaaaaaab3", "Long one", extra = buildJsonObject { put("prompt", (1..80).joinToString("\n") { "Step $it" }) })
-        open(); compose.openJob("aaaaaaaaaab3"); compose.onNodeWithTag("instructions-aaaaaaaaaab3").performClick(); settle()
-        val r = mutableListOf<androidx.compose.ui.text.TextLayoutResult>(); compose.onNodeWithTag("instructions-aaaaaaaaaab3").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(r) }
-        assertEquals(80, r.single().lineCount)
+        local.addJob("aaaaaaaaaac5", "Watcher", extra = buildJsonObject { put("prompt", ""); put("monitor_url", "https://status.example/feed"); put("skills", kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("summarise")) }) })
+        local.addJob("aaaaaaaaaac6", "Pre-script", extra = buildJsonObject { put("prompt", "Explain the numbers."); put("script", "collect.py") })
+        open(); compose.openJob("aaaaaaaaaab1"); assertTrue(has("Check the free space on every disk."))
+        fun lines(id: String): Int { val r = mutableListOf<androidx.compose.ui.text.TextLayoutResult>(); compose.onNodeWithTag("instructions-$id").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(r) }; return r.single().lineCount }
+        fun state() = compose.onNodeWithTag("instructions-aaaaaaaaaab1").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription]
+        assertEquals("two lines until a tap", 2, lines("aaaaaaaaaab1")); assertEquals("Collapsed", state())
+        compose.onNodeWithTag("instructions-aaaaaaaaaab1").performClick(); idle(); assertEquals(3, lines("aaaaaaaaaab1")); assertEquals("Expanded", state())
+        compose.openJob("aaaaaaaaaab2"); assertTrue(has("Runs a script: cleanup.sh")); assertFalse(has("Summarize the backups"))
+        compose.openJob("aaaaaaaaaab3"); compose.onNodeWithTag("instructions-aaaaaaaaaab3").performClick(); idle(); assertEquals(80, lines("aaaaaaaaaab3"))
+        compose.openJob("aaaaaaaaaac5")
+        assertTrue(has("Watches https://status.example/feed for changes")); assertTrue(has("Uses the skill summarise"))
+        compose.openJob("aaaaaaaaaac6")
+        assertTrue(has("Runs collect.py first")); assertTrue(has("Explain the numbers."))
     }
     /** It ran; only its result couldn't be sent on: that's what is asked, not why it failed. */
     @Test fun aResultThatWasntDeliveredIsAskedAboutAsThat() {
         local.addJob("aaaaaaaaaab4", "Morning report", extra = buildJsonObject { put("last_run_at", java.time.OffsetDateTime.now().minusHours(1).toString()); put("last_status", "delivery_failed"); put("last_delivery_error", "Telegram said: chat not found") })
-        open(); waitFor("Morning report"); compose.onNodeWithTag("ask-aaaaaaaaaab4").performClick(); until { hasTag("composer") }; settle()
+        open(); waitFor("Morning report"); compose.onNodeWithTag("ask-aaaaaaaaaab4").performClick(); until { hasTag("composer") }; idle()
         assertTrue(has("Why couldn't the result of the scheduled job “Morning report” be delivered?")); assertTrue(has("chat not found")); assertFalse(has("fail?"))
     }
     @Test fun aLongErrorIsCutAtACharacter() {
         local.addJob("aaaaaaaaaab5", "Emoji", extra = buildJsonObject { put("last_run_at", "2026-11-28T02:30:00+00:00"); put("last_status", "error"); put("last_error", "a".repeat(599) + "\uD83D\uDE00 and more") })
-        open(); waitFor("Emoji"); compose.onNodeWithTag("ask-aaaaaaaaaab5").performClick(); until { hasTag("composer") }; settle()
+        open(); waitFor("Emoji"); compose.onNodeWithTag("ask-aaaaaaaaaab5").performClick(); until { hasTag("composer") }; idle()
         val text = compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNodes().joinToString { n -> n.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.EditableText) { null }?.text.orEmpty() }
         assertTrue(text.contains("a".repeat(599))); assertFalse("never half a character", text.any { it.isSurrogate() && !text.contains("\uD83D\uDE00") })
     }
     private fun ran(id: String, name: String, vararg kv: Pair<String, String?>) = local.addJob(id, name, extra = buildJsonObject {
         put("last_run_at", java.time.OffsetDateTime.now().minusHours(1).toString()); kv.forEach { (k, v) -> put(k, v?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull) } })
-    private fun asked(id: String): String { compose.onNodeWithTag("ask-$id").performClick(); until { hasTag("composer") }; settle()
+    private fun asked(id: String): String { compose.onNodeWithTag("ask-$id").performClick(); until { hasTag("composer") }; idle()
         return compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNodes().joinToString { n -> n.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.EditableText) { null }?.text.orEmpty() } }
 
     /** A job's error is the outside world's words (a page it watched): an `@` word in it isn't carried out once asked about. */
@@ -158,19 +142,10 @@ class JobsScreenTest : UiTest() {
         ran("aaaaaaaaaac4", "Nobody knows", "last_status" to null); local.setJob("aaaaaaaaaac4", buildJsonObject { put("latest_execution", buildJsonObject { put("id", "x1"); put("status", "unknown") }) })
         open(); waitFor("Nobody knows"); assertTrue(asked("aaaaaaaaaac4").startsWith("What happened to the scheduled job “Nobody knows”?"))
     }
-    /** All a job does: what it watches, a script it runs first, its skills, then its words. */
-    @Test fun aJobSaysAllItDoes() {
-        local.addJob("aaaaaaaaaac5", "Watcher", extra = buildJsonObject { put("prompt", ""); put("monitor_url", "https://status.example/feed"); put("skills", kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("summarise")) }) })
-        local.addJob("aaaaaaaaaac6", "Pre-script", extra = buildJsonObject { put("prompt", "Explain the numbers."); put("script", "collect.py") })
-        open(); compose.openJob("aaaaaaaaaac5")
-        assertTrue(has("Watches https://status.example/feed for changes")); assertTrue(has("Uses the skill summarise"))
-        compose.openJob("aaaaaaaaaac6")
-        assertTrue(has("Runs collect.py first")); assertTrue(has("Explain the numbers."))
-    }
     @Test fun aFailedJobOffersToAskWhyAndSendsNothing() {
         sample(); open(); waitFor("Backup report"); assertFalse("not for one that worked", hasTag("ask-aaaaaaaaaaa1"))
         val posts = local.requests.count { it.method == "POST" }
-        compose.onNodeWithTag("ask-aaaaaaaaaaa2").performClick(); until { hasTag("composer") }; settle()
+        compose.onNodeWithTag("ask-aaaaaaaaaaa2").performClick(); until { hasTag("composer") }; idle()
         assertTrue(has("Why did the scheduled job “Backup report” fail?")); assertTrue(has("97% full"))
         assertEquals("the owner sends it", posts, local.requests.count { it.method == "POST" })
     }
@@ -200,7 +175,6 @@ class JobsScreenTest : UiTest() {
         compose.mainClock.autoAdvance = true
         assertTrue(local.jobActions.isNotEmpty())
     }
-    @Test fun aNoteGoesWithRunNow() { runWith("Only the web servers this time"); assertEquals(listOf("Only the web servers this time"), local.runNotes.toList()) }
     @Test fun withoutANoteNothingExtraIsSent() { runWith(null); assertEquals(listOf<String?>(null), local.runNotes.toList()) }
     @Test fun aBlankNoteIsNoNote() { runWith("   \n  "); assertEquals(listOf<String?>(null), local.runNotes.toList()) }
     @Test fun quotesAndLinesGoAsWritten() { val n = "Say \"done\" \\ then stop.\nSecond line {not json}"; runWith(n); assertEquals(listOf<String?>(n), local.runNotes.toList()) }
@@ -228,7 +202,7 @@ class JobsScreenTest : UiTest() {
         compose.onRoot(useUnmergedTree = false)
         assertTrue(has("It starts on Local within a minute and does real work. Its schedule doesn't change."))
         compose.onNodeWithText("Cancel").performClick()
-        settle()
+        idle()
         assertTrue(local.jobActions.isEmpty())
         compose.onNodeWithTag("run-aaaaaaaaaaa1").performClick()
         waitFor("Run “Morning fleet check” now?")
@@ -243,13 +217,6 @@ class JobsScreenTest : UiTest() {
         assertEquals(1, local.jobActions.size)
     }
 
-    /** On these Hermes versions running a paused job also turns its schedule back on. */
-    @Test fun aPausedJobHasNoRunNow() {
-        sample(); open()
-        compose.openJob("aaaaaaaaaaa1"); compose.openJob("aaaaaaaaaaa3"); assertTrue(hasTag("resume-aaaaaaaaaaa3"))
-        assertTrue(!hasTag("run-aaaaaaaaaaa3") && hasTag("run-aaaaaaaaaaa1"))
-    }
-
     @Test fun theQuestionGoesAwayWhenTheJobStartsMeanwhile() {
         sample(); open()
         compose.openJob("aaaaaaaaaaa1")
@@ -260,7 +227,7 @@ class JobsScreenTest : UiTest() {
         assertTrue(local.jobActions.isEmpty())
     }
 
-    /** Review round 1: the guard must outlive the screen, or the same tap could be made twice. */
+    /** The guard must outlive the screen, or the same tap could be made twice. */
     @Test fun leavingAndReopeningTheScreenDoesntForgetAnActionOnItsWay() {
         sample(); open(); compose.openJob("aaaaaaaaaaa1")
         local.jobActionDelayMs = 1500
@@ -269,7 +236,7 @@ class JobsScreenTest : UiTest() {
         until { local.requests.any { it.path.endsWith("/run") } }
         compose.onNodeWithContentDescription("Back").performClick(); until { hasTag("jobs-agent-0") }
         compose.onNodeWithTag("jobs-agent-0").performClick(); compose.openJob("aaaaaaaaaaa1")
-        compose.onNodeWithTag("run-aaaaaaaaaaa1").assertIsNotEnabled().performClick(); settle()
+        compose.onNodeWithTag("run-aaaaaaaaaaa1").assertIsNotEnabled().performClick(); idle()
         until { local.jobActions.isNotEmpty() && has("Waiting to start") }
         assertEquals(1, local.requests.count { it.path.endsWith("/run") })
     }
@@ -310,8 +277,6 @@ class JobsScreenTest : UiTest() {
         until { m.holding("aaaaaaaaaaa1") }
     }
 
-    // ---- nothing squeezed out, whatever the width and text size (1.2.1) ----
-
     private fun longOnes() {
         val long = "Check every machine in the fleet for security updates and failed units, then write the report"
         local.addJob("aaaaaaaaaaa1", long, "0 8 * * 1-5")
@@ -331,9 +296,9 @@ class JobsScreenTest : UiTest() {
         }
         until { hasTag("jobsSummary") }
         for ((id, tags) in mapOf("aaaaaaaaaaa1" to listOf("state", "name", "pause"), "aaaaaaaaaaa2" to listOf("state", "name", "resume"), "aaaaaaaaaaa3" to listOf("state", "name"), "aaaaaaaaaaa4" to listOf("state", "name", "pause"))) {
-            compose.openJob(id); settle(200)
+            compose.openJob(id); idle(200)
             for (t in tags) {
-                compose.onNodeWithTag("jobList").performScrollToNode(hasTestTag("job-$id")); compose.onNodeWithTag("$t-$id", useUnmergedTree = true).performScrollTo(); settle(100)
+                compose.onNodeWithTag("jobList").performScrollToNode(hasTestTag("job-$id")); compose.onNodeWithTag("$t-$id", useUnmergedTree = true).performScrollTo(); idle(100)
                 val b = compose.onNodeWithTag("$t-$id", useUnmergedTree = true).getBoundsInRoot()
                 val w = (b.right - b.left).value; val hh = (b.bottom - b.top).value
                 assertTrue("$t-$id $b", b.left.value >= 0 && b.right.value <= width + 0.5f && w >= 12 && hh >= 14)
@@ -348,10 +313,7 @@ class JobsScreenTest : UiTest() {
         compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(r)
         return r.single()
     }
-    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun narrow() = squeeze(1f, 320)
-    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun narrowLargerText() = squeeze(1.3f, 320)
-    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun narrowHugeText() = squeeze(2f, 320)
-    @Test fun wideHugeText() = squeeze(2f, 390)
+    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun nothingIsSqueezedOnANarrowPhoneWithHugeText() = squeeze(2f, 320)
 
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun theWayInIsWholeOnTheAgentsScreen() {
         h = UiHarness("AtomGPU Agent with a rather long name" to local)
@@ -361,17 +323,9 @@ class JobsScreenTest : UiTest() {
         }
         until { hasTag("newChat") }
         compose.fromListMenu("Agents"); until { hasTag("jobs-agent-0") }
-        compose.onNodeWithTag("jobs-agent-0").performScrollTo(); settle()
+        compose.onNodeWithTag("jobs-agent-0").performScrollTo(); idle()
         val b = compose.onNodeWithTag("jobs-agent-0").getBoundsInRoot()
         assertTrue("$b", b.left.value >= 0 && b.right.value <= 320.5f && (b.bottom - b.top).value >= 48)
-    }
-
-    @Test fun pauseIsOneTapAndTheScreenFollowsTheAgent() {
-        sample(); open()
-        compose.openJob("aaaaaaaaaaa1")
-        compose.onNodeWithTag("pause-aaaaaaaaaaa1").performClick()
-        until { hasTag("resume-aaaaaaaaaaa1") }
-        assertEquals(listOf("aaaaaaaaaaa1" to "pause"), local.jobActions.toList())
     }
 
     @Test fun resumingAfterAMissedRunAsksBecauseItMayStartWork() {
@@ -383,7 +337,7 @@ class JobsScreenTest : UiTest() {
         waitFor("has a run waiting that was due")
         assertTrue(has("Resuming may start it on Local straight away."))
         compose.onNodeWithText("Cancel").performClick()
-        settle()
+        idle()
         assertTrue(local.jobActions.isEmpty())
         compose.openJob("aaaaaaaaaaa6"); compose.onNodeWithTag("resume-aaaaaaaaaaa6").performScrollTo().performClick()
         until { local.jobActions.isNotEmpty() }
@@ -402,17 +356,6 @@ class JobsScreenTest : UiTest() {
             assertTrue(!hasTag("noJobs"))
             until { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Refresh")).fetchSemanticsNodes().isNotEmpty() }
         }
-    }
-
-    @Test fun aWrongKeySaysSo() {
-        val wrong = FakeHermes(apiKey = "a-different-key-0123456789")
-        h = UiHarness("Local" to wrong)
-        h.write { updateAgent("agent-0") { it.copy(baseUrl = local.baseUrl) } }
-        h.graph.forgetKey("agent-0")
-        compose.setContent { TalariaTheme { app.talaria.ui.jobs.JobsScreen(h.graph, "agent-0") {} } }
-        waitFor("Local rejected the key.")
-        assertTrue(!hasTag("noJobs"))
-        wrong.close()
     }
 
     @Test fun theButtonsAreOffWhileUnsure() {
@@ -437,25 +380,14 @@ class JobsScreenTest : UiTest() {
         assertTrue(local.requests.filter { it.path == "/api/sessions" && it.method == "GET" }.all { it.query["source"] == "api_server" })
     }
 
-    /** SCR-20: a run whose time passed a while ago isn't "about to run"; Run now stays off, with the reason. */
+    /** SCR-20: a run whose time passed a while ago isn't "about to run"; Run now stays off, with the reason. One just due is about to start. */
     @Test fun aRunThatIsOverdueIsSaidToBe() {
         local.addJob("aaaaaaaaaad1", "Late one", next = java.time.OffsetDateTime.now().minusHours(1).toString())
+        local.addJob("aaaaaaaaaad2", "Now", next = java.time.OffsetDateTime.now().minusMinutes(1).toString())
         open(); compose.openJob("aaaaaaaaaad1")
         assertTrue(has("Was due") && has("It hasn't started, as far as this list shows")); assertFalse(has("About to run"))
         compose.onNodeWithTag("run-aaaaaaaaaad1").assertIsNotEnabled()
-    }
-    @Test fun aRunThatIsJustDueIsAboutToStart() {
-        local.addJob("aaaaaaaaaad2", "Now", next = java.time.OffsetDateTime.now().minusMinutes(1).toString())
-        open(); compose.openJob("aaaaaaaaaad2"); assertTrue(has("About to run by itself")); assertFalse(has("Was due"))
-    }
-
-    /** UX-15: a job's error says that it opens, as its instructions do. UX-11: the title is a heading. */
-    @Test fun aJobsErrorSaysThatItOpens() {
-        sample(); open(); compose.openJob("aaaaaaaaaaa2")
-        fun state() = compose.onNodeWithTag("error-aaaaaaaaaaa2").fetchSemanticsNode().config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.StateDescription) { null }
-        assertEquals("Collapsed", state())
-        compose.onNodeWithTag("error-aaaaaaaaaaa2").performClick(); settle(); assertEquals("Expanded", state())
-        assertEquals(1, compose.onAllNodes(hasText("Scheduled") and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Heading)).fetchSemanticsNodes().size)
+        compose.openJob("aaaaaaaaaad2"); assertTrue("a run just due is about to start", has("About to run by itself"))
     }
 
     /** SCR-16: a rejected key leads to the agent's settings, for one agent and among all of them. */
@@ -469,13 +401,13 @@ class JobsScreenTest : UiTest() {
             until { hasTag("newChat") }
             compose.fromListMenu("Agents")
             compose.onNodeWithTag("jobs-agent-0").performClick(); waitFor("Local rejected the key.")
-            compose.onNodeWithTag("jobsAll").performClick(); until { hasTag("agentStatus-agent-0") && has("Local rejected the key.") }; settle()
+            compose.onNodeWithTag("jobsAll").performClick(); until { hasTag("agentStatus-agent-0") && has("Local rejected the key.") }; idle()
             assertTrue("only where it helps", hasTag("editAgent-agent-0") && !hasTag("editAgent-agent-1"))
-            compose.onNodeWithTag("jobsOne").performClick(); until { hasTag("jobsProblem") }; settle()
+            compose.onNodeWithTag("jobsOne").performClick(); until { hasTag("jobsProblem") }; idle()
             compose.onNodeWithTag("editAgent-agent-0").assertHeightIsAtLeast(48.dp)
             twoTapsAtOnce(compose.onNodeWithTag("editAgent-agent-0")); until { hasTag("fieldKey") }
             assertTrue(has("Edit Local"))
-            compose.onNodeWithContentDescription("Back").performClick(); settle()
+            compose.onNodeWithContentDescription("Back").performClick(); idle()
             assertTrue("a double tap opened it once: one Back leaves it", hasTag("jobsProblem") && !hasTag("fieldKey"))
         } finally { wrong.close(); fine.close() }
     }

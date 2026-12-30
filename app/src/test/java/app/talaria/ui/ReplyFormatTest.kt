@@ -12,15 +12,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.talaria.fake.FakeHermes
@@ -28,37 +21,21 @@ import app.talaria.links.SampleReply
 import app.talaria.markdown.MarkdownView
 import app.talaria.ui.theme.T
 import app.talaria.ui.theme.TalariaTheme
-import com.github.takahirom.roborazzi.captureRoboImage
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** 1.2: how replies look, where their links go, and the sources sheet. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ReplyFormatTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
     private val opened = mutableListOf<String>()
     private var openFails = false
-    @After fun tearDown() { local.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
-    private fun settle() { compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
-    private fun shot(name: String) = compose.onRoot().captureRoboImage("../docs/screenshots/$name.png")
     private val handler = object : UriHandler { override fun openUri(uri: String) { if (openFails) throw IllegalArgumentException("no browser"); opened += uri } }
 
-    private lateinit var h: UiHarness
     private fun chat(reply: String, steps: Boolean = true): FakeHermes.Session {
         val s = with(local) {
             newSession("Prices").also { s ->
@@ -77,15 +54,15 @@ class ReplyFormatTest : UiTest() {
         open()
         return s
     }
-    private fun open() { until { has("Prices") }; compose.onNodeWithText("Prices").performClick(); until { hasTag("answer") }; settle() }
+    private fun open() { until { has("Prices") }; compose.onNodeWithText("Prices").performClick(); until { canReach("answer") }; idle() }
 
     @Test fun theSampleRepliesSourcesBecomeAButtonAndASheet() {
         chat(SampleReply.REPLY)
-        until { hasTag("sources") }
+        until { canReach("sources") }
         assertFalse(has("hardwaredesk.com/ssd")); assertFalse(has("Sources:"))
         shot("24-reply-sources")
         compose.onNodeWithContentDescription("5 sources").performClick()
-        settle()
+        idle()
         assertTrue(has("SSD Price Breaks 5X Barrier In Austria") && has("chipnotes.co.uk"))
         assertTrue(has("Also mentioned without a link: TechForum, Reddit"))
         assertFalse(has("Uncited page nobody mentions"))
@@ -99,7 +76,7 @@ class ReplyFormatTest : UiTest() {
         compose.onNodeWithContentDescription("Copy answer").performClick()
         val clip = h.context.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
         assertEquals(SampleReply.REPLY, clip)
-        compose.onNodeWithTag("answerMore").performClick(); settle()
+        compose.onNodeWithTag("answerMore").performClick(); idle()
         compose.onNodeWithContentDescription("Share answer").performClick()
         @Suppress("DEPRECATION") val sent = Shadows.shadowOf(h.context).nextStartedActivity.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT)!!
         assertEquals(SampleReply.REPLY, sent.getStringExtra(android.content.Intent.EXTRA_TEXT))
@@ -114,7 +91,7 @@ class ReplyFormatTest : UiTest() {
         compose.onNodeWithContentDescription("Back to chats").performClick()
         local.messagesFail = true
         open()
-        compose.onNodeWithContentDescription("5 sources").performClick(); settle()
+        compose.onNodeWithContentDescription("5 sources").performClick(); idle()
         assertTrue(has("SSD Price Breaks 5X Barrier In Austria"))
     }
 
@@ -122,15 +99,15 @@ class ReplyFormatTest : UiTest() {
         val s = local.newSession("Prices")
         h = UiHarness("Cloud" to local)
         compose.setContent { CompositionLocalProvider(LocalUriHandler provides handler) { TalariaTheme { TalariaRoot(h.graph) } } }
-        until { has("Prices") }; compose.onNodeWithText("Prices").performClick(); until { hasTag("composer") }
+        until { has("Prices") }; compose.onNodeWithText("Prices").performClick(); until { canReach("composer") }
         h.graph.runs.send(h.graph.agents.value.single(), s.id, "prices?", app.talaria.run.ModelChoice(null, null, null))
         until { local.runs.isNotEmpty() }
         val run = local.runs.values.single()
         run.delta(SampleReply.REPLY)
         until { has("Sources: HardwareDesk") }
-        assertFalse(hasTag("sources"))
+        assertFalse(canReach("sources"))
         run.finish(output = SampleReply.REPLY, transcript = with(local) { listOf(toolCallMsg("c1", "web_search", "{}"), toolResultMsg("c1", "web_search", SampleReply.wrapped("web_search", SampleReply.searchJson)), msg("assistant", SampleReply.REPLY)) })
-        until(12000) { hasTag("sources") }
+        until(12000) { canReach("sources") }
         assertFalse(has("Sources: HardwareDesk"))
     }
 
@@ -181,13 +158,13 @@ class ReplyFormatTest : UiTest() {
         Plain text to finish, with `inline code` and a bare site: whereismyssd.com/uk/ssd-2tb-price-history.
     """.trimIndent()
 
-    @Test fun everythingTogether() { view(rich, pages = SampleReply.pages); settle(); shot("26-reply-formatting") }
+    @Test fun everythingTogether() { view(rich, pages = SampleReply.pages); idle(); shot("26-reply-formatting") }
 
-    @Test fun largeTextStillFits() { view(rich, fontScale = 1.8f, pages = SampleReply.pages); settle(); shot("27-reply-large-text") }
+    @Test fun largeTextStillFits() { view(rich, fontScale = 1.8f, pages = SampleReply.pages); idle(); shot("27-reply-large-text") }
 
     @Test fun aWideTableScrollsAndNumbersLineUp() {
         view("| Host | CPU | Memory used | Disk free | Uptime | Notes that go on for quite a while so this column is wide |\n|---|--:|---|---|---|---|\n| web-1 | 12% | 1.2 GB | 340 GB | 41d | fine |\n| db-1 | 97% | 30.5 GB | 8 GB | 9d | swap in use, look at this one first please |")
-        settle(); shot("28-wide-table")
+        idle(); shot("28-wide-table")
         assertTrue(has("swap in use, look at this one first please"))
     }
 
@@ -202,7 +179,7 @@ class ReplyFormatTest : UiTest() {
         openFails = true
         view("See https://one.com/a ok")
         compose.onNodeWithText("one.com", substring = true).let(::tapFirstLink)
-        settle()
+        idle()
     }
 
     @Test fun headingsAreHeadingsForAScreenReader() {
@@ -213,7 +190,7 @@ class ReplyFormatTest : UiTest() {
 
     @Test fun nothingIsFetched() {
         chat(SampleReply.REPLY)
-        compose.onNodeWithTag("sources").performClick(); settle()
+        compose.onNodeWithTag("sources").performClick(); idle()
         assertTrue(local.requests.all { it.path.startsWith("/api/") || it.path.startsWith("/v1/") || it.path == "/health" })
         assertTrue(opened.isEmpty())
         assertTrue(compose.onAllNodes(hasContentDescription("5 sources")).fetchSemanticsNodes().isNotEmpty())

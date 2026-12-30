@@ -1,41 +1,18 @@
 package app.talaria.ui
 
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
 import app.talaria.chat.FirstTitle
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 
 /** #7, the version without the agent: "Use my first message as the title". One tap, nothing sent. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class FirstTitleTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
-    override fun has(t: String) = compose.onAllNodes(hasText(t, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private val item = "Use my first message as the title"
 
     private fun chat(title: String, first: String) = with(local) { newSession(title).also { s -> s.addMessage(msg("user", first)); s.addMessage(msg("assistant", "Sure.")) } }
@@ -51,9 +28,9 @@ class FirstTitleTest : UiTest() {
 
     @Test fun theFirstMessageBecomesTheTitleWithNothingSent() {
         val s = chat("Helping with code", "Fix the login page"); show(); menu(s); tap(item)
-        until { s.title == "Fix the login page" }; until { has("Fix the login page") }
+        until { s.title == "Fix the login page" }; until { drawn("Fix the login page") }
         assertTrue("nothing sent to the agent", local.requests.none { it.method == "POST" }); assertTrue(local.runs.isEmpty())
-        until { has("Undo") }; tap("Undo"); until { s.title == "Helping with code" }
+        until { drawn("Undo") }; tap("Undo"); until { s.title == "Helping with code" }
     }
     @Test fun inTheChatToo() {
         val s = chat("Helping with code", "Fix the login page"); show(); open(s)
@@ -61,7 +38,7 @@ class FirstTitleTest : UiTest() {
     }
     @Test fun anotherChatsTitleIsSaidPlainly() {
         chat("Fix the login page", "Something else"); val s = chat("Helping with code", "Fix the login page"); show(); menu(s); tap(item)
-        until { has("Another chat already has that title.") }; assertEquals("Helping with code", s.title)
+        until { drawn("Another chat already has that title.") }; assertEquals("Helping with code", s.title)
     }
     @Test fun whatTheTitleIs() {
         fun of(preview: String?, title: String? = "Old") = FirstTitle.of(app.talaria.api.SessionDto("x", title = title, rawPreview = preview))
@@ -84,40 +61,40 @@ class FirstTitleTest : UiTest() {
         val s = chat("Helping with code", "Fix the login page"); show(); open(s)
         compose.onNodeWithContentDescription("Chat options").performClick(); idle(); tap("Pin"); until { s.pinned }
         compose.onNodeWithContentDescription("Chat options").performClick(); idle(); tap(item); until { s.title == "Fix the login page" }
-        until { has("Undo") }; tap("Undo"); until { s.title == "Helping with code" && has("Helping with code") }; idle() // the app has Hermes's answer too, not only Hermes
-        compose.onNodeWithContentDescription("Chat options").performClick(); idle(); assertTrue(has(item))
+        until { drawn("Undo") }; tap("Undo"); until { s.title == "Helping with code" && drawn("Helping with code") }; idle() // the app has Hermes's answer too, not only Hermes
+        compose.onNodeWithContentDescription("Chat options").performClick(); idle(); assertTrue(drawn(item))
     }
     @Test fun stillOfferedInTheListAfterAPin() {
         val s = chat("Helping with code", "Fix the login page"); show(); menu(s); tap("Pin"); until { s.pinned }; idle()
-        menu(s); assertTrue(has(item))
+        menu(s); assertTrue(drawn(item))
     }
     /** A chat begun here has no listing row yet: its own first message is used. */
     @Test fun aNewChatToo() {
         show(); compose.onNodeWithTag("newChat").performClick(); until { compose.onAllNodes(hasTestTag("composer")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("composer").performTextInput("Check the disks on the NAS"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
-        local.latestRun().finish(output = "Done."); until(15_000) { has("Done.") }; idle()
+        local.latestRun().finish(output = "Done."); until(15_000) { drawn("Done.") }; idle()
         compose.onNodeWithContentDescription("Chat options").performClick(); idle(); tap(item); until { local.sessions.values.single().title == "Check the disks on the NAS" }
     }
     /** Undo after going elsewhere: the screen now showing the chat follows. */
     @Test fun undoReachesTheOpenChat() {
-        val s = chat("Helping with code", "Fix the login page"); show(); menu(s); tap(item); until { s.title == "Fix the login page" && has("Undo") }
+        val s = chat("Helping with code", "Fix the login page"); show(); menu(s); tap(item); until { s.title == "Fix the login page" && drawn("Undo") }
         compose.onNodeWithText("Fix the login page", substring = false).performClick(); until { compose.onAllNodes(hasTestTag("composer")).fetchSemanticsNodes().isNotEmpty() }
-        tap("Undo"); until { s.title == "Helping with code" && has("Helping with code") }; idle() // the app has Hermes's answer too, not only Hermes
-        compose.onNodeWithContentDescription("Chat options").performClick(); idle(); assertTrue("the open chat has the old title again, so it's offered", has(item))
+        tap("Undo"); until { s.title == "Helping with code" && drawn("Helping with code") }; idle() // the app has Hermes's answer too, not only Hermes
+        compose.onNodeWithContentDescription("Chat options").performClick(); idle(); assertTrue("the open chat has the old title again, so it's offered", drawn(item))
     }
     /** The chat's real title, even one Hermes gave it while the chat was open, is what Undo puts back. */
     @Test fun undoPutsBackATitleHermesGave() {
         show(); compose.onNodeWithTag("newChat").performClick(); until { compose.onAllNodes(hasTestTag("composer")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("composer").performTextInput("Check the disks on the NAS"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
-        local.sessions.values.single().title = "NAS disk check"; local.latestRun().finish(output = "Done."); until(15_000) { has("Done.") }; idle(); Thread.sleep(500); idle()
-        compose.onNodeWithContentDescription("Chat options").performClick(); idle(); tap(item); until { local.sessions.values.single().title == "Check the disks on the NAS" && has("Undo") }
+        local.sessions.values.single().title = "NAS disk check"; local.latestRun().finish(output = "Done."); until(15_000) { drawn("Done.") }; idle(); Thread.sleep(500); idle()
+        compose.onNodeWithContentDescription("Chat options").performClick(); idle(); tap(item); until { local.sessions.values.single().title == "Check the disks on the NAS" && drawn("Undo") }
         tap("Undo"); until { local.sessions.values.single().title == "NAS disk check" }
     }
     /** Going back at once: the change and its Undo still come. */
     @Test fun backAtOnceStillChangesIt() {
         val s = chat("Helping with code", "Fix the login page"); local.patchDelayMs = 800; show(); open(s)
         compose.onNodeWithContentDescription("Chat options").performClick(); idle(); tap(item); compose.onNodeWithContentDescription("Back to chats").performClick()
-        until { s.title == "Fix the login page" }; until { has("Undo") }
+        until { s.title == "Fix the login page" }; until { drawn("Undo") }
     }
-    @Test fun notOfferedWithoutWords() { val s = chat("Pic", "[Image attached at: /srv/x.jpg]"); show(); menu(s); assertTrue(has("Rename")); assertFalse(has(item)) }
+    @Test fun notOfferedWithoutWords() { val s = chat("Pic", "[Image attached at: /srv/x.jpg]"); show(); menu(s); assertTrue(drawn("Rename")); assertFalse(drawn(item)) }
 }

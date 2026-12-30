@@ -37,8 +37,8 @@ import androidx.compose.ui.unit.sp
 import app.talaria.AppGraph
 import app.talaria.ui.common.Dot
 import app.talaria.ui.common.Ico
-import app.talaria.ui.common.IconTap
 import app.talaria.ui.common.LocalToaster
+import app.talaria.ui.common.ScreenTop
 import app.talaria.ui.common.SectionLabel
 import app.talaria.ui.common.StrokeIcon
 import app.talaria.ui.theme.Inter
@@ -60,10 +60,7 @@ fun ColoursScreen(graph: AppGraph, onBack: () -> Unit) {
         }
     }
     Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTap(onClick = onBack, label = "Back") { StrokeIcon(Ico.back, T.text, 22.dp) }
-            Text("Colours", color = T.text, fontFamily = Inter, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp).semantics { heading() })
-        }
+        ScreenTop("Colours", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Group("Mode") {
                 Look.Mode.entries.forEach { m ->

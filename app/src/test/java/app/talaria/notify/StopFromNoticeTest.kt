@@ -6,13 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 /** #197, OUT-10: one tap on Stop or Deny, one quiet result. One that didn't work sounds and stays, and no other notice of the chat is taken away. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = app.talaria.TalariaApp::class)
-class StopFromNoticeTest : AwayPhone() {
+class StopFromNoticeTest : NoticeTest() {
     private fun stopPosts() = home.requests.count { it.method == "POST" && it.path.endsWith("/stop") }
 
     // ---- Stop ----
@@ -84,9 +83,9 @@ class StopFromNoticeTest : AwayPhone() {
 
     /** The task is there only once the phone is unlocked, after the tap was looked at: the words still belong to the very task that is stopped. */
     @Test fun theWordsBelongToTheTaskThatIsStopped() {
-        away(); home.ignoreStop = true; val (t, run) = running(); val button = stopButton(); val guard = Shadows.shadowOf(h.context.getSystemService(android.app.KeyguardManager::class.java))
+        away(); home.ignoreStop = true; val (t, run) = running(); val button = stopButton()
         @Suppress("UNCHECKED_CAST") val followed = h.graph.runs.javaClass.getDeclaredField("_trackers").apply { isAccessible = true }.get(h.graph.runs) as kotlinx.coroutines.flow.MutableStateFlow<List<app.talaria.run.RunTracker>>
-        guard.setKeyguardLocked(true); followed.value = emptyList(); tapStop(button); settle(200); followed.value = listOf(t); guard.setKeyguardLocked(false)
+        guard().setKeyguardLocked(true); followed.value = emptyList(); tapStop(button); settle(200); followed.value = listOf(t); guard().setKeyguardLocked(false)
         until("stopping") { texts() == listOf("Stopping it.") }
         run.finish("cancelled", output = "", usage = null, transcript = emptyList()); until("ended") { t.state.value.synced }
         until("stopped") { titles() == listOf("Stopped · check disks") }; settle(); assertEquals(1, active().size)
@@ -214,7 +213,7 @@ class StopFromNoticeTest : AwayPhone() {
     @Test fun onALockedPhoneNeitherDoesAnything() {
         away(); val (_, deny) = asked(); val stop = android.content.Intent(h.context, StopReceiver::class.java).putExtra("agent", "agent-0").putExtra("session", h.graph.runs.states.value.single().sessionId)
             .putExtra("address", home.baseUrl).putExtra("run", home.latestRun().id).putExtra("chat", "check disks")
-        Shadows.shadowOf(h.context.getSystemService(android.app.KeyguardManager::class.java)).setIsDeviceLocked(true)
+        guard().setIsDeviceLocked(true)
         tapDeny(deny); tapStop(stop); until("both said") { texts().toSet() == setOf("Open the chat to answer.", "Open the chat to stop it.") }
         assertEquals(0, stopPosts()); assertTrue(home.answers.isEmpty()); assertTrue(active().none { it.notification.quiet() })
     }

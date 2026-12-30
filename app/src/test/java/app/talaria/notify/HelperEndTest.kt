@@ -24,7 +24,7 @@ import org.robolectric.shadow.api.Shadow
 /** #222: what became of helpers, said with the app closed: once for each step that sent them, ever, and never more than is known. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = app.talaria.TalariaApp::class)
-class HelperEndTest : AwayPhone() {
+class HelperEndTest : NoticeTest() {
     private lateinit var chat: FakeHermes.Session
     private val key get() = chatKey("agent-0", chat.id)
     private fun book(): HelperBook = runBlocking { h.rawStore.helperBook() }

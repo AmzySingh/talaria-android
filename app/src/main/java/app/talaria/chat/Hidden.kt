@@ -7,7 +7,7 @@ package app.talaria.chat
  */
 object Hidden {
     /**
-     * What Unicode says draws nothing (Default_Ignorable_Code_Point, all of it, with what it keeps for later; `CardsSwarmTest`
+     * What Unicode says draws nothing (Default_Ignorable_Code_Point, all of it, with what it keeps for later; `PromptCardsTest`
      * checks it against the platform's own table): joiners, direction marks, selectors, fillers, tag characters.
      */
     internal fun ignorable(c: Int) = c == 0x00AD || c == 0x034F || c == 0x061C || c in 0x115F..0x1160 || c in 0x17B4..0x17B5 || c in 0x180B..0x180F ||

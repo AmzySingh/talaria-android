@@ -4,44 +4,22 @@ import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.common.AskItem
 import app.talaria.ui.common.ResultsItem
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** #117 (7): select words in a reply, "Show in results", and the matching lines of that task's step results show, with their step. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class, shadows = [NoMagnifier::class])
-class ShowInResultsTest {
-    @get:Rule val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
+@Config(shadows = [NoMagnifier::class])
+class ShowInResultsTest : UiTest() {
     private val menu = FakeTextMenu()
-    @After fun tearDown() { local.close() }
 
-    private fun has(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
-    private fun hasTag(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun until(ms: Long = 8000, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun settle(ms: Long = 500) { compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
-    private lateinit var h: UiHarness
 
     private val df = "Filesystem Size Used Avail Use% Mounted on\n/dev/sda1 100G 87G 13G 87% /\ntmpfs 2.0G 0 2.0G 0% /run"
     private fun out(s: String) = """{"output": ${kotlinx.serialization.json.JsonPrimitive(s)}, "exit_code": 0}"""
@@ -64,16 +42,16 @@ class ShowInResultsTest {
         h = UiHarness("Local" to local)
         compose.setContent { CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides menu) { TalariaTheme { TalariaRoot(h.graph) } } }
     }
-    private fun openChat(reply: String) { until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { has(reply) }; settle() }
+    private fun openChat(reply: String) { until { has("Web server") }; compose.onNodeWithText("Web server").performClick(); until { has(reply) }; idle() }
 
     private fun menu(): List<Any> { until { menu.shown != null }; return compose.runOnUiThread { menu.shown!!.data().components.filterIsInstance<TextContextMenuItem>().map { it.key } } }
-    private fun choose(key: Any) { menu(); compose.runOnUiThread { menu.choose(key) }; settle() }
+    private fun choose(key: Any) { menu(); compose.runOnUiThread { menu.choose(key) }; idle() }
     /** The whole reply selected: a long press picks a word of it (here the reply is one word, and Select all isn't offered then). */
-    private fun selectReply(reply: String) { compose.onNodeWithText(reply).performTouchInput { longClick() }; settle(); if (TextContextMenuKeys.SelectAllKey in menu()) choose(TextContextMenuKeys.SelectAllKey) }
+    private fun selectReply(reply: String) { compose.onNodeWithText(reply).performTouchInput { longClick() }; idle(); if (TextContextMenuKeys.SelectAllKey in menu()) choose(TextContextMenuKeys.SelectAllKey) }
 
     @Test fun theMenuAddsShowInResultsAfterAskWhenTheTaskRanSteps() {
         chat("87%"); show(); openChat("87%")
-        compose.onNodeWithText("87%").performTouchInput { longClick() }; settle()
+        compose.onNodeWithText("87%").performTouchInput { longClick() }; idle()
         // The items there were stay as they were, in front (Select all only when not all is selected already); this one is last.
         val items = menu()
         assertEquals(ResultsItem, items.last())
@@ -93,7 +71,7 @@ class ShowInResultsTest {
         assertFalse("never another task's results", has("old disk was 87% too"))
         assertFalse("nothing is called proof", has("proof") || has("Proof") || has("confirm"))
         assertEquals("the selection menu went, as after Copy", null, menu.shown)
-        compose.onNodeWithText("df -h", substring = true).performClick(); settle()
+        compose.onNodeWithText("df -h", substring = true).performClick(); idle()
         until { hasTag("stepOutput") }
     }
 
@@ -101,11 +79,11 @@ class ShowInResultsTest {
     @Test fun showAllStandsOnTheLineWithTheWords() {
         chat("87%", (1..3_000).joinToString("\n") { if (it == 2_900) "disk 87% full" else "line $it" }); show(); openChat("87%")
         selectReply("87%"); choose(ResultsItem); until { has("disk 87% full") && has("Line 2900") }
-        compose.onNodeWithText("df -h", substring = true).performClick(); settle()
+        compose.onNodeWithText("df -h", substring = true).performClick(); idle()
         until { hasTag("stepOutput") && has("disk 87% full") } // that line is on the screen, far from the start
         assertEquals("87%", compose.onNode(hasTestTag("outputFind")).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text)
         until { has("1 of 1.") }
-        compose.runOnUiThread { (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed() }; settle()
+        compose.runOnUiThread { (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed() }; idle()
         until { has("Matching results") && !hasTag("stepOutput") }
     }
 
@@ -151,7 +129,7 @@ class ShowInResultsTest {
     /** Round 1: words over two paragraphs are never in one line: the panel asks for words from one line, not "no matching lines". */
     @Test fun wordsOverTwoLinesAskForOneLine() {
         chat("87%\n\nof the disk"); show(); openChat("of the disk")
-        compose.onNodeWithText("87%").performTouchInput { longClick() }; settle()
+        compose.onNodeWithText("87%").performTouchInput { longClick() }; idle()
         choose(TextContextMenuKeys.SelectAllKey); choose(ResultsItem)
         until { has("Matching results") }
         assertTrue(has("Choose words from one line to look for them."))

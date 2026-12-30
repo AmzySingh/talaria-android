@@ -2,10 +2,7 @@ package app.talaria.chat
 
 import app.talaria.history.Turn
 import app.talaria.data.KeptReply
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 /** Plain lists: where kept replies go among the history's turns, and when they are settled (§5.3). */
@@ -18,19 +15,12 @@ class KeptPlacementTest {
 
     // ------------------------------------------------------------ placeOf
 
-    @Test fun placeUnknown_foundByQuestion() {
+    @Test fun placeOf_byQuestionOrByKnownPlace() {
         val turns = listOf(turn("t1", "q1", at = 100.0), turn("t2", "q2", at = 200.0))
         assertEquals(1, KeptPlacement.placeOf(KeptReply("q2", 200_000, "a"), turns, hasOlder = false))
         assertEquals(-1, KeptPlacement.placeOf(KeptReply("q3", 200_000, "a"), turns, hasOlder = false))
-    }
-
-    @Test fun knownPlace_usedEvenIfTheQuestionDiffers() {
-        val turns = listOf(turn("t1", "q1", at = 100.0), turn("t2", "q2", at = 200.0))
+        // A known place is used even if the question differs.
         assertEquals(0, KeptPlacement.placeOf(KeptReply("q2", 200_000, "a", turn = "t1"), turns, hasOlder = false))
-    }
-
-    @Test fun knownPlaceNotLoaded_furtherBackOrByQuestion() {
-        val turns = listOf(turn("t1", "q1", at = 100.0), turn("t2", "q2", at = 200.0))
         val k = KeptReply("q2", 200_000, "a", turn = "gone")
         assertEquals(-1, KeptPlacement.placeOf(k, turns, hasOlder = true)) // further back than what is loaded
         assertEquals(1, KeptPlacement.placeOf(k, turns, hasOlder = false)) // all is loaded: the place is lost, the question decides
@@ -111,20 +101,14 @@ class KeptPlacementTest {
         assertEquals("Its reply", out[1].answer)
         assertEquals(200.0, out[1].startedAt!!, 0.0)
         assertEquals("", out[1].notice)
+        val nothing = KeptPlacement.withKept(emptyList(), mapOf("task" to KeptReply("lost", 200_000, "")), emptySet(), hasOlder = false, questionsSince = none)
+        assertEquals("The agent didn't keep this message.", nothing.single().notice)
     }
 
-    @Test fun nothingKept_saysSo() {
-        val out = KeptPlacement.withKept(emptyList(), mapOf("task" to KeptReply("lost", 200_000, "")), emptySet(), hasOlder = false, questionsSince = none)
-        assertEquals("The agent didn't keep this message.", out.single().notice)
-    }
-
-    @Test fun liveTasksHoldTheirOwn() {
-        val turns = listOf(turn("t1", "q1", "", at = 100.0))
-        assertSame(turns, KeptPlacement.withKept(turns, mapOf("task" to KeptReply("q1", 100_000, "Hello")), setOf("task"), hasOlder = false, questionsSince = none))
-    }
-
-    @Test fun coveredOrFurtherBack_notShown() {
+    @Test fun coveredLiveOrFurtherBack_notShown() {
         val turns = listOf(turn("t1", "q1", "Hello there", at = 100.0))
+        val empty = listOf(turn("t1", "q1", "", at = 100.0))
+        assertSame("a live task holds its own", empty, KeptPlacement.withKept(empty, mapOf("task" to KeptReply("q1", 100_000, "Hello")), setOf("task"), hasOlder = false, questionsSince = none))
         assertEquals(turns, KeptPlacement.withKept(turns, mapOf("task" to KeptReply("q1", 100_000, "Hello there")), emptySet(), hasOlder = false, questionsSince = none))
         assertEquals(turns, KeptPlacement.withKept(turns, mapOf("task" to KeptReply("q0", 50_000, "Old", turn = "t0")), emptySet(), hasOlder = true, questionsSince = none))
     }

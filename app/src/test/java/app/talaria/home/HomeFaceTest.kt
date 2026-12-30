@@ -4,10 +4,7 @@ import android.service.quicksettings.Tile
 import app.talaria.api.Prompt
 import app.talaria.run.RunPhase
 import app.talaria.run.RunUi
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 /** 1.11.1 (#118): what the widget and the tile say, from the tasks the app follows and its unread chats. */

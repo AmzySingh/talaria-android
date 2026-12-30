@@ -7,22 +7,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
 import app.talaria.attach.Attached
@@ -38,12 +23,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /**
@@ -51,20 +32,13 @@ import org.robolectric.shadows.ShadowLooper
  * the owner's. (How it is read from the reply: `NextWordsTest`; that nothing jumps as it comes: `EndOfReplyTest`.)
  */
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class SuggestionTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
 
     private val words = "Most of it is old build images."
     private val says = "Remove the old images"
     private val long = "Remove the images older than October, but keep the two test-runner ones"
     private fun reply(next: String = says, before: String = words, vararg more: String) = "$before\n\n```talaria-card\n${more.joinToString("") { "$it\n" }}next: $next\n```"
 
-    private lateinit var h: UiHarness
     private lateinit var sid: String
     private val nav = Navigator(Screen.List)
     private var keyboardShown = 0
@@ -72,12 +46,9 @@ class SuggestionTest : UiTest() {
     private val shown = mutableStateOf<UiHarness?>(null)
     private val model get() = h.graph.runs.shownBy(chatKey("agent-0", sid)).filterIsInstance<ChatModel>().first()
 
-    override fun until(ms: Long, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
     private fun passes(ms: Long) { val end = System.currentTimeMillis() + ms; until(ms + 5000) { System.currentTimeMillis() >= end } }
     private fun still() { compose.mainClock.advanceTimeBy(300); compose.waitForIdle(); passes(300); compose.waitForIdle() }
     private fun onMain(f: () -> Unit) { compose.runOnUiThread(f); compose.waitForIdle() }
-    private fun nodes(m: SemanticsMatcher): List<SemanticsNode> = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes()
-    private fun hasTag(t: String) = nodes(hasTestTag(t)).isNotEmpty()
     private fun rect(m: SemanticsMatcher) = nodes(m).single().boundsInRoot
     private fun inputs() = local.runs.values.map { it.input }
     private fun draft() = h.graph.drafts[chatKey("agent-0", sid)].text
@@ -115,8 +86,10 @@ class SuggestionTest : UiTest() {
         open(); compose.onNodeWithTag("composer").performClick(); compose.onNodeWithTag("composer").performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Spacebar) }; compose.waitForIdle()
         assertEquals(says, box()); assertEquals(TextRange(says.length), field()[SemanticsProperties.TextSelectionRange]); nothingWent()
     }
-    @Test fun aSecondSpaceIsOnlyASpace() { open(); type(" "); type(" "); assertEquals("$says ", box()); nothingWent() }
-    @Test fun twoSpacesAtOnceAreTheOwners() { open(); type("  "); assertEquals("  ", box()); assertEquals(null, offered) }
+    @Test fun twoSpacesAtOnceAreTheOwnersAndASecondSpaceIsOnlyASpace() {
+        open(); type("  "); assertEquals("  ", box()); assertEquals(null, offered)
+        compose.onNodeWithTag("composer").performTextClearance(); compose.waitForIdle(); assertEquals(says, offered); type(" "); type(" "); assertEquals("$says ", box()); nothingWent()
+    }
     @Test fun theLabelDoesTheSameAndOpensTheKeyboard() {
         open(); val r = rect(hasTestTag("useSuggestion")); assertTrue("48 dp: $r", r.height >= 96f && r.width >= 96f)
         rested(); keyboardShown = 0; tapLabel(); compose.waitForIdle(); assertEquals(says, box()); assertEquals(says, draft()); assertTrue("it asks for the keyboard", keyboardShown > 0)
@@ -152,6 +125,7 @@ class SuggestionTest : UiTest() {
     @Test fun anyOtherKeyStandsAndTheSuggestionGoes() {
         open(); for (own in listOf("r", "\n", ".", " hello from voice typing", " swiped", " ", "Remove")) { type(own); assertEquals(own, box()); assertEquals(own, draft()); assertEquals(null, offered)
             compose.onNodeWithTag("composer").performTextClearance(); compose.waitForIdle(); assertEquals("the box is empty again: so is it", says, offered); assertEquals("", draft()) }
+        onMain { model.addSpoken(null, " and the logs") }; assertEquals("what voice typing brings is the owner's", "and the logs", box().trim()); assertEquals(null, offered)
         nothingWent()
     }
     @Test fun wordsInTheBoxAreNeverReplaced() {
@@ -160,7 +134,6 @@ class SuggestionTest : UiTest() {
         onMain { assertFalse("nor by a tap that was on its way", model.useSuggestion(says)) }; assertEquals("half a thought", draft())
         type(" "); assertEquals("half a thought ", box()); compose.onNodeWithTag("composer").performTextClearance(); compose.waitForIdle(); assertEquals(says, offered)
     }
-    @Test fun whatVoiceTypingBringsIsTheOwners() { open(); onMain { model.addSpoken(null, " and the logs") }; assertEquals("and the logs", box().trim()); assertEquals(null, offered); nothingWent() }
 
     // ---- each condition alone ----
 

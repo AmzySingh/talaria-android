@@ -1,35 +1,19 @@
 package app.talaria.ui
 
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.printToString
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.assertTextEquals
 import app.talaria.api.Prompt
 import app.talaria.fake.FakeHermes
-import app.talaria.fake.str
 import app.talaria.run.RunError
 import app.talaria.ui.chat.ApprovalCard
 import app.talaria.ui.chat.ErrorCard
 import app.talaria.ui.chat.errorWords
 import app.talaria.ui.theme.TalariaTheme
-import com.github.takahirom.roborazzi.captureRoboImage
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
@@ -37,24 +21,10 @@ import androidx.compose.ui.unit.dp
 import app.talaria.ui.theme.T
 
 /** Stage 2 (§7.4–§7.11): work log, approvals, questions, steer/queue/stop, restart notice, footer, errors. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class AgentWorkTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
 
-    @After fun tearDown() { local.close(); cloud.close() }
 
-    private fun hasTag(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
-    private fun waitFor(text: String, ms: Long = 8000) = try { compose.waitUntil(ms) { has(text) } } catch (e: Throwable) {
-        System.err.println("SCREEN while waiting for '$text': " + compose.onRoot(useUnmergedTree = true).printToString(maxDepth = 40).lines().filter { "Text = " in it }.joinToString(" | ") { it.trim() })
-        throw e
-    }
-    private fun waitTag(tag: String, ms: Long = 8000) = compose.waitUntil(ms) { hasTag(tag) }
-    private fun waitGone(tag: String, ms: Long = 8000) = compose.waitUntil(ms) { !hasTag(tag) }
-    private fun shot(name: String) = compose.onRoot().captureRoboImage("../docs/screenshots/$name.png")
 
     /** Opens a chat on Local, sends [text], and returns once the run has started on the fake. */
     private fun startRun(text: String = "Restart nginx please", agents: Array<Pair<String, FakeHermes>> = arrayOf("Local" to local)): FakeHermes.Run {
@@ -175,10 +145,9 @@ class AgentWorkTest : UiTest() {
     @Test fun questionMultiSelectSubmitsChoices() {
         val run = startRun("Check the hosts")
         run.clarify("q1", "Which hosts should I check?", listOf("web-1", "db-1", "ci-1"), multi = true)
-        waitTag("questionCard"); steady("questionCard")
-        compose.mainClock.advanceTimeBy(700) // no prompt can be answered in its first moment
-        waitFor("LOCAL IS ASKING")
+        waitTag("questionCard"); waitFor("LOCAL IS ASKING"); steady("questionCard")
         shot("09-question")
+        idle() // no prompt can be answered in its first moment
         compose.onNodeWithText("web-1").performClick()
         compose.onNodeWithText("ci-1").performClick()
         compose.onNodeWithTag("submitAnswer").performClick()
@@ -272,7 +241,7 @@ class AgentWorkTest : UiTest() {
         // /retry does the same as Send again.
         compose.onNodeWithTag("composer").performTextInput("/retry")
         compose.onNodeWithTag("send").performClick()
-        until { local.steers.isNotEmpty() || hasTag("queuedChip") }
+        until { local.steers.isNotEmpty() || canReach("queuedChip") }
         assertEquals(1, local.runs.size)
     }
 
@@ -313,9 +282,9 @@ class AgentWorkTest : UiTest() {
         run.toolStart("c1", "terminal", "find / -size +1G")
         waitTag("stop"); compose.mainClock.advanceTimeBy(1_000) // #191: just after Send a tap there may be its double tap
         compose.onNodeWithTag("stop").performClick()
-        waitFor("stopped", 10000)
+        waitFor("stopped")
         assertTrue(local.requests.any { it.path == "/v1/runs/${run.id}/stop" })
-        assertTrue(!hasTag("stop"))
+        assertTrue(!canReach("stop"))
     }
 
     @Test fun agentRestartNoticeContinueResolves() {
@@ -323,11 +292,11 @@ class AgentWorkTest : UiTest() {
         run.status = "unknown"
         run.streamGone = true
         local.dropAllConnections()
-        waitTag("restartNotice", 15000)
+        waitTag("restartNotice")
         shot("10-restart-notice")
         compose.onNodeWithTag("continue").performClick()
         until(10000) { local.resolved.contains(run.id) }
-        waitGone("restartNotice", 10000)
+        waitGone("restartNotice")
     }
 
     @Test fun theDetailsShowModelUsedTokensAndFallback() {
@@ -335,15 +304,15 @@ class AgentWorkTest : UiTest() {
         val run = startRun("Quick question")
         run.delta("Answer.")
         run.finish(output = "Answer.")
-        waitTag("answeredBy", 10000); waitFor("Answered by claude-haiku-5-5, not ")
-        compose.onNodeWithTag("answeredBy").performClick(); waitTag("replyDetails", 10000)
+        waitTag("answeredBy"); waitFor("Answered by claude-haiku-5-5, not ")
+        compose.onNodeWithTag("answeredBy").performClick(); waitTag("replyDetails")
         waitFor("Total tokens"); waitFor("claude-haiku-5-5")
     }
 
     @Test fun failedRunShowsPlainReasonAndSendAgain() {
         val run = startRun("Do the thing")
         run.finish("failed", output = "", usage = null, error = "Tool budget exhausted after 90 iterations", transcript = emptyList())
-        waitTag("errorCard", 10000)
+        waitTag("errorCard")
         waitFor("Local couldn't finish this.")
         waitFor("Tool budget exhausted")
         shot("11-error-failed")
@@ -354,7 +323,7 @@ class AgentWorkTest : UiTest() {
     @Test fun providerRateLimitNeverOffersTheOtherAgent() {
         val run = startRun("Do the thing", arrayOf("Local" to local, "Cloud" to cloud))
         run.finish("failed", output = "", usage = null, error = "Provider returned 429: rate limit exceeded", transcript = emptyList())
-        waitFor("Too many requests to the model just now.", 10000)
+        waitFor("Too many requests to the model just now.")
         assertTrue(!has("Cloud instead")); assertTrue(has("Do the thing"))
     }
 
@@ -370,7 +339,7 @@ class AgentWorkTest : UiTest() {
         waitTag("composer")
         compose.onNodeWithTag("composer").performTextInput("hello")
         compose.onNodeWithTag("send").performClick()
-        waitFor("Local rejected the key.", 10000)
+        waitFor("Local rejected the key.")
         waitFor("Not sent"); waitFor("Your message is kept here.")
         compose.onNodeWithText("Edit agent").performClick()
         waitTag("fieldKey")

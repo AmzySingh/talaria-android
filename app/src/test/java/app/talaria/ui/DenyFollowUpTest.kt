@@ -2,51 +2,26 @@ package app.talaria.ui
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.printToString
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.*
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import app.talaria.fake.FakeHermes
-import app.talaria.run.Timing
 import app.talaria.ui.chat.DENY_FOLLOW_UPS
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.launch
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 
 /** #153: after Hermes confirms a Deny, a few local follow-ups; a tap only puts one in the box. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
-class DenyFollowUpTest {
-    @get:Rule val compose = createComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(400, 600, 800), undoMs = 20_000) // Undo send is off unless a test turns it on
-    @After fun tearDown() { local.close() }
-    private fun has(t: String) = compose.onAllNodes(hasText(t, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun texts() = compose.onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true).printToString(maxDepth = 60).lines().filter { "Text = " in it }.joinToString(" | ") { it.trim() }
-    private fun until(ms: Long = 10_000, cond: () -> Boolean) = try { compose.waitUntil(ms) { ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); cond() } } catch (e: androidx.compose.ui.test.ComposeTimeoutException) { throw AssertionError("SCREEN " + texts() + " REQ " + local.requests.takeLast(12).map { it.method + " " + it.path }, e) }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
+class DenyFollowUpTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
+    override val timing = QUICK.copy(sendBackoffMs = listOf(400, 600, 800), undoMs = 20_000) // Undo send is off unless a test turns it on
     private fun settle() { idle(); Thread.sleep(300); idle() }
     private fun tap(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick); idle() }
     private fun box(): String = compose.onNodeWithTag("composer").fetchSemanticsNode().config.getOrElse(SemanticsProperties.EditableText) { androidx.compose.ui.text.AnnotatedString("") }.text
@@ -63,7 +38,7 @@ class DenyFollowUpTest {
     private fun show() {
         h = UiHarness("Homelab" to local, timing = timing)
         content(); until { hasTag("newChat") }; idle() }
-    private fun open(title: String) { until { has(title) }; compose.onNodeWithText(title).performClick(); until { hasTag("composer") }; idle() }
+    private fun open(title: String) { until { drawn(title) }; compose.onNodeWithText(title).performClick(); until { hasTag("composer") }; idle() }
     private fun asked(): FakeHermes.Run {
         val s = local.newSession("Web server"); show(); open(s.title!!)
         compose.onNodeWithTag("composer").performTextInput("Restart nginx"); compose.onNodeWithTag("send").performClick()
@@ -77,7 +52,7 @@ class DenyFollowUpTest {
     @Test fun aConfirmedDenyOffersFollowUpsThatOnlyFillTheBox() {
         asked()
         tap("choice-deny"); until { local.answers.any { it.third == "deny" } }; until { hasTag("denyFollowUps") }
-        assertTrue(has(DENY_FOLLOW_UPS[0]))
+        assertTrue(drawn(DENY_FOLLOW_UPS[0]))
         val before = posts(); val steers = local.steers.size
         tap("denyFollowUp-0"); settle()
         assertEquals(DENY_FOLLOW_UPS[0], box())
@@ -132,7 +107,7 @@ class DenyFollowUpTest {
     @Test fun retryTakesThemAway() {
         val run = asked()
         tap("choice-deny"); until { hasTag("denyFollowUps") }
-        run.finish(output = "Left it."); until { has("Left it.") }; settle()
+        run.finish(output = "Left it."); until { drawn("Left it.") }; settle()
         assertTrue("still offered after the task ended", hasTag("denyFollowUps"))
         compose.onNodeWithTag("composer").performTextInput("/retry"); compose.onNodeWithTag("send").performClick()
         until { local.runs.size == 2 }; settle()
@@ -150,7 +125,7 @@ class DenyFollowUpTest {
 
     @Test fun aFailedDenyOffersNothing() {
         val run = asked(); local.failResponds.set(20)
-        tap("choice-deny"); until { has("Couldn't reach Homelab") }; settle()
+        tap("choice-deny"); until { drawn("Couldn't reach Homelab") }; settle()
         assertFalse(hasTag("denyFollowUps")); assertTrue("the card stays", hasTag("approvalCard")); assertTrue(run.pending.isNotEmpty())
         // Settled on the agent afterwards (timed out there): this phone's Deny never took, so still nothing.
         run.settle("a1"); until { !hasTag("approvalCard") }; settle()
@@ -159,12 +134,12 @@ class DenyFollowUpTest {
     /** Hermes no longer had it (timed out there, or settled elsewhere): nothing was denied here. */
     @Test fun aTimedOutDenyOffersNothing() {
         val run = asked(); run.pending.clear()
-        tap("choice-deny"); until { has("already answered") }; settle()
+        tap("choice-deny"); until { drawn("already answered") }; settle()
         assertFalse(hasTag("denyFollowUps"))
     }
     @Test fun anAlreadyResolvedDenyOffersNothing() {
         asked(); local.alreadyResolved.set(true)
-        tap("choice-deny"); until { has("already answered") }; settle()
+        tap("choice-deny"); until { drawn("already answered") }; settle()
         assertFalse(hasTag("denyFollowUps"))
     }
     @Test fun allowOffersNothing() {
@@ -190,7 +165,7 @@ class DenyFollowUpTest {
             assertEquals(tag, androidx.compose.ui.semantics.Role.Button, c.getOrElseNullable(SemanticsProperties.Role) { null })
             if (tag.last().isDigit()) assertEquals(tag, "Put in the message box", c.getOrElseNullable(SemanticsActions.OnClick) { null }?.label)
         }
-        DENY_FOLLOW_UPS.forEach { assertTrue("whole: $it", has(it)) }
+        DENY_FOLLOW_UPS.forEach { assertTrue("whole: $it", drawn(it)) }
         assertTrue(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Dismiss suggestions"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
     }
 
@@ -198,7 +173,7 @@ class DenyFollowUpTest {
     @Test fun anotherApprovalWaitingOffersNothing() {
         val run = asked(); run.approval("a2", "sudo reboot", "Reboot.")
         tap("choice-deny"); until { local.answers.any { it.second == "a1" } }; settle()
-        until { has("sudo reboot") }; assertFalse(hasTag("denyFollowUps"))
+        until { drawn("sudo reboot") }; assertFalse(hasTag("denyFollowUps"))
         tap("choice-once"); until { local.answers.any { it.second == "a2" } }; settle()
         assertFalse(hasTag("denyFollowUps"))
     }

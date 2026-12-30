@@ -233,6 +233,15 @@ object RunReducer {
     fun expired(s: RunUi, now: Long): RunUi =
         if (s.outcome != null) s else terminal(if (!s.restarted) s else s.copy(log = s.log.map { if (it is LogItem.Tool && (it.status == StepStatus.Running || it.status == StepStatus.Waiting)) it.copy(status = StepStatus.Fail, noResult = true) else it }), "completed", null, null, null, now).copy(expired = true)
 
+    /** #181: the agent deferred it before anything was done for it: as if it hadn't been sent yet, but for [wait], to go again after a while. */
+    fun deferred(s: RunUi, wait: RunError.Compressing): RunUi = s.copy(
+        phase = RunPhase.Sending, outcome = null, runId = null, lastSeq = -1,
+        endedAtMs = null, repliedAtMs = null, runStartedAtMs = null, firstTextAtMs = null,
+        polling = false, progressAt = null, statusTool = null, lastSignMs = null,
+        hadPrompt = false, observedWork = false, observedStop = false, historyIncomplete = false,
+        conn = Conn.Live, error = wait,
+    )
+
     /** A Stop that never went through: said in the log, and the button is there again. */
     fun stopUndone(s: RunUi): RunUi = s.addLog { LogItem.You(it, "Stop didn't go through. Tap Stop to try again.") }.copy(stopping = false, stopUndone = true)
 

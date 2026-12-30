@@ -4,28 +4,18 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performSemanticsAction
-import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowLooper
 
 /**
  * #59, a smoke check: what a screen's models hold changes only on the main thread. (A global write observer sees a state's
  * first write between notifications, so it can miss one: it catches the case that crashed, not every possible one.) A list whose state changes from another thread while it is
  * laid out gives two answers in one pass ("Index 0, size 0").
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class MainThreadStateTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
 
     @Test fun theListModelChangesOnlyOnTheMainThread() {
         val main = Thread.currentThread()

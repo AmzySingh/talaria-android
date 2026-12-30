@@ -14,11 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,7 +31,6 @@ class ShortcutsTest {
     private val sm = ctx.getSystemService(ShortcutManager::class.java)
     private val local = FakeHermes(); private val cloud = FakeHermes()
     @Before fun setUp() { Shadows.shadowOf(sm).setIsRequestPinShortcutSupported(true) }
-    @After fun tearDown() { UiHarness.closeAll(); local.close(); cloud.close() }
 
     private val three = listOf("a" to "Homelab", "b" to "Cloud", "c" to "Work")
     private fun offered() = sm.dynamicShortcuts.sortedBy { it.rank }

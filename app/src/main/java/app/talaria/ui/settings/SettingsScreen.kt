@@ -3,16 +3,13 @@ package app.talaria.ui.settings
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.biometric.BiometricManager
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -27,8 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,12 +31,10 @@ import app.talaria.AppGraph
 import app.talaria.BuildConfig
 import app.talaria.ui.common.CentredPage
 import app.talaria.ui.common.GoldButton
-import app.talaria.ui.common.Ico
-import app.talaria.ui.common.IconTap
 import app.talaria.ui.common.LocalToaster
 import app.talaria.ui.common.PillButton
+import app.talaria.ui.common.ScreenTop
 import app.talaria.ui.common.SectionLabel
-import app.talaria.ui.common.StrokeIcon
 import app.talaria.ui.common.SwitchRow
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
@@ -60,10 +53,7 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onColours: () -> Unit = 
     }
 
     Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTap(onClick = onBack, label = "Back") { StrokeIcon(Ico.back, T.text, 22.dp) }
-            Text("App settings", color = T.text, fontFamily = Inter, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp).semantics { heading() })
-        }
+        ScreenTop("App settings", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             SectionLabel("Colours", Modifier.padding(horizontal = 4.dp))
             ColoursRow(graph.look.collectAsState().value, onColours)

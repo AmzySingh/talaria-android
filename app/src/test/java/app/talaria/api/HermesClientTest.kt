@@ -4,10 +4,7 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
+import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 
@@ -152,10 +149,7 @@ class HermesClientTest {
         assertTrue(!HermesClient.keyLooksValid("“abc”"))
         val bad = HermesClient(server.url("/"), { "abc\u200bdef" }, HermesClient.defaultHttp())
         expect(ApiException.Kind.Unauthorized) { bad.capabilities() } // an ApiException, never a crash
-    }
-
-    @Test fun pathIdsCannotEscape() {
-        expect(ApiException.Kind.BadRequest) { client.runStatus("../../api/sessions") }
+        expect(ApiException.Kind.BadRequest) { client.runStatus("../../api/sessions") } // and a path id can't escape
     }
 
     @Test fun baseUrlRules() {

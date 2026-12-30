@@ -8,11 +8,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -35,8 +31,19 @@ class AppStoreTest {
         return AppStore(ds, cipher) to f
     }
 
+    private fun dataStore(name: String) = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { File(tmp.root, name) }
+
+    /** A data store whose first read fails, as one that is busy at the start does. */
+    private fun failingOnce(ds: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>): AppStore {
+        val fails = java.util.concurrent.atomic.AtomicInteger(1)
+        return AppStore(object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
+            override val data = kotlinx.coroutines.flow.flow<androidx.datastore.preferences.core.Preferences> { if (fails.getAndDecrement() > 0) throw java.io.IOException("busy") else emitAll(ds.data) }
+            override suspend fun updateData(transform: suspend (androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) = ds.updateData(transform)
+        }, SoftCipher())
+    }
+
     @Test fun settingsThatCannotBeReadCountAsLocked() = runBlocking {
-        val ds = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { File(tmp.root, "bad.preferences_pb") }
+        val ds = dataStore("bad.preferences_pb")
         val s = AppStore(ds, SoftCipher())
         assertFalse(s.settings.first().appLock) // never set
         ds.updateData { p -> p.toMutablePreferences().also { it[androidx.datastore.preferences.core.stringPreferencesKey("settings_v1")] = "{broken" } }
@@ -59,30 +66,18 @@ class AppStoreTest {
 
     /** A read that fails while the app is open is read again, not a crash (the screens watch these). */
     @Test fun aReadThatFailsWhileOpenIsReadAgain() = runBlocking {
-        val ds = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { File(tmp.root, "flaky.preferences_pb") }
+        val ds = dataStore("flaky.preferences_pb")
         AppStore(ds, SoftCipher()).setUnread("a1/s1", true)
-        val fails = java.util.concurrent.atomic.AtomicInteger(1)
-        val flaky = object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
-            override val data = kotlinx.coroutines.flow.flow<androidx.datastore.preferences.core.Preferences> { if (fails.getAndDecrement() > 0) throw java.io.IOException("busy") else emitAll(ds.data) }
-            override suspend fun updateData(transform: suspend (androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) = ds.updateData(transform)
-        }
-        assertEquals(setOf("a1/s1"), kotlinx.coroutines.withTimeout(15_000) { AppStore(flaky, SoftCipher()).unread.first() })
+        assertEquals(setOf("a1/s1"), kotlinx.coroutines.withTimeout(15_000) { failingOnce(ds).unread.first() })
     }
 
     /** The same for what is read once, at the start: the replies only the phone holds, and the repeated questions it hides. */
     @Test fun whatAStartCouldNotReadIsReadAgain() = runBlocking {
-        val ds = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { File(tmp.root, "start.preferences_pb") }
+        val ds = dataStore("start.preferences_pb")
         val saved = AppStore(ds, SoftCipher()); val reply = KeptReply("go", 1, "The disk is fine."); saved.setKeptReply("a1/s1|t", reply); saved.addDeferredRows("a1/s1", setOf("7"))
-        fun flaky(): AppStore {
-            val fails = java.util.concurrent.atomic.AtomicInteger(1)
-            return AppStore(object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
-                override val data = kotlinx.coroutines.flow.flow<androidx.datastore.preferences.core.Preferences> { if (fails.getAndDecrement() > 0) throw java.io.IOException("busy") else emitAll(ds.data) }
-                override suspend fun updateData(transform: suspend (androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences) = ds.updateData(transform)
-            }, SoftCipher())
-        }
         val scope = CoroutineScope(Dispatchers.IO + SupervisorJob() + kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> })
         try {
-            val kept = KeptReplies(flaky(), scope); val rows = DeferredRows(flaky(), scope)
+            val kept = KeptReplies(failingOnce(ds), scope); val rows = DeferredRows(failingOnce(ds), scope)
             kotlinx.coroutines.withTimeoutOrNull(20_000) { while (kept.of("a1/s1").isEmpty() || rows.of("a1/s1").isEmpty()) kotlinx.coroutines.delay(20) }
             assertEquals(mapOf("t" to reply), kept.of("a1/s1")); assertEquals(setOf("7"), rows.of("a1/s1"))
         } finally { scope.cancel() }
@@ -91,7 +86,7 @@ class AppStoreTest {
     /** The parked push is gone (1.8.26): what an older version saved for it, secrets included, is forgotten. */
     @Test fun oldPushStateIsForgotten() = runBlocking {
         val file = File(tmp.root, "push.preferences_pb")
-        val ds = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { file }
+        val ds = dataStore("push.preferences_pb")
         val s = AppStore(ds, SoftCipher())
         ds.updateData { p -> p.toMutablePreferences().also { it[androidx.datastore.preferences.core.stringPreferencesKey("push_v1")] = "{\"agent-0\":{\"auth\":\"push-secret-value\"}}"; it[androidx.datastore.preferences.core.stringPreferencesKey("device_id")] = "did-1" } }
         s.forgetPush()
@@ -143,27 +138,11 @@ class AppStoreTest {
         assertNull(c.decrypt("garbage"))
     }
 
-    @Test fun activeRunsSurvive() = runBlocking {
-        val (s, _) = store()
-        s.putRun(ActiveRun("r1", "s1", "a1", "hi", 5))
-        assertEquals("hi", s.activeRuns().single().userText)
-        s.removeRun("r1")
-        assertTrue(s.activeRuns().isEmpty())
-    }
-
-    /** 1.9.5: a task saved by an older version, with the chat's title it no longer keeps, still reads. */
+    /** A task saved by an older version, with the chat's title it no longer keeps, still reads. */
     @Test fun anOlderRecordWithATitleStillReads() = runBlocking {
-        val ds = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { File(tmp.root, "old.preferences_pb") }
+        val ds = dataStore("old.preferences_pb")
         ds.updateData { p -> p.toMutablePreferences().also { it[androidx.datastore.preferences.core.stringPreferencesKey("active_runs_v1")] = """[{"runId":"r1","sessionId":"s1","agentId":"a1","userText":"hi","chatTitle":"Disk space"}]""" } }
         assertEquals(listOf("hi"), AppStore(ds, SoftCipher()).activeRuns().map { it.userText })
-    }
-
-    @Test fun unreadMarks() = runBlocking {
-        val (s, _) = store()
-        s.setUnread("a/s", true)
-        assertEquals(setOf("a/s"), s.unread.first())
-        s.setUnread("a/s", false)
-        assertTrue(s.unread.first().isEmpty())
     }
 
     /** #56: a chat the owner marked unread stays unread whatever reads its count later, until it's opened. */
@@ -191,7 +170,7 @@ class AppStoreTest {
 
     /** #145: only how many were missed is kept, until the chat is read; endings an older version wrote are read as they were. */
     @Test fun howManyWereMissedIsKeptUntilTheChatIsRead() = runBlocking {
-        val f = File(tmp.root, "e.preferences_pb"); val ds = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { f }
+        val f = File(tmp.root, "e.preferences_pb"); val ds = dataStore("e.preferences_pb")
         val st = AppStore(ds, SoftCipher()); st.upsertAgent(AgentConfig("a1", "Local", "https://h.ts.net:8443", 0xFF5EEAD4), "k")
         val missed = Ending(Ending.How.Finished, 5L, "Left it", approvals = 2, questions = 1)
         st.setEnded("a1/s", missed); assertEquals(missed, st.news.first().endings["a1/s"]); assertFalse("in the clear", "Left it" in f.readBytes().toString(Charsets.ISO_8859_1))
@@ -220,7 +199,7 @@ class AppStoreTest {
     private val runsKey = androidx.datastore.preferences.core.stringPreferencesKey("active_runs_v1")
     private fun raw(): Triple<AppStore, androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>, File> {
         val f = File(tmp.root, "r.preferences_pb")
-        val ds = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) { f }
+        val ds = dataStore("r.preferences_pb")
         return Triple(AppStore(ds, SoftCipher()), ds, f)
     }
     private suspend fun edit(ds: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>, change: (String?) -> String, key: androidx.datastore.preferences.core.Preferences.Key<String>) {

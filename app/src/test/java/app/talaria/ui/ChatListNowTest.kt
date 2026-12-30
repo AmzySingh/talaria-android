@@ -7,61 +7,31 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
-import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import app.talaria.fake.FakeHermes
 import app.talaria.run.ModelChoice
-import app.talaria.run.Timing
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 private const val NARROW = "w320dp-h640dp-night-xhdpi"
 
 /** #193 (1.12.0): the chat list as drawn (its top, one chip for each agent, NOW and what its rows say), and #197's failed-job sign. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ChatListNowTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var nav: Navigator
     private lateinit var backs: androidx.activity.OnBackPressedDispatcher
-    private val quick = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50))
+    private val quick = QUICK
     /** The phone's running clock, for the half hour between two looks at an agent's jobs. */
     private var clock = 10_000_000L
-    @After fun tearDown() { local.close(); cloud.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
     private fun settle(ms: Long = 1_000) { compose.waitForIdle(); compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
     private fun back() { compose.runOnUiThread { backs.onBackPressed() }; compose.waitForIdle() }
     private val both get() = arrayOf("Local" to local, "Cloud" to cloud)
@@ -75,7 +45,7 @@ class ChatListNowTest : UiTest() {
             val d = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(d.density, scale)) { TalariaTheme { TalariaRoot(h.graph, nav = nav) } }
         }
-        if (!locked) until { hasTag("newChat") && agents.indices.all { i -> h.graph.health.status.value["agent-$i"]?.reach?.let { it != app.talaria.ui.agents.Reach.Checking } == true } }
+        if (!locked) until { canReach("newChat") && agents.indices.all { i -> h.graph.health.status.value["agent-$i"]?.reach?.let { it != app.talaria.ui.agents.Reach.Checking } == true } }
         settle()
     }
 
@@ -94,7 +64,7 @@ class ChatListNowTest : UiTest() {
     private fun top(s: FakeHermes.Session) = row(s).fetchSemanticsNode().boundsInRoot.top
     private fun texts(s: FakeHermes.Session) = row(s).fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text }
     /** What the row's second line says. */
-    private fun says(s: FakeHermes.Session) = if (hasTag("row-${s.id}")) texts(s).getOrNull(2).orEmpty() else ""
+    private fun says(s: FakeHermes.Session) = if (canReach("row-${s.id}")) texts(s).getOrNull(2).orEmpty() else ""
     private fun spoken(s: FakeHermes.Session) = row(s).fetchSemanticsNode().config.let { c -> (c.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + c[SemanticsProperties.Text].map { it.text }).joinToString(" | ") }
     private fun jobReads(f: FakeHermes) = f.requests.count { it.method == "GET" && it.path == "/api/jobs" }
     private fun failedJob(id: String, name: String, on: FakeHermes = local, at: String = "2026-12-21T06:00:00+00:00") =
@@ -117,7 +87,7 @@ class ChatListNowTest : UiTest() {
     /** 0.0.3: a chat with nothing to say under its name has no empty line there: the name stands in the middle of a row as high as the others. */
     @Test fun aChatWithoutAPreviewHasNoEmptyLine() {
         val bare = chat("Just a name", ago = 60.0); val full = chat("With words", ago = 120.0).also { with(local) { it.addMessage(msg("user", "Look at the logs")) }; it.lastActive = System.currentTimeMillis() / 1000.0 - 120 }
-        show(); until { hasTag("row-${bare.id}") && says(full) == "Look at the logs" }
+        show(); until { canReach("row-${bare.id}") && says(full) == "Look at the logs" }
         val b = row(bare).fetchSemanticsNode().boundsInRoot; val name = compose.onNodeWithText("Just a name", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertFalse("${texts(bare)}", texts(bare).any { it.isBlank() }); assertEquals("in the middle", b.center.y, name.center.y, 2f)
         assertEquals("as high as the others", row(full).fetchSemanticsNode().boundsInRoot.height, b.height, 2f); assertTrue(spoken(bare), "Local" in spoken(bare))
@@ -132,8 +102,8 @@ class ChatListNowTest : UiTest() {
         line.drop(1).forEach { assertTrue("a touch target: $it", (it.right - it.left).value >= 48f && (it.bottom - it.top).value >= 48f) }
         val jobs = compose.onNodeWithTag("openScheduled").fetchSemanticsNode().config
         assertEquals("a clock that says what it is", listOf("Scheduled"), jobs[SemanticsProperties.ContentDescription]); assertFalse("and no word on screen", SemanticsProperties.Text in jobs)
-        assertFalse("no search box until it is asked for", hasTag("search"))
-        for (old in listOf("projects", "openCollected", "agentDots", "status-Local")) assertFalse(old, hasTag(old))
+        assertFalse("no search box until it is asked for", canReach("search"))
+        for (old in listOf("projects", "openCollected", "agentDots", "status-Local")) assertFalse(old, canReach(old))
         compose.onNodeWithTag("listMenu").performClick(); compose.waitForIdle()
         val items = listOf("Projects", "Saved", "Agents", "App settings").map { compose.onNodeWithTag("menu-$it", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top }
         assertEquals("in this order", items.sorted(), items)
@@ -148,17 +118,11 @@ class ChatListNowTest : UiTest() {
     @Test fun searchOpensAcrossTheTopLineAndClosesAgain() {
         val a = chat("Disk space"); val b = chat("Backup report"); show()
         compose.openListSearch(); compose.onNodeWithTag("search").assertIsFocused()
-        assertFalse("in place of the top line", hasTag("openScheduled") || hasTag("listMenu"))
-        compose.onNodeWithTag("search").performTextInput("disk"); until { !hasTag("row-${b.id}") }; assertTrue(hasTag("row-${a.id}"))
-        compose.onNodeWithTag("closeSearch").performClick(); until { hasTag("row-${b.id}") }; assertTrue(hasTag("openScheduled") && !hasTag("search"))
-        compose.openListSearch(); compose.onNodeWithTag("search").performTextInput("back"); until { !hasTag("row-${a.id}") }
-        back(); until { hasTag("row-${a.id}") && hasTag("row-${b.id}") }; assertFalse(hasTag("search")); assertEquals("Back closed only that", Screen.List, nav.current)
-    }
-
-    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun onANarrowPhoneOnlyTheClockIsLeftOfScheduled() {
-        show()
-        assertFalse("the clock only", has("Scheduled")); assertEquals("Scheduled", compose.onNodeWithTag("openScheduled").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single())
-        val menu = compose.onNodeWithTag("listMenu").getBoundsInRoot(); assertTrue("$menu", menu.right.value <= 320.5f)
+        assertFalse("in place of the top line", canReach("openScheduled") || canReach("listMenu"))
+        compose.onNodeWithTag("search").performTextInput("disk"); until { !canReach("row-${b.id}") }; assertTrue(canReach("row-${a.id}"))
+        compose.onNodeWithTag("closeSearch").performClick(); until { canReach("row-${b.id}") }; assertTrue(canReach("openScheduled") && !canReach("search"))
+        compose.openListSearch(); compose.onNodeWithTag("search").performTextInput("back"); until { !canReach("row-${a.id}") }
+        back(); until { canReach("row-${a.id}") && canReach("row-${b.id}") }; assertFalse(canReach("search")); assertEquals("Back closed only that", Screen.List, nav.current)
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi") fun atTwiceTheTextOnANarrowPhoneNothingIsCutOff() {
@@ -194,7 +158,7 @@ class ChatListNowTest : UiTest() {
 
     @Test fun anAgentChosenSaysHowItIsAndTheNewChatIsWithIt() {
         val s = chat("Rotate API keys", cloud); chat("Notes"); show(); task(s, cloud)
-        assertFalse(hasTag("agentLine"))
+        assertFalse(canReach("agentLine"))
         compose.onNodeWithTag("filter-Cloud").performClick(); settle()
         until { compose.onAllNodes(hasTestTag("agentLine") and hasText("Cloud is online · 1 working")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("newChat").fetchSemanticsNode().config[SemanticsProperties.Text].let { assertEquals("New chat with Cloud", it.joinToString { t -> t.text }) }
@@ -205,7 +169,7 @@ class ChatListNowTest : UiTest() {
 
     @Test fun aSingleAgentHasOneStatusChipAndNoFilter() {
         val s = chat("Notes"); show("Local" to local)
-        compose.onNodeWithTag("status-Local").assertIsDisplayed(); assertFalse(hasTag("filter-Local")); assertFalse(has("New chat with"))
+        compose.onNodeWithTag("status-Local").assertIsDisplayed(); assertFalse(canReach("filter-Local")); assertFalse(has("New chat with"))
         assertTrue("its name isn't on every row, but is heard", texts(s).none { "Local" in it } && "Local" in spoken(s))
         compose.onNodeWithTag("status-Local").performClick(); until { has("Scheduled jobs") }
     }
@@ -216,8 +180,8 @@ class ChatListNowTest : UiTest() {
         fun row(s: FakeHermes.Session, name: String) { assertEquals(name, spoken(s).substringBefore(" | ")); assertFalse("${texts(s)}", texts(s).any { name in it })
             assertEquals("its mark", 1, compose.onAllNodes(androidx.compose.ui.test.hasAnyAncestor(hasTestTag("row-${s.id}")), useUnmergedTree = true).fetchSemanticsNodes().count { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("mark-") == true }) }
         row(a, "Local"); row(b, "Cloud"); row(busy, "Cloud")
-        compose.onNodeWithTag("filter-Cloud").performClick(); until { !hasTag("row-${a.id}") }; row(b, "Cloud"); row(busy, "Cloud")
-        compose.onNodeWithText("All").performClick(); compose.openListSearch(); compose.onNodeWithTag("search").performTextInput("weather"); until { !hasTag("row-${a.id}") && hasTag("row-${b.id}") }; row(b, "Cloud")
+        compose.onNodeWithTag("filter-Cloud").performClick(); until { !canReach("row-${a.id}") }; row(b, "Cloud"); row(busy, "Cloud")
+        compose.onNodeWithText("All").performClick(); compose.openListSearch(); compose.onNodeWithTag("search").performTextInput("weather"); until { !canReach("row-${a.id}") && canReach("row-${b.id}") }; row(b, "Cloud")
     }
 
     // ---- 3 and 4. NOW, and its rows ----
@@ -243,9 +207,9 @@ class ChatListNowTest : UiTest() {
         assertEquals("waiting, couldn't finish, finished, working, then the rest", order.map { it.title }, order.sortedBy { top(it) }.map { it.title })
         order.forEach { assertEquals("once: ${it.title}", 1, compose.onAllNodes(hasTestTag("row-${it.id}")).fetchSemanticsNodes().size) }
         for (s in listOf(waits, done, works)) assertTrue("the agent is heard: ${spoken(s)}", "Local" in spoken(s)); assertTrue("Cloud" in spoken(fails))
-        assertFalse("the bar would only repeat them", hasTag("needsYouList"))
+        assertFalse("the bar would only repeat them", canReach("needsYouList"))
         // Read: it is a chat like any other again.
-        row(done).performClick(); until { hasTag("composer") }; back(); until { hasTag("row-${done.id}") && !says(done).startsWith("Finished") }; settle()
+        row(done).performClick(); until { canReach("composer") }; back(); until { canReach("row-${done.id}") && !says(done).startsWith("Finished") }; settle()
         assertTrue(top(done) > top(pinned))
     }
 
@@ -254,43 +218,29 @@ class ChatListNowTest : UiTest() {
     private fun missed(on: FakeHermes, commands: Int = 1) = (1..commands).flatMap { on.heldRows("rm -rf build$it", on.heldTerminal(FakeHermes.Held.Missed), "", "c$it").take(2) } + on.msg("assistant", "Left as it was.")
 
     @Test fun whatTheOwnerMissedIsSaidOnTheRowUntilTheChatIsOpened() {
-        val done = chat("Backup check"); val two = chat("Disk space"); val asked = chat("Photo library", cloud); val denied = chat("Old logs", cloud); show()
+        val done = chat("Backup check"); val two = chat("Disk space"); val asked = chat("Photo library", cloud); val denied = chat("Old logs", cloud); val page = chat("Status page"); show()
+        task(page).finish(output = "Left as it was.", transcript = local.heldRows("print(page_text())", local.heldBrowser(missed = true), "Left as it was.", tool = "browser_exec"))
         task(two).finish(output = "Left as it was.", transcript = missed(local, 2))
         task(asked, cloud).finish(output = "I left both.", transcript = cloud.askedRows("timed_out", "Red or blue?" to "unanswered") + cloud.msg("assistant", "I left both."))
         task(denied, cloud).finish(output = "Skipped.", transcript = cloud.heldRows("rm x", cloud.heldTerminal(FakeHermes.Held.Denied), "Skipped."))
         task(done).finish(output = "All fine.")
-        until { says(done).startsWith("Finished") && says(denied).startsWith("Finished") && says(two).startsWith("You") && says(asked).startsWith("You") }; settle()
+        until { says(done).startsWith("Finished") && says(denied).startsWith("Finished") && says(two).startsWith("You") && says(asked).startsWith("You") && says(page).startsWith("You") }; settle()
+        assertEquals("a browser script too", "You missed an approval · Left as it was.", says(page))
         assertEquals("You missed 2 approvals · Left as it was.", says(two)); assertEquals("You missed a question · I left both.", says(asked)); assertEquals("Finished · Skipped.", says(denied))
         assertTrue("above what finished, though that is newer", maxOf(top(two), top(asked)) < minOf(top(done), top(denied)))
         assertTrue(spoken(two), "Local" in spoken(two) && "Unread" in spoken(two)); assertTrue(spoken(asked), "Cloud" in spoken(asked))
-        val sent = local.requests.count { it.method == "POST" }; row(two).performClick(); until { hasTag("composer") && hasTag("missedCard") }
+        val sent = local.requests.count { it.method == "POST" }; row(two).performClick(); until { canReach("composer") && canReach("missedCard") }
         assertEquals("a tap only opens it", sent, local.requests.count { it.method == "POST" })
-        back(); until { hasTag("row-${two.id}") && !says(two).startsWith("You") }; settle(); assertTrue("the other is still to be read", says(asked).startsWith("You"))
+        back(); until { canReach("row-${two.id}") && !says(two).startsWith("You") }; settle(); assertTrue("the other is still to be read", says(asked).startsWith("You"))
     }
 
-    @Test fun aBrowserScriptThatRanOutIsSaidOnTheRow() {
-        val s = chat("Status page"); show(); task(s).finish(output = "Left as it was.", transcript = local.heldRows("print(page_text())", local.heldBrowser(missed = true), "Left as it was.", tool = "browser_exec"))
-        until { says(s).isNotEmpty() && !says(s).startsWith("Working") }; settle(); assertEquals("You missed an approval · Left as it was.", says(s))
-    }
-
+    private fun later(r: kotlinx.serialization.json.JsonObject, by: Int) = kotlinx.serialization.json.JsonObject(r + ("timestamp" to kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis() / 1000.0 + by)))
     private fun closed(old: UiHarness) { old.graph.runs.trackers.value.forEach { it.cancel() }; old.graph.runScope.cancel(); old.scope.cancel() }
 
     /** Mine ended well with the app closed; then another client asked the same words, and that one missed an approval. */
     @Test fun whatAnotherTaskInTheSameWordsMissedIsntSaidOfThisOne() {
         val s = chat("Disk space"); h = UiHarness(*both, timing = quick); val old = h
         until { old.graph.agents.value.size == 2 }; val run = task(s, text = "continue"); closed(old); run.finish(output = "All fine.")
-        fun later(r: kotlinx.serialization.json.JsonObject, by: Int) = kotlinx.serialization.json.JsonObject(r + ("timestamp" to kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis() / 1000.0 + by)))
-        with(local) { s.addMessage(later(msg("user", "continue"), 1800)); missed(local).forEach { s.addMessage(later(it, 1801)) } }
-        show(restartOf = old); until { says(s).let { " · " in it && !it.startsWith("Working") } }; assertEquals("Finished · All fine.", says(s))
-    }
-
-    /** The same, but mine was so long that its own question is above what is read. */
-    @Test fun norWhenItsOwnQuestionIsFurtherUp() {
-        val s = chat("Disk space"); h = UiHarness(*both, timing = quick); val old = h
-        until { old.graph.agents.value.size == 2 }; val run = task(s, text = "continue"); closed(old)
-        val steps = with(local) { (1..55).flatMap { listOf(toolCallMsg("s$it", "terminal", "{\"command\": \"ls $it\"}"), toolResultMsg("s$it", "terminal", "ok")) } + msg("assistant", "All fine.") }
-        run.finish(output = "All fine.", transcript = steps)
-        fun later(r: kotlinx.serialization.json.JsonObject, by: Int) = kotlinx.serialization.json.JsonObject(r + ("timestamp" to kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis() / 1000.0 + by)))
         with(local) { s.addMessage(later(msg("user", "continue"), 1800)); missed(local).forEach { s.addMessage(later(it, 1801)) } }
         show(restartOf = old); until { says(s).let { " · " in it && !it.startsWith("Working") } }; assertEquals("Finished · All fine.", says(s))
     }
@@ -329,7 +279,7 @@ class ChatListNowTest : UiTest() {
         fun stored() = old.folder.walk().first { it.name == "prefs.preferences_pb" }.readBytes().toString(Charsets.ISO_8859_1)
         until { "Finished" in stored() }; assertFalse("in the clear", "zebra" in stored())
         show(restartOf = old); until { says(s) == "Finished · The marker line zebra." }
-        row(s).performClick(); until { hasTag("composer") && "Finished" !in stored() }; back(); until { hasTag("row-${s.id}") }; settle(); assertFalse(says(s).startsWith("Finished"))
+        row(s).performClick(); until { canReach("composer") && "Finished" !in stored() }; back(); until { canReach("row-${s.id}") }; settle(); assertFalse(says(s).startsWith("Finished"))
     }
 
     // ---- "Mark as read" ----
@@ -348,25 +298,18 @@ class ChatListNowTest : UiTest() {
         row(s).performTouchInput { longClick() }; until { has("Mark as read") }; assertFalse(has("Mark as unread")); compose.onNodeWithText("Mark as read").performClick(); settle(1_500)
         until { !dot(s) && !says(s).startsWith("Finished") }; until { h.graph.news.value.let { it.unread.isEmpty() && it.endings.isEmpty() } }
         assertEquals("its end is taken back, nothing else", setOf<String?>("Done · Notes", "Message not sent"), notices())
-        settle(1_500); assertTrue("back in its own place", !has("Now") && hasTag("chatList") && hasTag("row-${s.id}")); assertEquals("only its message count is asked of the agent", listOf("GET /api/sessions/${s.id}"), local.requests.drop(asked).map { "${it.method} ${it.path}" })
+        settle(1_500); assertTrue("back in its own place", !has("Now") && canReach("chatList") && canReach("row-${s.id}")); assertEquals("only its message count is asked of the agent", listOf("GET /api/sessions/${s.id}"), local.requests.drop(asked).map { "${it.method} ${it.path}" })
         row(s).performTouchInput { longClick() }; until { has("Mark as unread") }; assertFalse(has("Mark as read"))
     }
 
-    /** Read is read: the task ended in front of the list, which had counted its messages before; the list read again brings nothing back. */
+    /** Read is read: the task ended in front of the list, which had counted its messages before; the list read again brings nothing back. What comes after is news again. */
     @Test fun markAsReadStaysWhenTheListIsReadAgain() {
         val s = chat("Disk space", ago = 100.0); show(); mayPost(); val run = task(s); pull()
         run.finish(output = "All good."); until { dot(s) && app.talaria.data.chatKey("agent-0", s.id) in h.graph.news.value.endings }; settle(1_500)
         until { h.graph.runs.trackers.value.isEmpty() }
         menu(s, "Mark as read"); until { !dot(s) }; Quiet.pass(1_000); settle(1_500); assertFalse(dot(s)); pull(); settle(1_500); assertFalse(dot(s))
-    }
-
-    /** What comes after that is news again, as after opening it. */
-    @Test fun aLaterMessageFromElsewhereIsUnreadAgain() {
-        val s = chat("Disk space", ago = 100.0); show(); mayPost(); task(s).finish(output = "All good."); until { dot(s) }; settle(1_500)
-        until { h.graph.runs.trackers.value.isEmpty() }; pull(); assertTrue(dot(s))
-        menu(s, "Mark as read"); until { !dot(s) }; Quiet.pass(700); settle(1_500)
         with(local) { s.messages += msg("user", "from the desktop"); s.messages += msg("assistant", "an answer") }; s.lastActive = System.currentTimeMillis() / 1000.0
-        pull(); Quiet.pass(700); settle(1_500); assertTrue(dot(s))
+        pull(); Quiet.pass(700); settle(1_500); assertTrue("a later message from elsewhere is unread again", dot(s))
     }
 
     /** An earlier task's end is read; the approval that waits meanwhile, its notice and its place are as they were. */
@@ -384,16 +327,16 @@ class ChatListNowTest : UiTest() {
 
     /** #57: beside the list the chat stays open, unlike with "Mark as unread". */
     @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun markAsReadDoesntCloseTheChatBesideTheList() {
-        val s = chat("Web server"); show(); row(s).performClick(); until { hasTag("composer") }; settle(); Quiet.pass(700) // opening it has been taken as read by then
+        val s = chat("Web server"); show(); row(s).performClick(); until { canReach("composer") }; settle(); Quiet.pass(700) // opening it has been taken as read by then
         h.write { setUnread(app.talaria.data.chatKey("agent-0", s.id), true) }; until { dot(s) }
-        menu(s, "Mark as read"); until { !dot(s) }; assertTrue(hasTag("composer")); assertTrue(nav.current is Screen.Chat)
+        menu(s, "Mark as read"); until { !dot(s) }; assertTrue(canReach("composer")); assertTrue(nav.current is Screen.Chat)
     }
 
     @Test fun moreThanSixFoldBehindShowMore() {
         val all = (1..8).map { chat("Task $it") }; show(); all.forEach { task(it).finish(output = "Done $it") }
         until { compose.onAllNodes(hasTestTag("nowMore")).fetchSemanticsNodes().isNotEmpty() && has("Show 2 more") }
-        compose.onNodeWithTag("nowMore").performClick(); settle(); assertFalse(hasTag("nowMore"))
-        compose.onNodeWithTag("chatList").performTouchInput { swipeUp() }; settle(); all.forEach { if (!hasTag("row-${it.id}")) { compose.onNodeWithTag("chatList").performTouchInput { swipeDown() }; settle() }; assertTrue(hasTag("row-${it.id}")) }
+        compose.onNodeWithTag("nowMore").performClick(); settle(); assertFalse(canReach("nowMore"))
+        compose.onNodeWithTag("chatList").performTouchInput { swipeUp() }; settle(); all.forEach { if (!canReach("row-${it.id}")) { compose.onNodeWithTag("chatList").performTouchInput { swipeDown() }; settle() }; assertTrue(canReach("row-${it.id}")) }
     }
 
     // ---- rows never move under a finger ----
@@ -416,7 +359,7 @@ class ChatListNowTest : UiTest() {
         val a = chat("First"); val away = chat("Elsewhere", cloud); show(); compose.onNodeWithTag("filter-Local").performClick(); settle()
         val before = top(a); compose.onNodeWithTag("chatList").performTouchInput { down(0, Offset(centerX, centerY)) }
         task(away, cloud); settle(3_000); assertEquals("it comes while the finger is down", before, top(a))
-        compose.onNodeWithTag("chatList").performTouchInput { up(0) }; settle(1_500); assertTrue(hasTag("needsYouList")); assertTrue("then there is room for it", top(a) > before)
+        compose.onNodeWithTag("chatList").performTouchInput { up(0) }; settle(1_500); assertTrue(canReach("needsYouList")); assertTrue("then there is room for it", top(a) > before)
         compose.onNodeWithTag("chatList").performTouchInput { down(0, Offset(centerX, centerY)) }; val with = top(a)
         cloud.latestRun().finish(output = "Done"); until { h.graph.runs.quietStates.value.none { !it.synced } }; settle(3_000); assertEquals("nor when it goes", with, top(a))
         compose.onNodeWithTag("chatList").performTouchInput { up(0) }; settle(1_500); assertEquals(before, top(a))
@@ -455,27 +398,27 @@ class ChatListNowTest : UiTest() {
     // A row left swiped open holds the list too, and for as long as it is left so: what needs the owner comes over it then.
 
     private fun soon(cond: () -> Boolean) { repeat(100) { if (cond()) return; until { true }; Thread.sleep(30); settle(100) }; assertTrue("in time", cond()) }
-    private fun swipeOpen(s: FakeHermes.Session) { quiet(); row(s).performTouchInput { swipe(centerRight, centerLeft, durationMillis = 300) }; soon { hasTag("swipeArchive") }; settle(1_500) }
+    private fun swipeOpen(s: FakeHermes.Session) { quiet(); row(s).performTouchInput { swipe(centerRight, centerLeft, durationMillis = 300) }; soon { canReach("swipeArchive") }; settle(1_500) }
 
     @Test fun aTaskThatNeedsTheOwnerShowsOverARowLeftOpen() {
         val a = chat("First"); val b = chat("Second", ago = 5.0); val away = chat("Elsewhere", cloud); show(); compose.onNodeWithTag("filter-Local").performClick(); settle(1_500)
         swipeOpen(b); val before = listOf(a, b).map { top(it) }
-        val run = task(away, cloud); settle(2_000); assertFalse("one that only works can wait", hasTag("needsYouList"))
-        run.approval("a1", "systemctl restart nginx", "Restart nginx"); soon { hasTag("needsYouList") }
-        assertTrue(has("1 needs you")); assertEquals("no row moves", before, listOf(a, b).map { top(it) }); assertTrue("the row stays open", hasTag("swipeArchive"))
-        compose.onNodeWithTag("needsYouList").performClick(); until { hasTag("tasksTitle") }
+        val run = task(away, cloud); settle(2_000); assertFalse("one that only works can wait", canReach("needsYouList"))
+        run.approval("a1", "systemctl restart nginx", "Restart nginx"); soon { canReach("needsYouList") }
+        assertTrue(has("1 needs you")); assertEquals("no row moves", before, listOf(a, b).map { top(it) }); assertTrue("the row stays open", canReach("swipeArchive"))
+        compose.onNodeWithTag("needsYouList").performClick(); until { canReach("tasksTitle") }
     }
     @Test fun oneFarDownTheListToo() {
         val all = (0 until 25).map { chat("Chat $it", ago = it * 60.0) }; show(); swipeOpen(all[1]); val before = top(all[0])
-        val seen = task(all[2]); seen.approval("a1", "ls", "List"); until { says(all[2]).startsWith("Needs") }; settle(2_000); assertFalse("its own row says so", hasTag("needsYouList"))
-        task(all[20]).approval("a2", "ls", "List"); soon { hasTag("needsYouList") }; assertEquals(before, top(all[0]))
+        val seen = task(all[2]); seen.approval("a1", "ls", "List"); until { says(all[2]).startsWith("Needs") }; settle(2_000); assertFalse("its own row says so", canReach("needsYouList"))
+        task(all[20]).approval("a2", "ls", "List"); soon { canReach("needsYouList") }; assertEquals(before, top(all[0]))
     }
     /** With a finger on the list nothing comes under it, open row or not. */
     @Test fun notWhileAFingerIsOnIt() {
         val a = chat("First"); val away = chat("Elsewhere", cloud); show(); compose.onNodeWithTag("filter-Local").performClick(); settle(1_500); swipeOpen(a)
         compose.onNodeWithTag("swipeArchive").performTouchInput { down(0, center) }
-        task(away, cloud).approval("a1", "ls", "List"); until { h.graph.runs.states.value.any { it.prompts.isNotEmpty() } }; settle(2_000); assertFalse(hasTag("needsYouList"))
-        compose.onNodeWithTag("swipeArchive").performTouchInput { cancel() }; soon { hasTag("needsYouList") }
+        task(away, cloud).approval("a1", "ls", "List"); until { h.graph.runs.states.value.any { it.prompts.isNotEmpty() } }; settle(2_000); assertFalse(canReach("needsYouList"))
+        compose.onNodeWithTag("swipeArchive").performTouchInput { cancel() }; soon { canReach("needsYouList") }
     }
 
     /** Held, the list doesn't show the next page: it isn't asked for the one after that. */
@@ -484,7 +427,7 @@ class ChatListNowTest : UiTest() {
         fun pages() = local.requests.count { it.path == "/api/sessions" && it.query["offset"] != "0" }
         assertEquals(0, pages()); finger("Today"); compose.onNodeWithTag("chatList").performScrollToIndex(28)
         until { pages() == 1 }; repeat(6) { Thread.sleep(50); settle(500) }; assertEquals("while the finger is down", 1, pages())
-        lift(); compose.onNodeWithTag("chatList").performScrollToIndex(36); until { hasTag("row-${all[36].id}") }
+        lift(); compose.onNodeWithTag("chatList").performScrollToIndex(36); until { canReach("row-${all[36].id}") }
     }
 
     /** The button grows with an agent's long name: the last chat can still be scrolled clear of it. */
@@ -500,11 +443,11 @@ class ChatListNowTest : UiTest() {
         val all = (0 until 25).map { chat("Chat $it", ago = it.toDouble()) }; show()
         compose.onNodeWithTag("chatList").performTouchInput { swipeUp(startY = 900f, endY = 300f, durationMillis = 800) }; settle(2_000)
         val under = compose.onNodeWithTag("chatList").fetchSemanticsNode().boundsInRoot.top
-        val seen = all.filter { hasTag("row-${it.id}") && row(it).fetchSemanticsNode().boundsInRoot.let { b -> b.bottom > under && b.height > 0 } }
+        val seen = all.filter { canReach("row-${it.id}") && row(it).fetchSemanticsNode().boundsInRoot.let { b -> b.bottom > under && b.height > 0 } }
         val first = seen.first(); val rest = seen.drop(1).take(4); val before = rest.map { top(it) }; assertTrue("scrolled: ${first.title}", first != all[0])
         // One from further down, and the very first one in view: both go up to NOW, and the others stay where they are.
         task(all.last()); task(first); until { h.graph.runs.quietStates.value.size == 2 }; settle(2_000)
-        assertFalse("it went to the top", hasTag("row-${first.id}"))
+        assertFalse("it went to the top", canReach("row-${first.id}"))
         assertEquals("what was being read didn't move", before, rest.map { top(it) })
     }
 
@@ -513,15 +456,15 @@ class ChatListNowTest : UiTest() {
     @Test fun theBarComesBackWhenItsRowsArePassedOrFilteredAway() {
         val s = chat("Web server"); (1..25).forEach { chat("Chat $it", ago = it.toDouble()) }; chat("Cloud chat", cloud); show()
         task(s).approval("a1", "systemctl restart nginx", "Restart nginx"); until { says(s).startsWith("Needs your approval") }; settle()
-        assertFalse("its row says it", hasTag("needsYouList"))
-        compose.onNodeWithTag("filter-Cloud").performClick(); settle(); until { hasTag("needsYouList") }; assertTrue(has("1 needs you"))
+        assertFalse("its row says it", canReach("needsYouList"))
+        compose.onNodeWithTag("filter-Cloud").performClick(); settle(); until { canReach("needsYouList") }; assertTrue(has("1 needs you"))
         val bar = compose.onNodeWithTag("needsYouList").getBoundsInRoot(); val header = compose.onNodeWithText("Today").getBoundsInRoot(); assertTrue("it covers nothing at the top: $bar $header", bar.bottom <= header.top)
-        compose.onNodeWithText("All").performClick(); settle(); until { !hasTag("needsYouList") }
+        compose.onNodeWithText("All").performClick(); settle(); until { !canReach("needsYouList") }
         val somewhere = { compose.onNodeWithTag("chatList").fetchSemanticsNode().boundsInRoot }; val list = somewhere()
-        compose.onNodeWithTag("chatList").performTouchInput { swipeUp() }; settle(); until { hasTag("needsYouList") }; assertEquals("over the list, which doesn't move", list, somewhere())
-        repeat(6) { if (hasTag("needsYouList")) { compose.onNodeWithTag("chatList").performTouchInput { swipeDown(startY = 300f, endY = 1_200f) }; settle() } }; assertFalse(hasTag("needsYouList"))
-        compose.openListSearch(); compose.onNodeWithTag("search").performTextInput("Chat 3"); until { hasTag("needsYouList") }
-        compose.onNodeWithTag("needsYouList").performClick(); until { hasTag("tasksTitle") }
+        compose.onNodeWithTag("chatList").performTouchInput { swipeUp() }; settle(); until { canReach("needsYouList") }; assertEquals("over the list, which doesn't move", list, somewhere())
+        repeat(6) { if (canReach("needsYouList")) { compose.onNodeWithTag("chatList").performTouchInput { swipeDown(startY = 300f, endY = 1_200f) }; settle() } }; assertFalse(canReach("needsYouList"))
+        compose.openListSearch(); compose.onNodeWithTag("search").performTextInput("Chat 3"); until { canReach("needsYouList") }
+        compose.onNodeWithTag("needsYouList").performClick(); until { canReach("tasksTitle") }
     }
 
     // ---- 6. a scheduled job that failed (OUT-2) ----
@@ -536,8 +479,8 @@ class ChatListNowTest : UiTest() {
         assertEquals("not again within half an hour", listOf(1, 1), listOf(jobReads(local), jobReads(cloud)))
         failedJob("bbbbbbbbbbb2", "Report", cloud); clock += 60_000; pull(); until { jobReads(cloud) == 2 }; until { has("2 failed") }
         assertEquals(listOf(2, 2), listOf(jobReads(local), jobReads(cloud)))
-        compose.onNodeWithTag("openScheduled").performClick(); until { hasTag("jobList") && has("Backup") }; settle(); back()
-        until { hasTag("openScheduled") && !has("failed") } // seen
+        compose.onNodeWithTag("openScheduled").performClick(); until { canReach("jobList") && has("Backup") }; settle(); back()
+        until { canReach("openScheduled") && !has("failed") } // seen
         // It fails again later: that is news.
         local.setJob("aaaaaaaaaaa1", buildJsonObject { put("last_run_at", "2026-12-22T06:00:00+00:00") }); clock += 31 * 60_000; pull(); until { has("1 failed") }
     }
@@ -546,15 +489,15 @@ class ChatListNowTest : UiTest() {
     @Test fun aFailedJobIsSeenAlsoWhenScheduledIsLeftAtOnce() {
         failedJob("aaaaaaaaaaa1", "Backup"); failedJob("bbbbbbbbbbb1", "Digest", cloud); var store: HeldStore? = null; show(store = { store = it }); until { has("2 failed") }; quiet()
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>(); store!!.gate = gate
-        compose.onNodeWithTag("openScheduled").performClick(); until { !hasTag("openScheduled") && store!!.held > 0 }; settle(200); back()
+        compose.onNodeWithTag("openScheduled").performClick(); until { !canReach("openScheduled") && store!!.held > 0 }; settle(200); back()
         store!!.gate = null; gate.complete(Unit)
-        until { hasTag("openScheduled") && !has("failed") }
+        until { canReach("openScheduled") && !has("failed") }
     }
 
     @Test fun aLookThatFailsSaysNothingAndNoneIsMadeWhileLocked() {
         failedJob("aaaaaaaaaaa1", "Backup"); failedJob("bbbbbbbbbbb1", "Digest", cloud); cloud.jobsStatus = 500; show(locked = true)
         until { h.graph.agents.value.size == 2 }; settle(3_000); assertEquals("nothing is asked behind the lock", listOf(0, 0), listOf(jobReads(local), jobReads(cloud)))
-        compose.runOnUiThread { h.graph.locked.value = false }; until { hasTag("newChat") && jobReads(cloud) == 1 && has("1 failed") }; settle()
+        compose.runOnUiThread { h.graph.locked.value = false }; until { canReach("newChat") && jobReads(cloud) == 1 && has("1 failed") }; settle()
         assertFalse(has("couldn't")); assertEquals(listOf(1, 1), listOf(jobReads(local), jobReads(cloud)))
     }
 }

@@ -28,24 +28,16 @@ import app.talaria.ui.chat.Writing
 import app.talaria.ui.common.Toaster
 import app.talaria.ui.theme.T
 import app.talaria.ui.theme.TalariaTheme
-import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w320dp-h568dp-mdpi", application = TestApp::class)
-class ComposerControlsTest {
-    @get:Rule val compose = createComposeRule()
+@Config(qualifiers = "w320dp-h568dp-mdpi")
+class ComposerControlsTest : UiTest() {
+    @get:Rule override val compose = createComposeRule()
     private val fake = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var model: ChatModel
     private var micTarget: Prompt? = null
     private var micCalls = 0
@@ -55,7 +47,6 @@ class ComposerControlsTest {
     private var size by mutableStateOf(Writing.Closed)
     private var busy by mutableStateOf(false)
     private var task by mutableStateOf<String?>(null)
-    @After fun close() = fake.close()
 
     private fun until(test: () -> Boolean) = compose.waitUntil(8_000) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); test() }
     private fun setup(undo: Boolean = false) {
@@ -231,7 +222,7 @@ class ComposerControlsTest {
 
     // ---- WRITE-1: Send and voice at the right in every state; Stop and + take turns at the left ----
 
-    private fun places() = compose.waitForIdle().let { box(if (tagged("writingDesk")) "writingDesk" else "composerSurface").let { s -> listOf("Send", "Voice input").map { n -> compose.onNodeWithContentDescription(n).fetchSemanticsNode().boundsInRoot.let { b -> listOf(n, s.right - b.left, s.bottom - b.top, b.width, b.height) } } } }
+    private fun places() = compose.waitForIdle().let { box(if (canReach("writingDesk")) "writingDesk" else "composerSurface").let { s -> listOf("Send", "Voice input").map { n -> compose.onNodeWithContentDescription(n).fetchSemanticsNode().boundsInRoot.let { b -> listOf(n, s.right - b.left, s.bottom - b.top, b.width, b.height) } } } }
     private fun sendAndVoiceNeverMove(scale: Float) {
         setup(); show(scale); val here = places(); val left = compose.onNodeWithContentDescription("Attach").fetchSemanticsNode().boundsInRoot.left - box("composerSurface").left
         compose.onNodeWithTag("send").assertIsNotEnabled()
@@ -260,7 +251,7 @@ class ComposerControlsTest {
     }
     /** Stop while a message waits for Undo: that was for the task as it ran, so it stays in the box. */
     @Test fun stopTakesAWaitingMessageBack() {
-        setup(undo = true); show(scale = 1f, busy = true); compose.onNodeWithTag("composer").performTextInput("Also check"); compose.onNodeWithTag("send").performClick(); until { tagged("undoSend") }
+        setup(undo = true); show(scale = 1f, busy = true); compose.onNodeWithTag("composer").performTextInput("Also check"); compose.onNodeWithTag("send").performClick(); until { canReach("undoSend") }
         compose.mainClock.advanceTimeBy(1_000); compose.onNodeWithTag("stop").performClick(); assertTrue(stopped); assertNull(model.holding); assertEquals("Also check", model.draft)
     }
 
@@ -269,7 +260,6 @@ class ComposerControlsTest {
     private fun tapAt(p: androidx.compose.ui.geometry.Offset) = compose.onRoot().performTouchInput { click(p) }
     private fun frames(done: () -> Boolean) = until { compose.mainClock.advanceTimeByFrame(); done() }
     private fun box(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
-    private fun tagged(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
     /** A second tap on Send lands on Send again, with nothing in the box. And just after a Send, Stop isn't what was meant; a moment later it works. */
     @Test @Config(qualifiers = "w390dp-h844dp-mdpi") fun theSecondHalfOfADoubleTapOnSendStopsNothing() {
@@ -282,7 +272,7 @@ class ComposerControlsTest {
     /** Only a Send makes it wait: words taken out by hand leave a Stop that works at once. */
     @Test fun stopWorksAtOnceWhenNothingWasSent() {
         setup(); show(scale = 1f, busy = true); compose.onNodeWithTag("composer").performTextInput("Never mind"); compose.waitForIdle()
-        compose.mainClock.autoAdvance = false; compose.onNodeWithTag("composer").performTextClearance(); frames { tagged("stop") }
+        compose.mainClock.autoAdvance = false; compose.onNodeWithTag("composer").performTextClearance(); frames { canReach("stop") }
         compose.onNodeWithTag("stop").performClick(); assertTrue(stopped)
     }
 
@@ -321,23 +311,23 @@ class ComposerControlsTest {
         setup()
         val question = Prompt(Prompt.Kind.Clarify, "q", 1, question = "Which port?")
         model.draft = "ordinary draft"
-        model.answerInOwnWords(question)
-        model.setAnswer(question, "/retry")
+        model.ownWords.answerInOwnWords(question)
+        model.ownWords.setAnswer(question, "/retry")
         show()
         safeControls(listOf("Send", "Voice input"))
         compose.onNodeWithContentDescription("Voice input").performClick()
         assertEquals(question, micTarget)
-        assertEquals("/retry and spoken words", model.answerText(question))
+        assertEquals("/retry and spoken words", model.ownWords.answerText(question))
         // The question has closed before Send: sendAnswer must keep this answer and send nothing.
-        compose.runOnUiThread { model.setAnswer(question, "/retry") }
+        compose.runOnUiThread { model.ownWords.setAnswer(question, "/retry") }
         compose.onNodeWithTag("send").performClick()
         assertTrue(fake.runs.isEmpty())
         assertTrue(fake.answers.isEmpty())
         assertEquals("ordinary draft", model.draft)
-        assertEquals(listOf("/retry"), model.closedAnswers(emptyList()).map { it.text })
+        assertEquals(listOf("/retry"), model.ownWords.closedAnswers(emptyList()).map { it.text })
         // A recognition result already in flight still belongs to that closed question.
         compose.runOnUiThread { model.addSpoken(micTarget, "late words") }
-        assertEquals("/retry late words", model.answerText(question))
+        assertEquals("/retry late words", model.ownWords.answerText(question))
         assertEquals("ordinary draft", model.draft)
     }
 

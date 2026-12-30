@@ -1,9 +1,6 @@
 package app.talaria.ui
 
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import app.talaria.data.chatKey
 import app.talaria.fake.FakeHelpers
 import app.talaria.fake.FakeHermes
@@ -12,29 +9,14 @@ import app.talaria.history.SentOff
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** #222, from its first review: helpers and their reports stay, with many newer ones on the agent and after Hermes shortened the chat. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class HelpersStayTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
-    @After fun tearDown() { local.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
     private fun later() { compose.mainClock.advanceTimeBy(HelperWatch.EVERY_MS); compose.waitForIdle(); Thread.sleep(150); idle() }
     private fun looks() = local.requests.count { it.query["source"] == "subagent" }
     private fun ago(s: Double) = buildJsonObject { put("timestamp", JsonPrimitive(System.currentTimeMillis() / 1000.0 - s)) }
@@ -109,7 +91,6 @@ class HelpersStayTest : UiTest() {
 
     // ---- from its second review: Hermes shortens the chat before the task that sent the helper has ended ----
 
-    private fun shows(t: String) = compose.onAllNodes(androidx.compose.ui.test.hasText(t, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun readBack() = local.requests.count { it.query["include_compacted"] == "true" && it.query["tool_preview_chars"] != null }
     /** The chat is open all the time, and the reply has ended. */
     private fun shortenedMeanwhile(): FakeHelpers {
@@ -117,11 +98,11 @@ class HelpersStayTest : UiTest() {
         // As the app itself does: here nothing is told of a task's end by itself.
         val settled = h.graph.javaClass.getDeclaredMethod("onRunSettled", app.talaria.run.RunTracker::class.java).apply { isAccessible = true }; h.graph.runs.onSettled = { settled.invoke(h.graph, it) }
         open(c); compose.onNodeWithTag("composer").performTextInput("Back up"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }; idle()
-        val run = local.runs.values.last(); run.toolStart("d1", "delegate_task", "copy"); until { shows("copy") }
+        val run = local.runs.values.last(); run.toolStart("d1", "delegate_task", "copy"); until { drawn("copy") }
         val f = FakeHelpers(local, c, listOf("Wait for the copy"), rows = false); run.toolDone("d1", "delegate_task", duration = 0.0)
         until { compose.mainClock.advanceTimeBy(500); hasTag("helpersBar") }
         c.compacted += f.sent.take(2); run.finish(output = "The rest is done.", transcript = listOf(local.msg("assistant", "The rest is done.")))
-        until { shows("The rest is done.") }; until { later(); h.graph.openHelpers.open.map { it.id } == listOf(f.id) }
+        until { drawn("The rest is done.") }; until { later(); h.graph.openHelpers.open.map { it.id } == listOf(f.id) }
         return f
     }
     @Test fun shortenedBeforeTheReplyEndedTheBarStays() { shortenedMeanwhile(); repeat(3) { later() }; until { later(); hasTag("helpersBar") } }
@@ -138,7 +119,7 @@ class HelpersStayTest : UiTest() {
         with(local) { c.addMessage(msg("user", "Do the other work", ago(500.0))); c.addMessage(msg("assistant", "The other work is done.", ago(300.0))) }
         local.compact(c, 3); start(); kept(c, f, 3_000.0); open(c); until { hasTag("helperResult") }; repeat(3) { later() }
         assertEquals("once", 1, compose.onAllNodes(hasTestTag("helperResult"), useUnmergedTree = true).fetchSemanticsNodes().size); assertFalse("its own, not fetched", hasTag("helperFetched"))
-        assertTrue(shows("Do the other work")); assertFalse("no words of the machine", shows("ASYNC DELEGATION") || shows("transcript")); until { h.graph.openHelpers.open.isEmpty() }
+        assertTrue(drawn("Do the other work")); assertFalse("no words of the machine", drawn("ASYNC DELEGATION") || drawn("transcript")); until { h.graph.openHelpers.open.isEmpty() }
     }
 
     /** The phone followed none of it: the task ran while the app was closed, or was asked elsewhere. */

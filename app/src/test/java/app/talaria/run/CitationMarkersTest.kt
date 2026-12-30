@@ -9,10 +9,7 @@ import app.talaria.history.Transcript
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 /** #185: the model's citation markers never reach the owner, saved or live, and the stream still matches what was saved. */
@@ -73,13 +70,9 @@ class CitationMarkersTest {
     }
 
     /** A reply the phone kept before #185 still has the markers: it is the saved one all the same, and shown without them. */
-    @Test fun keptBeforeTheFix_isTheSavedReply() {
+    @Test fun keptBeforeTheFix_isTheSavedReplyAndShownWithout() {
         val turns = Transcript.turns(listOf(row("user", "go"), row("assistant", saved)))
         assertEquals(AnswerCheck.Result.There, AnswerCheck.of(turns, listOf(saved)))
-    }
-
-    @Test fun keptBeforeTheFix_shownWithout() {
-        val turns = Transcript.turns(listOf(row("user", "go"), row("assistant", saved)))
         val k = KeptReply("other", 1_800_000_000_000, saved)
         val placed = KeptPlacement.withKept(turns, mapOf("t" to k), emptySet(), hasOlder = false) { _, _ -> emptySet() }
         assertEquals(clean, placed.single { it.key == "kept-t" }.answer)

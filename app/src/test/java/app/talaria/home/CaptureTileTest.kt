@@ -14,10 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -81,26 +78,16 @@ class CaptureTileTest {
         override fun startCollapsing(pending: android.app.PendingIntent) { handed = pending }
     }
 
-    /** Android 14 and later open it through an immutable PendingIntent. */
+    /** Android 14 and later open it through an immutable PendingIntent, also on a locked phone (startActivityAndCollapse dismisses the keyguard atomically: nothing nests inside unlockAndRun). */
     @Test @Config(sdk = [34]) fun fromAndroid14ThroughAPendingIntent() {
-        val service = Robolectric.buildService(Recording::class.java).create().get()
-        service.onClick()
-        val pending = service.handed ?: throw AssertionError("no PendingIntent handed over")
-        assertTrue("immutable", pending.isImmutable)
-        assertNull("not the Intent form", shadowOf(ctx).nextStartedActivity)
-        val i = shadowOf(pending).savedIntent
-        assertEquals(MainActivity::class.java.name, i.component?.className); assertEquals(CaptureTile.ACTION_CAPTURE, i.action)
-    }
-
-    /** On Android 14+, a locked tap hands the PendingIntent straight to startActivityAndCollapse (which dismisses keyguard atomically) rather than nesting inside unlockAndRun. */
-    @Test @Config(sdk = [34]) fun fromAndroid14LockedPhoneHandsPendingIntentDirectly() {
-        val service = Robolectric.buildService(Recording::class.java).create().get()
-        shadowOf(service).setLocked(true)
-        service.onClick()
-        assertTrue("did not nest inside unlockAndRun on API 34+", service.isLocked)
-        val pending = service.handed ?: throw AssertionError("no PendingIntent handed over")
-        assertTrue("immutable", pending.isImmutable)
-        val i = shadowOf(pending).savedIntent
-        assertEquals(MainActivity::class.java.name, i.component?.className); assertEquals(CaptureTile.ACTION_CAPTURE, i.action)
+        for (locked in listOf(false, true)) {
+            val service = Robolectric.buildService(Recording::class.java).create().get()
+            shadowOf(service).setLocked(locked); service.onClick()
+            val pending = service.handed ?: throw AssertionError("no PendingIntent handed over, locked=$locked")
+            assertTrue("immutable", pending.isImmutable); assertNull("not the Intent form", shadowOf(ctx).nextStartedActivity)
+            if (locked) assertTrue("did not nest inside unlockAndRun on API 34+", service.isLocked)
+            val i = shadowOf(pending).savedIntent
+            assertEquals(MainActivity::class.java.name, i.component?.className); assertEquals(CaptureTile.ACTION_CAPTURE, i.action)
+        }
     }
 }

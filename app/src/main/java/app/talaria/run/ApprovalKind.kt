@@ -49,3 +49,12 @@ enum class ApprovalKind {
         }
     }
 }
+
+/** What the log says of an answer to an approval: what was tapped, not what holds from now on, which can be changed on the agent itself. */
+internal fun approvalLine(choice: String, kind: ApprovalKind, agentName: String) = when (choice) {
+    "once" -> "You allowed it once"
+    "session" -> "You allowed ${kind.about} in this chat"
+    "always" -> "You chose to always allow ${kind.about} on $agentName"
+    "deny" -> "You denied it"
+    else -> "You chose: $choice"
+}

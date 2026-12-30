@@ -6,31 +6,26 @@ import app.talaria.chat.ChatModel
 import app.talaria.chat.ComposeMode
 import app.talaria.chat.Goes
 import app.talaria.data.chatKey
-import app.talaria.fake.FakeHermes
 import app.talaria.run.RunTracker
 import app.talaria.run.Timing
 import app.talaria.ui.common.Toaster
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
 /**
  * #196, WRITE-2: every state a task can be in, times everything that can be chosen for the box. Where the words end up is what Send was drawn
- * to do ([ChatModel.Plan]), tapped as it is shown now and tapped as it was drawn before the task changed; and they are in one place only.
+ * to do ([SendPlan]), tapped as it is shown now and tapped as it was drawn before the task changed; and they are in one place only.
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestApp::class)
 class WriteTableTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    private val h by lazy { UiHarness("Homelab" to local, timing = Timing(answerGapsMs = listOf(20), endedGapsMs = listOf(20), reconnectBackoffMs = listOf(20, 40), sendBackoffMs = listOf(20, 20), undoMs = 2_000)).also { x -> until { x.graph.agents.value.size == 1 } } }
+    override val timing = Timing(answerGapsMs = listOf(20), endedGapsMs = listOf(20), reconnectBackoffMs = listOf(20, 40), sendBackoffMs = listOf(20, 20), undoMs = 2_000)
+    @Before fun open() { h = UiHarness("Homelab" to local, timing = timing); until { h.graph.agents.value.size == 1 } }
     @After fun tearDown() { local.runRepliesHeld = false; local.close() }
 
     /** What the task has come to by the tap. The choice is made while it runs, or (*) before it is accepted. */
@@ -97,7 +92,8 @@ class WriteTableTest : UiTest() {
 
     private fun spin(ms: Long) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { ShadowLooper.idleMainLooper(); Thread.sleep(5) } }
     private fun table(asDrawnBefore: Boolean, rows: Map<State, String>) {
-        assertEquals("every state is in the table", State.entries.toSet(), rows.keys); val wrong = ArrayList<String>(); var n = 0
+        assertEquals("every state is in the table", State.entries.toSet(), rows.keys)
+        val wrong = ArrayList<String>(); var n = 0
         for ((state, row) in rows) for ((choice, expected) in Choice.entries.zip(row.split(' ').filter { it.isNotBlank() }.also { check(it.size == Choice.entries.size) { "$state $row" } })) {
             if (expected == "-") continue // another state's by then
             val c = Cell(state, choice, ++n); c.prepare(); val before = c.m.plan(); c.bring(); val shown = c.m.plan()
@@ -132,8 +128,8 @@ class WriteTableTest : UiTest() {
         State.NextAsks     to "box    box   box   box    box",
     ))
 
-    /** A finger that was faster than the screen: what it was drawn to do holds, for the task it was drawn for. Never into another one, and never now if it was to wait for a success that didn't come. */
-    @Test fun tappedAsItWasDrawnBefore() = table(asDrawnBefore = true, mapOf(
+    /** What a message does by what it was sent to do, whatever its task has come to since: the finger was faster than the screen, or Undo was still open. */
+    private val asSent = mapOf(
         //                      None  Later IfOk  Beside With
         State.Sending      to "after  after ifok  joined joined",
         State.Running      to "into   after ifok  into   joined",
@@ -149,29 +145,15 @@ class WriteTableTest : UiTest() {
         State.EmptyUnread  to "new    new   kept  new    kept",
         State.Next         to "next   next  next  next   next",
         State.NextAsks     to "box    box   box   box    box",
-    ))
+    )
 
-    /** #57: the same with Undo on: what the task has come to while the message waited changes nothing about what it was sent to do, and the row says so meanwhile. */
+    /** A finger that was faster than the screen: what it was drawn to do holds, for the task it was drawn for. Never into another one, and never now if it was to wait for a success that didn't come. */
+    @Test fun tappedAsItWasDrawnBefore() = table(asDrawnBefore = true, asSent)
+
+    /** The same with Undo on: what the task has come to while the message waited changes nothing about what it was sent to do, and the row says so meanwhile. */
     @Test fun sentWithUndoTheTaskChangesDuringTheWait() {
-        val rows = mapOf(
-            //                      None  Later IfOk  Beside With
-            State.Sending      to "after  after ifok  joined joined",
-            State.Running      to "into   after ifok  into   joined",
-            State.Approval     to "box    box   box   box    box",
-            State.Stopping     to "after  after ifok  joined joined",
-            State.FailedToGo   to "new    new   kept  kept   kept",
-            State.Restarted    to "new    new   kept  new    kept",
-            State.Failed       to "new    new   kept  new    kept",
-            State.FailedUnread to "new    new   kept  new    kept",
-            State.Stopped      to "new    new   kept  new    kept",
-            State.Done         to "new    new   new   -      -",
-            State.DoneUnread   to "new    new   new   next   joined",
-            State.EmptyUnread  to "new    new   kept  new    kept",
-            State.Next         to "next   next  next  next   next",
-            State.NextAsks     to "box    box   box   box    box",
-        )
-        assertEquals(State.entries.toSet(), rows.keys); val wrong = ArrayList<String>(); var n = 300
-        for ((state, row) in rows) for ((choice, expected) in Choice.entries.zip(row.split(' ').filter { it.isNotBlank() })) {
+        val wrong = ArrayList<String>(); var n = 300
+        for ((state, row) in asSent) for ((choice, expected) in Choice.entries.zip(row.split(' ').filter { it.isNotBlank() })) {
             if (expected == "-") continue
             val c = Cell(state, choice, ++n); c.slowMs = 3_500; c.prepare(); undo(true); c.ui { c.m.send() }; check(c.m.holding != null)
             c.bring(); val shown = c.m.plan(); val waits = c.m.holding != null; val runs = c.m.activeRun(h.graph.runs.trackers.value) != null; until { c.m.holding == null }; undo(false); spin(30); c.release()

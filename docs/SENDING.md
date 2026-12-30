@@ -1,6 +1,6 @@
 # How Talaria sends (1.6)
 
-The one description of it. Code, tests (`SendFindingsTest`, `SendMachineTest`) and reviews go by this. What the agent does was proven in tests against a real Hermes.
+The one description of it. Code, tests (`SendingRulesTest`, `SendMachineTest`) and reviews go by this. What the agent does was proven in tests against a real Hermes.
 
 ## Four rules
 

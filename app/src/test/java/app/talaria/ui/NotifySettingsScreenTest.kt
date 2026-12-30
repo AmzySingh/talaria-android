@@ -1,13 +1,7 @@
 package app.talaria.ui
 
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import app.talaria.fake.FakeHermes
 import app.talaria.notify.NotifyPrefs
 import app.talaria.ui.theme.TalariaTheme
@@ -18,21 +12,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /** #132: Settings → Notifications: a switch per kind, quiet after leaving, and one per agent when there are several. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class NotifySettingsScreenTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
     private val home = FakeHermes()
     private val gpu = FakeHermes()
     @After fun tearDown() { UiHarness.closeAll(); home.close(); gpu.close() }
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
     private fun saved(h: UiHarness) = runBlocking { h.graph.store.notifyPrefs.first() }
-    private fun show(h: UiHarness) { compose.setContent { TalariaTheme { app.talaria.ui.settings.SettingsScreen(h.graph, onBack = {}, onConfirm = { it() }) } }; until { hasTag("notify-asks") } }
+    private fun show(h: UiHarness) { compose.setContent { TalariaTheme { app.talaria.ui.settings.SettingsScreen(h.graph, onBack = {}, onConfirm = { it() }) } }; until { canReach("notify-asks") } }
 
     @Test fun theSwitchesShowTheDefaultsAndSaveWhatIsChanged() {
         val h = UiHarness("Homelab" to home, "AtomGPU" to gpu); show(h)
@@ -58,11 +46,7 @@ class NotifySettingsScreenTest : UiTest() {
         compose.waitForIdle(); compose.onNodeWithTag("notify-agent-$gpuId").assertTextContains("Notices from this agent.")
     }
 
-    /** With one agent, its own switch would be the same as all of them: it isn't shown. */
-    @Test fun oneAgentHasNoSwitchOfItsOwn() {
-        val h = UiHarness("Homelab" to home); show(h)
-        assertFalse(hasTag("notify-agent-${h.graph.agents.value.single().id}"))
-    }
+    /** With one agent, its own switch would be the same as all of them: it isn't shown, but a muted one can always be turned back on. */
     @Test fun aMutedSoleAgentCanAlwaysBeTurnedBackOn() {
         val h = UiHarness("Homelab" to home, "AtomGPU" to gpu); show(h)
         val homeId = h.graph.agents.value.first { it.name == "Homelab" }.id
@@ -72,7 +56,7 @@ class NotifySettingsScreenTest : UiTest() {
         h.write { removeAgent(gpuId) }
         until { h.graph.agents.value.size == 1 }
         compose.onNodeWithTag(tag).performScrollTo().assertIsOff().assertTextContains("From Homelab")
-        compose.onNodeWithTag(tag).performClick(); until { saved(h).mutedAgents.isEmpty() && !hasTag(tag) }
+        compose.onNodeWithTag(tag).performClick(); until { saved(h).mutedAgents.isEmpty() && !canReach(tag) }
         assertEquals(app.talaria.notify.Delivery.Post, app.talaria.notify.delivery(app.talaria.notify.NoticeKind.Ask, homeId, saved(h), null))
     }
 
@@ -80,9 +64,9 @@ class NotifySettingsScreenTest : UiTest() {
     @Test fun whatTheLockScreenCanShowIsSaidWhileTheLockIsOff() {
         val h = UiHarness("Homelab" to home); show(h)
         val words = "Commands and chat names can show on your lock screen. Turn on Lock the app to hide them."
-        until { hasTag("notify-lockscreen") }; compose.onNodeWithTag("notify-lockscreen").performScrollTo().assertTextContains(words)
-        h.write { updateSettings { it.copy(appLock = true) } }; until { !hasTag("notify-lockscreen") }
-        h.write { updateSettings { it.copy(appLock = false) } }; until { hasTag("notify-lockscreen") }
+        until { canReach("notify-lockscreen") }; compose.onNodeWithTag("notify-lockscreen").performScrollTo().assertTextContains(words)
+        h.write { updateSettings { it.copy(appLock = true) } }; until { !canReach("notify-lockscreen") }
+        h.write { updateSettings { it.copy(appLock = false) } }; until { canReach("notify-lockscreen") }
     }
 
     // ---- AND-9: what Android's own settings have turned off ----

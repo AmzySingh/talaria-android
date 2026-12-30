@@ -6,12 +6,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -29,7 +24,8 @@ class CollectedTest {
     @After fun close() { scope.cancel() }
     private fun bytesOnDisk() = dir.walkTopDown().filter { it.isFile }.map { it.readBytes() }.toList()
     private val photo = ByteArray(5_000) { (it * 31).toByte() }
-    private suspend fun refused(block: suspend () -> Unit) { try { block(); fail("must refuse") } catch (_: IllegalArgumentException) { } }
+    private suspend fun said(block: suspend () -> Unit): String = try { block(); fail("must refuse"); "" } catch (e: IllegalArgumentException) { e.message.orEmpty() }
+    private suspend fun refused(block: suspend () -> Unit) { said(block) }
 
     @Test fun notesLinksAndPhotosAreEncryptedAndReadByANewStore() = runBlocking {
         val c = store()
@@ -93,8 +89,10 @@ class CollectedTest {
         assertEquals("not encrypted json", File(dir, "list").readText())
     }
 
+    /** Also a photo file whose time is ahead of the phone's clock (a clock set back) goes when its item goes. */
     @Test fun removedOnesGoWithTheirPhotos() = runBlocking {
         val c = store(); c.addNote("a"); c.addPhoto(photo)
+        File(dir, "photos").listFiles()!!.forEach { it.setLastModified(System.currentTimeMillis() + 86_400_000L) }
         val p = c.load().last()
         c.remove(setOf(p.id))
         assertNull(c.photoBytes(p.id))
@@ -127,14 +125,6 @@ class CollectedTest {
         assertNull("run out: not handed out any more", fresh.photoBytes(id))
         assertTrue("and gone from the disk", File(dir, "photos").listFiles().orEmpty().isEmpty())
         assertEquals(emptyList<Captured>(), fresh.items.value)
-    }
-
-    /** Review r1: a photo file whose time is ahead of the phone's clock (a clock set back) still goes when its item goes. */
-    @Test fun aPhotoGoesWhateverItsFilesTimeSays() = runBlocking {
-        val c = store(); c.addPhoto(photo)
-        File(dir, "photos").listFiles()!!.forEach { it.setLastModified(System.currentTimeMillis() + 86_400_000L) }
-        c.remove(setOf(c.load().single().id))
-        assertTrue(File(dir, "photos").listFiles().orEmpty().isEmpty())
     }
 
     /** Review r1: a photo whose list couldn't be saved isn't left behind on the disk. */
@@ -207,9 +197,7 @@ class CollectedTest {
         assertNull(Collected.nextChange(emptyList(), 0, utc))
     }
 
-    // ---- 1.12.1 (#195, KEEP-7): "Keep it" ----
-
-    private suspend fun said(block: suspend () -> Unit): String = try { block(); fail("must refuse"); "" } catch (e: IllegalArgumentException) { e.message.orEmpty() }
+    // ---- "Keep it" ----
 
     /** Kept: there long after its week, its photo too, and gone only when it is removed. */
     @Test fun whatIsKeptStaysUntilItIsRemoved() = runBlocking {

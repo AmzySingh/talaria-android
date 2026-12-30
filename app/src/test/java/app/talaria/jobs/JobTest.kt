@@ -2,10 +2,7 @@ package app.talaria.jobs
 
 import app.talaria.api.HermesJson
 import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import java.time.Instant
 import java.time.ZoneId

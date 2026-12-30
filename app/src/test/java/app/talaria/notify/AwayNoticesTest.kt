@@ -1,11 +1,8 @@
 package app.talaria.notify
 
-import android.app.Notification
-import android.app.NotificationManager
 import app.talaria.fake.FakeHermes
 import app.talaria.run.ModelChoice
 import app.talaria.run.RunTracker
-import app.talaria.run.Timing
 import app.talaria.ui.TestApp
 import app.talaria.ui.HeldStore
 import app.talaria.ui.UiHarness
@@ -13,12 +10,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,21 +21,7 @@ import org.robolectric.shadows.ShadowLooper
 /** What the phone says, and takes back, while the app isn't on screen: unsent messages, answered questions, tasks it lost touch with, and work without a step yet. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestApp::class)
-class AwayNoticesTest {
-    private val home = FakeHermes()
-    private lateinit var h: UiHarness
-    private val timing = Timing(answerGapsMs = listOf(50, 100), endedGapsMs = listOf(50), reconnectBackoffMs = listOf(50, 100, 200), sendBackoffMs = listOf(50, 50), backgroundGiveUpMs = 700)
-    @After fun tearDown() { Notifier.private = false; UiHarness.closeAll(); home.close() }
-
-    private fun until(what: String, ms: Long = 10_000, cond: () -> Boolean) {
-        val end = System.currentTimeMillis() + ms
-        while (!cond()) {
-            if (System.currentTimeMillis() > end) throw AssertionError("not in time: $what; shown: ${active().map { it.tag to it.notification.title() }}; working: ${h.graph.working()}")
-            ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); Thread.sleep(10)
-        }
-    }
-    private fun settle(ms: Long = 500) { app.talaria.ui.Quiet.pass(ms) }
-
+class AwayNoticesTest : NoticeTest() {
     /** The app away from the screen, its service running, and its notices wired as [app.talaria.AppGraph] does when it watches the process. */
     private fun harness(away: Boolean = true, restartOf: UiHarness? = null, first: () -> Unit = {}, store: (HeldStore) -> Unit = {}) {
         h = UiHarness("Homelab" to home, restartOf = restartOf, timing = timing, wrap = { HeldStore(it).also(store) }); first()
@@ -66,20 +44,10 @@ class AwayNoticesTest {
     }
     /** From another thread: a store write waited for on the main thread can hang the test. */
     private fun prefs(change: (NotifyPrefs) -> NotifyPrefs) { val w = Thread { runBlocking { h.graph.store.updateNotifyPrefs(change) } }.apply { start() }; until("saved") { !w.isAlive } }
-    private fun nm() = h.context.getSystemService(NotificationManager::class.java)
-    private fun active() = nm().activeNotifications.filter { it.id != Notifier.ONGOING_ID }
-    private fun Notification.title() = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-    private fun Notification.text() = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-    private fun titles() = active().map { it.notification.title() }
     private fun said(part: String) = titles().any { part in it }
 
     private fun send(ask: String = "check disks", sid: String? = home.newSession("Disks").id): RunTracker =
         h.graph.runs.prepare(h.graph.agents.value[0], sid, ask, ModelChoice(null, null, null)).also { h.graph.runs.begin(it) }
-    private fun running(): Pair<RunTracker, FakeHermes.Run> {
-        val before = home.runs.size
-        val t = send(); until("the task runs") { home.runs.size > before && t.state.value.runId != null }
-        return t to home.latestRun()
-    }
 
     // ---- AND-1: a message that didn't go out ----
 
@@ -222,7 +190,7 @@ class AwayNoticesTest {
     @Test @Config(application = app.talaria.TalariaApp::class)
     fun theScreenSaysWhenItIsLeftAndWhenItIsBack() {
         val g = androidx.test.core.app.ApplicationProvider.getApplicationContext<app.talaria.TalariaApp>().graph
-        fun leaving() = g.javaClass.getDeclaredField("leaving").apply { isAccessible = true }.getBoolean(g)
+        fun leaving() = g.notices.javaClass.getDeclaredField("leaving").apply { isAccessible = true }.getBoolean(g.notices)
         val a = org.robolectric.Robolectric.buildActivity(app.talaria.MainActivity::class.java).create().start().resume()
         assertFalse(leaving()); a.pause(); assertTrue(leaving()); a.resume(); assertFalse(leaving())
         a.pause().stop(); assertTrue(leaving()); a.destroy()
@@ -240,18 +208,12 @@ class AwayNoticesTest {
 
     @Test fun anApprovalAnsweredElsewhereTakesItsNoticeBack() {
         harness(); val (_, run) = running()
-        run.approval("p1", "ls", "List")
-        until("asked") { said("Needs your approval · ") }
-        run.settle("p1")
-        until("taken back") { active().isEmpty() }
-    }
-
-    @Test fun aTimedApprovalToo() {
-        harness(); val (_, run) = running()
-        run.approval("p1", "ls", "List", timeoutS = 300)
-        until("asked") { said("Needs your approval · ") }
-        run.settle("p1")
-        until("taken back") { active().isEmpty() }
+        for ((id, timeout) in listOf("p1" to null, "p2" to 300)) { // a timed one too
+            run.approval(id, "ls", "List", timeoutS = timeout)
+            until("asked") { said("Needs your approval · ") }
+            run.settle(id)
+            until("taken back") { active().isEmpty() }
+        }
     }
 
     @Test fun aTaskThatEndsWithRepliesOffTakesItsQuestionBack() {
@@ -317,23 +279,14 @@ class AwayNoticesTest {
     }
 
     @Test @Config(application = app.talaria.TalariaApp::class)
-    fun whenAndroidEndsTheServiceTheTasksItLeavesAreSaid() {
-        harness(); running(); val svc = service()
-        settle(200); assertEquals(emptyList<String>(), titles())
-        svc.onTimeout(1, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        until("said") { said("Lost touch with Homelab") }
-        h.graph.foreground.value = true
-        until("taken back") { active().isEmpty() }
-    }
-
-    @Test @Config(application = app.talaria.TalariaApp::class)
-    fun whenAndroidEndsTheServiceTheWidgetSaysToCheck() {
+    fun whenAndroidEndsTheServiceTheTasksItLeavesAreSaidAndTheWidgetSaysToCheck() {
         harness(); running(); val svc = service(); val face = h.graph.home.face
         until("working") { face.value.working == 1 }
+        settle(200); assertEquals(emptyList<String>(), titles())
         svc.onTimeout(1, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        until("to check, as the notice says") { said("Lost touch with Homelab") && face.value.toCheck == 1 && face.value.working == 0 }
+        until("said, and to check on the widget") { said("Lost touch with Homelab") && face.value.toCheck == 1 && face.value.working == 0 }
         h.graph.foreground.value = true
-        until("followed again") { face.value.working == 1 && face.value.toCheck == 0 }
+        until("taken back, and followed again") { active().isEmpty() && face.value.working == 1 && face.value.toCheck == 0 }
     }
 
     /** The chat was deleted in the moment its task ended: nothing is said of it, and nothing waits to be read. */

@@ -1,15 +1,7 @@
 package app.talaria.ui
 
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import app.talaria.api.SessionDto
 import app.talaria.chat.ChatModel
@@ -18,10 +10,7 @@ import app.talaria.data.ActiveRun
 import app.talaria.data.chatKey
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -39,27 +28,27 @@ class WriteLaterTest : WriteBoxTest() {
 
     @Test fun oneRowAndAClockOnSend() {
         working(); assertEquals("nothing typed, nothing to choose", emptyList<String>(), chips())
-        type("Then the logs"); assertEquals(three, chips()); assertEquals("Add now", chosen()); assertFalse(clock()); assertNull(sendSays())
+        type("Then the logs"); assertEquals(three, chips()); assertEquals("Add now", chosenChip()); assertFalse(clock()); assertNull(sendSays())
         three.forEach { compose.onNodeWithText(it).assertHeightIsAtLeast(48.dp) }
-        pick("If it succeeds"); assertEquals("If it succeeds", chosen()); assertTrue(clock()); assertEquals("If it succeeds", sendSays())
-        pick("When it's done"); assertEquals("When it's done", chosen()); assertTrue(clock()); assertEquals("When it's done", sendSays())
+        pick("If it succeeds"); assertEquals("If it succeeds", chosenChip()); assertTrue(clock()); assertEquals("If it succeeds", sendSays())
+        pick("When it's done"); assertEquals("When it's done", chosenChip()); assertTrue(clock()); assertEquals("When it's done", sendSays())
         send(); until { live()?.queued == "Then the logs" }; assertTrue(has("When it's done: Then the logs")); assertFalse(live()!!.queuedIfOk); assertEquals(0, posts("/steer"))
     }
     /** With something waiting there are two, whatever that one waits for; every send goes back to "Add now". */
     @Test fun withSomethingWaiting() {
         val run = working(); type("Then the logs"); pick("If it succeeds"); send(); until { live()?.queued != null }; idle()
-        assertTrue(has("If it succeeds: Then the logs")); type("and the disks"); assertEquals(listOf("Add now", "Add to what's waiting"), chips()); assertEquals("Add now", chosen()); assertFalse(clock())
-        pick("Add to what's waiting"); assertEquals("Add to what's waiting", chosen()); assertTrue(clock()); assertEquals("Add to what's waiting", sendSays())
+        assertTrue(has("If it succeeds: Then the logs")); type("and the disks"); assertEquals(listOf("Add now", "Add to what's waiting"), chips()); assertEquals("Add now", chosenChip()); assertFalse(clock())
+        pick("Add to what's waiting"); assertEquals("Add to what's waiting", chosenChip()); assertTrue(clock()); assertEquals("Add to what's waiting", sendSays())
         send(); until { live()?.queued == "Then the logs\n\nand the disks" }; assertTrue("by the first one's rule", live()!!.queuedIfOk); idle()
-        type("Now this"); assertEquals("Add now", chosen()); send(); until { local.steers.isNotEmpty() }; assertEquals(listOf("Now this"), local.steers.toList())
+        type("Now this"); assertEquals("Add now", chosenChip()); send(); until { local.steers.isNotEmpty() }; assertEquals(listOf("Now this"), local.steers.toList())
         run.finish("failed", error = "boom"); until { hasTag("heldCard") }; assertTrue(has("Not sent: the task didn't succeed")); assertEquals(1, local.runs.size)
     }
     /** Not accepted yet, a task can't take anything in: there is no "now" to choose, and Send says so. */
     @Test fun beforeTheTaskIsAcceptedItGoesAfterIt() {
         chat(); local.runRepliesHeld = true; type("Move the photos"); send(); until { live() != null }; idle(); type("Then the logs")
-        assertEquals(three, chips()); assertFalse(canAddNow()); assertEquals("When it's done", chosen()); assertTrue(clock()); assertEquals("When it's done", sendSays())
-        val places = three.map(::place); pick("If it succeeds"); local.runRepliesHeld = false; until { canAddNow() }; assertEquals("none moves under a finger", places, three.map(::place)); assertEquals("If it succeeds", chosen())
-        local.ignoreStop = true; idle(); tap("stop"); until { live()?.stopping == true && !canAddNow() }; assertEquals("nor when it is stopped", places, three.map(::place)); assertEquals("If it succeeds", chosen())
+        assertEquals(three, chips()); assertFalse(canAddNow()); assertEquals("When it's done", chosenChip()); assertTrue(clock()); assertEquals("When it's done", sendSays())
+        val places = three.map(::place); pick("If it succeeds"); local.runRepliesHeld = false; until { canAddNow() }; assertEquals("none moves under a finger", places, three.map(::place)); assertEquals("If it succeeds", chosenChip())
+        local.ignoreStop = true; idle(); tap("stop"); until { live()?.stopping == true && !canAddNow() }; assertEquals("nor when it is stopped", places, three.map(::place)); assertEquals("If it succeeds", chosenChip())
     }
     private fun canAddNow() = androidx.compose.ui.semantics.SemanticsProperties.Disabled !in compose.onNodeWithText("Add now").fetchSemanticsNode().config
     private fun place(chip: String) = compose.onNodeWithText(chip).fetchSemanticsNode().boundsInRoot
@@ -76,7 +65,7 @@ class WriteLaterTest : WriteBoxTest() {
     /** Accepted with nothing chosen, "When it's done" becomes "Add now": the words don't go into the task with that tap. */
     @Test fun theClockGoesAsTheTaskIsAccepted() {
         chat(); local.runRepliesHeld = true; type("Move the photos"); send(); until { live() != null }; idle(); type("Then the logs"); assertTrue(clock()); compose.mainClock.autoAdvance = false
-        local.runRepliesHeld = false; soonAfter(there = { !clock() }) { tapSend() }; settle(); assertEquals(0, posts("/steer")); assertEquals("Then the logs", box()); assertEquals("Add now", chosen())
+        local.runRepliesHeld = false; soonAfter(there = { !clock() }) { tapSend() }; settle(); assertEquals(0, posts("/steer")); assertEquals("Then the logs", box()); assertEquals("Add now", chosenChip())
         send(); until { local.steers.isNotEmpty() }; assertEquals("a moment later it does what it says", listOf("Then the logs"), local.steers.toList())
     }
     /** The task it was to wait for never went: the clock goes, and the same tap starts nothing. */
@@ -87,14 +76,14 @@ class WriteLaterTest : WriteBoxTest() {
     /** With something waiting the next task follows at once: a second change ends the pause of the first no sooner. */
     @Test fun thePauseHoldsWhenTheNextTaskFollowsAtOnce() {
         val run = working(); type("Then the logs"); pick("When it's done"); send(); until { live()?.queued != null }; idle(); type("and the disks"); pick("Add to what's waiting"); assertTrue(clock())
-        compose.mainClock.autoAdvance = false; run.finish(output = "Moved."); soonAfter(frames = 1, there = { live()?.let { it.userText == "Then the logs" && it.runId != null } == true && chosen() == "Add now" }) { tapSend() }
+        compose.mainClock.autoAdvance = false; run.finish(output = "Moved."); soonAfter(frames = 1, there = { live()?.let { it.userText == "Then the logs" && it.runId != null } == true && chosenChip() == "Add now" }) { tapSend() }
         settle(); assertEquals("and the disks", box()); assertEquals(0, posts("/steer")); assertNull(live()?.queued)
     }
     /** What stands in the row becomes something else (words were sent to wait from another screen): that tap chooses nothing. */
     @Test fun aChipThatTookAnothersPlaceWaitsAMoment() {
         working(); type("Then the logs"); val at = place("When it's done"); compose.mainClock.autoAdvance = false; h.queue(trackers().single(), "elsewhere")
         soonAfter(there = { "Add to what's waiting" in chips() }) { assertEquals(at.topLeft, place("Add to what's waiting").topLeft); compose.onNodeWithText("Add to what's waiting").performClick() }
-        idle(); assertEquals("Add now", chosen()); pick("Add to what's waiting")
+        idle(); assertEquals("Add now", chosenChip()); pick("Add to what's waiting")
     }
 
     // ---- the words, their choice and their task ----
@@ -272,7 +261,7 @@ class WriteLaterTest : WriteBoxTest() {
     @Test fun theAnswerToTheLastAdditionDoesntTakeTheNextOnesChoice() {
         working(); local.steerDelayMs = 2_500; type("Also the logs"); send(); until { box() == "" }
         type("Then restart nginx"); pick("If it succeeds"); assertTrue(clock()); assertTrue(local.steers.isEmpty()); until { has("Added to the current task") }; settle()
-        assertEquals("Then restart nginx", box()); assertEquals("If it succeeds", chosen()); send(); until { live()?.queued == "Then restart nginx" }; assertTrue(live()!!.queuedIfOk)
+        assertEquals("Then restart nginx", box()); assertEquals("If it succeeds", chosenChip()); send(); until { live()?.queued == "Then restart nginx" }; assertTrue(live()!!.queuedIfOk)
     }
     /** Sent under a clock, with nothing chosen: the task is accepted during the wait for Undo, and the words still go after it. */
     @Test fun sentUnderAClockItGoesLaterAlsoAfterTheUndoWait() {
@@ -287,14 +276,14 @@ class WriteLaterTest : WriteBoxTest() {
         undoMs = 4_000; working(); undoOn(); type("Then restart nginx"); send(); until { hasTag("undoSend") }
         pick("When it's done"); assertTrue("still waiting", hasTag("undoSend")); gone(); assertEquals("not added", emptyList<String>(), local.steers.toList()); assertEquals("Then restart nginx", live()?.queued)
         compose.onNodeWithContentDescription("Remove queued message").performClick(); until { live()?.queued == null }; idle()
-        type("Also the logs"); assertEquals("Add now", chosen()); pick("If it succeeds"); send(); until { hasTag("undoSend") }; pick("Add now"); assertTrue(hasTag("undoSend")); gone(); assertEquals(listOf("Also the logs"), local.steers.toList()); assertNull(live()?.queued)
-        type("and the disks"); assertEquals("Add now", chosen()); send(); until { hasTag("undoSend") }; pick("If it succeeds"); gone(); assertTrue(live()!!.queuedIfOk)
-        type("Next words"); assertEquals("not for the next", "Add now", chosen()); assertFalse(clock())
+        type("Also the logs"); assertEquals("Add now", chosenChip()); pick("If it succeeds"); send(); until { hasTag("undoSend") }; pick("Add now"); assertTrue(hasTag("undoSend")); gone(); assertEquals(listOf("Also the logs"), local.steers.toList()); assertNull(live()?.queued)
+        type("and the disks"); assertEquals("Add now", chosenChip()); send(); until { hasTag("undoSend") }; pick("If it succeeds"); gone(); assertTrue(live()!!.queuedIfOk)
+        type("Next words"); assertEquals("not for the next", "Add now", chosenChip()); assertFalse(clock())
     }
     /** The task is accepted while a message sent as "When it's done" waits for Undo: the row goes on saying what happens. */
     @Test fun theRowSaysWhatHappensDuringTheUndoWait() {
         undoMs = 4_000; chat(); undoOn(); local.runRepliesHeld = true; type("Move the photos"); send(); until { live() != null }; idle(); type("Then the logs"); send(); until { hasTag("undoSend") }
-        local.runRepliesHeld = false; until { canAddNow() }; idle(); assertTrue(hasTag("undoSend")); assertEquals("When it's done", chosen()); tap("undoSend"); assertEquals("Then the logs", box()); assertEquals("nothing was chosen", "Add now", chosen())
+        local.runRepliesHeld = false; until { canAddNow() }; idle(); assertTrue(hasTag("undoSend")); assertEquals("When it's done", chosenChip()); tap("undoSend"); assertEquals("Then the logs", box()); assertEquals("nothing was chosen", "Add now", chosenChip())
     }
     /** The next task asks something, and the screen hasn't drawn it yet: "Add now" was for the one before, and nothing goes past an approval. */
     @Test fun nothingGoesPastAnApprovalTheScreenHasntSeen() {
@@ -311,7 +300,7 @@ class WriteLaterTest : WriteBoxTest() {
     // ---- the choice is never for another message ----
 
     @Test fun wordsTakenOutTakeTheChoiceAlong() {
-        working(); type("Then the logs"); pick("If it succeeds"); compose.onNodeWithTag("composer").performTextClearance(); idle(); type("Stop that"); assertEquals("Add now", chosen()); assertFalse(clock())
+        working(); type("Then the logs"); pick("If it succeeds"); compose.onNodeWithTag("composer").performTextClearance(); idle(); type("Stop that"); assertEquals("Add now", chosenChip()); assertFalse(clock())
     }
     /** The task ends between the choice and the tap: the clock goes, and Send waits a moment, as it would start a new task now. */
     @Test fun theTaskEndsBeforeTheTap() {
@@ -321,7 +310,7 @@ class WriteLaterTest : WriteBoxTest() {
         assertFalse(clock()); compose.onNodeWithTag("send").performClick(); compose.mainClock.advanceTimeByFrame(); assertEquals("not under a finger on its way", "Then the logs", box())
         compose.mainClock.autoAdvance = true; settle(); assertEquals(1, local.runs.size); assertFalse(hasTag("heldCard"))
         send(); until { local.runs.size == 2 }; assertEquals("Then the logs", local.latestRun().input); until { live()?.runId != null }; idle()
-        type("And this"); assertEquals("nor for the next task", "Add now", chosen())
+        type("And this"); assertEquals("nor for the next task", "Add now", chosenChip())
     }
     /** Tapped as it was drawn, a frame after the task failed: it was only to go if that succeeded. */
     @Test fun tappedAsTheTaskFailsItIsKeptBack() {
@@ -333,14 +322,14 @@ class WriteLaterTest : WriteBoxTest() {
     @Test fun theNextTaskDoesNotInheritIt() {
         val run = working(); type("Then the logs"); pick("When it's done"); send(); until { live()?.queued != null }; idle()
         type("and the disks"); pick("Add to what's waiting"); run.finish(output = "Moved."); until { local.runs.size == 2 && live()?.let { it.userText == "Then the logs" && it.runId != null } == true }; idle()
-        assertEquals("and the disks", box()); assertEquals("Add now", chosen()); assertFalse(clock())
+        assertEquals("and the disks", box()); assertEquals("Add now", chosenChip()); assertFalse(clock())
         pick("When it's done"); val second = local.latestRun(); late(change = { h.queue(trackers().last { it.state.value.outcome == null }, "third"); second.finish(output = "Read.") }) { live()?.let { it.userText == "third" } == true }
         try { until { live()?.queued == "and the disks" } } catch (e: androidx.compose.ui.test.ComposeTimeoutException) { throw AssertionError("box ${box()}, added ${local.steers}, runs ${local.runs.values.map { it.input }}, tasks ${trackers().map { t -> t.state.value.let { listOf(it.userText, it.runId, it.outcome, it.queued) } }}", e) }
         settle(); assertEquals(0, posts("/steer"))
     }
     /** The same with "Add now": what waited is the chat's next task, though the screen hasn't drawn it yet. Never two tasks side by side. */
     @Test fun whatIsTappedAsTheNextTaskTakesOverStartsNoSecondOne() {
-        val run = working(); type("and the disks"); assertEquals("Add now", chosen())
+        val run = working(); type("and the disks"); assertEquals("Add now", chosenChip())
         late(change = { h.queue(trackers().last { it.state.value.outcome == null }, "third"); run.finish(output = "Moved.") }) { live()?.let { it.userText == "third" } == true }
         until { live()?.queued == "and the disks" || local.steers.toList() == listOf("and the disks") }; settle(); assertEquals(2, local.runs.size); assertEquals("", box())
     }
@@ -354,11 +343,11 @@ class WriteLaterTest : WriteBoxTest() {
     @Test fun leavingTheChatOrTheAppForgetsIt() {
         working(); type("Then the logs"); pick("If it succeeds"); assertTrue(clock())
         until { runBlocking { h.rawStore.drafts() }[chatKey("agent-0", sid)]?.text == "Then the logs" }
-        killed(); until { live()?.runId != null && chips().isNotEmpty() }; assertEquals("Then the logs", box()); assertEquals("Add now", chosen()); assertFalse(clock())
+        killed(); until { live()?.runId != null && chips().isNotEmpty() }; assertEquals("Then the logs", box()); assertEquals("Add now", chosenChip()); assertFalse(clock())
     }
     /** Undo: taken back, it is chosen still, for the words that are still there. */
     @Test fun undoKeepsWhatWasChosen() {
-        working(); undoOn(); type("Then the logs"); pick("If it succeeds"); send(); until { hasTag("undoSend") }; tap("undoSend"); assertEquals("Then the logs", box()); assertEquals("If it succeeds", chosen()); assertTrue(clock())
+        working(); undoOn(); type("Then the logs"); pick("If it succeeds"); send(); until { hasTag("undoSend") }; tap("undoSend"); assertEquals("Then the logs", box()); assertEquals("If it succeeds", chosenChip()); assertTrue(clock())
     }
 
     // ---- 1.12.4 ----

@@ -1,47 +1,18 @@
 package app.talaria.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.*
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.agents.Reach
 import app.talaria.ui.chat.ClockFace
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** What the chat list keeps, says and gives back: its place, an agent that can't answer, archived chats. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class ChatListStateTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
-    @After fun tearDown() { local.close(); cloud.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun settle(ms: Long = 800) { compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
     /** Real time passes, the main thread running. */
     private fun pass(ms: Long) { val end = System.currentTimeMillis() + ms; until(ms + 5000) { System.currentTimeMillis() >= end } }
     private fun many(n: Int) = (0 until n).map { i -> with(local) { newSession("Chat $i").also { it.addMessage(msg("user", "words$i here")); it.lastActive = 1_000.0 + i } } }
@@ -52,8 +23,9 @@ class ChatListStateTest : UiTest() {
     private fun online() = until { h.graph.health.status.value["agent-0"].let { it?.reach == Reach.Online && it.version != null } }
     private fun lists() = local.requests.count { it.method == "GET" && it.path == "/api/sessions" }
     private fun row(s: FakeHermes.Session) = compose.onNodeWithTag("row-${s.id}")
-    private fun scrollTo(vararg rows: Int) { for (i in rows) until(20_000) { runCatching { compose.onNodeWithTag("chatList").performScrollToIndex(i) }.isSuccess }; settle() }
-    private fun archive(s: FakeHermes.Session) { row(s).performTouchInput { swipeLeft(durationMillis = 300) }; settle(); compose.onNodeWithTag("swipeArchive").performClick() }
+    private fun scrollTo(vararg rows: Int) { for (i in rows) until(20_000) { runCatching { compose.onNodeWithTag("chatList").performScrollToIndex(i) }.isSuccess }; idle() }
+    private fun lookAgain() = compose.runOnUiThread { h.graph.returns.value += 1 }
+    private fun archive(s: FakeHermes.Session) { row(s).performTouchInput { swipeLeft(durationMillis = 300) }; idle(); compose.onNodeWithTag("swipeArchive").performClick() }
 
     /** SCR-2 */
     @Test fun backFromAChatTheListIsWhereItWas() {
@@ -62,7 +34,7 @@ class ChatListStateTest : UiTest() {
         row(s).performClick(); until { hasTag("composer") }
         val before = lists()
         compose.onNodeWithContentDescription("Back to chats").performClick(); until { hasTag("chatList") }
-        until { lists() > before }; pass(500); settle()
+        until { lists() > before }; pass(500); idle()
         row(s).assertIsDisplayed()
     }
 
@@ -74,32 +46,22 @@ class ChatListStateTest : UiTest() {
         row(s).performClick(); until { hasTag("composer") }
         val before = lists()
         compose.onNodeWithContentDescription("Back to chats").performClick(); until { hasTag("chatList") }
-        until { lists() > before }; pass(500); settle()
+        until { lists() > before }; pass(500); idle()
         assertTrue(hasTag("row-${s.id}"))
     }
 
-    /** Guard: at the top it stays at the top, so what comes above the first row is seen. */
-    @Test fun atTheTopWhatComesAboveIsSeen() {
+    /** SCR-6: what is said of an agent that can't answer is what is the matter: unreachable, a rejected key, a restart. */
+    @Test fun anAgentThatCantAnswerIsSaidAsWhatIsTheMatter() {
         many(20); show(); online(); until { has("Chat 19") }
-        local.reachable = false; compose.runOnUiThread { h.graph.returns.value += 1 }
+        local.reachable = false; lookAgain()
         until { has("Local is unreachable. Showing saved chats.") }
         compose.onNodeWithText("Local is unreachable. Showing saved chats.").assertIsDisplayed()
-    }
-
-    /** SCR-6 */
-    @Test fun aRejectedKeyIsNotCalledUnreachable() {
-        local.newSession("Server"); show(); online(); until { has("Server") }
-        local.refuseAll = 401; compose.runOnUiThread { h.graph.returns.value += 1 }
-        until { has("Local rejected the key. Showing saved chats.") }; assertFalse(has("unreachable"))
-        compose.openListSearch(); compose.onNodeWithTag("search").performTextInput("zzz"); until { has("Searched 1 saved or loaded chat. Local rejected the key.") }
-        compose.onNodeWithTag("editAgent-Local").performClick(); until { hasTag("fieldName") }
-    }
-
-    /** SCR-6 */
-    @Test fun aRestartingAgentIsNotCalledUnreachable() {
-        local.newSession("Server"); show(); online(); until { has("Server") }
-        local.refuseAll = 503; compose.runOnUiThread { h.graph.returns.value += 1 }
+        local.reachable = true; local.refuseAll = 503; lookAgain()
         until { has("Local is restarting. Try again soon. Showing saved chats.") }; assertFalse(has("unreachable")); assertFalse(hasTag("editAgent-Local"))
+        local.refuseAll = 401; lookAgain()
+        until { has("Local rejected the key. Showing saved chats.") }; assertFalse(has("unreachable"))
+        compose.openListSearch(); compose.onNodeWithTag("search").performTextInput("zzz"); until { has("saved or loaded chats. Local rejected the key.") }
+        compose.onNodeWithTag("editAgent-Local").performClick(); until { hasTag("fieldName") }
     }
 
     /** SCR-9 (a): the list was read, so the agent is there: its dot says so without a pull. */
@@ -121,20 +83,20 @@ class ChatListStateTest : UiTest() {
 
     /** SCR-4 (a) */
     @Test fun undoBringsBackEveryChatArchivedInARow() {
-        val (a, b, c) = many(3); show(); online(); until { hasTag("row-${a.id}") }; settle()
-        archive(a); until { a.archived && has("Chat archived") }; settle()
-        archive(b); until { b.archived && has("2 chats archived") }; settle()
+        val (a, b, c) = many(3); show(); online(); until { hasTag("row-${a.id}") }; idle()
+        archive(a); until { a.archived && has("Chat archived") }; idle()
+        archive(b); until { b.archived && has("2 chats archived") }; idle()
         compose.onNodeWithText("Undo").performClick()
         until { !a.archived && !b.archived && hasTag("row-${a.id}") && hasTag("row-${b.id}") }
-        assertFalse(c.archived); settle(1000)
+        assertFalse(c.archived); idle(1000)
         archive(c); until { c.archived && has("Chat archived") } // counted from one again
     }
 
     /** SCR-23 */
     @Test fun archivingAChatThatIsGoneKeepsItsRowAway() {
-        val (a) = many(2); show(); online(); until { hasTag("row-${a.id}") }; settle()
+        val (a) = many(2); show(); online(); until { hasTag("row-${a.id}") }; idle()
         local.sessions.remove(a.id)
-        archive(a); until { has("That chat is no longer on Local.") }; settle()
+        archive(a); until { has("That chat is no longer on Local.") }; idle()
         assertFalse(hasTag("row-${a.id}"))
     }
 
@@ -148,7 +110,7 @@ class ChatListStateTest : UiTest() {
     /** SCR-25 */
     @Test fun nothingSavedIsNotCalledNoChats() {
         local.newSession("Server"); local.reachable = false; show()
-        until { has("Local is unreachable, and no chats are saved on this phone.") }; settle()
+        until { has("Local is unreachable, and no chats are saved on this phone.") }; idle()
         assertFalse(has("Showing saved chats.")); assertFalse(has("No chats yet"))
     }
 
@@ -168,18 +130,16 @@ class ChatListStateTest : UiTest() {
     /** IDEA-5: the same search where a share chooses its chat. */
     @Test fun sharingFindsAChatByItsWordsInAnyOrder() {
         val s = local.newSession("Backup report for the server"); val o = local.newSession("Backup the NAS"); show(); online(); until { has("Backup the NAS") }
-        h.graph.shared.value = app.talaria.SharedText("x"); until { hasTag("shareMore") }; settle()
-        compose.onNodeWithTag("shareMore").performClick(); until { hasTag("shareSearch") }; settle()
+        h.graph.shared.value = app.talaria.SharedText("x"); until { hasTag("shareMore") }; idle()
+        compose.onNodeWithTag("shareMore").performClick(); until { hasTag("shareSearch") }; idle()
         compose.onNodeWithTag("shareSearch").performTextInput("server backup")
         until { !hasTag("share-pick-agent-0-${o.id}") }; assertTrue(hasTag("share-pick-agent-0-${s.id}"))
     }
 
-    private fun lookAgain() = compose.runOnUiThread { h.graph.returns.value += 1 }
-
     /** Archived here, restored on another device: its row is back, and older chats still load to the last. */
     @Test fun aChatRestoredElsewhereComesBack() {
-        val all = many(60); val s = all[58]; show(); online(); until { hasTag("row-${s.id}") }; settle()
-        archive(s); until { s.archived && has("Chat archived") }; settle(); assertFalse(hasTag("row-${s.id}"))
+        val all = many(60); val s = all[58]; show(); online(); until { hasTag("row-${s.id}") }; idle()
+        archive(s); until { s.archived && has("Chat archived") }; idle(); assertFalse(hasTag("row-${s.id}"))
         val n = lists(); lookAgain(); until { lists() > n }; pass(300); assertFalse("still archived", hasTag("row-${s.id}"))
         s.archived = false; lookAgain(); until { hasTag("row-${s.id}") }
         scrollTo(28, 60); row(all[0]).assertIsDisplayed(); assertFalse(hasTag("moreFailed"))
@@ -187,16 +147,16 @@ class ChatListStateTest : UiTest() {
 
     /** The same when it was archived from inside the chat. */
     @Test fun aChatArchivedFromItsMenuComesBackToo() {
-        val s = many(3)[1]; show(); online(); until { hasTag("row-${s.id}") }; settle()
-        row(s).performClick(); until { hasTag("composer") }; settle()
+        val s = many(3)[1]; show(); online(); until { hasTag("row-${s.id}") }; idle()
+        row(s).performClick(); until { hasTag("composer") }; idle()
         compose.onNodeWithContentDescription("Chat options").performClick(); until { has("Rename") }; compose.onNodeWithText("Archive").performClick()
-        until { s.archived && hasTag("chatList") }; settle(); assertFalse(hasTag("row-${s.id}"))
+        until { s.archived && hasTag("chatList") }; idle(); assertFalse(hasTag("row-${s.id}"))
         s.archived = false; lookAgain(); until { hasTag("row-${s.id}") }
     }
 
     /** Guard: a list that was asked for before the chat was archived doesn't bring its row back. */
     @Test fun aListFromBeforeTheArchiveDoesntBringTheRowBack() {
-        val s = many(3)[1]; show(); online(); until { hasTag("row-${s.id}") }; settle()
+        val s = many(3)[1]; show(); online(); until { hasTag("row-${s.id}") }; idle()
         val n = lists(); local.listDelayMs = 2_500; lookAgain(); until { lists() > n }
         archive(s); until { s.archived && has("Chat archived") }; compose.quiet(4_000)
         assertFalse(hasTag("row-${s.id}"))
@@ -209,7 +169,7 @@ class ChatListStateTest : UiTest() {
     @Test fun olderChatsAreAskedOnlyOfTheAgentInView() {
         val all = many(95); manyOnCloud(95); cloud.morePagesFail = true
         show("Local" to local, "Cloud" to cloud); online(); until { has("Chat 94") && has("Far 94") }
-        compose.onNodeWithTag("filter-Local").performClick(); until { !has("Far 94") }; settle()
+        compose.onNodeWithTag("filter-Local").performClick(); until { !has("Far 94") }; idle()
         scrollTo(28, 60, 90, 95); row(all[0]).assertIsDisplayed()
         assertFalse("not Local's failure", hasTag("moreFailed")); assertEquals("not asked", 0, older(cloud))
         compose.onNodeWithTag("filter-Cloud").performClick(); until { has("Far ") }; scrollTo(30); until { hasTag("moreFailed") }
@@ -218,9 +178,9 @@ class ChatListStateTest : UiTest() {
     /** Both were asked under All, and one is slow: the other's next page still comes once that is over, though nothing on its list changed. */
     @Test fun aSlowAgentDoesntEndTheOthersList() {
         val all = many(95); manyOnCloud(95); cloud.morePagesDelayMs = 4_000
-        show("Local" to local, "Cloud" to cloud); online(); until { has("Chat 94") && has("Far 94") }; settle()
+        show("Local" to local, "Cloud" to cloud); online(); until { has("Chat 94") && has("Far 94") }; idle()
         scrollTo(58); until { older(cloud) == 1 && older(local) == 1 }
-        compose.onNodeWithTag("filter-Local").performClick(); until { !has("Far ") }; settle()
+        compose.onNodeWithTag("filter-Local").performClick(); until { !has("Far ") }; idle()
         scrollTo(60, 90, 95); row(all[0]).assertIsDisplayed()
     }
 
@@ -232,14 +192,14 @@ class ChatListStateTest : UiTest() {
 
     @Test fun aRowsTimeIsAsThePhoneIsSet() {
         val t = anHourAgoInTheAfternoon(); android.provider.Settings.System.putString(phone.contentResolver, android.provider.Settings.System.TIME_12_24, "12")
-        local.newSession("Server").lastActive = t.toEpochSecond().toDouble(); show(); until { has("Server") }; settle()
+        local.newSession("Server").lastActive = t.toEpochSecond().toDouble(); show(); until { has("Server") }; idle()
         assertTrue(has(t.said("h:mm a"))); assertFalse(has(t.said("HH:mm")))
     }
 
     /** A chat used now, on a list that nothing else changes, with the time of day in the test's hands. */
     private fun usedNow(): Long {
         val t = System.currentTimeMillis(); ClockFace.now = { t }
-        local.newSession("Server").lastActive = t / 1000.0; show(); online(); until { saysNow() && has("Today") }; settle(); return t
+        local.newSession("Server").lastActive = t / 1000.0; show(); online(); until { saysNow() && has("Today") }; idle(); return t
     }
     private fun saysNow() = compose.onAllNodes(hasText("now"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 

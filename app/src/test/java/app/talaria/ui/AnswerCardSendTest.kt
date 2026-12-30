@@ -1,46 +1,25 @@
 package app.talaria.ui
 
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import app.talaria.chat.ChatModel
 import app.talaria.data.chatKey
-import app.talaria.fake.FakeHermes
 import app.talaria.run.FormattingNote
 import app.talaria.run.ModelChoice
 import app.talaria.run.send
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /**
  * Answer cards in the chat: a button sends its words once, after 5 s in which it can be undone, and only while the card is the newest reply of a
  * chat where nothing else goes on (docs/SENDING.md). The box is never touched. Off, a block is text and nothing here exists.
  */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi", application = TestApp::class)
 class AnswerCardSendTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    @After fun tearDown() { local.close() }
 
     private val words = "Most of it is old build images."
     private fun block(vararg buttons: String) = "```talaria-card\ntitle: Disk on ci-1\nfact: Used | 94% of 200 GB\n${buttons.joinToString("") { "button: $it\n" }}```"
@@ -48,14 +27,11 @@ class AnswerCardSendTest : UiTest() {
     private val reply = "$words\n\n" + block(first, second)
 
     private fun tags(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size
-    private fun hasTag(tag: String) = tags(tag) > 0
-    override fun until(ms: Long, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
     /** Real time passes (the wait is timed by it), and the phone's own clock with it. */
     private fun passes(ms: Long) { val end = System.currentTimeMillis() + ms; compose.waitUntil(ms + 5000) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); System.currentTimeMillis() >= end } }
     /** The card has stood still for long enough. */
     private fun still() { compose.mainClock.advanceTimeBy(300); compose.waitForIdle(); passes(800); compose.waitForIdle() }
 
-    private lateinit var h: UiHarness
     private lateinit var sid: String
     private lateinit var nav: Navigator
     private val model get() = h.graph.runs.shownBy(chatKey("agent-0", sid)).filterIsInstance<ChatModel>().first()
@@ -75,7 +51,7 @@ class AnswerCardSendTest : UiTest() {
     private fun type(text: String) { compose.onNodeWithTag("composer").performTextInput(text); compose.waitForIdle() }
     private fun says(label: String) = compose.onAllNodes(hasContentDescription(label, substring = true)).fetchSemanticsNodes().isNotEmpty()
     /** Well past the wait, and the send it would have started. */
-    private fun nothingWent() { passes(5200); assertEquals("nothing was sent", emptyList<String>(), inputs()) }
+    private fun nothingWent() { passes(h.graph.undoMs + 500); assertEquals("nothing was sent", emptyList<String>(), inputs()) }
 
     // ---- the send ----
 
@@ -120,10 +96,10 @@ class AnswerCardSendTest : UiTest() {
     @Test fun theFingerThatUndidItPressesNothingElse() { open(undoMs = 5000); tap(); still(); pressUndo(holds = 40) }
     @Test fun norAfterALongPress() { open(undoMs = 5000); tap(); still(); pressUndo(holds = 1200) }
     private fun pressUndo(holds: Long) {
-        val at = node("cardUndo").boundsInRoot.center
+        val at = first("cardUndo").boundsInRoot.center
         compose.onNodeWithTag("cardUndo").performTouchInput { down(center) }
         compose.mainClock.autoAdvance = true; compose.waitForIdle(); assertFalse("at once, the finger still down", hasTag("cardUndo"))
-        assertTrue("the button is there again", live); assertTrue("and under the finger", node("cardButton0").boundsInRoot.contains(at))
+        assertTrue("the button is there again", live); assertTrue("and under the finger", first("cardButton0").boundsInRoot.contains(at))
         passes(holds); compose.onNodeWithTag("conversation").performTouchInput { advanceEventTime(holds); up() }; compose.waitForIdle()
         assertFalse("no second wait", hasTag("cardUndo")); assertTrue(live); passes(1000); nothingWent()
     }
@@ -142,8 +118,8 @@ class AnswerCardSendTest : UiTest() {
     // ---- only while its Undo can be seen ----
 
     private val long get() = (1..60).joinToString("\n\n") { "Line $it of what was found." } + "\n\n$reply"
-    private fun node(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().first()
-    private fun top(tag: String) = node(tag).positionInRoot.y
+    private fun first(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().first()
+    private fun top(tag: String) = first(tag).positionInRoot.y
     /** A finger takes the chat's words down by [px], as when the reader looks further up, and lets go once it stands still. */
     private fun drag(px: Float) {
         compose.onNodeWithTag("conversation").performTouchInput {
@@ -158,29 +134,29 @@ class AnswerCardSendTest : UiTest() {
     }
     /** Only the empty room above the word is left: no letter of it can be read. */
     @Test fun theRoomAboveTheWordIsNotUndo() {
-        open(long, undoMs = 5000); tap(1); val list = node("conversation").boundsInRoot
+        open(long, undoMs = 5000); tap(1); val list = first("conversation").boundsInRoot
         drag(list.bottom - top("cardUndo") - 24f); val left = list.bottom - top("cardUndo"); assertTrue("$left", left in 10f..26f)
         until { has("Not sent: Undo was out of sight.") }; nothingWent()
     }
     /** Scrolled up a little, "Outline | Jump to latest" would lie on Undo and take its tap: it isn't there while a card waits. */
     @Test @Config(sdk = [34], qualifiers = "w320dp-h640dp-night-xxhdpi", application = TestApp::class) fun nothingLiesOnUndo() {
         open((1..60).joinToString("\n\n") { "Line $it of what was found." } + "\n\n$words\n\n" + block(first, second, "Leave it for now", "Look at the logs"), undoMs = 8000, earlier = true)
-        tap(); val list = node("conversation").boundsInRoot; val d = compose.density.density
-        drag(list.bottom - 34 * d - node("cardUndo").boundsInRoot.center.y); val at = node("cardUndo").boundsInRoot.center
+        tap(); val list = first("conversation").boundsInRoot; val d = compose.density.density
+        drag(list.bottom - 34 * d - first("cardUndo").boundsInRoot.center.y); val at = first("cardUndo").boundsInRoot.center
         assertTrue("where the pill stands: ${(list.bottom - at.y) / d}", (list.bottom - at.y) / d in 24f..44f); assertFalse(hasTag("jumpLatest") || hasTag("jumpOutline"))
         compose.onNodeWithTag("conversation").performTouchInput { down(at - list.topLeft); advanceEventTime(40); up() }; compose.waitForIdle()
         assertEquals("Undo had the tap", null, model.cardWait); assertTrue("it stands there else", hasTag("jumpLatest") && hasTag("jumpOutline")); passes(3500); nothingWent()
     }
     /** Less than half of Undo is left above the box: still there, so it goes. */
     @Test fun partlyInSightItGoes() {
-        open(long, undoMs = 4000); tap(1); val list = node("conversation").boundsInRoot
-        drag(list.bottom - top("cardUndo") - 40f); val left = list.bottom - top("cardUndo"); assertTrue("$left", left in 5f..60f && left < node("cardUndo").size.height)
+        open(long, undoMs = 4000); tap(1); val list = first("conversation").boundsInRoot
+        drag(list.bottom - top("cardUndo") - 40f); val left = list.bottom - top("cardUndo"); assertTrue("$left", left in 5f..60f && left < first("cardUndo").size.height)
         until { local.runs.isNotEmpty() }; passes(500); assertEquals(listOf(second), inputs())
     }
     /** In large text Undo stands under the words: they still show, and it doesn't. */
     @Test fun inLargeTextItIsUndoThatHasToBeSeen() {
         org.robolectric.RuntimeEnvironment.setFontScale(2f)
-        open(long, undoMs = 5000); tap(1); val list = node("conversation").boundsInRoot
+        open(long, undoMs = 5000); tap(1); val list = first("conversation").boundsInRoot
         drag(list.bottom - top("cardUndo") + 10f); assertTrue("no part of Undo shows", top("cardUndo") >= list.bottom); assertTrue("the words do", top("cardGoing") < list.bottom - 40f)
         until { has("Not sent: Undo was out of sight.") }; nothingWent()
     }
@@ -414,8 +390,8 @@ class AnswerCardSendTest : UiTest() {
 
     /** In the chat itself: the message box grows by a line at a time, as the keyboard would, until another button stands where the finger aimed. */
     @Test fun aButtonTheBoxMovesTakesNoTapMeantForAnother() {
-        open(undoMs = 5000); type("one"); still(); val at = node("cardButton0").boundsInRoot.center; val list = node("conversation").boundsInRoot
-        var n = 0; while (!node("cardButton1").boundsInRoot.contains(at) && n++ < 8) type("\nmore"); assertTrue("another one is there", node("cardButton1").boundsInRoot.contains(at))
+        open(undoMs = 5000); type("one"); still(); val at = first("cardButton0").boundsInRoot.center; val list = first("conversation").boundsInRoot
+        var n = 0; while (!first("cardButton1").boundsInRoot.contains(at) && n++ < 8) type("\nmore"); assertTrue("another one is there", first("cardButton1").boundsInRoot.contains(at))
         fun press() { compose.onNodeWithTag("conversation").performTouchInput { down(at - list.topLeft); advanceEventTime(40); up() }; compose.waitForIdle() }
         press(); assertEquals("it was meant for the other one", null, model.cardWait); still(); press(); assertEquals("a moment later it is this one's", second, model.cardWait?.words)
         compose.onNodeWithTag("cardUndo").performClick(); compose.waitForIdle(); nothingWent()
@@ -427,7 +403,7 @@ class AnswerCardSendTest : UiTest() {
     @Test fun nothingGrowsWhenTheTaskEnds() {
         open("Hello. $words"); type("check it"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
         val r = local.runs.values.single(); r.delta(reply); until { hasTag("answerCard") }; still()
-        fun sizes(row: String) = listOf("answerCard", "${row}0", "${row}1").map { node(it).size to top(it) - top("answerCard") }
+        fun sizes(row: String) = listOf("answerCard", "${row}0", "${row}1").map { first(it).size to top(it) - top("answerCard") }
         assertEquals("at rest", listOf(0, 1, 1), listOf(tags("cardButton0"), tags("cardRest0"), tags("cardRest1"))); assertFalse("not as an old one", hasTag("cardOption"))
         val before = sizes("cardRest"); compose.onNodeWithTag("cardRest0").performClick(); assertFalse(hasTag("cardUndo"))
         r.finish(output = reply); until { live }; still(); assertEquals(before, sizes("cardButton"))

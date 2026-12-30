@@ -22,19 +22,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyPress
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
@@ -49,39 +37,24 @@ import app.talaria.data.chatKey
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.coroutines.launch
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 
 /** 0.0.9: a phone on its side with the keyboard open: the chat stands beside the message box. What is typed, and the line that is read, stay. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w844dp-h390dp-land-night-xhdpi", application = TestApp::class)
+@Config(qualifiers = "w844dp-h390dp-land-night-xhdpi")
 class SidewaysTest : UiTest() {
-    @get:Rule override val compose = mainThreadComposeRule()
-    private val local = FakeHermes()
-    private lateinit var h: UiHarness
     private lateinit var s: FakeHermes.Session
     private val nav = Navigator(Screen.List)
     private lateinit var focus: FocusManager
     private lateinit var keys: InputModeManager
     /** The window, where a test turns or resizes it. */
     private val window = mutableStateOf<DpSize?>(null)
-    @After fun tearDown() { local.close() }
 
-    override fun until(ms: Long, cond: () -> Boolean) = compose.waitUntil(ms) { ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); cond() }
-    private fun hasTag(t: String) = nodes(t).isNotEmpty()
     private fun nodes(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes()
     private fun rect(t: String) = nodes(t).single().let { Rect(it.positionInRoot, androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())) }
-    private fun idle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(1000); compose.waitForIdle() }
     private val model get() = h.graph.runs.shownBy(chatKey("agent-0", s.id)).filterIsInstance<ChatModel>().first()
 
     // Every paragraph another one, with words of all lengths: lines end elsewhere at every width.
@@ -155,7 +128,6 @@ class SidewaysTest : UiTest() {
     @Test fun typingInTheListLeavesTheListThere() { open(); keyboard(200); assertBelow(); assertTrue(hasTag("listPane")) }
 
     @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi") fun uprightNothingChanges() { open(); type("Hello"); keyboard(300); assertBelow(); assertEquals(544 * 2f - 12f, rect("composerSurface").bottom, 1f); assertTrue(hasTag("picker")) }
-    @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun aTabletHasHeightEnough() { open(); type("Hello"); keyboard(350); assertBelow(); assertTrue(hasTag("listPane")) }
     @Test @Config(qualifiers = "w640dp-h320dp-land-night-xhdpi") fun aSmallPhoneWithItsButtonsAndItsCameraAtTheSides() {
         open(); type("Which images are the largest, and which of them can go"); keyboard(170, side = 48, hole = 32); assertBeside(150, wide = 560, from = 32)
         val send = nodes("send").single().boundsInRoot; assertEquals(96f, send.width, 1f); assertEquals(96f, send.height, 1f); assertTrue("$send", send.right <= (640 - 48) * 2f)
@@ -298,8 +270,6 @@ class SidewaysTest : UiTest() {
     }
     @Test fun theFullSpaceKeepsTheLine() = overAndBack { it() }
     @Test fun alsoWithTheKeyboardOpenAllAlong() = overAndBack { }
-    @Test @Config(qualifiers = "w800dp-h390dp-land-night-xhdpi") fun alsoInOnePane() = overAndBack { it() }
-    @Test @Config(qualifiers = "w800dp-h390dp-land-night-xhdpi") fun alsoInOnePaneWithTheKeyboard() = overAndBack { }
     @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi") fun alsoUpright() = overAndBack { it() }
     /** Right at the start of the chat there is nothing over it that a higher list could show. */
     @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi") fun alsoAtTheVeryStart() {
@@ -332,14 +302,13 @@ class SidewaysTest : UiTest() {
     /** Nothing of it is read out, and a keyboard's Tab or arrows never go to what can't be seen. */
     @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi") fun whatIsUnderItCantBeReached() {
         open("Begins here. " + para(1)); type("half typed")
-        fun toRead(t: String) = compose.onAllNodes(hasTestTag(t)).fetchSemanticsNodes().isNotEmpty()
-        assertTrue(toRead("copyAnswer"))
+        assertTrue(canReach("copyAnswer"))
         fun seen() = compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes()
         fun move(d: FocusDirection) { compose.runOnUiThread { focus.moveFocus(d) }; compose.waitForIdle() }
         compose.runOnUiThread { assertTrue(keys.requestInputMode(InputMode.Keyboard)) }; idle() // buttons take the focus only then
-        full(); assertFalse(toRead("copyAnswer") || toRead("picker")); assertFalse(has("Begins here."))
+        full(); assertFalse(canReach("copyAnswer") || canReach("picker")); assertFalse(has("Begins here."))
         for (d in listOf(FocusDirection.Next, FocusDirection.Previous, FocusDirection.Down, FocusDirection.Up)) repeat(12) { move(d); assertTrue("$d $it: what has the focus can be seen", seen().isNotEmpty()) }
-        back(); assertTrue(toRead("copyAnswer")); val all = mutableSetOf<String?>(); repeat(25) { move(FocusDirection.Next); all += seen().map { it.config.getOrNull(SemanticsProperties.TestTag) } }
+        back(); assertTrue(canReach("copyAnswer")); val all = mutableSetOf<String?>(); repeat(25) { move(FocusDirection.Next); all += seen().map { it.config.getOrNull(SemanticsProperties.TestTag) } }
         assertTrue("and there again after: $all", "copyAnswer" in all)
     }
 

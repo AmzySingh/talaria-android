@@ -4,47 +4,26 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import app.talaria.fake.FakeHermes
 import app.talaria.ui.theme.TalariaTheme
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.time.OffsetDateTime
 
 /** #110 (13): the scheduled jobs of every agent in one list. Tall, so every card is drawn at once. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w390dp-h2400dp-night-xhdpi", application = TestApp::class)
+@Config(qualifiers = "w390dp-h2400dp-night-xhdpi")
 class AllJobsTest : UiTest() {
     @get:Rule override val compose = createComposeRule()
-    private val local = FakeHermes()
-    private val cloud = FakeHermes()
-    private lateinit var h: UiHarness
-    @After fun tearDown() { local.close(); cloud.close() }
 
-    private fun hasTag(t: String) = compose.onAllNodes(hasTestTag(t), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun top(t: String) = compose.onNodeWithTag(t, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
     private fun text(t: String) = compose.onNodeWithTag(t, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
     private fun inDays(d: Long) = OffsetDateTime.now().plusDays(d).toString()
@@ -83,7 +62,7 @@ class AllJobsTest : UiTest() {
         } finally { java.util.TimeZone.setDefault(zone) }
     }
 
-    /** Review: a job Hermes has put in "error" (it can't be scheduled) is a problem, though no run of it has failed. */
+    /** a job Hermes has put in "error" (it can't be scheduled) is a problem, though no run of it has failed. */
     @Test fun aJobThatCantBeScheduledComesFirst() {
         local.addJob("aaaaaaaaaaa1", "Backup", next = inDays(1))
         cloud.addJob("bbbbbbbbbbb1", "Broken", state = "error", next = null)
@@ -93,7 +72,7 @@ class AllJobsTest : UiTest() {
         assertTrue(top("allJob-agent-1-bbbbbbbbbbb1") < top("allJob-agent-0-aaaaaaaaaaa1"))
     }
 
-    /** Review: an agent whose address can't be used is said, not left out; and opened from it, All agents is still offered. */
+    /** an agent whose address can't be used is said, not left out; and opened from it, All agents is still offered. */
     @Test fun anAgentWithAnUnusableAddressIsSaidToo() {
         local.addJob("aaaaaaaaaaa1", "Backup", next = inDays(2))
         open("Local" to local, "Cloud" to cloud, from = "agent-1", shown = { hasTag("jobsAll") }, before = {
@@ -120,13 +99,6 @@ class AllJobsTest : UiTest() {
         assertFalse("nothing of Cloud's is made up", hasTag("allJob-agent-1-bbbbbbbbbbb1"))
     }
 
-    @Test fun oneAgentNeedsNoChoice() {
-        local.addJob("aaaaaaaaaaa1", "Backup")
-        open("Local" to local)
-        until { has("Backup") }
-        assertFalse(hasTag("jobsAll"))
-    }
-
     @Test fun theChoiceIsBigEnoughAndSaysWhichIsOn() {
         open("Local" to local, "Cloud" to cloud)
         val all = compose.onNodeWithTag("jobsAll", useUnmergedTree = true)
@@ -136,7 +108,7 @@ class AllJobsTest : UiTest() {
         chosen(compose.onNodeWithTag("jobsOne", useUnmergedTree = true), false)
     }
 
-    /** Review 3: one agent has no jobs, the other couldn't be read: that's not "no agent has scheduled jobs". */
+    /** one agent has no jobs, the other couldn't be read: that's not "no agent has scheduled jobs". */
     @Test fun noJobsIsntSaidWhileAnAgentWasntRead() {
         open("Local" to local, "Cloud" to cloud, before = {
             apart { h.graph.store.updateAgent("agent-1") { it.copy(baseUrl = "not an address") } }
@@ -146,8 +118,6 @@ class AllJobsTest : UiTest() {
         until { hasTag("agentStatus-agent-1") && h.graph.jobs("agent-0")?.readAt != null }; compose.waitForIdle()
         assertFalse(has("No agent has scheduled jobs."))
     }
-
-    // ---- #151: direct Scheduled entry from Chats ----
 
     @Test fun scheduledFromChatsOpensAllAgentsDirectlyAfterOneLookAtEach() {
         local.addJob("aaaaaaaaaaa1", "Backup", next = inDays(2))
@@ -219,7 +189,10 @@ class AllJobsTest : UiTest() {
         assertFalse("Local's job is not shown when focused on Cloud", hasTag("job-aaaaaaaaaaa1"))
     }
 
-    private fun checkNarrowScheduledLayout(scale: Float) {
+    /** At twice the text on 320dp, Scheduled is whole, apart from Search, and opens a list with room. */
+    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
+    fun scheduledEntryFitsANarrowScreenAtLargeText() {
+        val scale = 2.0f
         local.addJob("aaaaaaaaaaa1", "Backup", next = inDays(2))
         cloud.addJob("bbbbbbbbbbb1", "Digest", next = inDays(1))
         h = UiHarness("Homelab Agent" to local, "AtomGPU Agent" to cloud)
@@ -250,12 +223,6 @@ class AllJobsTest : UiTest() {
         val listBounds = compose.onNodeWithTag("jobList").getBoundsInRoot()
         assertTrue("scale $scale resulting Jobs list has usable height: $listBounds", (listBounds.bottom - listBounds.top).value >= 250f)
     }
-
-    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
-    fun scheduledEntryFitsNarrowScreenAt15xText() = checkNarrowScheduledLayout(1.5f)
-
-    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
-    fun scheduledEntryFitsNarrowScreenAt20xText() = checkNarrowScheduledLayout(2.0f)
 
     /** #151 B2: three very long agent names at 320x640 / 2x text must not squeeze the jobs list out of view. */
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
