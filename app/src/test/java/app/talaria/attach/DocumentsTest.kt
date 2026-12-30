@@ -47,6 +47,32 @@ class DocumentsTest {
         assertEquals(listOf("The hidden sheet “Costs” is left out.", "Hidden rows, columns or cells are left out.", "Comments are left out."), r.left)
     }
     @Test fun aFormulaWithoutAResultGoesAsAFormula() { val r = words("formulas.xlsx"); assertTrue(r.parts[0], r.parts[0].endsWith("2\t2026-12-23\n3\t09:05\n=A1*A2")); assertEquals(listOf("Some formulas have no result saved in the file: they go as formulas."), r.left) }
+    /** An Excel file of one sheet: each cell of its one row, with the look of its own. */
+    private fun sheet(vararg cells: Pair<String, String>): Words {
+        fun links(vararg l: String) = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + l.joinToString("") { t -> "<Relationship Id=\"$t\" Type=\"http://x/$t\" Target=\"$t.xml\"/>" } + "</Relationships>"
+        val m = "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\""
+        fun q(s: String) = s.replace("&", "&amp;").replace("\"", "&quot;")
+        return read(zip("_rels/.rels" to rels.format("xl/workbook.xml").toByteArray(), "xl/_rels/workbook.xml.rels" to links("worksheet", "styles", "sharedStrings").toByteArray(),
+            "xl/workbook.xml" to "<workbook $m><sheets><sheet name=\"A\" sheetId=\"1\" r:id=\"worksheet\"/></sheets></workbook>".toByteArray(),
+            "xl/sharedStrings.xml" to "<sst $m><si><t>Shared</t></si></sst>".toByteArray(),
+            "xl/styles.xml" to "<styleSheet $m><numFmts>${cells.mapIndexed { i, (f, _) -> "<numFmt numFmtId=\"${200 + i}\" formatCode=\"${q(f)}\"/>" }.joinToString("")}</numFmts><cellXfs>${cells.indices.joinToString("") { "<xf numFmtId=\"${200 + it}\"/>" }}</cellXfs></styleSheet>".toByteArray(),
+            "xl/worksheet.xml" to "<worksheet $m><sheetData><row r=\"1\">${cells.mapIndexed { i, (_, c) -> c.replaceFirst("<c", "<c s=\"$i\"") }.joinToString("")}</row></sheetData></worksheet>".toByteArray()))
+    }
+    /** Three ways a file holds a text: all are hidden by a look whose part for text is empty, and shown by any other. */
+    @Test fun aTextThatItsLookHidesIsLeftOut() {
+        val texts = listOf("<c t=\"s\"><v>0</v></c>", "<c t=\"str\"><f>B1</f><v>Shared</v></c>", "<c t=\"inlineStr\"><is><t>Shared</t></is></c>")
+        for (t in texts) {
+            for (f in listOf(";;;", "0;-0;0;", "0;-0;0;[Red]", "0;-0;0;_)", "0;-0;0;* ", "0;\";\";0;")) { val r = sheet("General" to "<c><v>7</v></c>", f to t); assertEquals("$f $t", "--- Sheet: A ---\n7", r.parts.single()); assertEquals(f, listOf(Xlsx.HIDDEN), r.left) }
+            for (f in listOf(";;", "0;-0;;@", "General", "@", "0;-0;0;\"to \"@", "\"a;b;c;\"0")) { val r = sheet(f to t); assertEquals("$f $t", "--- Sheet: A ---\nShared", r.parts.single()); assertEquals(f, emptyList<String>(), r.left) }
+        }
+    }
+    /** A formula goes only where the file has no result for it, never for one whose result shows as nothing. */
+    @Test fun aFormulaWhoseResultShowsNothingIsNotSent() {
+        val hidden = sheet("General" to "<c><v>7</v></c>", ";;;" to "<c><f>SECRET1</f><v>12</v></c>"); assertEquals("--- Sheet: A ---\n7", hidden.parts.single()); assertEquals(listOf(Xlsx.HIDDEN), hidden.left)
+        for (v in listOf("0", "0.0")) { val zero = sheet("General" to "<c><v>7</v></c>", "0;-0;;@" to "<c><f>A1-A1</f><v>$v</v></c>"); assertEquals("--- Sheet: A ---\n7", zero.parts.single()); assertEquals("a zero that isn't shown is nothing to say", emptyList<String>(), zero.left) }
+        val empty = sheet("General" to "<c><v>7</v></c>", "General" to "<c t=\"str\"><f>IF(A1,\"\")</f><v></v></c>"); assertEquals("its result is no words", "--- Sheet: A ---\n7", empty.parts.single()); assertEquals(emptyList<String>(), empty.left)
+        for (c in listOf("<c><f>A1*2</f></c>", "<c><f>A1*2</f><v></v></c>", "<c t=\"str\"><f>A1*2</f></c>")) { val none = sheet("0;-0;;@" to c); assertEquals(c, "--- Sheet: A ---\n=A1*2", none.parts.single()); assertEquals(1, none.left.size) }
+    }
     @Test fun numbersAreShownAsASpreadsheetShowsThem() {
         for ((v, f, said) in listOf(Triple("0.1", "General", "0.1"), Triple("42.099999999999994", "General", "42.1"), Triple("1E+300", "0.00", "1.0E300"), Triple("-5", "#,##0.00;[Red](#,##0.00)", "(5.00)"), Triple("-1234.1", "0.00;[Red]0.00", "-1234.10"), Triple("-1234", "#,##0;[Red]#,##0", "-1,234"), Triple("-1234.1", "\"$\"#,##0.00;[Red]\"$\"#,##0.00", "-$1,234.10"), Triple("-5", "0;[Red]-0", "-5"), Triple("5", "0.00;[Red]0.00", "5.00"), Triple("-5", "0 ;[Red]0", "-5"), Triple("-5", "0.00_);[Red]0.0", "-5.0"), Triple("-5", "[$€-2] 0;[Red][$€-2] 0", "-€ 5"),
             // which side it is stands in the look itself: no minus of ours
