@@ -85,7 +85,8 @@ fun rememberGuardedCopy(onCopied: () -> Unit): (String) -> Unit {
 @Composable
 fun UserBubble(sent: String, with: String = "", status: String? = null, onCopied: (() -> Unit)? = null, /** #221: null: it isn't sent, or nobody knows when. */ sentAtMs: Long? = null,
                /** #223: the agent hasn't read it: said in these words, and the bubble is faded. */ unread: String? = null, modifier: Modifier = Modifier.marksQuestion(),
-               /** 0.0.9: those of its pictures that are on this phone, shown above the words. [with] says the rest. */ pictures: List<app.talaria.attach.Pic> = emptyList()) {
+               /** 0.0.9: those of its pictures that are on this phone, shown above the words. [with] says the rest. */ pictures: List<app.talaria.attach.Pic> = emptyList(),
+               /** For the "Sent" line: what is drawn beside it ([wingLandsBeside]). */ besideSent: Modifier = Modifier) {
     // #55: a quote of the agent's words ("Ask about this") shows above your own, as a quote, not as what you wrote.
     val (quote, text) = remember(sent) { app.talaria.history.ReplyQuote.split(sent) }
     val copy = rememberGuardedCopy(onCopied ?: {})
@@ -119,7 +120,7 @@ fun UserBubble(sent: String, with: String = "", status: String? = null, onCopied
                 modifier = Modifier.padding(top = 4.dp, end = 6.dp),
             )
         } else if (unread != null) Text(unread, color = T.text2, fontFamily = Inter, fontSize = 12.sp, lineHeight = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.padding(top = 4.dp, start = 6.dp, end = 6.dp).testTag("notRead"))
-        else MessageTime(SENT, sentAtMs, Modifier.padding(top = 4.dp, end = 6.dp))
+        else MessageTime(SENT, sentAtMs, Modifier.padding(top = 4.dp, end = 6.dp).then(besideSent))
     }
 }
 

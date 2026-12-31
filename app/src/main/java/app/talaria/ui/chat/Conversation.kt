@@ -68,6 +68,7 @@ internal fun Conversation(
     val agentName = agent?.name ?: "The agent"
     // For the finished turns: what they are given stays the same while a reply streams in, so they aren't drawn again at every word.
     val actsNow = rememberUpdatedState(acts)
+    val wing = rememberWingLanding(graph.runs.moments, away)
     LazyColumn(
         state = place.list, reverseLayout = true,
         contentPadding = chatEdge().let { if (beside) PaddingValues(start = it, end = 0.dp, top = 8.dp, bottom = 8.dp) else PaddingValues(start = it, end = it, top = 8.dp, bottom = 24.dp) },
@@ -89,7 +90,8 @@ internal fun Conversation(
             NewSince(model, id, model.away.newSince(id, allTrackers), settled = true, name = model.away.doneText(id) ?: myStates.firstOrNull { it.localId == id }?.userText)
         }
         for ((t, s) in live.asReversed()) item(key = "live-${s.localId}") {
-            LiveRow(model, t, s, agentName, place, rowMarks.takeIf { s.localId == newest }, acts, options, at = turns.size + live.indexOfFirst { it.second === s })
+            LiveRow(model, t, s, wing, agentName, place, rowMarks.takeIf { s.localId == newest }, acts, options,
+                at = turns.size + live.indexOfFirst { it.second === s })
         }
         var whole: String? = null // the task whose last turn, begun by words added to it, is under this one: this is a part of it too
         for (turn in turns.asReversed()) {
@@ -110,7 +112,8 @@ internal fun Conversation(
 /** A task as it runs, or as it ended, until the history has it. [at]: its place among all of the chat's questions. */
 @Composable
 private fun LiveRow(
-    model: ChatModel, t: RunTracker, s: RunUi, agentName: String, place: ReadingPlace, marks: RowMarks?, acts: ConversationActs, options: ModelOptions?, at: Int,
+    model: ChatModel, t: RunTracker, s: RunUi, wing: WingLanding, agentName: String,
+    place: ReadingPlace, marks: RowMarks?, acts: ConversationActs, options: ModelOptions?, at: Int,
 ) {
     val key = "live-${s.localId}"
     val over = acts.over
@@ -121,6 +124,7 @@ private fun LiveRow(
         CompositionLocalProvider(
             LocalTextLines provides lines, LocalPin provides acts.saves.pinFor(model, s.localId).takeIf { s.outcome != null }, LocalRowMarks provides marks,
             LocalUnfolded provides place.unfolded(key), LocalStand provides held.stand(s.localId), LocalFollows provides place.follows,
+            LocalWingLanding provides wing,
         ) {
             LiveTurn(model, t, s, agentName,
                 onCopied = { toaster.show("Copied") }, onRetry = { model.retrySend(t) }, limit = ModelCatalog.limitOf(s, options),
