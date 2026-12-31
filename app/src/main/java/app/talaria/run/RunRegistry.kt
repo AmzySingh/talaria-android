@@ -85,11 +85,16 @@ class RunRegistry(
     var whyFailed: (RunUi) -> String? = { null }
     /** The chat was deleted (set by AppGraph): the end of a task in it is no news. */
     var isDeleted: (agentId: String, sessionId: String) -> Boolean = { _, _ -> false }
+    /** For whoever is looking: what happens to the tasks this moment. */
+    val moments = Moments()
+    override fun happened(moment: Moment) = moments.tell(moment)
+
     override fun ending(state: RunUi) {
         val key = chatKey(state.agentId, state.sessionId ?: return)
         if (read(key)) return
         val how = endingOf(state, clock(), whyFailed)
         justEnded.update { it + (key to how) }
+        if (answeredNow(state, clock())) happened(Moment.Answered(key))
     }
     /** On screen only while the app is: a chat left open when the app was put away hasn't been read. */
     private fun read(chatKey: String) = isShown(chatKey) && visible.value
