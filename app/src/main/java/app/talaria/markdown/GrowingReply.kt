@@ -17,10 +17,10 @@ internal class GrowingReply {
     /** The open rest is a table: its rows are kept too. */
     private var table: Rows? = null
 
-    /** The blocks of [now], which most often is the last text with something after it. [complete]: it is all there, so all of it is read. */
-    fun read(now: String, complete: Boolean = false): List<MdBlock> {
-        if (complete || !now.regionMatches(0, text, 0, sure)) { done.clear(); from = 0; sure = 0; table = null }
-        val open = if (complete) MarkdownParser.parse(now) else openRest(now)
+    /** The blocks of [now], which most often is the last text with something after it. */
+    fun read(now: String): List<MdBlock> {
+        if (!now.regionMatches(0, text, 0, sure)) { done.clear(); from = 0; sure = 0; table = null }
+        val open = openRest(now)
         text = now
         blocks = done + open.mapIndexed { i, b -> kept(done.size + i, b) }
         return blocks

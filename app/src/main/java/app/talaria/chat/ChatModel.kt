@@ -27,6 +27,7 @@ import app.talaria.data.chatKey
 import app.talaria.history.AddedRows
 import app.talaria.history.AddedWords
 import app.talaria.history.AnswerCards
+import app.talaria.links.ReadSources
 import app.talaria.history.CardedReply
 import app.talaria.history.JobWords
 import app.talaria.history.ReplyQuote
@@ -146,6 +147,9 @@ class ChatModel(
     val meta = mutableStateMapOf<String, TurnMeta>()
     /** By turn, the task whose live row it took the place of on this screen: its reply stays where that stood. */
     val tookOver = HashMap<String, String>()
+    /** By turn, the task whose row on this screen it goes on in, for as long as the chat is open. Not a task cut into several turns by words added to it. */
+    val rowOf = HashMap<String, String>()
+    val sources = ReadSources()
     /** #102: the details of replies this phone saw end, by turn; kept in the cache so they outlive the screen. */
     val details = mutableStateMapOf<String, ReplyDetails>()
     /** What the reader has opened in the turns. */
@@ -539,6 +543,7 @@ class ChatModel(
         }
         if (!merging.add(t.localId)) return
         scope.launch {
+            readAhead(transcript)
             val before = pages.pageLock.withLock { Triple(history, pages.rowsLoaded, hasOlder).also { applyLatest(transcript, TRANSCRIPT_WINDOW) } }
             // A long task can push its own question out of the fetched window: page back to find it.
             var tries = 0
@@ -553,6 +558,18 @@ class ChatModel(
             findLater(t)
         }
     }
+
+    /**
+     * The links and sources of the reply that just ended, read here and not by the frame it goes on in as a saved one. Before its [rows] join the history:
+     * from then on until [finishMerge] no frame may be drawn.
+     */
+    private suspend fun readAhead(rows: List<MessageDto>) = withContext(Dispatchers.Default) {
+        // The last one with an answer: a message that waited for this end may be the newest already.
+        val questions = rows.indices.filter { rows[it].role == "user" }.takeLast(2)
+        val turn = Transcript.turns(rows.drop(questions.firstOrNull() ?: 0)).lastOrNull { it.answer.isNotBlank() } ?: return@withContext
+        sources.read(AnswerCards.read(turn.answer, graph.answerCards.value).words, turn.pages)
+    }
+
     /** A card without a button: the history is read again, a few times; then when the agent or the app comes back. */
     private fun findLater(t: RunTracker) {
         if (hasNoButton(t)) scope.launch { for (gap in READ_AGAIN_MS) { delay(gap); if (!hasNoButton(t)) break; refreshLatest() } }
@@ -600,6 +617,7 @@ class ChatModel(
             sentAgain.merged(t.localId, end)
             if (s.outcome == RunPhase.Done) whoAnswered(end, s) else countSeen()
             tookOver[end] = t.localId
+            if (whole) rowOf[end] = t.localId
             merged[t.localId] = true
             letGo(t)
         } else {

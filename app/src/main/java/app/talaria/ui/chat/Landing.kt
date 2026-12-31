@@ -87,7 +87,7 @@ internal fun LandOnReply(model: ChatModel, list: LazyListState, atBottom: Mutabl
         snapshotFlow {
             val now = newest
             val rows = list.layoutInfo.visibleItemsInfo
-            val row = rows.firstOrNull { it.key == now?.key }
+            val row = rows.firstOrNull { it.row == now?.key }
             Look(now, row?.size, marked.start(gap), room(list), list.layoutInfo.viewportSize.width, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset,
                 inSight = rows.any { it.index == now?.index }, asBefore = leave, whole = whole)
         }.collect { l ->

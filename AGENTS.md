@@ -32,7 +32,7 @@ Packages under `app/src/main/java/app/talaria/`:
 | What is stored, and moving old data on | `data/AppStore` |
 | Which notification is shown when | `notify/TaskNotices`; `notify/Notifier` builds them |
 | How far down the chat list goes, and why a row waits | `ui/list/ListEdge` (pure), fed by `ChatListModel` and `OtherLanes` |
-| The chat screen | `ui/chat/ChatScreen` → `Conversation` (the turns), `Composer` (the box), `AboveComposer` (cards over it), `ChatOverlay` (sheets) |
+| The chat screen | `ui/chat/ChatScreen` → `Conversation` (the turns), `TurnFrame` (one turn, live or saved), `Composer` (the box), `AboveComposer` (cards over it), `ChatOverlay` (sheets) |
 | Reading place while a reply grows | `ui/chat/ReadingPlace`, `ui/chat/ChatScroll` |
 | Shared rows, switches, page tops | `ui/common/Widgets` |
 | Colours | `ui/theme/Palette`, always through `T.name`: `PaletteTest` refuses a colour written in a screen |

@@ -11,6 +11,15 @@ data class Source(val address: WebAddress, val title: String, val note: String? 
 /** A finished reply as shown: the text without its trailing sources part, and the pages it cites. */
 data class CitedReply(val text: String, val sources: List<Source>, val unlinked: List<String>)
 
+/** [Sources.read], with the last one kept: a reply that just ended is read off the main thread, before the frame that shows it asks. */
+class ReadSources {
+    private class Last(val answer: String, val pages: Pages, val read: CitedReply)
+    @Volatile private var last: Last? = null
+
+    fun read(answer: String, pages: Pages): CitedReply =
+        last?.takeIf { it.answer == answer && it.pages == pages }?.read ?: Sources.read(answer, pages).also { last = Last(answer, pages, it) }
+}
+
 /**
  * Takes a trailing "Sources: …" paragraph or list out of a finished reply, if every part of it can be read with
  * confidence. Otherwise the text stays exactly as it is. Only pages the reply cites are listed, and no address

@@ -188,8 +188,8 @@ internal fun outlineRow(key: String, model: app.talaria.chat.ChatModel, live: Li
 /** The turn the reader has most of on screen: the outline starts there. */
 internal fun LazyListState.readingKey(): String? {
     val info = layoutInfo
-    return info.visibleItemsInfo.filter { (it.key as? String)?.let { k -> k.startsWith("turn-") || k.startsWith("live-") } == true }
-        .maxByOrNull { minOf(it.offset + it.size, info.viewportEndOffset) - maxOf(it.offset, info.viewportStartOffset) }?.key as String?
+    return info.visibleItemsInfo.filter { (it.row as? String)?.let { k -> k.startsWith("turn-") || k.startsWith("live-") } == true }
+        .maxByOrNull { minOf(it.offset + it.size, info.viewportEndOffset) - maxOf(it.offset, info.viewportStartOffset) }?.row as String?
 }
 
 /** The chat (newest at the bottom) scrolled to [row], with the part [down] into it a little under the top of the screen. */

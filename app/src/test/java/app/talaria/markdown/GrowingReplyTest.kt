@@ -45,7 +45,7 @@ class GrowingReplyTest {
         for ((name, s) in all) {
             val r = GrowingReply()
             for (n in 1..s.length) assertEquals("$name, $n letters: …${s.substring(maxOf(0, n - 40), n)}", full(s.substring(0, n)), r.read(s.substring(0, n)))
-            assertEquals("$name, over", full(s), r.read(s, complete = true))
+            assertEquals("$name, over", full(s), r.read(s))
         }
     }
 
@@ -65,8 +65,7 @@ class GrowingReplyTest {
                     else -> n = minOf(s.length, n + rnd.nextInt(80))
                 }
                 val now = s.substring(0, n)
-                val complete = rnd.nextInt(15) == 0
-                assertEquals("round $round, step $it: $now", full(now), r.read(now, complete))
+                assertEquals("round $round, step $it: $now", full(now), r.read(now))
             }
         }
     }
@@ -92,7 +91,7 @@ class GrowingReplyTest {
             for (i in 0 until before.size - 2) assertSame("block $i at $n", before[i], now[i])
             before = now
         }
-        val last = r.read(s.substring(0, 1 + (s.length - 1) / 7 * 7), complete = true)
+        val last = r.read(s.substring(0, 1 + (s.length - 1) / 7 * 7))
         assertEquals(before.size, last.size)
         last.forEachIndexed { i, b -> assertSame("as it ends, block $i", before[i], b) }
     }
