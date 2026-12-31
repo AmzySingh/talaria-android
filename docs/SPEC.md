@@ -205,7 +205,7 @@ Look: soft.
   - **On the phone:** beside the saved list (§3), the newest 60 at most per agent: source, id, name, first words, date, when it ended. Never a message. Out of backups, gone with the agent, written anew each time they are read.
   - Nothing of them is asked while the app is locked.
 - **How many lists make one (0.0.12, `ListEdge`, `OtherLanes`):** an agent has a list of Talaria's own chats and one for each other source.
-  - Talaria's own are asked for first, as always, and never wait. Then come the agent's 200 newest chats of any kind: they hold every source down to the last of them, and say which there are. After that each source with chats is asked for by itself, 30 at a time.
+  - Talaria's own are asked for first, as always, and never wait. Then come the agent's 200 newest chats of any kind: they hold every source down to the last of them, and say which there are. After that each source is asked for by itself, 30 at a time.
   - The list ends where the first of these lists that has more to come ends: nothing older is shown, as something may belong above it. Near that end only the lists that hold it are read on. Read again, each goes as far as was shown, and is swapped in one go.
   - What is on screen stays: a list that joins late (the first start after the update, an agent that is back) waits until the list is at its top, unless it doesn't touch what is on screen. At the top new rows push the others down.
   - A list that can't be read holds nobody up: the others go on below it, and "Couldn't load more chats. Tap to try again." stands at the end; a tap reads it down to there. What was saved holds the others for 2 seconds at most.
