@@ -2,6 +2,9 @@ package app.talaria.ui.list
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,7 +51,8 @@ internal fun OtherRowView(row: ChatRow, from: ChatSource, mark: Mark?, face: Clo
     // An untitled chat has its first words as its title: they aren't said twice.
     val words = if (row.session.title.isNullOrBlank()) "" else WebAddress.plain(row.session.preview.orEmpty())
     Row(
-        Modifier.fillMaxWidth().clip(T.row).combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Chat options")
+        // Swept to the side as the others can be, nothing happens: without this it would count as a tap.
+        Modifier.fillMaxWidth().clip(T.row).draggable(rememberDraggableState {}, Orientation.Horizontal).combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Chat options")
             .padding(horizontal = 12.dp, vertical = 10.dp).testTag("row-${row.session.id}"),
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {

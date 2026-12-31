@@ -87,18 +87,16 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
     private val edge = ListEdge({ inView(graph.agents.value) }, { lanes(graph.agents.value) }, ::always)
     private fun lanes(agents: List<AgentConfig>): List<Lane> = agents.flatMap { a -> listOf(ownLane(a.id)) + otherLanes(a.id) }
 
-    /** An agent whose own list came too late for what is on screen, by agent: it holds the list again at its top. */
-    private val behind = mutableStateMapOf<String, Boolean>()
-    /** ... and nothing of it was there before: it would come in between, so it waits altogether. */
-    private val late = mutableStateMapOf<String, Boolean>()
+    /** By agent: its own list came too late for what is on screen. It shows only so much of it, and nobody waits for it, until the list is at its top. */
+    private val behind = mutableStateMapOf<String, Cut>()
     /** No answer after [PATIENCE_MS]: what the phone had saved of it doesn't hold the others any longer. */
     private val slow = mutableStateMapOf<String, Boolean>()
     private fun ownLane(id: String, whole: Boolean = false): Lane {
-        if (late[id] == true && !whole) return Lane(id, Lane.OWN, emptyList(), null, false)
         val rows = pages[id].orEmpty()
         val floor = if (id in reach) reach[id]?.takeIf { hasMore[id] == true }?.let { r -> r.asReversed().firstNotNullOfOrNull { last -> rows.firstOrNull { it.id == last } } }?.let { Floor(it.activityEpoch) }
             else rows.getOrNull(PAGE - 1)?.let { Floor(it.activityEpoch) } // saved: its first page, then the pinned ones
-        return Lane(id, Lane.OWN, rows.filter { hidden[chatKey(id, it.id)] != true && !it.archived }, floor, id !in failed && moreFailed[id] != true && behind[id] != true && slow[id] != true)
+        return Lane(id, Lane.OWN, rows.filter { hidden[chatKey(id, it.id)] != true && !it.archived }, floor, id !in failed && moreFailed[id] != true && slow[id] != true)
+            .let { l -> behind[id]?.takeIf { !whole }?.of(l) ?: l }
     }
 
     /** #159: the chats not started in Talaria. Asked for only once the screen says they may be ([askOthers]). */
@@ -148,7 +146,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
             val read = agentId in reach && own.floor.let { it == null || s.activityEpoch >= it.at }
             return !read && hidden[chatKey(agentId, id)] != true && !graph.cache.gone(agentId, id)
         }
-        return theirs.map { l -> l.lane(agentId, l.rows.filterNot(::copied)) }
+        return theirs.map { it.lane(agentId) }.map { l -> Lane(l.agent, l.source, l.rows.filterNot(::copied), l.floor, l.holds) }
     }
 
     /** What is on screen: the chats that stand by their date, from the top. [top]: the list is at its very top. */
@@ -161,8 +159,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
     /** What came too late, or would have moved the screen, joins the list as soon as it can. */
     private fun settle() {
         for (a in graph.agents.value) {
-            if (late[a.id] == true && edge.mayJoin(ownLane(a.id, whole = true))) late.remove(a.id)
-            if (behind[a.id] == true && late[a.id] != true && a.id in reach && a.id !in failed && edge.mayHold(ownLane(a.id))) behind.remove(a.id)
+            if (a.id in behind && a.id in reach && a.id !in failed && edge.fits(a.id, listOf(ownLane(a.id, whole = true)))) behind.remove(a.id)
             if (others.waits(a.id)) scope.launch { others.settle(a.id) }
         }
     }
@@ -218,7 +215,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
     /** Agents whose next page failed: not retried by itself, the list shows a retry row. */
     private val moreFailed = mutableStateMapOf<String, Boolean>()
     fun loadMoreFailed(only: String? = null): Boolean = graph.agents.value.any { (only == null || it.id == only) && (ownStuck(it.id) || it.id !in failed && others.stuck(it.id)) }
-    private fun ownStuck(id: String) = hasMore[id] == true && (moreFailed[id] == true || behind[id] == true || id in failed)
+    private fun ownStuck(id: String) = hasMore[id] == true && (moreFailed[id] == true || id in behind || id in failed)
 
     private var lookAgain = false
     private var left = false
@@ -280,7 +277,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
      * elsewhere is right again. One request, as always; Hermes gives at most [MOST].
      */
     private suspend fun loadFirst(a: AgentConfig, fresh: Boolean) { reading.getOrPut(a.id) { Mutex() }.withLock {
-        val client = graph.client(a.id) ?: run { behind[a.id] = true; return } // nobody waits for it
+        val client = graph.client(a.id) ?: run { if (a.id in pages) behind[a.id] = Cut.ALL; return } // nobody waits for it
         cameBack[a.id] = graph.health.cameBack.value[a.id] ?: 0
         meanwhile[a.id] = mutableListOf()
         try {
@@ -299,10 +296,9 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
             if (spare) rows = rows.take(last + 1)
             // Hermes (v1.0.0) counts only rows that aren't pinned, though pinned ones take up places in the page: a full page may have more after it.
             var further = spare || page.has_more || (data.size >= limit && data.any { it.pinned })
-            fun lane() = Lane(a.id, Lane.OWN, rows, rows.lastOrNull()?.takeIf { further }?.let { Floor(it.activityEpoch) }, true)
-            // So much came since that what is on screen isn't in it any more: read on, down to there. One nobody waited for may not come in between that.
-            val shownBefore = a.id in pages && late[a.id] != true
-            while (further && shownBefore && ownLane(a.id).holds && !edge.mayHold(lane())) {
+            fun lane(holds: Boolean) = Lane(a.id, Lane.OWN, rows, rows.lastOrNull()?.takeIf { further }?.let { Floor(it.activityEpoch) }, holds)
+            // So much came since that what is on screen isn't in it any more: read on, down to there.
+            while (further && a.id in pages && edge.loses(a.id, listOf(lane(ownLane(a.id).holds)))) {
                 val next = client.listSessions(rows.size - 1, PAGE + 1).data
                 if (next.isEmpty() || next.first().id != rows.last().id) break // it moved again
                 val new = next.take(PAGE + 1).drop(1)
@@ -312,8 +308,10 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
             val ids = rows.mapTo(HashSet()) { it.id }
             val before = pages[a.id].orEmpty()
             val shown = data.filter { it.id in ids || it.pinned }
-            if (edge.mayHold(lane())) behind.remove(a.id) else behind[a.id] = true
-            if (shownBefore || edge.mayJoin(lane())) late.remove(a.id) else late[a.id] = true
+            // One nobody waited for may not come in between what is on screen.
+            val was = ownLane(a.id)
+            if (was.holds && a.id in pages || edge.fits(a.id, listOf(lane(true)))) behind.remove(a.id)
+            else behind[a.id] = if (a.id in pages) Cut.at(was) else Cut.NOTHING
             pages[a.id] = shown
             reach[a.id] = rows.filter { !it.archived }.map { it.id }
             meanwhile.remove(a.id)?.forEach { change(a.id, it) }
@@ -370,7 +368,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
                         if (a.id in failed) moreFailed[a.id] = true
                         else {
                             if (moreFailed[a.id] == true) ownMore(a)
-                            while (moreFailed[a.id] != true && hasMore[a.id] == true && !edge.mayHold(ownLane(a.id))) ownMore(a)
+                            while (moreFailed[a.id] != true && hasMore[a.id] == true && edge.loses(a.id, listOf(ownLane(a.id, whole = true)))) ownMore(a)
                             if (moreFailed[a.id] != true) behind.remove(a.id)
                         }
                     }

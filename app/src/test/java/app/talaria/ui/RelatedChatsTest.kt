@@ -29,7 +29,7 @@ class RelatedChatsTest : UiTest() {
         val id = forks().single().json()["id"]?.jsonPrimitive?.content
         assertTrue("an id of the phone's own", !id.isNullOrBlank() && id != s.id)
         assertEquals(s.id, local.sessions[id]!!.parentId)
-        until { hasTag("chatTitle") && has("Web server fork") }
+        until { hasTag("chatTitle") && has("Web server #2") }
     }
 
     /** The answer is lost, but the copy was made: that very copy opens, and nothing is made twice. */
@@ -37,7 +37,7 @@ class RelatedChatsTest : UiTest() {
         chat("Web server", "Hello from the web server.")
         show("Web server", "Hello from the web server.")
         local.forkDropsReply.set(1); branch()
-        until { has("Web server fork") }
+        until { has("Web server #2") }
         assertEquals("not done twice", 2, local.sessions.size)
         assertEquals(1, forks().size)
         val id = forks().single().json()["id"]?.jsonPrimitive?.content
@@ -47,8 +47,8 @@ class RelatedChatsTest : UiTest() {
 
     @Test fun aBranchShowsWhereItCameFromAndOpensIt() {
         val from = chat("Web server", "Hello from the web server.").also { it.endReason = "branched" }
-        chat("Web server fork", "Hello from the copy.").also { it.parentId = from.id }
-        show("Web server fork", "Hello from the copy.")
+        chat("Web server #2", "Hello from the copy.").also { it.parentId = from.id }
+        show("Web server #2", "Hello from the copy.")
         menu(); compose.onNodeWithText("Related chats").performClick(); until { hasTag("related-${from.id}") }
         assertTrue(has("Branched from"))
         compose.onNodeWithTag("related-${from.id}").performClick(); until { has("Hello from the web server.") }
@@ -81,14 +81,14 @@ class RelatedChatsTest : UiTest() {
         // The copy was made but isn't on the chat list the owner comes back to (say, past its first page): only the saved id
         // can find it. A copy the list does show is known to be there, and a later /branch makes a new one (Forks.listed);
         // without this, the test raced the list (it passed only when /branch beat the list's answer).
-        local.sessions.values.single { it.title == "Web server fork" }.archived = true
+        local.sessions.values.single { it.title == "Web server #2" }.archived = true
         local.sessionGetDropsReply.set(0)
         compose.onNodeWithText("OK").performClick(); until { !has("may have been made") }
         compose.onNodeWithContentDescription("Back to chats").performClick(); until { hasTag("newChat") && has("Web server") }
         compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }
         // The toast lasts 2.2 s: look for it as it comes, not after the copy has opened.
         branch(); until { has("Found the copy made earlier") }
-        until { hasTag("chatTitle") && has("Web server fork") }
+        until { hasTag("chatTitle") && has("Web server #2") }
         assertEquals("not made twice", 2, local.sessions.size)
         assertEquals("the same id", 1, forks().map { it.json()["id"]?.jsonPrimitive?.content }.distinct().size)
     }
@@ -96,8 +96,8 @@ class RelatedChatsTest : UiTest() {
     /** An untitled chat is named by its first words: the agent's text, made plain like a title. */
     @Test fun anUntitledChatsWordsAreMadePlain() {
         val from = with(local) { newSession(null).also { it.addMessage(msg("user", "\u202Eevil\u202C report")); it.addMessage(msg("assistant", "Old.")); it.endReason = "branched" } }
-        chat("Web server fork", "Hello from the copy.").also { it.parentId = from.id }
-        show("Web server fork", "Hello from the copy.")
+        chat("Web server #2", "Hello from the copy.").also { it.parentId = from.id }
+        show("Web server #2", "Hello from the copy.")
         menu(); compose.onNodeWithText("Related chats").performClick(); until { hasTag("related-${from.id}") }
         assertTrue(has("evil report"))
         assertFalse(compose.onAllNodes(androidx.compose.ui.test.hasText("\u202E", substring = true), useUnmergedTree = true).fetchSemanticsNodes().any())

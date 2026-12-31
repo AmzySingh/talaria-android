@@ -45,6 +45,14 @@ internal class Merged(order: List<String>, lanes: List<Lane>, always: (agent: St
     private fun reaches(m: Mark) = edge == null || m <= edge
     fun end(l: Lane): Mark? = l.floor?.let { f -> if (f.withIt) Mark(f.at, places[l.agent] ?: Int.MAX_VALUE, l.source) else Mark(f.at, -1, "") }
 
+    /** [l], a list read again, goes down to [to], and with all that this one has of that very moment. */
+    fun covers(l: Lane, to: Mark): Boolean {
+        val end = end(l) ?: return true
+        if (end != to) return end > to
+        val read = l.rows.mapTo(HashSet()) { chatKey(l.agent, it.id) }
+        return all.none { it.agent == l.agent && it.source == l.source && it.mark == to && it.key !in read }
+    }
+
     /** The first and the last place of [keys] in it. */
     fun span(keys: List<String>): ClosedRange<Mark>? {
         val marks = keys.toHashSet().let { k -> shown.filter { it.key in k && !it.always && reaches(it.mark) }.map { it.mark } }
@@ -60,6 +68,22 @@ internal class Merged(order: List<String>, lanes: List<Lane>, always: (agent: St
     }
 }
 
+/**
+ * As much of a list as was there already, down to that moment ([ids]: those of the moment itself). It was read again, or for the first
+ * time, and the rest would come in between what the owner looks at, or take it away: until the list is back at its top it doesn't
+ * show more than this, and doesn't hold the others.
+ */
+internal class Cut private constructor(private val at: Double, private val ids: Set<String>) {
+    fun of(l: Lane) = if (this === ALL) Lane(l.agent, l.source, l.rows, l.floor, false) else
+        Lane(l.agent, l.source, l.rows.filter { it.activityEpoch > at || it.activityEpoch == at && it.id in ids }, Floor(at), false)
+
+    companion object {
+        val ALL = Cut(Double.NEGATIVE_INFINITY, emptySet())
+        val NOTHING = Cut(Double.MAX_VALUE, emptySet())
+        fun at(l: Lane) = l.floor?.let { f -> Cut(f.at, l.rows.filter { it.activityEpoch == f.at }.mapTo(HashSet()) { it.id }) } ?: ALL
+    }
+}
+
 /** The list as it is, and as it would be: a list that joins, or holds again, never takes away or moves apart what is on screen. */
 internal class ListEdge(private val order: () -> List<String>, private val lanes: () -> List<Lane>, private val always: (String, SessionDto) -> Boolean = { _, _ -> false }) {
     var seen = Seen()
@@ -67,31 +91,34 @@ internal class ListEdge(private val order: () -> List<String>, private val lanes
     fun now() = Merged(order(), lanes(), always)
     fun inView(agent: String) = agent in order()
 
-    /** With [new] in the place of [agent]'s lists of the same sources ([all]: of all its lists but its own) what is on screen stays. */
-    private fun with(agent: String, new: List<Lane>, all: Boolean) =
-        Merged(order(), lanes().filter { l -> l.agent != agent || if (all) l.source == Lane.OWN else new.none { it.source == l.source } } + new, always)
+    /** With [new] in the place of [agent]'s lists of the same sources ([all]: of all its lists but its own) both of these are false. */
+    fun fits(agent: String, new: List<Lane>, all: Boolean = false): Boolean = With(agent, new, all).let { !it.loses() && !it.splits() }
 
-    /** At the top what comes first is seen, and what was there goes down, not away. Further down every chat on screen stays. */
-    private fun keeps(then: Merged, on: ClosedRange<Mark>): Boolean =
-        then.edge.let { it == null || it >= on.endInclusive } || seen.top && then.shown.count { !it.always } >= seen.keys.size
+    /** A chat on screen would be gone, though nothing says that it is: it was only not read. */
+    fun loses(agent: String, new: List<Lane>, all: Boolean = false): Boolean = With(agent, new, all).loses()
 
-    /** [lane] may hold the list (again). */
-    fun mayHold(lane: Lane): Boolean {
-        val on = if (inView(lane.agent)) now().span(seen.keys) else null
-        return on == null || keeps(with(lane.agent, listOf(Lane(lane.agent, lane.source, lane.rows, lane.floor, true)), all = false), on)
-    }
+    private inner class With(private val agent: String, private val new: List<Lane>, private val all: Boolean) {
+        private val now = now()
+        private fun replaced(l: Lane) = l.agent == agent && if (all) l.source != Lane.OWN else new.any { it.source == l.source }
+        private val old = lanes().filter(::replaced)
+        private val then = Merged(order(), lanes().filterNot(::replaced) + new, always)
+        private val on = if (inView(agent)) seen.keys.toHashSet().let { k -> now.shown.filter { it.key in k && !it.always } } else emptyList()
 
-    /** [lane] is new on the list, and may come into it: what is on screen isn't moved apart either. */
-    fun mayJoin(lane: Lane): Boolean {
-        val on = (if (inView(lane.agent)) now().span(seen.keys) else null) ?: return true
-        val then = with(lane.agent, listOf(Lane(lane.agent, lane.source, lane.rows, lane.floor, true)), all = false)
-        return keeps(then, on) && (seen.top || then.all.none { it.agent == lane.agent && it.source == lane.source && !it.always && it.mark in on })
-    }
+        fun loses(): Boolean {
+            if (on.isEmpty()) return false
+            val there = then.shown.mapTo(HashSet()) { it.key }
+            // At the top what comes first is seen, and what was there goes down, not away.
+            if (seen.top && then.shown.count { !it.always } >= seen.keys.size) return false
+            return on.any { s -> s.key !in there && !(then.edge.let { it == null || it >= s.mark } && s.agent == agent && new.filter { it.source == s.source }.all { l -> then.end(l).let { it == null || it > s.mark } }) }
+        }
 
-    /** All of [agent]'s lists from elsewhere may be [new]. [before]: it had some on the list already, so what differs is what changed. */
-    fun fits(agent: String, new: List<Lane>, before: Boolean): Boolean {
-        val on = (if (inView(agent)) now().span(seen.keys) else null) ?: return true
-        val then = with(agent, new, all = true)
-        return keeps(then, on) && (before || seen.top || then.all.none { it.agent == agent && it.source != Lane.OWN && it.mark in on })
+        /** Chats that were never read before would stand between those on screen. */
+        fun splits(): Boolean {
+            if (on.isEmpty() || seen.top) return false
+            val range = on.first().mark..on.last().mark
+            val had = now.all.mapTo(HashSet()) { it.key }
+            val ends = old.associate { it.source to now.end(it) }
+            return then.shown.any { s -> s.agent == agent && !s.always && s.mark in range && s.key !in had && new.any { it.source == s.source } && (s.source !in ends || ends[s.source].let { it != null && it <= s.mark }) }
+        }
     }
 }

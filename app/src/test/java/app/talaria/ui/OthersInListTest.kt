@@ -45,6 +45,7 @@ class OthersInListTest : UiTest() {
         h = UiHarness(*agents, restartOf = h); nav = Navigator(Screen.List)
         compose.runOnUiThread { started = h to nav }; until { hasTag("newChat") }
     }
+    private fun closeSheet() { compose.runOnUiThread { (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed() }; until { !hasTag("otherSays") } }
     private fun back() { compose.runOnUiThread { backs.onBackPressed() }; compose.waitForIdle() }
     private fun row(s: FakeHermes.Session) = compose.onNodeWithTag("row-${s.id}")
     private fun shown(s: FakeHermes.Session) = hasTag("row-${s.id}")
@@ -62,11 +63,15 @@ class OthersInListTest : UiTest() {
         val seen = LinkedHashSet<String>()
         fun look() = compose.onAllNodes(SemanticsMatcher("a row") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("row-") == true }).fetchSemanticsNodes()
             .sortedBy { it.boundsInRoot.top }.forEach { seen += it.config[SemanticsProperties.TestTag].removePrefix("row-") }
-        scrollTo(0); var same = 0
-        while (same < 12) {
-            compose.waitForIdle(); val n = seen.size; look()
-            if (seen.size == n) { same++; Thread.sleep(40); org.robolectric.shadows.ShadowLooper.idleMainLooper() } else same = 0
-            compose.onNodeWithTag("chatList").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 700f) }
+        var at = 0; var since = System.currentTimeMillis()
+        while (System.currentTimeMillis() - since < 2_000) {
+            val n = seen.size
+            if (runCatching { scrollTo(at) }.isSuccess) { compose.waitForIdle(); look(); at += 5 }
+            else { // past its end, as far as it is there: the last ones, and what comes yet
+                until { true }; var last = at; while (last > at - 5 && runCatching { scrollTo(last) }.isFailure) last--
+                compose.waitForIdle(); look()
+            }
+            if (seen.size > n) since = System.currentTimeMillis()
         }
         return seen.toList()
     }
@@ -80,7 +85,7 @@ class OthersInListTest : UiTest() {
         assertTrue(words(tg), "Telegram · Question of Dentist on Thursday" in words(tg)); assertTrue("Desktop or terminal · Question" in words(desk)); assertTrue("WhatsApp · " in words(wa)); assertTrue("zork · " in words(odd))
         assertFalse(" · " in words(mine)); assertFalse(has("Not here"))
         assertNull("nothing to archive or delete", row(tg).fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions))
-        row(tg).performTouchInput { swipeLeft(durationMillis = 300) }; idle(); assertFalse(hasTag("swipeArchive") || hasTag("swipeDelete"))
+        row(tg).performTouchInput { swipeLeft(durationMillis = 300) }; idle(); assertFalse(hasTag("swipeArchive") || hasTag("swipeDelete")); assertEquals("nor is it a tap", Screen.List, nav.current)
         assertTrue("nothing is unread", h.graph.news.value.unread.isEmpty()); assertFalse(has("Now"))
         compose.onNodeWithTag("filter-Local").performClick(); until { !shown(tg) }; assertTrue(shown(desk) && shown(mine) && !shown(wa))
         compose.onNodeWithText("All").performClick(); until { shown(tg) }
@@ -108,7 +113,7 @@ class OthersInListTest : UiTest() {
         for ((c, from) in listOf(mail to "from email", desk to "from the terminal or desktop app", s to "from Telegram")) {
             hold(c); assertTrue(has("This chat is $from. You can read it here. To write in it, continue in a copy."))
             for (no in listOf("Rename", "Pin", "Archive", "Delete…", "Mark as unread")) assertTrue(no, compose.onAllNodesWithText(no).fetchSemanticsNodes().isEmpty())
-            if (c !== s) { back(); until { !hasTag("otherSays") } }
+            if (c !== s) closeSheet()
         }
         tapContinue(); until { has("Copy and end it") }; assertEquals("asked first", 0, forks().size); assertNull(s.endedAt); assertTrue(has("End the original and continue here?"))
         compose.onNodeWithText("Copy and end it").performClick(); until { inChat() }; assertEquals(1, forks().size)
