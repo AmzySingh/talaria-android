@@ -72,6 +72,9 @@ class SourcePagesTest {
 
     @Test fun namesInPlainWords() {
         assertEquals("Terminal", ChatSource.of("cli").name); assertEquals("Telegram", ChatSource.of("telegram").name)
+        assertEquals("Hermes files both as this", "Desktop or terminal", ChatSource.of("local").name); assertEquals("in the terminal or desktop app", ChatSource.of("local").where)
+        for ((id, from) in mapOf("telegram" to "from Telegram", "local" to "from the terminal or desktop app", "email" to "from email", "webhook" to "from a webhook", "sms" to "from text messages", "acp" to "from a code editor", "zork" to "from zork"))
+            assertEquals(from, ChatSource.of(id).from)
         assertEquals("zork", ChatSource.of("zork").name); assertEquals("in zork", ChatSource.of("zork").where)
         assertEquals("evil", ChatSource.of("‮evil\n").name); assertEquals("another app", ChatSource.of(null).name)
     }

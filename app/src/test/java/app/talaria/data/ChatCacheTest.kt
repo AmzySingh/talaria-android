@@ -173,4 +173,18 @@ class ChatCacheTest {
         val old = rows("""[{"id":3,"role":"tool","tool_call_id":"c1","tool_name":"terminal","content":"xxx","talaria_cut":9000,"talaria_failed":true}]""").single().step
         assertEquals(app.talaria.history.StepSummary("xxx", 9_000, true), old)
     }
+
+    /** 0.0.12: a chat from elsewhere is kept as a row, never what was said in it; it goes with its agent, and an odd file is as none. */
+    @Test fun chatsFromElsewhereAreKeptAsRows() {
+        val c = ChatCache(tmp.root); assertNull("saved by an earlier version: none", c.others("a"))
+        val row = app.talaria.api.SessionDto("t1", source = "telegram", title = "Dentist", rawPreview = "Move my appointment", last_active = 50.0, ended_at = 60.0, model = "m", input_tokens = 7)
+        c.putOthers("a", SavedOthers(listOf(SavedOther.of("telegram", row)), to = 40.0))
+        val again = ChatCache(tmp.root).others("a")!!
+        assertEquals(row.copy(model = null, input_tokens = null), again.rows.single().session()); assertEquals(40.0, again.to!!, 0.0)
+        val file = tmp.root.listFiles()!!.single { it.name.startsWith("o_") }
+        file.writeText("""{"rows":[{"source":"local","id":"x","at":3,"later":true}],"more":1}"""); assertEquals("a later version's opens too", "x", c.others("a")!!.rows.single().id)
+        file.writeText("""{"rows":[{"id":"""); assertNull(c.others("a"))
+        c.putOthers("a", SavedOthers(listOf(SavedOther.of("telegram", row)))); c.forgetAgent("a"); assertNull(c.others("a"))
+        c.putOthers("a", SavedOthers(listOf(SavedOther.of("telegram", row)))); assertNull("nor by an answer that was on its way", c.others("a"))
+    }
 }

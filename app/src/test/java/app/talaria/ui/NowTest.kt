@@ -78,6 +78,7 @@ class NowTest {
         assertEquals(listOf("c", "new", "a", "old"), after.ids())
         val held = order.of(after, "all", held = true)
         assertEquals("b is gone; what comes in above waits, what is further down than all doesn't", listOf("a", "c", "old"), held.ids())
+        assertEquals("one the list doesn't reach any more, as newer ones came, isn't gone", listOf("a", "b", "c", "old"), order.of(after, "all", held = true, loaded = { b.takeIf { r -> r.key == it } }).ids())
         assertEquals("c still stands where it stood", Section.Today, held[1].section)
         assertEquals(after, order.of(after, "all", held = false)); assertEquals("another filter is asked for by the owner", after, order.of(after, "Cloud", held = true))
         order.shown(place(listOf(a, old), { Doing() }, now), "all")

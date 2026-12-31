@@ -377,7 +377,7 @@ class JobsScreenTest : UiTest() {
         compose.onNodeWithContentDescription("Back").performClick()
         until { hasTag("newChat") }
         assertTrue(!has("Morning fleet check"))
-        assertTrue(local.requests.filter { it.path == "/api/sessions" && it.method == "GET" }.all { it.query["source"] == "api_server" })
+        assertTrue("asked for the chats from elsewhere, never for the jobs' own", local.requests.none { it.path == "/api/sessions" && it.query["source"] == "cron" })
     }
 
     /** SCR-20: a run whose time passed a while ago isn't "about to run"; Run now stays off, with the reason. One just due is about to start. */

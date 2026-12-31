@@ -310,6 +310,7 @@ fun TalariaRoot(
                 ChatListScreen(
                     graph, listModel,
                     onOpen = { row -> open(Screen.Chat(row.agent.id, row.session)) },
+                    onOpenOther = { row, go -> if (nav.current !is Screen.OtherChats) nav.push(Screen.OtherChats(jobs = false, alone = true).also { it.chat = app.talaria.chat.OtherChat(graph, row.agent, row.session).also { c -> c.goesOn = go } }) },
                     onNewChat = { newChat() },
                     onNewChatWith = { newChat(it) },
                     onSettings = { nav.push(Screen.Agents) },

@@ -51,15 +51,18 @@ internal class NowOrder {
     private var view: Any? = null
 
     /** [view]: what is filtered and searched; asked for by the owner, so another one is shown at once. Doesn't remember: [shown] does. */
-    fun of(fresh: List<Placed>, view: Any?, held: Boolean): List<Placed> = if (held && view == this.view) hold(last, fresh) else fresh
+    fun of(fresh: List<Placed>, view: Any?, held: Boolean, loaded: (String) -> ChatRow? = { null }): List<Placed> = if (held && view == this.view) hold(last, fresh, loaded) else fresh
     fun shown(list: List<Placed>, view: Any?) { last = list; this.view = view }
 }
 
-/** [last]'s order with what [fresh] knows: a chat that is gone goes, one from further down than all of them comes after them; another new one waits. */
-internal fun hold(last: List<Placed>, fresh: List<Placed>): List<Placed> {
+/**
+ * [last]'s order with what [fresh] knows: a chat that is gone goes, one from further down than all of them comes after them; another new
+ * one waits. One that is only not reached any more, as newer ones came, isn't gone: it is still [loaded].
+ */
+internal fun hold(last: List<Placed>, fresh: List<Placed>, loaded: (String) -> ChatRow? = { null }): List<Placed> {
     val now = fresh.associateBy { it.key }
     val had = last.mapTo(HashSet()) { it.key }
-    val kept = last.mapNotNull { p -> now[p.key]?.let { p.copy(row = it.row) } }
+    val kept = last.mapNotNull { p -> (now[p.key]?.row ?: loaded(p.key))?.let { p.copy(row = it) } }
     return kept + fresh.takeLastWhile { it.key !in had }.filter { kept.isEmpty() || it.section >= kept.last().section }
 }
 

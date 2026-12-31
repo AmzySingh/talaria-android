@@ -1006,7 +1006,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
                     seg.getOrNull(3) == "fork" -> { // v1.0.0 `_handle_fork_session`: the id asked for, 409 on a second one; the original ends "branched"
                         val wanted = r.json()["id"].str()?.takeIf { !forkIgnoresId }
                         if (wanted != null && (sessions.containsKey(wanted) || forkConflicts.getAndUpdate { if (it > 0) it - 1 else it } > 0)) { respond(out, 409, err("Session already exists: $wanted", "session_exists")); return true }
-                        val f = newSession((s.title ?: "fork") + " fork", wanted)
+                        val f = newSession((s.title ?: "fork") + " #2", wanted)
                         f.parentId = s.id; f.lastActive = s.lastActive // the messages keep their times (`replace_transcript`), and the list goes by the last of them (`_sql_freshest_of`)
                         if (s.endedAt == null) { s.endReason = "branched"; s.endedAt = System.currentTimeMillis() / 1000.0 } // `end_session`: only a chat still open; the first end wins
                         s.messages.forEach { f.messages += it }

@@ -8,15 +8,20 @@ import app.talaria.AppGraph
 import app.talaria.api.ApiException
 import app.talaria.api.HermesClient
 import app.talaria.api.SessionDto
+import app.talaria.chat.ChatSource
+import app.talaria.chat.OtherChats
 import app.talaria.data.AgentConfig
 import app.talaria.data.chatKey
 import app.talaria.ui.agents.Reach
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -24,14 +29,18 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
-data class ChatRow(val agent: AgentConfig, val session: SessionDto) {
+/** [from]: where it was started, if not in Talaria: such a chat can only be read, and continued in a copy. */
+data class ChatRow(val agent: AgentConfig, val session: SessionDto, val from: ChatSource? = null) {
     val key: String get() = chatKey(agent.id, session.id)
-    val title: String get() = session.title?.takeIf { it.isNotBlank() } ?: session.preview?.take(60)?.takeIf { it.isNotBlank() } ?: "New chat"
+    val title: String get() = if (from != null) OtherChats.titleOf(session) else session.title?.takeIf { it.isNotBlank() } ?: session.preview?.take(60)?.takeIf { it.isNotBlank() } ?: "New chat"
 }
 
 enum class Section(val title: String) { Now("Now"), Pinned("Pinned"), Today("Today"), Earlier("Earlier") }
 
-/** Chat list state (§5.2): one merged list across agents, paged per agent, filtered on the phone. */
+/**
+ * Chat list state (§5.2): one merged list across agents, paged per agent, filtered on the phone. Talaria's own chats are read
+ * here; the others beside them ([OtherLanes]) are only ever rows: nothing that asks for an agent's chats elsewhere gets them.
+ */
 class ChatListModel(private val graph: AppGraph, private val scope: CoroutineScope) {
     private val pages = mutableStateMapOf<String, List<SessionDto>>()
     private val hasMore = mutableStateMapOf<String, Boolean>()
@@ -47,7 +56,10 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
         private set
     var loadedOnce by mutableStateOf(false)
         private set
-    var filter by mutableStateOf<String?>(null)
+    private var chosen by mutableStateOf<String?>(null)
+    var filter: String?
+        get() = chosen
+        set(id) { if (id != chosen) { chosen = id; edge.seen = Seen(); settle() } } // another list: nothing of it is on screen yet
     var search by mutableStateOf("")
     /** #193: the search box is open across the top line; [typeAtOnce]: just asked for, so the keyboard comes with it (once). */
     var searchOpen by mutableStateOf(false)
@@ -62,35 +74,116 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
     /** What was in the list, by key, and in which group: so a change of it leaves the owner's place where it is. */
     internal var places: Map<String, Any?> = emptyMap()
 
-    init {
-        // A quick first paint from the cache, read off the main thread. An agent's own list, if it came first, is newer.
-        scope.launch {
-            val saved = kotlinx.coroutines.withContext(graph.cacheIo) { graph.agents.value.mapNotNull { a -> graph.cache.sessions(a.id)?.let { a.id to it } } }
-            saved.forEach { (id, l) -> if (id !in pages) pages[id] = l }
-        }
-        scope.launch { graph.sessionEdits.collect { (a, s) -> if (pages[a]?.any { it.id == s.id } == true) upsertLocal(a, s) } }
-    }
-
     /** The agent the list is filtered on. A filter on an agent that has been removed counts as All. */
     fun filterOn(agents: List<AgentConfig>): String? = filter?.takeIf { f -> agents.any { it.id == f } }
 
     val searching: Boolean get() = search.isNotBlank()
 
-    /** Every loaded chat the list could show, before the search. */
-    private fun loaded(agents: List<AgentConfig>): List<ChatRow> {
-        val only = filterOn(agents)
-        return agents.filter { only == null || it.id == only }.flatMap { a ->
-            (pages[a.id] ?: emptyList()).map { ChatRow(a, it) }
-        }.filter { hidden[it.key] != true && !it.session.archived }
-            .distinctBy { it.key }
-            .sortedByDescending { it.session.activityEpoch }
+    // ---- one list out of many ----
+
+    private fun inView(agents: List<AgentConfig>) = filterOn(agents).let { only -> agents.map { it.id }.filter { only == null || it == only } }
+    /** Pinned, or a copy just made, whose place may be further down: on the list all the same. */
+    private fun always(agentId: String, s: SessionDto) = s.pinned || graph.forks.made.any { (k, c) -> c.session.id == s.id && k.startsWith("$agentId/") }
+    private val edge = ListEdge({ inView(graph.agents.value) }, { lanes(graph.agents.value) }, ::always)
+    private fun lanes(agents: List<AgentConfig>): List<Lane> = agents.flatMap { a -> listOf(ownLane(a.id)) + otherLanes(a.id) }
+
+    /** An agent whose own list came too late for what is on screen, by agent: it holds the list again at its top. */
+    private val behind = mutableStateMapOf<String, Boolean>()
+    /** ... and nothing of it was there before: it would come in between, so it waits altogether. */
+    private val late = mutableStateMapOf<String, Boolean>()
+    /** No answer after [PATIENCE_MS]: what the phone had saved of it doesn't hold the others any longer. */
+    private val slow = mutableStateMapOf<String, Boolean>()
+    private fun ownLane(id: String, whole: Boolean = false): Lane {
+        if (late[id] == true && !whole) return Lane(id, Lane.OWN, emptyList(), null, false)
+        val rows = pages[id].orEmpty()
+        val floor = if (id in reach) reach[id]?.takeIf { hasMore[id] == true }?.let { r -> r.asReversed().firstNotNullOfOrNull { last -> rows.firstOrNull { it.id == last } } }?.let { Floor(it.activityEpoch) }
+            else rows.getOrNull(PAGE - 1)?.let { Floor(it.activityEpoch) } // saved: its first page, then the pinned ones
+        return Lane(id, Lane.OWN, rows.filter { hidden[chatKey(id, it.id)] != true && !it.archived }, floor, id !in failed && moreFailed[id] != true && behind[id] != true && slow[id] != true)
+    }
+
+    /** #159: the chats not started in Talaria. Asked for only once the screen says they may be ([askOthers]). */
+    private val others = OtherLanes(
+        edge = { edge },
+        ask = { a, from, limit, source -> (graph.client(a) ?: throw ApiException(ApiException.Kind.Network)).listSessions(from, limit, source).data },
+        connected = { a -> (graph.client(a)?.healthDetailed()?.platforms as? JsonObject)?.keys.orEmpty() },
+        who = { a -> graph.client(a) }, allowed = { asksOthers },
+        keep = { a, them -> graph.scope.launch(graph.cacheIo) { graph.cache.putOthers(a, them) } },
+    )
+    private var asksOthers = false
+    /** [yes]: not from behind the app lock. */
+    fun askOthers(yes: Boolean) {
+        if (yes == asksOthers) return
+        asksOthers = yes
+        if (yes) graph.agents.value.filter { it.id in reach && it.id !in failed && others.unread(it.id) }.forEach { readOthers(it.id, fresh = false) }
+    }
+    private fun readOthers(agentId: String, fresh: Boolean) = scope.launch { others.read(agentId, fresh); settle() }
+
+    /** The copies made on this phone, by the original's key. */
+    private var madeCopies by mutableStateOf<Map<String, String>>(emptyMap())
+
+    init {
+        // A quick first paint from the cache, read off the main thread. An agent's own list, if it came first, is newer.
+        scope.launch {
+            val saved = kotlinx.coroutines.withContext(graph.cacheIo) { graph.agents.value.map { a -> Triple(a.id, graph.cache.sessions(a.id), graph.cache.others(a.id)) } }
+            saved.forEach { (id, own, theirs) ->
+                if (own != null && id !in pages) pages[id] = own
+                if (theirs != null) others.saved(id, theirs)
+            }
+        }
+        scope.launch { graph.store.copies.catch { }.collect { madeCopies = it } }
+        scope.launch { graph.sessionEdits.collect { (a, s) -> if (pages[a]?.any { it.id == s.id } == true) upsertLocal(a, s) } }
+    }
+
+    /** One with a copy in Talaria stands for both, as long as nothing was said in the original since: then the original is there too. */
+    private fun otherLanes(agentId: String): List<Lane> {
+        val theirs = others.of(agentId).ifEmpty { return emptyList() }
+        val own = ownLane(agentId)
+        val made = own.rows.filter { it.parent_session_id != null && it.lineageRootId == null }.groupBy { it.parent_session_id }
+        fun copied(s: SessionDto): Boolean {
+            val ids = listOfNotNull(s.id, s.lineageRootId)
+            val known = ids.flatMap { made[it].orEmpty() }
+            if (known.isNotEmpty()) return known.any { s.activityEpoch <= (it.started_at ?: it.activityEpoch) }
+            val id = ids.firstNotNullOfOrNull { madeCopies[chatKey(agentId, it)] } ?: return false
+            // Not on the list, though it would stand above the original there: gone. Else it is only further down than was read.
+            val read = agentId in reach && own.floor.let { it == null || s.activityEpoch >= it.at }
+            return !read && hidden[chatKey(agentId, id)] != true && !graph.cache.gone(agentId, id)
+        }
+        return theirs.map { l -> l.lane(agentId, l.rows.filterNot(::copied)) }
+    }
+
+    /** What is on screen: the chats that stand by their date, from the top. [top]: the list is at its very top. */
+    internal fun look(keys: List<String>, top: Boolean) {
+        val now = Seen(keys, top && !searching)
+        if (now == edge.seen) return
+        edge.seen = now
+        settle()
+    }
+    /** What came too late, or would have moved the screen, joins the list as soon as it can. */
+    private fun settle() {
+        for (a in graph.agents.value) {
+            if (late[a.id] == true && edge.mayJoin(ownLane(a.id, whole = true))) late.remove(a.id)
+            if (behind[a.id] == true && late[a.id] != true && a.id in reach && a.id !in failed && edge.mayHold(ownLane(a.id))) behind.remove(a.id)
+            if (others.waits(a.id)) scope.launch { others.settle(a.id) }
+        }
+    }
+
+    /** Every loaded chat the list could show, before the search: as far down as all of it is there. [busy]: stands in NOW, wherever its date is. */
+    private fun loaded(agents: List<AgentConfig>, busy: (String) -> Boolean = { false }): List<ChatRow> {
+        val of = agents.associateBy { it.id }
+        return Merged(inView(agents), lanes(agents)) { a, s -> always(a, s) || busy(chatKey(a, s.id)) }.shown.map { row(of.getValue(it.agent), it) }
+    }
+    private fun row(a: AgentConfig, s: Merged.Stand) = ChatRow(a, s.session, if (s.source == Lane.OWN) null else ChatSource.of(s.source))
+    /** A chat that is loaded, also one further down than the list goes: it was on screen when a finger came down. */
+    internal fun held(agents: List<AgentConfig>): (String) -> ChatRow? {
+        val all by lazy { Merged(inView(agents), lanes(agents)).all.associateBy { it.key } }
+        return { key -> all[key]?.let { s -> row(agents.first { it.id == s.agent }, s) } }
     }
 
     /** The title, and the first message's words as far as the agent's list gives them. */
-    fun rows(agents: List<AgentConfig>): List<ChatRow> {
-        if (!searching) return loaded(agents)
+    fun rows(agents: List<AgentConfig>, busy: (String) -> Boolean = { false }): List<ChatRow> {
+        if (!searching) return loaded(agents, busy)
         val q = ChatSearch(search)
-        return loaded(agents).filter { q.finds(it.title, it.session.preview.orEmpty()) }
+        return loaded(agents, busy).filter { q.finds(it.title, it.session.preview.orEmpty()) }
     }
 
     /** How far the search has looked, in words. Never "all" unless it was. */
@@ -103,13 +196,14 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
         return when {
             unread.isNotEmpty() -> (listOf("Searched $n saved or loaded ${chats(n)}.") + listOfNotNull(away.takeIf { it.isNotEmpty() }?.let { l -> "${l.joinToString { it.name }} couldn't be reached." }) +
                 answered.map { listWords(it, failed.getValue(it.id)) }).joinToString(" ")
+            asksOthers && scope.any { others.stuck(it.id) || !olderLeft(agents) && others.unsure(it.id) } -> "Searched $n saved or loaded ${chats(n)}."
             olderLeft(agents) -> "Searched the newest $n ${chats(n)}."
             else -> "Searched all $n ${chats(n)}."
         }
     }
     private fun chats(n: Int) = if (n == 1) "chat" else "chats"
     /** Some chat of the agents in view isn't loaded yet. */
-    fun olderLeft(agents: List<AgentConfig>): Boolean = filterOn(agents).let { only -> agents.any { (only == null || it.id == only) && hasMore[it.id] == true } }
+    fun olderLeft(agents: List<AgentConfig>): Boolean = filterOn(agents).let { only -> agents.any { (only == null || it.id == only) && (hasMore[it.id] == true || others.more(it.id)) } }
 
     /** The chats last touched with one agent, from what the list already holds. Asks the agent for nothing. */
     fun recent(a: AgentConfig, limit: Int): List<ChatRow> = (pages[a.id] ?: emptyList()).map { ChatRow(a, it) }
@@ -119,11 +213,12 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
     fun failures(): Map<String, ApiException> = failed
 
     /** Some chat of one of [ids] is on the phone (whatever the search or filter). */
-    fun anyOf(ids: Collection<String>): Boolean = ids.any { id -> pages[id].orEmpty().any { !it.archived && hidden[chatKey(id, it.id)] != true } }
+    fun anyOf(ids: Collection<String>): Boolean = ids.any { id -> others.of(id).any { it.rows.isNotEmpty() } || pages[id].orEmpty().any { !it.archived && hidden[chatKey(id, it.id)] != true } }
 
     /** Agents whose next page failed: not retried by itself, the list shows a retry row. */
     private val moreFailed = mutableStateMapOf<String, Boolean>()
-    fun loadMoreFailed(only: String? = null): Boolean = moreFailed.any { (id, f) -> f && hasMore[id] == true && (only == null || id == only) }
+    fun loadMoreFailed(only: String? = null): Boolean = graph.agents.value.any { (only == null || it.id == only) && (ownStuck(it.id) || it.id !in failed && others.stuck(it.id)) }
+    private fun ownStuck(id: String) = hasMore[id] == true && (moreFailed[id] == true || behind[id] == true || id in failed)
 
     private var lookAgain = false
     private var left = false
@@ -138,8 +233,15 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
         refreshing = true; left = false
         scope.launch {
             val agents = graph.agents.value.filter { only == null || it.id in only }
+            others.forget { id -> graph.agents.value.none { it.id == id } }
             val health = if (withHealth) async { graph.health.refresh(agents.map { it.id }) } else null
-            agents.map { a -> async { loadFirst(a, fresh); if (!withHealth) recheck(a) } }.awaitAll()
+            agents.map { a -> async {
+                val patience = launch { delay(PATIENCE_MS); if (a.id !in reach) slow[a.id] = true }
+                loadFirst(a, fresh); patience.cancel(); slow.remove(a.id)
+                // Only now: they never keep Talaria's own waiting.
+                if (a.id in failed || graph.client(a.id) == null) others.unreachable(a.id) else readOthers(a.id, fresh)
+                if (!withHealth) recheck(a)
+            } }.awaitAll()
             health?.await()
             refreshing = false
             loadedOnce = true
@@ -178,7 +280,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
      * elsewhere is right again. One request, as always; Hermes gives at most [MOST].
      */
     private suspend fun loadFirst(a: AgentConfig, fresh: Boolean) { reading.getOrPut(a.id) { Mutex() }.withLock {
-        val client = graph.client(a.id) ?: return
+        val client = graph.client(a.id) ?: run { behind[a.id] = true; return } // nobody waits for it
         cameBack[a.id] = graph.health.cameBack.value[a.id] ?: 0
         meanwhile[a.id] = mutableListOf()
         try {
@@ -190,26 +292,39 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
             // Room for a few new ones, so that the oldest loaded are still in it.
             val limit = if (had.size <= PAGE) PAGE else (had.size + if (more) SPARE else PAGE).coerceAtMost(MOST)
             val page = client.listSessions(0, limit)
-            var rows = page.data.take(limit) // the pins from further down come after them
+            var data = page.data
+            var rows = data.take(limit) // the pins from further down come after them
             val last = rows.indexOfFirst { it.id == had.lastOrNull() }
             val spare = more && last >= PAGE && last < rows.lastIndex
             if (spare) rows = rows.take(last + 1)
-            restored(a.id, page.data, away)
+            // Hermes (v1.0.0) counts only rows that aren't pinned, though pinned ones take up places in the page: a full page may have more after it.
+            var further = spare || page.has_more || (data.size >= limit && data.any { it.pinned })
+            fun lane() = Lane(a.id, Lane.OWN, rows, rows.lastOrNull()?.takeIf { further }?.let { Floor(it.activityEpoch) }, true)
+            // So much came since that what is on screen isn't in it any more: read on, down to there. One nobody waited for may not come in between that.
+            val shownBefore = a.id in pages && late[a.id] != true
+            while (further && shownBefore && ownLane(a.id).holds && !edge.mayHold(lane())) {
+                val next = client.listSessions(rows.size - 1, PAGE + 1).data
+                if (next.isEmpty() || next.first().id != rows.last().id) break // it moved again
+                val new = next.take(PAGE + 1).drop(1)
+                data = (data + next).distinctBy { it.id }; rows = rows + new; further = new.size >= PAGE
+            }
+            restored(a.id, data, away)
             val ids = rows.mapTo(HashSet()) { it.id }
             val before = pages[a.id].orEmpty()
-            val shown = page.data.filter { it.id in ids || it.pinned }
+            val shown = data.filter { it.id in ids || it.pinned }
+            if (edge.mayHold(lane())) behind.remove(a.id) else behind[a.id] = true
+            if (shownBefore || edge.mayJoin(lane())) late.remove(a.id) else late[a.id] = true
             pages[a.id] = shown
             reach[a.id] = rows.filter { !it.archived }.map { it.id }
             meanwhile.remove(a.id)?.forEach { change(a.id, it) }
-            // Hermes (v1.0.0) counts only rows that aren't pinned, though pinned ones take up places in the page: a full page may have more after it.
-            hasMore[a.id] = spare || page.has_more || (page.data.size >= limit && page.data.any { it.pinned })
+            hasMore[a.id] = further
             copies(a.id, client, askedAt, shown, before)
             failed.remove(a.id); readAt[a.id] = came
             moreFailed[a.id] = false
             graph.scope.launch(graph.cacheIo) { graph.cache.putSessions(a.id, page.data.filterIndexed { i, s -> i < PAGE || s.pinned }) }
-            graph.unread.counted(a.id, page.data)
-            forgetGone(a.id, page.data, before, askedAt, marked)
-            graph.scope.launch { graph.forks.listed(a.id, page.data.map { it.id }) } // a /branch's copy listed is known to be there
+            graph.unread.counted(a.id, data)
+            forgetGone(a.id, data, before, askedAt, marked)
+            graph.scope.launch { graph.forks.listed(a.id, data.map { it.id }) } // a /branch's copy listed is known to be there
         } catch (e: ApiException) {
             failed[a.id] = e
         } finally { meanwhile.remove(a.id) }
@@ -234,46 +349,76 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
         if (gone.isNotEmpty()) graph.scope.launch { runCatching { graph.store.forgetUnread(gone, askedAt) } } // a full phone: at the next list
     }
 
-    /** [only]: just the agents in view ("Search older chats"). */
+    /** Where the list ends for now: it goes on from there by itself once the owner comes near. Null: nothing more to ask for. */
+    internal val end: Mark? get() = edge.now().let { l -> l.edge.takeIf { l.holding(OtherLanes.ENOUGH).any(::readable) } }
+    private fun readable(l: Lane) = if (l.source == Lane.OWN) l.agent in reach else asksOthers && others.readable(l.agent, l.source)
+
+    /** The next older ones, of the lists that hold the end ([only]: of one agent, "Search older chats"). [userAsked]: also of those that failed before. */
     fun loadMore(userAsked: Boolean = false, only: String? = null) {
         if (loadingMore) return
-        val todo = graph.agents.value.filter { (only == null || it.id == only) && hasMore[it.id] == true && (userAsked || moreFailed[it.id] != true) }
-        if (todo.isEmpty()) return
+        val agents = graph.agents.value.filter { only == null || it.id == only }
+        val again = if (userAsked) agents.filter { ownStuck(it.id) || others.stuck(it.id) } else emptyList()
+        if (again.isEmpty() && end == null) return
         loadingMore = true
         scope.launch {
-            todo.map { a ->
-                async {
-                    val client = graph.client(a.id) ?: run { moreFailed[a.id] = true; return@async } // said, and not asked for over and over
-                    try {
-                        // The last chat loaded is asked for again: if the page doesn't start with it, the agent's list has moved
-                        // since (one archived, deleted or used elsewhere). Then what is loaded is read again first, so none is skipped.
-                        repeat(2) {
-                            val askedAt = System.currentTimeMillis()
-                            val away = HashMap(archived)
-                            val rows = client.listSessions((reached(a.id).size - 1).coerceAtLeast(0), PAGE + 1).data
-                            if (rows.isNotEmpty() && rows.first().id == reached(a.id).lastOrNull()) {
-                                val known = reached(a.id).toHashSet() // as it was asked for: without those hidden, though one is back now
-                                restored(a.id, rows, away)
-                                val next = rows.take(PAGE + 1).filter { it.id !in known && !it.archived }
-                                // On to the rows as they are now: a rename or an Undo may have landed meanwhile.
-                                pages[a.id] = (pages[a.id].orEmpty() + rows).distinctBy { it.id }
-                                reach[a.id] = (reach[a.id].orEmpty() + next.map { it.id }).distinct()
-                                hasMore[a.id] = next.size >= PAGE // fewer: that was the end (pins from further up, archived ones too, may fill the page)
-                                copies(a.id, client, askedAt, rows, emptyList())
-                                moreFailed[a.id] = false
-                                return@async
-                            }
-                            loadFirst(a, fresh = false)
-                            if (a.id in failed) { moreFailed[a.id] = true; return@async }
-                            if (hasMore[a.id] != true) return@async
+            try {
+                val had = edge.now().shown.size
+                again.map { a -> async {
+                    if (ownStuck(a.id)) {
+                        if (a.id in failed) loadFirst(a, fresh = false)
+                        // As far down as the list is by now, then it goes on with the others.
+                        if (a.id in failed) moreFailed[a.id] = true
+                        else {
+                            if (moreFailed[a.id] == true) ownMore(a)
+                            while (moreFailed[a.id] != true && hasMore[a.id] == true && !edge.mayHold(ownLane(a.id))) ownMore(a)
+                            if (moreFailed[a.id] != true) behind.remove(a.id)
                         }
-                        moreFailed[a.id] = true // the list moved twice: said, with a way to ask again
-                    } catch (_: ApiException) {
-                        moreFailed[a.id] = true
                     }
+                    others.tryAgain(a.id)
+                } }.awaitAll()
+                var pages = 0
+                while (pages++ < MORE_PAGES && edge.now().shown.size < had + OtherLanes.ENOUGH) {
+                    val next = edge.now().holding(OtherLanes.ENOUGH).filter(::readable).groupBy({ it.agent }, { it.source })
+                    if (next.isEmpty()) break
+                    next.flatMap { (id, of) -> listOfNotNull(
+                        agents.firstOrNull { it.id == id && Lane.OWN in of }?.let { async { ownMore(it) } },
+                        async { others.further(id, of.toSet()) },
+                    ) }.awaitAll()
                 }
-            }.awaitAll()
-            loadingMore = false
+                settle()
+            } finally { loadingMore = false }
+        }
+    }
+
+    /** One page more of an agent's own chats. */
+    private suspend fun ownMore(a: AgentConfig) {
+        val client = graph.client(a.id) ?: run { moreFailed[a.id] = true; return } // said, and not asked for over and over
+        try {
+            // The last chat loaded is asked for again: if the page doesn't start with it, the agent's list has moved
+            // since (one archived, deleted or used elsewhere). Then what is loaded is read again first, so none is skipped.
+            repeat(2) {
+                val askedAt = System.currentTimeMillis()
+                val away = HashMap(archived)
+                val rows = client.listSessions((reached(a.id).size - 1).coerceAtLeast(0), PAGE + 1).data
+                if (rows.isNotEmpty() && rows.first().id == reached(a.id).lastOrNull()) {
+                    val known = reached(a.id).toHashSet() // as it was asked for: without those hidden, though one is back now
+                    restored(a.id, rows, away)
+                    val next = rows.take(PAGE + 1).filter { it.id !in known && !it.archived }
+                    // On to the rows as they are now: a rename or an Undo may have landed meanwhile.
+                    pages[a.id] = (pages[a.id].orEmpty() + rows).distinctBy { it.id }
+                    reach[a.id] = (reach[a.id].orEmpty() + next.map { it.id }).distinct()
+                    hasMore[a.id] = next.size >= PAGE // fewer: that was the end (pins from further up, archived ones too, may fill the page)
+                    copies(a.id, client, askedAt, rows, emptyList())
+                    moreFailed[a.id] = false
+                    return
+                }
+                loadFirst(a, fresh = false)
+                if (a.id in failed) { moreFailed[a.id] = true; return }
+                if (hasMore[a.id] != true) return
+            }
+            moreFailed[a.id] = true // the list moved twice: said, with a way to ask again
+        } catch (_: ApiException) {
+            moreFailed[a.id] = true
         }
     }
 
@@ -346,6 +491,8 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
         private const val PAGE = 30
         private const val SPARE = 5
         private const val MOST = 200
+        private const val MORE_PAGES = 3
+        private const val PATIENCE_MS = 2_000L
 
         /** Why an agent's list couldn't be read, when it did answer. */
         fun listWords(a: AgentConfig, e: ApiException): String = when (e.kind) {
