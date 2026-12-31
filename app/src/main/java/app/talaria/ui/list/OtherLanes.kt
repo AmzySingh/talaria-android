@@ -11,6 +11,7 @@ import app.talaria.chat.OtherChats
 import app.talaria.chat.SourcePages
 import app.talaria.data.SavedOther
 import app.talaria.data.SavedOthers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -87,7 +88,11 @@ internal class OtherLanes(
     /** Two requests at a time to each agent: Stop and approvals share its few connections. One that hangs is in nobody else's way. */
     private val turns = HashMap<String, Semaphore>()
     private suspend fun list(agent: String, from: Int, limit: Int, source: String?) =
-        turns.getOrPut(agent) { Semaphore(2) }.withPermit { bare(ask(agent, from, limit, source)) }
+        turns.getOrPut(agent) { Semaphore(2) }.withPermit {
+            // Locked while it waited for its turn: that load ends here, and nothing counts as failed.
+            if (!allowed()) throw CancellationException("locked")
+            bare(ask(agent, from, limit, source))
+        }
 
     fun of(agent: String): List<OtherLane> = parts[agent]?.lanes.orEmpty()
 
@@ -127,7 +132,11 @@ internal class OtherLanes(
             while (true) {
                 part.again = null
                 val due = edge().seen.top && now() - part.looked > LOOK_AGAIN_MS
-                if (anew || part.failed || part.lanes.isEmpty() || due) look(agent, part) else reread(agent, part)
+                if (anew || part.failed || part.lanes.isEmpty() || due) look(agent, part) else {
+                    // Scrolled before the first answer: no look was made yet, and only a look finds what wasn't saved. The top of the list makes it.
+                    if (part.looked == 0L) part.dropped = true
+                    reread(agent, part)
+                }
                 anew = part.again ?: break
                 if (!part.current(agent)) break
             }

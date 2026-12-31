@@ -145,4 +145,35 @@ class OthersModelTest {
         val s = local.newSession("Dentist", "tg1").also { it.source = "telegram"; it.lineageRootId = "tg1" }; val mine = local.newSession("Mine", "own1").also { it.lineageRootId = "own1" }
         open("Local" to local); read(); assertEquals(setOf(s.title, mine.title), titles().toSet())
     }
+
+    // ---- the app lock, and a start that is scrolled at once ----
+
+    private fun fromElsewhere() = local.requests.filter { it.path == "/health/detailed" || it.path == "/api/sessions" && it.query["source"] != "api_server" }
+    /** Locked while requests of a load still wait for their turn: they aren't sent, nothing counts as failed, and after the lock all is read again. */
+    @Test fun lockedDuringALoadTheRestIsNotAsked() {
+        for (s in listOf("telegram", "discord", "slack", "signal", "local", "whatsapp", "email", "sms")) chats(local, 3, s, s, 10_000.0)
+        chats(local, 3, "Own", "api_server", 9_000.0)
+        open("Local" to local); read(); see(0); local.requests.clear(); local.othersDelayMs = 700
+        m.refresh(withHealth = false); until { fromElsewhere().size >= 2 }; pass(100)
+        val before = fromElsewhere().size; h.graph.locked.value = true; pass(3_000)
+        assertEquals("sent from behind the lock", before, fromElsewhere().size); assertFalse(m.loadMoreFailed()); assertEquals(27, titles().size)
+        local.othersDelayMs = 0; local.newSession("New one").also { it.source = "sms"; it.lastActive = 11_000.0 }
+        h.graph.locked.value = false; refresh(); assertTrue("read again", "New one" in titles())
+    }
+    @Test fun lockedDuringAPullAskedTwiceTheSecondIsNotMade() {
+        chats(local, 5, "T", "telegram", 10_000.0); chats(local, 250, "J", "cron", 10_000.0); chats(local, 3, "Own", "api_server", 9_000.0)
+        open("Local" to local); read(); see(0); local.requests.clear(); local.othersDelayMs = 1_000
+        m.refresh(withHealth = false, fresh = true); until { fromElsewhere().isNotEmpty() && !m.refreshing }
+        m.refresh(withHealth = false); until { !m.refreshing }; pass(100)
+        val before = fromElsewhere().size; h.graph.locked.value = true; pass(3_000)
+        assertEquals("sent from behind the lock", before, fromElsewhere().size)
+    }
+    /** Scrolled before the agent's first answer after a start: a source that is older than the 60 saved rows comes once the list is at its top. */
+    @Test fun scrolledBeforeTheFirstAnswerNoSourceIsMissing() {
+        chats(local, 100, "T", "telegram", 10_000.0, 1.0); chats(local, 20, "D", "discord", 9_890.0, 1.0); chats(local, 40, "L", "api_server", 9_999.5, 4.0)
+        open("Local" to local); read(); until { h.folder.walkTopDown().count { it.name.startsWith("o_") } == 1 }; pass(500)
+        local.listDelayMs = 900; open("Local" to local, again = true); until { titles().size > 20 }; see(5); read(); local.listDelayMs = 0
+        see(0); pass(1_500); toTheEnd()
+        assertEquals(20, titles().count { it.startsWith("D ") }); assertEquals(160, titles().size)
+    }
 }
