@@ -564,7 +564,9 @@ class ChatModel(
      * from then on until [finishMerge] no frame may be drawn.
      */
     private suspend fun readAhead(rows: List<MessageDto>) = withContext(Dispatchers.Default) {
-        val turn = Transcript.turns(rows.drop(maxOf(rows.indexOfLast { it.role == "user" }, 0))).lastOrNull() ?: return@withContext
+        // The last one with an answer: a message that waited for this end may be the newest already.
+        val questions = rows.indices.filter { rows[it].role == "user" }.takeLast(2)
+        val turn = Transcript.turns(rows.drop(questions.firstOrNull() ?: 0)).lastOrNull { it.answer.isNotBlank() } ?: return@withContext
         sources.read(AnswerCards.read(turn.answer, graph.answerCards.value).words, turn.pages)
     }
 

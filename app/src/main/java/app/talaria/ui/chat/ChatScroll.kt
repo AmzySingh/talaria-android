@@ -375,8 +375,8 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
                 }
                 was < 0 || h <= was -> h // new, or shrank: nothing to move
                 // Another row is the list's anchor: this one grows away from it, nothing moves. Not where that row came in under this one in this same layout
-                // (the next message, as the task ends): until now this was the anchor.
-                !firstRow(state, key) && at.from?.let { firstRow(state, it) || fromFirst(state, it) } != true -> h
+                // (the next message, as the task ends): until now this was the anchor. Only a whole task's: one cut by words added to it comes in as new rows.
+                !firstRow(state, key) && at.from?.let { firstRow(state, it) || at.asked && !at.part && fromFirst(state, it) } != true -> h
                 else -> {
                     // Only as its start goes out of view: one whose start was already out of view is followed.
                     crosses = atBottom.value && was <= room(state) && h > held.roomLeft(state) && key !in held.keys && !held.away

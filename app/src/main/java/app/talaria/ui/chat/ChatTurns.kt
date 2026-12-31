@@ -55,6 +55,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.delay
 
+/** Told each finished turn that is made (tests: not again for every word of another reply). */
+internal var onSaved: ((String) -> Unit)? = null
+
 /** What a finished turn from the history shows. */
 @Composable
 internal fun savedParts(
@@ -78,6 +81,7 @@ internal fun savedParts(
     /** 0.0.9: its open steps look as they did while the task ran ([Held.asItRan]): no headings and no folds. */
     asItRan: Boolean = false,
 ): TurnParts {
+    onSaved?.invoke(turn.key)
     val meta = model.meta[turn.key]
     val details = model.details[turn.key]
     val endedBadly = endedBadly(turn, meta, last)

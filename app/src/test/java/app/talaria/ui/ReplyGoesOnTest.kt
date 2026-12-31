@@ -72,6 +72,14 @@ class ReplyGoesOnTest : UiTest() {
         assertEquals("only its end, which could still have grown", listOf("That is all."), read.distinct().filter { it in reply })
     }
 
+    /** Another reply comes in under it: a finished one isn't gone through at every word of that. */
+    @Test fun aFinishedOneIsLeftAloneWhileTheNextComesIn() {
+        opened(); val run = ask("How is it?"); run.delta("Start."); waitFor("Start."); idle()
+        val made = mutableListOf<String>(); app.talaria.ui.chat.onSaved = { made += it }
+        try { for (i in 1..20) { run.delta(" Word$i"); idle(60) }; waitFor("Word20"); idle() } finally { app.talaria.ui.chat.onSaved = null }
+        assertTrue("$made", made.size <= 1)
+    }
+
     /** What the agent saved is what shows, also where that isn't what came in. */
     @Test fun theSavedWordsTakeTheirPlace() {
         opened(); val run = ask("How is it?"); run.delta(reply); waitFor("That is all."); idle()
@@ -144,7 +152,7 @@ class ReplyGoesOnTest : UiTest() {
         opened(before = 4); val run = ask("How is it?"); long.chunked(600).forEach { run.delta(it); idle(60) }; waitFor("Part 40:"); idle(); queue("Then restart nginx")
         if (hasTag("jumpLatest")) { compose.onNodeWithTag("jumpLatest").performClick(); idle() }
         compose.onNodeWithTag("conversation").performTouchInput { swipeDown(startY = centerY - 200f, endY = centerY + 200f, durationMillis = 600) }; idle(2_000)
-        val l = list(); val read = (1..40).map { "Part $it:" }.first { w -> top(w) > l.top + 40f };
+        val l = list(); val read = (1..40).map { "Part $it:" }.first { w -> top(w) > l.top + 40f }
         fun up() = list().bottom - top(read)
         val was = up()
         run.finish(output = long); until { local.runs.size == 2 && !hasTag("queuedChip") }; idle(2_000)
@@ -152,6 +160,23 @@ class ReplyGoesOnTest : UiTest() {
         local.latestRun().delta("Restarted.\n\nIt runs again."); idle(2_000)
         assertEquals("$read, with the next reply under it", was, up(), 1f)
         assertEquals(1, count("Part 40:")); assertEquals(1, count("How is it?"))
+    }
+
+    /** Words were added to the task as well: it ends in several rows, and the next message comes in under those. */
+    @Test fun withWordsAddedAndAQueuedMessageWhatIsReadStays() {
+        val part = { n: IntRange -> n.joinToString("\n\n") { "Part $it: words about the setup that take a line or two on a phone, so that it is long." } }
+        opened(before = 4); val run = ask("How is it?"); run.step("c1", "df -h"); until { drawn("df -h") }; run.stepDone("c1"); idle()
+        compose.onNodeWithTag("composer").performTextInput("Look at the logs too"); compose.onNodeWithTag("send").performClick(); until { run.waiting.isNotEmpty() }; idle()
+        run.step("c2", "ls /var/log"); until { drawn("ls /var/log") }; run.stepDone("c2"); idle()
+        part(1..40).chunked(600).forEach { run.delta(it); idle(60) }; waitFor("Part 40:"); idle(); queue("Then restart nginx")
+        if (hasTag("jumpLatest")) { compose.onNodeWithTag("jumpLatest").performClick(); idle() }
+        compose.onNodeWithTag("conversation").performTouchInput { swipeDown(startY = centerY - 200f, endY = centerY + 200f, durationMillis = 600) }; idle(2_000)
+        val l = list(); val read = (1..40).map { "Part $it:" }.first { w -> top(w) > l.top + 40f }
+        fun up() = list().bottom - top(read)
+        val was = up()
+        run.finish(output = part(1..40)); until { local.runs.size == 2 && !hasTag("queuedChip") }; idle(2_000)
+        assertEquals(read, was, up(), 1f)
+        for (w in listOf("How is it?", "Look at the logs too", "Then restart nginx")) assertTrue(w, count(w) <= 1)
     }
 
     // ---- what the reader has done in it ----
