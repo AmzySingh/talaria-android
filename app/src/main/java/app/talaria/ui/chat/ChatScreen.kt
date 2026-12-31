@@ -361,7 +361,7 @@ fun ChatScreen(
                         }
                         CompositionLocalProvider(LocalAway provides full, LocalFindWords provides (if (find.open) find.text else ""), LocalAsk provides ask, LocalCovering provides covering, LocalWaiting provides waitingOver, LocalClockFace provides rememberClockFace(), LocalHelperActions provides helperActs, LocalOpenTable provides openTable, LocalOpenPictures provides openPictures) { // #56: matches marked
                         FullScreenPictures(openPictures)
-                        ChatTable(openTable, model, live.map { it.second }, turns) { toaster.show("Copied") }
+                        ChatTable(openTable, model, live.map { it.second }, turns) { toaster.copied() }
                         val offersNext: (@Composable () -> Unit)? = nextChat?.let { n -> { NextToRead(n, marks[n.row.agent.id], Modifier.padding(chatEdge().let { if (stood[1]) PaddingValues(start = it, end = 0.dp, bottom = 8.dp) else PaddingValues(start = it, end = it, bottom = 24.dp) })) { onNext?.invoke(n.row) } } }
                         ChatWithNext(under, listState, seen = !LocalCovered.current && (turns.isNotEmpty() || live.isNotEmpty()), fits = { !model.landing || listState.layoutInfo.let { i -> i.visibleItemsInfo.firstOrNull { it.index == 0 }.let { r -> r != null && r.size + under.coming + i.beforeContentPadding + i.afterContentPadding <= i.viewportSize.height } } }, next = offersNext, modifier = touching) {
                             Conversation(graph, model, agent, live, turns, place, rowMarks,

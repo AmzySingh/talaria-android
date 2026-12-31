@@ -85,7 +85,8 @@ fun rememberGuardedCopy(onCopied: () -> Unit): (String) -> Unit {
 @Composable
 fun UserBubble(sent: String, with: String = "", status: String? = null, onCopied: (() -> Unit)? = null, /** #221: null: it isn't sent, or nobody knows when. */ sentAtMs: Long? = null,
                /** #223: the agent hasn't read it: said in these words, and the bubble is faded. */ unread: String? = null, modifier: Modifier = Modifier.marksQuestion(),
-               /** 0.0.9: those of its pictures that are on this phone, shown above the words. [with] says the rest. */ pictures: List<app.talaria.attach.Pic> = emptyList()) {
+               /** 0.0.9: those of its pictures that are on this phone, shown above the words. [with] says the rest. */ pictures: List<app.talaria.attach.Pic> = emptyList(),
+               /** For the "Sent" line: what is drawn beside it ([wingLandsBeside]). */ besideSent: Modifier = Modifier) {
     // #55: a quote of the agent's words ("Ask about this") shows above your own, as a quote, not as what you wrote.
     val (quote, text) = remember(sent) { app.talaria.history.ReplyQuote.split(sent) }
     val copy = rememberGuardedCopy(onCopied ?: {})
@@ -119,7 +120,7 @@ fun UserBubble(sent: String, with: String = "", status: String? = null, onCopied
                 modifier = Modifier.padding(top = 4.dp, end = 6.dp),
             )
         } else if (unread != null) Text(unread, color = T.text2, fontFamily = Inter, fontSize = 12.sp, lineHeight = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.padding(top = 4.dp, start = 6.dp, end = 6.dp).testTag("notRead"))
-        else MessageTime(SENT, sentAtMs, Modifier.padding(top = 4.dp, end = 6.dp))
+        else MessageTime(SENT, sentAtMs, Modifier.padding(top = 4.dp, end = 6.dp).then(besideSent))
     }
 }
 
@@ -307,8 +308,8 @@ fun WorkLog(
         if (open && items.isNotEmpty()) {
             val cards = LocalAnswerCards.current
             val log = remember(items, filtered, foldRepeats, running, cards) { LogLayout.of(items, filtered, foldRepeats, running, cards) }
-            Column(Modifier.besideCards()) { if (log.chapters != null) ChapterRows(log.chapters, isStepOpen, onToggleStep) { LogLine(it, isStepOpen, onToggleStep, onShowAll) }
-            else Column(Modifier.logRule(), verticalArrangement = Arrangement.spacedBy(2.dp)) { log.lines.forEach { LogLine(it, isStepOpen, onToggleStep, onShowAll) } } }
+            DrawsTicks(live = running) { Column(Modifier.besideCards()) { if (log.chapters != null) ChapterRows(log.chapters, isStepOpen, onToggleStep) { LogLine(it, isStepOpen, onToggleStep, onShowAll) }
+            else Column(Modifier.logRule(), verticalArrangement = Arrangement.spacedBy(2.dp)) { log.lines.forEach { LogLine(it, isStepOpen, onToggleStep, onShowAll) } } } }
         }
     }
 }
@@ -386,7 +387,7 @@ private fun LogRow(item: LogItem, open: Boolean, onShowAll: (LogItem.Tool) -> Un
         is LogItem.You -> Text(item.text, color = T.text2, fontFamily = Inter, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(vertical = 4.dp))
         is LogItem.Thought -> StepRow("Thought", item.seconds?.let { "for ${it}s" } ?: "", T.text3, StepStatus.Ok, null, item.text.isNotBlank(), open, onToggle, said = "Thought" + (item.seconds?.let { " for ${it}s" } ?: "")) { ThoughtBody(item.text) }
         is LogItem.Tool -> StepRow(item.verb, item.label, T.text, item.status, item.exit ?: item.durationS?.let { fmtDuration(it) }, opens(item), open, onToggle, said = said(item), labelEnd = nameLength(item),
-            why = item.why, tick = item.exit == null && !item.unsure, long = item.exit == null && isLong(item)) { StepBody(item) { onShowAll(item) } }
+            why = item.why, tick = item.exit == null && !item.unsure, tickDrawn = drawnTick(item), long = item.exit == null && isLong(item)) { StepBody(item) { onShowAll(item) } }
     }
 }
 
@@ -443,7 +444,7 @@ private fun said(t: LogItem.Tool): String {
 /** The one place that draws a row of the log. [end]: how long it took, or "exit 1" in its place (READ-8: then no [tick] either); [long] stands out a little (READ-9). */
 @Composable
 private fun StepRow(verb: String, label: String, labelColor: androidx.compose.ui.graphics.Color, status: StepStatus, end: String?, opens: Boolean, open: Boolean, onToggle: () -> Unit, said: String,
-                    labelEnd: Int = 0, why: String = "", tick: Boolean = true, long: Boolean = false, body: @Composable () -> Unit) {
+                    labelEnd: Int = 0, why: String = "", tick: Boolean = true, tickDrawn: Modifier = Modifier, long: Boolean = false, body: @Composable () -> Unit) {
     val over = status == StepStatus.Ok || status == StepStatus.Fail
     Column {
         Column(
@@ -457,7 +458,7 @@ private fun StepRow(verb: String, label: String, labelColor: androidx.compose.ui
                     when (status) {
                         StepStatus.Running -> Spinner(T.gold, 13.dp)
                         StepStatus.Waiting -> Dot(T.gold, 8.dp)
-                        StepStatus.Ok -> if (tick) StrokeIcon(Ico.check, T.ok, 14.dp, Modifier.testTag("stepTick"))
+                        StepStatus.Ok -> if (tick) StrokeIcon(Ico.check, T.ok, 14.dp, tickDrawn.testTag("stepTick"))
                         StepStatus.Fail -> StrokeIcon(Ico.cross, T.fail, 13.dp)
                     }
                 }
