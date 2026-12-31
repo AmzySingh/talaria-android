@@ -55,6 +55,9 @@ class InView {
     /** Each piece of the command: its top, and its lines. */
     internal val tops = mutableStateMapOf<Int, Float>()
     internal val laid = mutableStateMapOf<Int, TextLayoutResult>()
+    /** A file change in the command's place: where it begins, and as it is laid out. */
+    internal var changeAt by mutableFloatStateOf(0f)
+    internal var change by mutableStateOf<LaidChange?>(null)
     /** What the strip's two buttons do: the card's own, under its own rules. [toEnd]: on the full screen, down to the command's end and the buttons. */
     internal var deny: () -> Unit = {}
     internal var open: () -> Unit = {}
@@ -63,9 +66,12 @@ class InView {
     internal fun cutBy(bottom: Float) = buttons?.let { it > bottom + 1f } == true
     /** The command's end can be seen now, with nothing of ours over it. */
     internal fun endIn(clearTo: Float) = endShows && endAt <= clearTo
-    /** How many lines of the command, as they are drawn, aren't whole above [y]. */
-    internal fun linesBelow(y: Float) = laid.entries.sumOf { (n, l) -> val top = tops[n]; if (top == null) 0 else (0 until l.lineCount).count { top + l.getLineBottom(it) > y + 1f } }
+    /** How many lines of the command, as they are drawn, aren't whole above [y]. Of a long file change none is said until all are counted. */
+    internal fun linesBelow(y: Float): Int = change?.let { if (it.whole) it.rowsBelow(y - changeAt) else 0 } ?: laid.entries.sumOf { (n, l) -> val top = tops[n]; if (top == null) 0 else (0 until l.lineCount).count { top + l.getLineBottom(it) > y + 1f } }
 }
+
+/** For [InView.endAt]: below everything, but not "not measured yet". */
+internal const val END_UNKNOWN = 1e9f
 
 /** This is the command's last piece: says when its last line shows, whole, in all that it scrolls in. */
 internal fun Modifier.endOf(place: InView) = composed {

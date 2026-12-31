@@ -44,6 +44,13 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
         /** #115: an approval's explanation as Hermes's patch sends it. */
         fun explanation(summary: String = "Updates package lists and upgrades installed packages.", risk: String = "Modifies system packages and may briefly restart running services.",
                         why: String = "Matches your request to make sure everything is updated.") = buildJsonObject { put("summary", summary); put("risk", risk); put("why", why) }
+        /** A file change beside an approval, as Hermes v1.1.2 sends it. Over 40,000 characters its middle is left out, by its own rule (`_head_and_tail`). */
+        fun fileDiff(path: String, diff: String) = buildJsonObject {
+            val half = 20_000
+            put("path", path)
+            put("diff", if (diff.length <= 2 * half) diff else diff.take(half) + "\n ⋯\n" + diff[diff.lastIndexOf('\n', diff.length - half - 1) + 1] + "⋯" + diff.takeLast(half))
+            put("partial", diff.length > 2 * half)
+        }
         /** #192: the reason Hermes v1.0.0 gives for [command], as it was recorded from a real one: a kind's name, or a sentence. */
         fun flagged(command: String): String = when {
             command.startsWith("execute_code <<") -> "execute_code script execution. The script can spawn subprocesses or mutate files without passing through terminal command approval; approval is one-shot for this run."
@@ -186,13 +193,14 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
         })
 
         /** [explanation]: #115's `{summary, risk, why}` (or a plain string), sent in the event and in the status's pending_controls alike. */
-        fun approval(promptId: String, command: String, description: String = flagged(command), choices: List<String> = listOf("once", "deny", "session", "always"), timeoutS: Int? = null, explanation: JsonElement? = null): JsonObject {
+        fun approval(promptId: String, command: String, description: String = flagged(command), choices: List<String> = listOf("once", "deny", "session", "always"), timeoutS: Int? = null, explanation: JsonElement? = null, fileDiff: JsonElement? = null): JsonObject {
             val p = buildJsonObject {
                 put("kind", "approval"); put("prompt_id", promptId); put("execution_generation", generation)
                 put("command", command); put("description", description)
                 put("choices", buildJsonArray { choices.forEach { add(JsonPrimitive(it)) } })
                 if (timeoutS != null) put("timeout_s", timeoutS)
                 if (explanation != null) put("explanation", explanation)
+                if (fileDiff != null) put("file_diff", fileDiff)
             }
             pending += p
             status = "waiting_for_approval"
@@ -202,6 +210,13 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
 
         /** Another command takes the place of the one that waits under [promptId], in the same generation. */
         fun replace(promptId: String, command: String): JsonObject { pending.removeAll { it["prompt_id"].str() == promptId }; return approval(promptId, command) }
+
+        /** A write to a protected file, as Hermes v1.1.2 asks for it (`files/guards.py`): the [diff] in the command and, for drawing, beside it. [op]: "write_file", or "patch" for a patch over several files. */
+        fun change(promptId: String, path: String, diff: String, op: String = "patch (replace)", choices: List<String> = listOf("once", "deny"), timeoutS: Int? = null): JsonObject {
+            pending.removeAll { it["prompt_id"].str() == promptId }
+            return approval(promptId, "$op $path\n" + if (diff.length <= 1500) diff else "full new content: ${diff.length} bytes, sha256 ${"%064x".format(diff.hashCode())}\n" + diff.take(750) + "\n⚠ partial preview: ${diff.length - 1500} characters not shown, check the size and hash above\n" + diff.takeLast(750),
+                "Write to protected agent-instruction file(s): ${path.substringAfterLast('/')}. These files steer future agent behavior; approval is always required (not bypassed by auto-approve).", choices, timeoutS, fileDiff = fileDiff(path, diff))
+        }
 
         fun clarify(promptId: String, question: String, choices: List<String>, multi: Boolean = false): JsonObject {
             val p = buildJsonObject {

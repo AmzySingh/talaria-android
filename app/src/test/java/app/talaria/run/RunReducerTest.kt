@@ -222,6 +222,21 @@ class RunReducerTest {
         assertEquals("rm -rf /", swapped.command); assertEquals("only its own", "Something else entirely.", swapped.explanation!!.summary)
     }
 
+    /** A file change belongs to its prompt as the command does: another one is another prompt. One that only comes, or isn't said again, is of the same request, and is as it was said last. */
+    @Test fun aFileChangeIsPartOfThePrompt() {
+        val a = app.talaria.fake.FakeHermes.fileDiff("/site/A.md", "@@ -1 +1 @@\n-a\n+b"); val b = app.talaria.fake.FakeHermes.fileDiff("/site/A.md", "@@ -1 +1 @@\n-a\n+c")
+        fun ask(d: kotlinx.serialization.json.JsonObject?, at: Long) = RunEvent.PromptRequest(Prompt.parse(buildJsonObject {
+            put("kind", "approval"); put("prompt_id", "p"); put("execution_generation", 1); put("command", "patch (replace) /site/A.md"); if (d != null) put("file_diff", d)
+        }, now = at)!!)
+        val asked = RunReducer.apply(base, 0, ask(a, 1000), 1000); val first = asked.approval!!; assertEquals("+b", first.change!!.diff.substringAfterLast("\n"))
+        assertEquals("said again", asked.prompts, RunReducer.apply(asked, 1, ask(a, 2000), 2000).prompts)
+        val other = RunReducer.apply(asked, 1, ask(b, 2000), 2000).prompts.single(); assertEquals("+c", other.change!!.diff.substringAfterLast("\n")); assertEquals("asked anew", 2000L, other.receivedAtMs)
+        val gone = RunReducer.apply(asked, 1, ask(null, 2000), 2000).prompts.single(); assertNull("never one that isn't sent any more", gone.change); assertEquals(first.receivedAtMs, gone.receivedAtMs)
+        val brought = RunReducer.applyStatus(RunReducer.apply(base, 0, ask(null, 1000), 1000), RunStatus(status = "waiting_for_approval", execution_generation = 1, pending_controls = listOf(buildJsonObject {
+            put("kind", "approval"); put("prompt_id", "p"); put("execution_generation", 1); put("command", "patch (replace) /site/A.md"); put("file_diff", a) })), 2000).approval!!
+        assertEquals(first.change, brought.change); assertEquals(first.receivedAtMs, brought.receivedAtMs)
+    }
+
     @Test fun toolLifecycleKeyedByCallIdKeepsOrder() {
         val s = base
             .ev("""{"event":"tool.started","tool":"terminal","preview":"ls","tool_call_id":"a","seq":0}""")

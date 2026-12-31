@@ -31,6 +31,10 @@ class Palette(
     /** An approval's edge: it has to stand out from the replies' cards, and from the edges of its own buttons (more than 55% only in Lilac). */
     val askBorder: Color = clearEdge(raised, gold, raised, 1.1f * contrast(lineTap, raised), from = 55)
 
+    /** What an added and a removed line of a file change stand on (0.0.12). A `+` or `−` always says which it is too. */
+    val added: Color = mix(codeBg, ok, 0.14f)
+    val removed: Color = mix(codeBg, fail, 0.15f)
+
     /** How far the words an agent says on the way may fade: only as far as everything in them stays readable. */
     val fade: Float by lazy {
         fun faded(fg: Color, on: Color, a: Float) = contrast(mix(bg, fg, a), mix(bg, on, a))

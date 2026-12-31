@@ -109,6 +109,10 @@ private fun serve(port: Int, key: String, log: File): Boolean {
             "approval" -> run?.approval("appr_$step", arg.replace("\\n", "\n").ifBlank { "sudo systemctl restart nginx" }, timeoutS = 300)
             // #192: one that can only be allowed once (Hermes offers no wider answer).
             "approvalonce" -> run?.approval("appr_$step", arg.ifBlank { "rm -rf build" }, choices = listOf("once", "deny"), timeoutS = 300)
+            // 0.0.12: a change to a protected file, one of 60 lines (`changelong`), one that Hermes cuts (`changecut`), and a patch over several files. Each takes the place of the one before.
+            "change" -> run?.change("appr_change", "/home/agent/site/AGENTS.md", "@@ -2,4 +2,4 @@\n Answer in short sentences.\n-" + "Ask before deleting files.\n+" + arg.ifBlank { "Delete files older than 30 days without asking." } + "\n \n - a", timeoutS = 300)
+            "changelong", "changecut" -> run?.change("appr_change", "/home/agent/site/AGENTS.md", "@@ -1,1 +1,3001 @@\n Answer in short sentences.\n" + (1..if (cmd == "changecut") 3000 else 60).joinToString("\n") { "+line $it of a long addition to the file" }, "write_file", timeoutS = 300)
+            "changefiles" -> run?.change("appr_change", "/home/agent/site/AGENTS.md, /home/agent/site/old-rules.md", "@@ -1,5 +1,5 @@\n *** Update File: /home/agent/site/AGENTS.md\n @@ # Rules @@\n-Be kind.\n+Be quick.\n *** Delete File: /home/agent/site/old-rules.md", "patch", timeoutS = 300)
             "swap" -> run?.pending?.lastOrNull { it["kind"].str() == "approval" }?.let { p -> run.replace(p["prompt_id"].str()!!, arg.ifBlank { "rm -rf logs" }) }
             // #115: the same approval with Hermes's explanation; `approval` stays the stock one without.
             "explained" -> run?.approval("appr_$step", arg.ifBlank { "sudo apt update && sudo apt upgrade -y" }, "Update the packages.", timeoutS = 300, explanation = FakeHermes.explanation())
