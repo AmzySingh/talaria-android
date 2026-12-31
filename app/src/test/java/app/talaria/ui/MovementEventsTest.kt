@@ -232,7 +232,8 @@ class MovementEventsTest : UiTest() {
         until { unread(s) }
         open("Garden plan")
         send("Check")
-        until { hasTag("liveLine") && hasTag("sentAt") }
+        until { hasTag("sentAt") && canReach("logHeader") }
+        idle() // the chat still scrolls to the new message: a tap before that is over can miss the line
         compose.onNodeWithTag("logHeader").performClick()
         val run = local.latestRun()
         run.toolStart("a", "terminal", "uptime")
