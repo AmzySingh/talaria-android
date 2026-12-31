@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.dp
@@ -96,7 +97,7 @@ internal class Held {
     fun tidy(state: LazyListState) {
         val l = state.layoutInfo
         for (s in stands.values) if (s.kept && !s.gone && !s.waits && s.behind.isEmpty()) {
-            val row = l.visibleItemsInfo.firstOrNull { it.key == s.row }
+            val row = l.visibleItemsInfo.firstOrNull { it.row == s.row }
             if (row == null || row.offset + row.size - (s.reply - maxOf(s.room, s.steps) + s.steps) >= l.viewportEndOffset) s.gone = true
         }
         stands.filterValues { it.gone && !it.waits && it.behind.isEmpty() && it.row != null && !isLive(it.row) }.keys.forEach { stands.remove(it); forgets(it) }
@@ -107,15 +108,15 @@ internal class Held {
     fun roomLeft(state: LazyListState) = room(state) - taken(state)
     /** The keyboard went, or the row got shorter: all of [crossed] fits, and its end stays in sight as for anyone at the bottom. */
     fun fits(state: LazyListState, atBottom: MutableState<Boolean>) {
-        val row = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == crossed } ?: return
+        val row = state.layoutInfo.visibleItemsInfo.firstOrNull { it.row == crossed } ?: return
         if (state.isScrollInProgress || landing() || state.firstVisibleItemIndex != 0 || row.index != 0) return
         // The room kept over the reply goes then: it doesn't count, once the list has more room than when the task ended. Before that nothing moves.
-        val room = room(state); val kept = stands.values.firstOrNull { it.row == row.key && it.kept && !it.gone }
+        val room = room(state); val kept = stands.values.firstOrNull { it.row == row.row && it.kept && !it.gone }
         if (kept != null && kept.list < 0) kept.list = room
         val its = state.layoutInfo.visibleItemsInfo.filter { it.index < turns }; if (its.size < turns) return
-        val over = its.sumOf { if (it.key == row.key) 0 else it.size + state.layoutInfo.mainAxisItemSpacing } // the task's earlier turns
+        val over = its.sumOf { if (it.row == row.row) 0 else it.size + state.layoutInfo.mainAxisItemSpacing } // the task's earlier turns
         if (over + row.size - (if (kept != null && room > kept.list) maxOf(kept.room - kept.steps, 0) else 0) > room) return
-        keys.remove(row.key); letGo(); atBottom.value = true
+        keys.remove(row.row); letGo(); atBottom.value = true
         if (state.firstVisibleItemScrollOffset > 0) state.requestScrollToItem(0)
     }
     /**
@@ -124,7 +125,7 @@ internal class Held {
      * scrolled, and is held at the question, only with words [added] to the task: those stand under the first of the steps.
      */
     fun asItRan(state: LazyListState, atBottom: MutableState<Boolean>, from: Any, added: Boolean) = Snapshot.withoutReadObservation {
-        !atBottom.value && !landing() && (crossed == null || added) && state.layoutInfo.visibleItemsInfo.any { it.key == from }
+        !atBottom.value && !landing() && (crossed == null || added) && state.layoutInfo.visibleItemsInfo.any { it.row == from }
     }
     /** ... and as the reader goes to the end, which moves everything: in a short chat it would never be out of sight. */
     fun letGo() { crossed = null; stands.values.forEach { if (it.kept) it.gone = true } }
@@ -217,7 +218,7 @@ internal fun KeepPlace(state: LazyListState, atBottom: MutableState<Boolean>): H
     LaunchedEffect(state) {
         var last: Triple<Any, Int, Int>? = null
         var rows = 0; var wide = 0
-        snapshotFlow { state.layoutInfo.let { l -> Triple(l.visibleItemsInfo.firstOrNull()?.let { Triple(it.key, it.size, it.index) }, l.totalItemsCount, l.viewportSize.width) } }.collect { (now, count, across) ->
+        snapshotFlow { state.layoutInfo.let { l -> Triple(l.visibleItemsInfo.firstOrNull()?.let { Triple(it.row, it.size, it.index) }, l.totalItemsCount, l.viewportSize.width) } }.collect { (now, count, across) ->
             val before = last.takeIf { across == wide }; val grew = held.grew; held.grew = null; wide = across // 0.0.9: another width: [keepsItsLine] has moved it
             val gone = count < rows // a row was taken away and none came for it
             last = now
@@ -241,6 +242,17 @@ internal fun KeepPlace(state: LazyListState, atBottom: MutableState<Boolean>): H
     LaunchedEffect(state) { snapshotFlow { state.layoutInfo }.collect { held.takes = null; held.tidy(state); held.fits(state, atBottom) } }
     return held
 }
+
+/**
+ * What a turn's row is called now. Its key in the list stays while a task's row goes on as the finished turn's, so the name is told beside it: as the kind
+ * of row it is, the one other thing a list says of its rows. All are the same kind to the list: it may use any of them again for another.
+ */
+internal class RowName(val name: String) {
+    override fun equals(other: Any?) = other is RowName
+    override fun hashCode() = 0
+}
+/** "live-…" or "turn-…" for a turn, else its key. */
+internal val LazyListItemInfo.row: Any get() = (contentType as? RowName)?.name ?: key
 
 private fun isLive(k: Any?) = (k as? String)?.startsWith("live-") == true
 
@@ -266,7 +278,7 @@ internal fun Modifier.growsInPlace(state: LazyListState, key: Any, atBottom: Mut
 
 private data class GrowsInPlace(val state: LazyListState, val key: Any, val atBottom: MutableState<Boolean>, val held: Held, val stand: Stand?, val over: Boolean, val from: Any?, val asked: Boolean, val part: Boolean) : ModifierNodeElement<GrowsInPlaceNode>() {
     override fun create() = GrowsInPlaceNode(this)
-    override fun update(node: GrowsInPlaceNode) { node.at = this }
+    override fun update(node: GrowsInPlaceNode) { if (node.at.key != key) node.startOver(); node.at = this }
 }
 
 private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutModifierNode, DrawModifierNode {
@@ -283,12 +295,24 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
     override fun ContentDrawScope.draw() { if (cut >= 0) clipRect(bottom = cut.toFloat()) { this@draw.drawContent() } else drawContent() } // told, as [size] here is its own
 
     /** Off the screen: the list may use this again for another row. */
-    override fun onDetach() { shown = -1; wide = -1; done = false; begins = false; cut = -1; target = null; byTop = false; at.stand?.let { if (at.part) it.behind.remove(at.key) else if (it.row == at.key) it.waits = false } }
+    override fun onDetach() = startOver()
+
+    /** Another row from here on, also where a task's row goes on as the finished turn's: that one has to find its place ([takeOver]). */
+    fun startOver() {
+        shown = -1
+        wide = -1
+        done = false
+        begins = false
+        cut = -1
+        target = null
+        byTop = false
+        at.stand?.let { if (at.part) it.behind.remove(at.key) else if (it.row == at.key) it.waits = false }
+    }
 
     /** A finished turn, measured for the first time: the list's last layout still has the live row it comes for, if that was on the screen. */
     private fun takeOver(): Unit = Snapshot.withoutReadObservation {
         val (state, key, atBottom, held, stand) = at
-        val live = if (stand == null || held.landing()) null else state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == at.from }
+        val live = if (stand == null || held.landing()) null else state.layoutInfo.visibleItemsInfo.firstOrNull { it.row == at.from }
         val row = live.takeIf { !atBottom.value }
         if (row == null) {
             // At the bottom. A reply that came whole, and the saved one before a frame showed it, never was in the live row: then this turn is what
@@ -314,7 +338,7 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
 
     /** Of an earlier turn of a task: its question, or its added words, are out of sight above, and its lower edge is in sight. */
     private fun leftBehind(): Boolean {
-        val l = at.state.layoutInfo; val row = l.visibleItemsInfo.firstOrNull { it.key == at.key } ?: return false
+        val l = at.state.layoutInfo; val row = l.visibleItemsInfo.firstOrNull { it.row == at.key } ?: return false
         val high = at.stand?.said?.get(if (at.asked) ASKED else at.key)?.let { it.last - it.first } ?: return false
         return row.offset > 0 && row.offset + row.size - high >= l.viewportEndOffset
     }
@@ -345,13 +369,14 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
                 // Kept back until the scroll ended, and by then the reader has gone on to what is under it: it grows upwards, out of sight.
                 at.part && !begins && h != was && !scrolling && leftBehind() -> h
                 stays && fromFirst(state, at.from?.takeIf { begins } ?: key) -> if (held.opening == key) { if (h != was) held.moved = true; ask = h != was && !scrolling; was } else {
-                    val inSight = state.layoutInfo.visibleItemsInfo.any { (it.key == key || it.key == at.from) && it.offset + it.size > reply }
+                    val inSight = state.layoutInfo.visibleItemsInfo.any { (it.row == key || it.row == at.from) && it.offset + it.size > reply }
                     val top = stand?.top == true && held.crossed == key && at.asked // its question is what stays: the steps close under it
                     (if (!top && (inSight || begins)) was + start - reply else was).coerceAtLeast(0).also { ask = it != h && !scrolling }
                 }
                 was < 0 || h <= was -> h // new, or shrank: nothing to move
-                // Another row is the list's anchor: this one grows away from it, nothing moves.
-                !firstRow(state, key) && at.from?.let { firstRow(state, it) } != true -> h
+                // Another row is the list's anchor: this one grows away from it, nothing moves. Not where that row came in under this one in this same layout
+                // (the next message, as the task ends): until now this was the anchor.
+                !firstRow(state, key) && at.from?.let { firstRow(state, it) || fromFirst(state, it) } != true -> h
                 else -> {
                     // Only as its start goes out of view: one whose start was already out of view is followed.
                     crosses = atBottom.value && was <= room(state) && h > held.roomLeft(state) && key !in held.keys && !held.away
@@ -371,7 +396,7 @@ private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutMo
                 if (atBottom.value && !held.landing() && !state.isScrollInProgress && state.firstVisibleItemIndex > 0 && firstRow(state, key)) state.requestScrollToItem(0)
             }
             if (begins || ask) Snapshot.withoutReadObservation {
-                val here = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+                val here = state.layoutInfo.visibleItemsInfo.firstOrNull { it.row == key }
                 // Rows that came in under it (what was added and not read, the next task) don't push it up either.
                 val off = target?.let { t -> here?.let { it.offset + it.size - start - t } } ?: 0
                 target = null; begins = false
@@ -500,7 +525,7 @@ internal fun Modifier.keepsItsLine(state: LazyListState, key: Any, atBottom: Mut
 
 private data class KeepsItsLine(val state: LazyListState, val key: Any, val atBottom: MutableState<Boolean>, val held: Held, val lines: TextLines) : ModifierNodeElement<KeepsItsLineNode>() {
     override fun create() = KeepsItsLineNode(this)
-    override fun update(node: KeepsItsLineNode) { node.at = this }
+    override fun update(node: KeepsItsLineNode) { if (node.at.key != key) node.startOver(); node.at = this }
 }
 
 private class KeepsItsLineNode(var at: KeepsItsLine) : Modifier.Node(), LayoutModifierNode {
@@ -509,7 +534,15 @@ private class KeepsItsLineNode(var at: KeepsItsLine) : Modifier.Node(), LayoutMo
     private var line: TextLines.Place? = null // what was kept last: while it is still there it is what is kept again, so to and fro ends where it began
     private var ask = false
 
-    override fun onDetach() { wide = -1; shown = -1; line = null; ask = false }
+    override fun onDetach() = startOver()
+
+    /** As [GrowsInPlaceNode.startOver]. */
+    fun startOver() {
+        wide = -1
+        shown = -1
+        line = null
+        ask = false
+    }
 
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
         val (state, key, atBottom, held, lines) = at
@@ -543,14 +576,14 @@ private class KeepsItsLineNode(var at: KeepsItsLine) : Modifier.Node(), LayoutMo
  * a row that came in under them, and the places in the last layout don't (0.0.7: added words that were never read become a row of their own).
  */
 private fun fromFirst(state: LazyListState, key: Any) =
-    state.layoutInfo.let { l -> l.visibleItemsInfo.any { it.key == key && it.offset + it.size + l.mainAxisItemSpacing > 0 } }
+    state.layoutInfo.let { l -> l.visibleItemsInfo.any { it.row == key && it.offset + it.size + l.mainAxisItemSpacing > 0 } }
 
 /**
  * Whether [key]'s row is the list's first one, the one its scroll offset is measured from (re-check r2). The first row laid out can
  * be one seen only in the bottom padding, which `firstVisibleItemIndex` skips: then another row is the anchor.
  */
 private fun firstRow(state: LazyListState, key: Any) =
-    state.firstVisibleItemIndex.let { i -> state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i }?.key == key }
+    state.firstVisibleItemIndex.let { i -> state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i }?.row == key }
 
 internal fun room(state: LazyListState) = state.layoutInfo.let { it.viewportSize.height - it.beforeContentPadding - it.afterContentPadding }
 

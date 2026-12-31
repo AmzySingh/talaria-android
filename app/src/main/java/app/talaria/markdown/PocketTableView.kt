@@ -100,7 +100,7 @@ fun FullScreenTable(open: OpenTable, turn: String?, text: String?, pages: app.ta
     androidx.compose.runtime.SideEffect { if (same) { open.at = turn to place; open.seen = t to whole } else if (open.seen != null || turn != null && turn != open.turn) open.close() }
     if (!same) return
     val link = rememberOpenLink(); val copied by androidx.compose.runtime.rememberUpdatedState(onCopied)
-    TableExplorer(t, remember(pages, link) { Ctx(pages, link) { copied() } }, open::close)
+    TableExplorer(t, remember(pages, link) { Ctx(mutableStateOf(pages), link) { copied() } }, open::close)
 }
 
 /** Whether it is [before], or, if that wasn't [whole] yet, what has become of it: its last line may have been cut short. */

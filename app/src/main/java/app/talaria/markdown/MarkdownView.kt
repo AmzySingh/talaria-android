@@ -53,11 +53,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.State
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.heading
@@ -75,13 +77,20 @@ import androidx.compose.material3.Text
 internal val body get() = TextStyle(fontFamily = Inter, fontSize = 15.5.sp, lineHeight = 24.5.sp, color = T.text, textDirection = androidx.compose.ui.text.style.TextDirection.Content) // Arabic or Hebrew runs its own way
 
 /** What the text around it knows: the turn's pages, and how to open a link. */
-internal class Ctx(val pages: Pages, val open: (WebAddress) -> Unit, val onCopied: () -> Unit)
+internal class Ctx(private val known: State<Pages>, val open: (WebAddress) -> Unit, val onCopied: () -> Unit) {
+    val pages: Pages get() = known.value
+
+    /** They are known only once the reply has ended. No address is without a "/", so only a text with one looks at them, and is read again then. */
+    fun pagesFor(text: String): Pages = if ('/' in text) pages else Pages.None
+}
 
 /**
  * 1.10.0: where a chat keeps which of a turn's code blocks are wrapped, by the turn's key and the block's place in its text,
  * so Wrap outlasts the turn moving into the history. Without one (outside a chat's turns) a block keeps its own.
  */
-class CodeWraps(private val wrapped: MutableMap<String, Boolean>, internal val turn: String) {
+class CodeWraps(private val wrapped: MutableMap<String, Boolean>, private val of: State<String>) {
+    /** The turn it is now: a task's reply goes on as the finished turn's. */
+    internal val turn: String get() = of.value
     operator fun get(place: Int) = wrapped["$turn#$place"] == true
     operator fun set(place: Int, on: Boolean) { wrapped["$turn#$place"] = on }
     /** READ-13: a block that was seen coming in with its header keeps it, so nothing moves as its reply ends. Kept with the others. */
@@ -104,17 +113,19 @@ internal fun tablesOf(blocks: List<MdBlock>): List<MdBlock.Table> = blocks.flatM
 @Composable
 fun MarkdownView(text: String, modifier: Modifier = Modifier, pages: Pages = Pages.None, complete: Boolean = true, onCopied: () -> Unit = {}) {
     val reply = remember { GrowingReply() }
-    val blocks = remember(text, complete) { reply.read(text, complete) }
+    val blocks = remember(text) { reply.read(text) }
     val open = rememberOpenLink()
     val copied by rememberUpdatedState(onCopied)
     // The same one while a reply comes in and as it ends: a new one would read every finished paragraph again at each word, and end a selection in it.
-    val ctx = remember(pages, open) { Ctx(pages, open) { copied() } }
+    val known = rememberUpdatedState(pages)
+    val ctx = remember(open) { Ctx(known, open) { copied() } }
     val places = remember(blocks) { blocks.places() }
     app.talaria.ui.common.AskableSelection { // #55: in a chat, selected words can also be asked about
         Column(modifier) {
             blocks.forEachIndexed { i, b ->
                 if (i > 0) Spacer(Modifier.height(gap(blocks[i - 1], b)))
-                Block(b, ctx, places[i], growing = !complete && i == blocks.lastIndex)
+                // Each a layer of its own: as the reply grows, or goes up, the finished ones are only put elsewhere, not drawn again.
+                Box(Modifier.graphicsLayer()) { Block(b, ctx, places[i], growing = !complete && i == blocks.lastIndex) }
             }
         }
     }
@@ -250,7 +261,10 @@ private fun untabbed(code: String) = code.replace("\t", "    ")
 /** A run of text with its links: site labels are drawn as small pills behind real, selectable text. */
 @Composable
 internal fun Rich(text: String, style: TextStyle, ctx: Ctx, modifier: Modifier = Modifier, /** More of it may follow. */ growing: Boolean = false, align: TextAlign = TextAlign.Start) {
-    val parsed = remember(text, ctx, growing, T.palette) { inline(text, ctx.pages, !growing, ctx.open) }
+    val pages = ctx.pagesFor(text)
+    val read = remember(text, growing, pages) { InlineParser.parse(text, pages, !growing) }
+    // By what was read: where the reply's end, or its pages, change nothing in it, it stays the same text and isn't laid out again.
+    val parsed = remember(read, ctx, T.palette) { drawnOf(read, ctx.open) }
     val find = LocalFindWords.current
     val mark = findMark()
     val shown = remember(parsed, find, mark) { markMatches(parsed, find, mark) } // parsed once; only the marks follow the words
@@ -347,6 +361,9 @@ fun CodeBlock(code: String, onCopied: () -> Unit, lang: String? = null, place: I
 private val cellText get() = body.copy(fontSize = 14.5.sp, lineHeight = 20.sp)
 private val headText get() = cellText.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = T.text3)
 
+/** What a cell's width is measured by. */
+private data class Cell(val text: String, val head: Boolean, val end: Boolean, val pages: Pages)
+
 /** The columns of a table: how wide each is, and whether it stands at the end. The same for every row, so they line up. */
 @androidx.compose.runtime.Immutable
 private data class Columns(val widths: List<Dp>, val ends: List<Boolean>)
@@ -355,13 +372,15 @@ private data class Columns(val widths: List<Dp>, val ends: List<Boolean>)
 @Composable
 private fun TableRow(row: List<String>, head: Boolean, columns: Columns, ctx: Ctx) {
     val style = if (head) headText else cellText
-    if (!head) Box(Modifier.width(columns.widths.fold(0.dp) { a, w -> a + w }).height(1.dp).background(T.lineSoft))
-    Row(Modifier.background(if (head) T.surface else T.bg)) {
-        row.forEachIndexed { c, text ->
-            val end = columns.ends.getOrElse(c) { false }
-            // One width per column for every row, so columns line up.
-            Box(Modifier.width(columns.widths[c]).padding(horizontal = 13.dp, vertical = 10.dp), contentAlignment = if (end) Alignment.TopEnd else Alignment.TopStart) {
-                Rich(text, cellStyle(style, end), ctx, align = if (end) TextAlign.End else TextAlign.Start)
+    Column(Modifier.graphicsLayer()) { // a layer of its own, as every block
+        if (!head) Box(Modifier.width(columns.widths.fold(0.dp) { a, w -> a + w }).height(1.dp).background(T.lineSoft))
+        Row(Modifier.background(if (head) T.surface else T.bg)) {
+            row.forEachIndexed { c, text ->
+                val end = columns.ends.getOrElse(c) { false }
+                // One width per column for every row, so columns line up.
+                Box(Modifier.width(columns.widths[c]).padding(horizontal = 13.dp, vertical = 10.dp), contentAlignment = if (end) Alignment.TopEnd else Alignment.TopStart) {
+                    Rich(text, cellStyle(style, end), ctx, align = if (end) TextAlign.End else TextAlign.Start)
+                }
             }
         }
     }
@@ -377,13 +396,14 @@ private fun TableBlock(t: MdBlock.Table, ctx: Ctx, place: Int) {
     val reading = remember { TableReading() }
     val ends = remember(t) { reading.ends(t) }
     // How wide each cell's text is, for the same letters: a table that comes in is measured once, not again with each word.
-    val measured = remember(measurer, density, ctx) { HashMap<Triple<String, Boolean, Boolean>, Int>() }
+    val pages = remember(all) { all.take(60).firstNotNullOfOrNull { r -> r.firstOrNull { '/' in it } }.orEmpty() }.let(ctx::pagesFor)
+    val measured = remember(measurer, density, ctx) { HashMap<Cell, Int>() }
     // In a chat's turn the chat opens it, so it outlasts the turn moving into the history; elsewhere it is the table's own.
-    val chats = LocalOpenTable.current; val turn = LocalCodeWraps.current?.turn
+    val chats = LocalOpenTable.current; val turns = LocalCodeWraps.current
     var exploring by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val room = maxWidth
-        val (columns, wide) = remember(t, room, density) {
+        val (columns, wide) = remember(t, room, density, pages) {
             with(density) {
                 // As wide as the longest cell, but a long sentence wraps instead of pushing the rest off screen.
                 val cap = (room.toPx() * 0.62f).coerceAtLeast(120.dp.toPx())
@@ -392,7 +412,8 @@ private fun TableBlock(t: MdBlock.Table, ctx: Ctx, place: Int) {
                     val end = ends[c]
                     all.take(60).maxOf { r -> // its widest line
                         val head = r === t.header; val text = r.getOrElse(c) { "" }
-                        measured.getOrPut(Triple(text, head, end)) { measurer.measure(inline(text, ctx.pages), cellStyle(if (head) headStyle else cell, end), softWrap = false).size.width }
+                        val known = ctx.pagesFor(text)
+                        measured.getOrPut(Cell(text, head, end, known)) { measurer.measure(inline(text, known), cellStyle(if (head) headStyle else cell, end), softWrap = false).size.width }
                     }.toFloat().coerceIn(28.dp.toPx(), cap) + pad
                 }.toMutableList()
                 // A small table that only just doesn't fit (large text): let its widest text column wrap.
@@ -414,7 +435,10 @@ private fun TableBlock(t: MdBlock.Table, ctx: Ctx, place: Int) {
             if (wide) DisableSelection {
                 Text("Explore", color = T.text2, fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Explore the table") { if (chats != null && turn != null && place >= 0) chats.open(turn, place) else exploring = true }
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Explore the table") {
+                            val turn = turns?.turn // as it is called now: its task may have ended since this was drawn
+                            if (chats != null && turn != null && place >= 0) chats.open(turn, place) else exploring = true
+                        }
                         .wrapContentHeight().padding(horizontal = 10.dp).testTag("exploreTable"))
             }
         }
@@ -432,7 +456,9 @@ private val linkSpan get() = SpanStyle(color = T.text, textDecoration = TextDeco
 private val pillSpan get() = SpanStyle(color = T.text2, fontSize = PILL_SIZE.em, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.None)
 
 fun inline(text: String, pages: Pages = Pages.None, complete: Boolean = true, open: (WebAddress) -> Unit = {}): AnnotatedString =
-    buildAnnotatedString { appendInline(InlineParser.parse(text, pages, complete), open) }
+    drawnOf(InlineParser.parse(text, pages, complete), open)
+
+private fun drawnOf(read: List<Inline>, open: (WebAddress) -> Unit): AnnotatedString = buildAnnotatedString { appendInline(read, open) }
 
 /** Shown as the site alone: the text was the address, or a label that only names the site. */
 private fun labelOnly(n: Inline.Link) = n.auto || n.address.isNamedBy(InlineParser.plain(n.children))

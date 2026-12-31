@@ -202,7 +202,7 @@ fun ChatScreen(
     // An error card, or the line about a chat that couldn't be loaded, says it already while it is on screen (a card is at its task's end).
     val offCards = live.mapNotNull { (_, s) -> "live-${s.localId}".takeIf { s.error == RunError.Unreachable } }
     val cardHeight = with(LocalDensity.current) { 48.dp.roundToPx() }
-    val saidAbove by remember(offCards) { derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { (it.key in offCards && it.offset > -cardHeight) || it.key == "loadError" } } }
+    val saidAbove by remember(offCards) { derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { (it.row in offCards && it.offset > -cardHeight) || it.row == "loadError" } } }
     val jumpImmediately = reduceMotion()
     val nearTop by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= listState.layoutInfo.totalItemsCount - 3 } == true } }
     // Keyed on rows loaded (not turns): a page inside one long turn must still trigger the next page,
