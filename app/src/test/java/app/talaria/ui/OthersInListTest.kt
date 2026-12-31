@@ -70,7 +70,7 @@ class OthersInListTest : UiTest() {
             if (runCatching { scrollTo(at) }.isSuccess) { drawn(); at += 5 }
             else { // past its end, as far as it is there: the last ones, and what comes yet
                 var last = at; while (last > at - 5 && runCatching { scrollTo(last) }.isFailure) last--
-                drawn()
+                drawn(); at = last // where it said that more is coming, a chat may stand next
             }
             if (seen.size > n) since = System.currentTimeMillis()
         }

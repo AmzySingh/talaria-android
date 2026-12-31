@@ -196,8 +196,8 @@ class ChatFlowTest : UiTest() {
         compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
         waitFor("Draft reply to supplier")
         compose.openListSearch(); compose.onNodeWithTag("search").performTextInput("disk")
-        compose.waitUntil(3000) { compose.onAllNodes(hasText("Fleet security review")).fetchSemanticsNodes().isEmpty() }
-        compose.onNodeWithText("Disk space on ci-1").assertExists()
+        // Of two agents: the one with this chat may answer last.
+        compose.waitUntil(3000) { compose.onAllNodes(hasText("Fleet security review")).fetchSemanticsNodes().isEmpty() && compose.onAllNodes(hasText("Disk space on ci-1")).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun renamePinCloseUndoAndDelete() {
