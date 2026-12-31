@@ -9,6 +9,7 @@ import app.talaria.fake.FakeHermes
 import app.talaria.run.ModelChoice
 import app.talaria.ui.common.JustNow
 import app.talaria.ui.common.Movement
+import app.talaria.ui.common.Toaster
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -33,9 +34,9 @@ class MovementEventsTest : UiTest() {
         assertEquals(1f, seen.toList().lastOrNull { it.first == name }?.second ?: 1f, 0f)
     }
 
-    private fun app(vararg agents: Pair<String, FakeHermes> = arrayOf("Local" to local)) {
+    private fun app(vararg agents: Pair<String, FakeHermes> = arrayOf("Local" to local), toaster: Toaster = Toaster()) {
         h = UiHarness(*agents, timing = timing)
-        compose.setContent { TalariaTheme { TalariaRoot(h.graph) } }
+        compose.setContent { TalariaTheme { TalariaRoot(h.graph, toaster = toaster) } }
     }
     private fun task(s: FakeHermes.Session): FakeHermes.Run {
         val before = local.runs.size
@@ -185,17 +186,18 @@ class MovementEventsTest : UiTest() {
     private fun chip(name: String) = compose.onNodeWithTag("filter-$name").captureToImage()
         .let { i -> IntArray(i.width * i.height).also { i.readPixels(it) }.toList() }
 
+    private fun save() {
+        compose.onNodeWithTag("answerMore").performScrollTo().performClick()
+        until { hasTag("pin") }
+        idle()
+        compose.onNodeWithTag("pin").performSemanticsAction(SemanticsActions.OnClick)
+    }
+
     @Test fun aSavedAnswerHasItsBookmarkOnce() {
         local.newSession("Backup").also { s -> with(local) { s.addMessage(msg("user", "Where?")); s.addMessage(msg("assistant", "On the blue drive.")) } }
         app()
         open("Backup")
         until { drawn("On the blue drive.") }
-        fun save() {
-            compose.onNodeWithTag("answerMore").performScrollTo().performClick()
-            until { hasTag("pin") }
-            idle()
-            compose.onNodeWithTag("pin").performSemanticsAction(SemanticsActions.OnClick)
-        }
         save()
         until { has("Add details") }
         played("Bookmark", 1)
@@ -203,9 +205,19 @@ class MovementEventsTest : UiTest() {
         until { has("Copied") }
         played("Paper", 1)
         played("Bookmark", 1)
-        // Tapped again at once, it is still only the one answer that was saved.
+    }
+
+    @Test fun aSecondTapOnSaveIsNoNews() {
+        local.newSession("Backup").also { s -> with(local) { s.addMessage(msg("user", "Where?")); s.addMessage(msg("assistant", "On the blue drive.")) } }
+        val toaster = Toaster()
+        app(toaster = toaster)
+        open("Backup")
+        until { drawn("On the blue drive.") }
         save()
-        until { has("Add details") && !has("Copied") }
+        until { starts("Bookmark") == 1 }
+        val first = toaster.pending?.id
+        save()
+        until { toaster.pending?.id != first }
         played("Bookmark", 1)
     }
 
