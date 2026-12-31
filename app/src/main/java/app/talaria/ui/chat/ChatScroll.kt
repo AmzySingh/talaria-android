@@ -278,7 +278,8 @@ internal fun Modifier.growsInPlace(state: LazyListState, key: Any, atBottom: Mut
 
 private data class GrowsInPlace(val state: LazyListState, val key: Any, val atBottom: MutableState<Boolean>, val held: Held, val stand: Stand?, val over: Boolean, val from: Any?, val asked: Boolean, val part: Boolean) : ModifierNodeElement<GrowsInPlaceNode>() {
     override fun create() = GrowsInPlaceNode(this)
-    override fun update(node: GrowsInPlaceNode) { if (node.at.key != key) node.startOver(); node.at = this }
+    /** Not once it is off the screen: it has started over by then, and its old row may be shown by another node. */
+    override fun update(node: GrowsInPlaceNode) { if (node.isAttached && node.at.key != key) node.startOver(); node.at = this }
 }
 
 private class GrowsInPlaceNode(var at: GrowsInPlace) : Modifier.Node(), LayoutModifierNode, DrawModifierNode {
