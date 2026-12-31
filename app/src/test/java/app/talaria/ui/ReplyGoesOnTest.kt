@@ -144,7 +144,9 @@ class ReplyGoesOnTest : UiTest() {
         opened(before = 4); val run = ask("How is it?"); long.chunked(600).forEach { run.delta(it); idle(60) }; waitFor("Part 40:"); idle(); queue("Then restart nginx")
         if (hasTag("jumpLatest")) { compose.onNodeWithTag("jumpLatest").performClick(); idle() }
         compose.onNodeWithTag("conversation").performTouchInput { swipeDown(startY = centerY - 200f, endY = centerY + 200f, durationMillis = 600) }; idle(2_000)
-        val l = list(); val read = (1..40).map { "Part $it:" }.first { w -> top(w) > l.top + 40f }; fun up() = list().bottom - top(read); val was = up()
+        val l = list(); val read = (1..40).map { "Part $it:" }.first { w -> top(w) > l.top + 40f };
+        fun up() = list().bottom - top(read)
+        val was = up()
         run.finish(output = long); until { local.runs.size == 2 && !hasTag("queuedChip") }; idle(2_000)
         assertEquals(read, was, up(), 1f)
         local.latestRun().delta("Restarted.\n\nIt runs again."); idle(2_000)
