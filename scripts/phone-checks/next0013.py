@@ -151,11 +151,12 @@ def table_rows():
 
 
 def to_explore():
-    """Its table's Explore, clear of the message box and of Jump to latest: Android gives only the part of it that shows."""
-    for _ in range(16):
-        at = find(rid="exploreTable")
-        if at is not None and has(rid="jumpLatest") and bounds(at)[3] < bounds(find(rid="conversation"))[3] - 300: return print("Explore is at", at.get("bounds"), flush=True)
-        drag(-0.6 if at is None else -0.15)
+    """Up from the end until the table's Explore is clear of the edges and of Jump to latest: Android gives only the part of it that shows."""
+    to_the_end()
+    for _ in range(12):
+        at = find(rid="exploreTable"); _, top, _, low = bounds(find(rid="conversation"))
+        if at is not None and has(rid="jumpLatest") and bounds(at)[1] > top + 60 and bounds(at)[3] < low - 300: return print("Explore is at", at.get("bounds"), flush=True)
+        drag(0.3)
     raise TimeoutError("Explore never came clear")
 
 
@@ -173,6 +174,8 @@ def full_screen():
     send("ask hosts again"); writes(text); time.sleep(2)
     to_explore()
     at = find(rid="exploreTable"); x1, y1, x2, y2 = bounds(at); cmd("finish " + text); shell(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+    # A tap in the very moment of the end can go unheard, in 0.0.12 as well: then a second one, as a person would.
+    if not until(lambda: has(rid="tableExplorer"), 4): print("the first tap went unheard", flush=True); tap(rid="exploreTable")
     wait(rid="tableExplorer", timeout=20); shell("input swipe 540 1700 540 900 900"); time.sleep(1); was = table_rows(); time.sleep(6); now = table_rows()
     check("and_one_opened_right_after_the_end", len(was) > 3 and was == now and was[0][0] != "host-01", moved(was, now))
     tap(rid="exploreDone"); wait(rid="composer", timeout=20)
