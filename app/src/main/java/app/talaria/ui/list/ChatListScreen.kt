@@ -34,6 +34,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,7 +56,6 @@ import app.talaria.api.ApiException
 import app.talaria.data.chatKey
 import app.talaria.ui.ChatActions
 import app.talaria.ui.common.ConfirmDialog
-import app.talaria.ui.common.Dot
 import app.talaria.ui.common.Ico
 import app.talaria.ui.common.LocalToaster
 import app.talaria.ui.common.Sheet
@@ -99,6 +99,8 @@ fun ChatListScreen(
     graph: AppGraph,
     model: ChatListModel,
     onOpen: (ChatRow) -> Unit,
+    /** 0.0.12: a chat not started in Talaria, to read; [go]: and on to its copy ("Continue in Talaria"), as by that button there. */
+    onOpenOther: (row: ChatRow, go: Boolean) -> Unit = { _, _ -> },
     onNewChat: () -> Unit,
     /** #117: a new chat with this agent, chosen by sliding up from New chat. */
     onNewChatWith: (agentId: String) -> Unit = {},
@@ -141,6 +143,7 @@ fun ChatListScreen(
     val actions = remember { ChatActions(graph, toaster) }
     var statusFor by remember { mutableStateOf<String?>(null) }
     var menuFor by remember { mutableStateOf<ChatRow?>(null) }
+    var otherFor by remember { mutableStateOf<ChatRow?>(null) }
     var renameFor by remember { mutableStateOf<ChatRow?>(null) }
     var deleteFor by remember { mutableStateOf<ChatRow?>(null) }
     var busyFor by remember { mutableStateOf<ChatRow?>(null) }
@@ -150,7 +153,7 @@ fun ChatListScreen(
         archiver.archive(row.agent, row.session, hide = { model.hideLocal(row, it) }, done = { model.archived(row); onGone(row, true) }, undone = { model.hideLocal(row, false); model.upsertLocal(row.agent.id, it) })
     }
     // Read here, not inside SideEffect: reads there don't recompose, and the archive question is drawn in its own scope.
-    val covering = menuFor != null || renameFor != null || deleteFor != null || busyFor != null || statusFor != null || archiver.asking
+    val covering = menuFor != null || otherFor != null || renameFor != null || deleteFor != null || busyFor != null || statusFor != null || archiver.asking
     androidx.compose.runtime.SideEffect { onCovering(covering) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onCovering(false); model.left() } } // gone (narrower now): covers nothing
     val askDelete: (ChatRow) -> Unit = { row -> if (graph.runs.running(row.agent.id, row.session.id) != null) busyFor = row else deleteFor = row }
@@ -161,15 +164,17 @@ fun ChatListScreen(
     app.talaria.ui.agents.ShowsReach(graph, agents.map { it.id }) // #203
     app.talaria.ui.agents.WhenBack(graph, model.refreshing, model::readAgain)
     val returned by graph.returns.collectAsState(); var looked by remember { mutableStateOf(graph.returns.value) }; val hidden = LocalLocked.current
+    LaunchedEffect(hidden) { model.askOthers(!hidden) }
     LaunchedEffect(returned, hidden) { if (!hidden && returned > looked) { looked = returned; model.refresh(withHealth = false, again = true) } }
 
-    val rows = model.rows(agents)
+    val liveByChat = runs.filter { it.sessionId != null && !it.synced && !it.sendFailed }.groupBy { chatKey(it.agentId, it.sessionId!!) }
+    val about = { key: String -> Doing(app.talaria.run.rowTask(liveByChat[key].orEmpty()), endings[key]) }
+    val rows = System.currentTimeMillis().let { now -> model.rows(agents) { about(it).now(now) != null } }
     val marks = remember(agents) { app.talaria.ui.common.Signatures.of(agents) }
     val inView = model.filterOn(agents) // older chats are asked only of the agents looked at
     val face = rememberClockFace()
-    val liveByChat = runs.filter { it.sessionId != null && !it.synced && !it.sendFailed }.groupBy { chatKey(it.agentId, it.sessionId!!) }
     val only = model.filterOn(agents)?.let { id -> agents.first { it.id == id } }
-    val doing = { row: ChatRow -> Doing(app.talaria.run.rowTask(liveByChat[row.key].orEmpty()), endings[row.key]) }
+    val doing = { row: ChatRow -> if (row.from != null) Doing() else about(row.key) }
 
     // #193: no row changes places under a finger, while the list moves or a row is swiped open, nor just after.
     var fingerDown by remember { mutableStateOf(false) }
@@ -182,7 +187,7 @@ fun ChatListScreen(
     LaunchedEffect(touching, touches) { if (touching) touched = true else { delay(HOLD_MS); touched = false } }
     val held = moving || settling
     val view = Triple(only?.id, model.search, agents.map { it.id })
-    val placed = model.order.of(place(rows, doing, today = face.today), view, held)
+    val placed = model.order.of(place(rows, doing, today = face.today), view, held, model.held(agents))
 
     // The list's rows, in order. A task with no row here (filtered away, further down, folded) is said by the bar, which gets room of its own.
     val tasks = app.talaria.ui.common.trackedTasks(runs.filter { r -> agents.any { it.id == r.agentId } }).map { chatKey(it.agentId, it.sessionId!!) }.filter { it != openKey }
@@ -217,10 +222,15 @@ fun ChatListScreen(
         val was = model.places; val now = entries.associate { it.key to (it.chat?.section to it.chat?.group) }
         if (was != now || was.keys.toList() != now.keys.toList()) { model.places = now; listState.keepPlace(was, now) }
     }
-    val nearEnd by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= listState.layoutInfo.totalItemsCount - 4 } == true } }
+    val nearEnd by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= listState.layoutInfo.totalItemsCount - AHEAD } == true } }
     // Also once the first refresh ends, or another agent's page has come: the end may have been reached before. A search loads only when asked.
     val allShown = placed.size >= rows.size // held back, more of them wouldn't show either: the next page waits
-    LaunchedEffect(nearEnd, rows.size, allShown, model.loadedOnce, model.searching, inView, model.loadingMore) { if (nearEnd && allShown && model.loadedOnce && !model.searching) model.loadMore(only = inView) }
+    val byDate by rememberUpdatedState(shownRows.filter { it.section == Section.Today || it.section == Section.Earlier }.mapTo(HashSet()) { it.key })
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { i -> (i.key as? String)?.takeIf { it in byDate } } to (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) }
+            .collect { (keys, top) -> model.look(keys, top) }
+    }
+    LaunchedEffect(nearEnd, rows.size, allShown, model.loadedOnce, model.searching, inView, model.loadingMore, model.end) { if (nearEnd && allShown && model.loadedOnce && !model.searching) model.loadMore(only = inView) }
     val locked = LocalLocked.current
     LaunchedEffect(model.filter, model.search, model.refreshing, locked) { swipe.close() }
     LaunchedEffect(listState) { snapshotFlow { listState.isScrollInProgress }.collect { if (it) swipe.close() } }
@@ -263,11 +273,12 @@ fun ChatListScreen(
                         try { while (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }) Unit } finally { fingerDown = false }
                     }
                 }) {
-                    items(entries, key = { it.key }, contentType = { if (it.chat != null) 0 else if (it.header != null) 1 else it.key }) { e -> when {
+                    items(entries, key = { it.key }, contentType = { if (it.chat != null) (if (it.chat.row.from != null) 2 else 0) else if (it.header != null) 1 else it.key }) { e -> when {
                         e.chat != null -> {
                             val row = e.chat.row
-                            SwipeRow(row.key, swipe, onArchive = { archive(row) }, onDelete = { askDelete(row) }) {
-                                ChatRowView(row, marks[row.agent.id], doing(row), face, held = held, unread = row.key in unread, draft = graph.drafts[row.key].unsent,
+                            if (row.from != null) OtherRowView(row, row.from, marks[row.agent.id], face, onClick = { swipe.close(); onOpenOther(row, false) }, onLongClick = { swipe.close(); otherFor = row })
+                            else SwipeRow(row.key, swipe, onArchive = { archive(row) }, onDelete = { askDelete(row) }) {
+                                ChatRowView(row, marks[row.agent.id], doing(row), face, rememberRipple(graph.runs.moments, row.key), held = held, unread = row.key in unread, draft = graph.drafts[row.key].unsent,
                                     onClick = { if (swipe.openKey == row.key) swipe.close() else { swipe.close(); onOpen(row) } },
                                     onLongClick = { swipe.close(); menuFor = row },
                                     onArchive = { swipe.close(); archive(row) }, onDelete = { swipe.close(); askDelete(row) }, elapsedMs = { graph.runs.boot().elapsedMs })
@@ -347,6 +358,7 @@ fun ChatListScreen(
     agents.firstOrNull { it.id == statusFor }?.let { a ->
         app.talaria.ui.agents.AgentSheet(graph, a, onJobs = { statusFor = null; onJobs(a.id) }, onEdit = { statusFor = null; onEditAgent(a.id) }, onDismiss = { statusFor = null })
     }
+    otherFor?.let { row -> OtherSheet(row, row.from!!, onContinue = { otherFor = null; onOpenOther(row, true) }, onDismiss = { otherFor = null }) }
     menuFor?.let { row ->
         Sheet(onDismiss = { menuFor = null }, padding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 26.dp), scrolls = true) {
             Text(row.title, color = T.text3, fontFamily = Inter, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
@@ -407,6 +419,8 @@ private const val LARGE_TEXT = 1.3f
 
 /** How long after a touch or a scroll the rows still keep their places. */
 private const val HOLD_MS = 700L
+/** So many rows before the end of what is there the next ones are asked for. */
+private const val AHEAD = 10
 
 /**
  * The rows changed ([was] and [now]: what is in the list, and in which group). At its very top the list stays there, so what
@@ -437,7 +451,7 @@ private fun Modifier.heldHeight(held: Boolean): Modifier = composed {
 /** Whose chat it is, its mark says; a screen reader hears the name there, on every row. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: Doing, face: ClockFace, held: Boolean, unread: Boolean, draft: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onArchive: () -> Unit, onDelete: () -> Unit, elapsedMs: () -> Long) {
+private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: Doing, face: ClockFace, ring: app.talaria.ui.common.Movement, held: Boolean, unread: Boolean, draft: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onArchive: () -> Unit, onDelete: () -> Unit, elapsedMs: () -> Long) {
     val line = rowLine(doing, row.agent.name)
     val preview = row.session.preview?.replace('\n', ' ')?.trim().orEmpty().takeIf { row.session.title?.isNotBlank() == true }.orEmpty()
     val alone = line == null && preview.isEmpty() && !draft && !unread // its name is all there is: in the middle of a row as high as the others
@@ -478,7 +492,7 @@ private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: 
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 }
                 if (draft && line?.kind != RowLine.Kind.Asks) Text("Draft", color = T.amber, fontFamily = Inter, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("draft-${row.session.id}"))
-                if (unread) Dot(T.gold, 8.dp, Modifier.semantics { contentDescription = "Unread" })
+                if (unread) UnreadDot(ring)
             }
         }
     }

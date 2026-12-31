@@ -52,8 +52,11 @@ sealed interface Screen {
         /** What the list saves of itself (its place, the job that is open) while another screen is over it is found by this. */
         internal val place = "jobs-${java.util.UUID.randomUUID()}"
     }
-    /** #159: chats not started in Talaria: the results of scheduled jobs ([jobs]), else those of other apps. What was read is kept here while another screen is over it. */
-    data class OtherChats(val jobs: Boolean) : Screen {
+    /**
+     * #159: chats not started in Talaria: the results of scheduled jobs ([jobs]), else those of other apps. What was read is kept here while
+     * another screen is over it. [alone]: only the one [chat], from the chat list, which Back goes to.
+     */
+    data class OtherChats(val jobs: Boolean, val alone: Boolean = false) : Screen {
         internal var held: app.talaria.chat.OtherChats? = null
         /** One agent only (its id); null: all. */
         var only by mutableStateOf<String?>(null)

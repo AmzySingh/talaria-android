@@ -37,6 +37,8 @@ class PaletteTest {
             on("heading", p.heading, bg, surface) + on("note", p.note, bg) + on("placeholder", p.placeholder, surface, surface2) +
             on("gold", p.gold, bg, surface, surface2, surface3, raised, code, bubble, tBg, tSheet, tCard, chosen) +
             on("ok", p.ok, bg, surface, raised, surface2, code) + on("fail", p.fail, bg, surface, surface2, raised, err, bubble, code, tCard) + on("amber", p.amber, bg, surface, surface3, raised, chosen) +
+            // The lines of a file change, their signs, the marks of what can't be seen, and the words in the gap.
+            on("text", p.text, "added" to p.added, "removed" to p.removed) + on("ok", p.ok, "added" to p.added) + on("fail", p.fail, "added" to p.added, "removed" to p.removed) + on("amber", p.amber, code) +
             on("onGold", p.onGold, "gold" to p.gold) + on("bg", p.bg, "text" to p.text) + // filled buttons, toasts
             sev.flatMap { (n, s) -> on(n, s.first, "its tint" to s.second.compositeOver(p.bg), "its tint/surface" to s.second.compositeOver(p.surface)) } +
             T.tiles.mapIndexed { i, c -> Triple("letter on tile $i", p.bg, c) }
@@ -47,6 +49,11 @@ class PaletteTest {
         assertEquals(10, Palettes.all.size)
         val low = Palettes.all.flatMap { p -> T.palette = p; pairs(p).filter { contrast(it.second, it.third) < READABLE }.map { "${p.name}: ${it.first} ${contrast(it.second, it.third)}" } }
         assertEquals("", low.joinToString("\n"))
+    }
+    /** An added and a removed line of a file change stand out from the unchanged ones, each in its own colour; the sign in front of it says the same. */
+    @Test fun aChangedLineStandsOut() = Palettes.all.forEach { p ->
+        for (c in listOf(p.added, p.removed)) assertTrue("${p.name} ${contrast(c, p.codeBg)}", contrast(c, p.codeBg) >= 1.15f)
+        assertTrue(p.name, p.removed.red - p.removed.green > p.codeBg.red - p.codeBg.green + 0.03f && p.added.green - p.added.red > p.codeBg.green - p.codeBg.red + 0.03f)
     }
     /** VIS-2: a card stands out from the page in every look: lighter in the dark, white in the light. */
     @Test fun aCardStandsOutFromThePage() = Palettes.all.forEach { p -> assertTrue("${p.name} ${contrast(p.raised, p.bg)}", contrast(p.raised, p.bg) >= 1.05f) }

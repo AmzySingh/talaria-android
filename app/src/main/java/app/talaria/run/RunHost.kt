@@ -43,6 +43,8 @@ interface RunHost {
     fun settled(tracker: RunTracker) {}
     /** #193: it is about to be let go of ([settled] follows): how it ended is known from here on, so its row never lacks it. */
     fun ending(state: RunUi) {}
+    /** Seen as it happens, for a small movement on the screen; nothing depends on it. */
+    fun happened(moment: Moment) {}
 }
 
 /** The phone's running clock, sleep included: never set back, and new with every start of the phone. */

@@ -16,9 +16,23 @@ import app.talaria.chat.ReplyDetails
 import java.io.File
 import java.security.MessageDigest
 
+/** One chat not started in Talaria, as the chat list shows it: never a message of it. A phone keeps it: a field may be added, none taken away. */
+@Serializable
+data class SavedOther(val source: String, val id: String, val name: String? = null, val words: String? = null, val at: Double = 0.0, val ended: Double? = null, val root: String? = null) {
+    fun session() = SessionDto(id, source = source, title = name, rawPreview = words, last_active = at, ended_at = ended, lineageRootId = root)
+    companion object {
+        /** [ended]: opened without its agent, the chat doesn't say that it is still open. */
+        fun of(source: String, s: SessionDto) = SavedOther(source, s.id, s.title, s.preview, s.activityEpoch, s.ended_at, s.lineageRootId)
+    }
+}
+
+/** An agent's newest ones, all that are later than [to]; null: all it has. */
+@Serializable
+data class SavedOthers(val rows: List<SavedOther> = emptyList(), val to: Double? = null)
+
 /**
  * Short-term cache for instant opening (§3, §7.3): the latest 30 messages of the 20 most recent
- * chats, plus the first chat-list page per agent, and the details of replies this phone saw end (#102) for as many chats.
+ * chats, plus the first chat-list page per agent (and beside it the newest of its chats not started in Talaria), and the details of replies this phone saw end (#102) for as many chats.
  * Cache only: it can vanish at any time.
  * Lives in the app's cache dir, which is never backed up.
  */
@@ -162,6 +176,17 @@ class ChatCache(private val dir: File, private val write: (File, String) -> Unit
             lists[agentId] = kept
             save(File(dir, "s_" + name(agentId)), HermesJson.encodeToString(ListSerializer(SessionDto.serializer()), kept))
         }
+    }
+
+    /** What an earlier version, or a write that was cut short, left unreadable counts as nothing saved. */
+    @Synchronized
+    fun others(agentId: String): SavedOthers? = runCatching {
+        HermesJson.decodeFromString(SavedOthers.serializer(), File(dir, "o_" + name(agentId)).takeIf { it.exists() }?.readText() ?: return null)
+    }.getOrNull()
+
+    @Synchronized
+    fun putOthers(agentId: String, others: SavedOthers) {
+        runCatching { if (agentId !in removedAgents) save(File(dir, "o_" + name(agentId)), HermesJson.encodeToString(SavedOthers.serializer(), others)) }
     }
 
     @Synchronized

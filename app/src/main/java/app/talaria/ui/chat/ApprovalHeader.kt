@@ -44,7 +44,7 @@ internal fun ApprovalHeader(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 signature?.invoke()
-                Text(if (expired) "Approval expired" else "$agentName wants to run this", style = cardTitle, modifier = Modifier.semantics { heading() }.testTag("approvalAgent"))
+                Text(if (expired) "Approval expired" else "$agentName ${wants(p)}", style = cardTitle, modifier = Modifier.semantics { heading() }.testTag("approvalAgent"))
             }
             if (!expired) Countdown(deadline, now)
             // What waits behind this one, and its time when that is nearly over.

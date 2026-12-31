@@ -44,6 +44,26 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
         /** #115: an approval's explanation as Hermes's patch sends it. */
         fun explanation(summary: String = "Updates package lists and upgrades installed packages.", risk: String = "Modifies system packages and may briefly restart running services.",
                         why: String = "Matches your request to make sure everything is updated.") = buildJsonObject { put("summary", summary); put("risk", risk); put("why", why) }
+        /** Over 1,500 characters the command has only both ends, under the size and the hash of all that will be written ([payload]). */
+        private fun excerpt(body: String, label: String, payload: String): String {
+            if (body.length <= 1500) return body
+            val bytes = payload.toByteArray(); val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            return "$label: ${bytes.size} bytes, sha256 $hash\n${body.take(750)}\n⚠ partial preview: ${"%,d".format(java.util.Locale.US, body.length - 1500)} characters not shown, check the size and hash above\n${body.takeLast(750)}"
+        }
+        fun patchCommand(path: String, patch: String) = "patch $path\n" + excerpt(patch.trimEnd('\n'), "full patch", patch)
+        /** Hermes draws a patch as one hunk, without its two marks. */
+        fun patchDiff(path: String, patch: String): JsonObject {
+            val lines = patch.trimEnd('\n').split('\n').filter { it != "*** Begin Patch" && it != "*** End Patch" }.map { if (it.isNotEmpty() && it[0] in "+- ") it else " $it" }
+            return fileDiff(path, "@@ -1,${lines.size} +1,${lines.size} @@\n" + lines.joinToString("\n"))
+        }
+
+        /** A file change beside an approval, as Hermes v1.1.2 sends it. Over 40,000 characters its middle is left out, by its own rule (`_head_and_tail`). */
+        fun fileDiff(path: String, diff: String) = buildJsonObject {
+            val half = 20_000
+            put("path", path)
+            put("diff", if (diff.length <= 2 * half) diff else diff.take(half) + "\n ⋯\n" + diff[diff.lastIndexOf('\n', diff.length - half - 1) + 1] + "⋯" + diff.takeLast(half))
+            put("partial", diff.length > 2 * half)
+        }
         /** #192: the reason Hermes v1.0.0 gives for [command], as it was recorded from a real one: a kind's name, or a sentence. */
         fun flagged(command: String): String = when {
             command.startsWith("execute_code <<") -> "execute_code script execution. The script can spawn subprocesses or mutate files without passing through terminal command approval; approval is one-shot for this run."
@@ -186,13 +206,14 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
         })
 
         /** [explanation]: #115's `{summary, risk, why}` (or a plain string), sent in the event and in the status's pending_controls alike. */
-        fun approval(promptId: String, command: String, description: String = flagged(command), choices: List<String> = listOf("once", "deny", "session", "always"), timeoutS: Int? = null, explanation: JsonElement? = null): JsonObject {
+        fun approval(promptId: String, command: String, description: String = flagged(command), choices: List<String> = listOf("once", "deny", "session", "always"), timeoutS: Int? = null, explanation: JsonElement? = null, fileDiff: JsonElement? = null): JsonObject {
             val p = buildJsonObject {
                 put("kind", "approval"); put("prompt_id", promptId); put("execution_generation", generation)
                 put("command", command); put("description", description)
                 put("choices", buildJsonArray { choices.forEach { add(JsonPrimitive(it)) } })
                 if (timeoutS != null) put("timeout_s", timeoutS)
                 if (explanation != null) put("explanation", explanation)
+                if (fileDiff != null) put("file_diff", fileDiff)
             }
             pending += p
             status = "waiting_for_approval"
@@ -202,6 +223,19 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
 
         /** Another command takes the place of the one that waits under [promptId], in the same generation. */
         fun replace(promptId: String, command: String): JsonObject { pending.removeAll { it["prompt_id"].str() == promptId }; return approval(promptId, command) }
+
+        /** A write to a protected file, as Hermes v1.1.2 asks for it (`files/guards.py`): the [diff] in the command and, for drawing, beside it. [op]: "write_file", "patch (replace)". */
+        fun change(promptId: String, path: String, diff: String, op: String = "patch (replace)", choices: List<String> = listOf("once", "deny"), timeoutS: Int? = null): JsonObject =
+            protected(promptId, "$op $path\n" + excerpt(diff, if (op.startsWith("write")) "full new content" else "replacement text", diff), fileDiff(path, diff), choices, timeoutS)
+
+        /** A [patch] as the agent wrote it, with its marks; [path] as Hermes makes it of the headings: whole addresses, joined by ", ". */
+        fun patch(promptId: String, path: String, patch: String, choices: List<String> = listOf("once", "deny"), timeoutS: Int? = null): JsonObject =
+            protected(promptId, patchCommand(path, patch), patchDiff(path, patch), choices, timeoutS)
+
+        private fun protected(promptId: String, command: String, fileDiff: JsonObject, choices: List<String>, timeoutS: Int?): JsonObject {
+            pending.removeAll { it["prompt_id"].str() == promptId }
+            return approval(promptId, command, "Write to protected agent-instruction file(s): ${fileDiff["path"].str()!!.substringAfterLast('/')}. These files steer future agent behavior; approval is always required (not bypassed by auto-approve).", choices, timeoutS, fileDiff = fileDiff)
+        }
 
         fun clarify(promptId: String, question: String, choices: List<String>, multi: Boolean = false): JsonObject {
             val p = buildJsonObject {
@@ -369,6 +403,10 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
     val closeRefused = AtomicInteger(0)
     /** The chat list is read when asked, then held this long: it can land after what changed meanwhile. */
     @Volatile var listDelayMs = 0L
+    /** 0.0.12: the lists of chats that weren't started in Talaria (another `source`, or none) are read when asked, then held this long. */
+    @Volatile var othersDelayMs = 0L
+    /** Answer those lists with 500. */
+    @Volatile var othersFail = false
     /** A chat is deleted when asked, then the answer is held this long. */
     @Volatile var deleteDelayMs = 0L
     /** #159: with a fork's lost answer, so many looks at a chat right after it are lost too. */
@@ -926,8 +964,10 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
                 })
             })
             p == "/api/sessions" && r.method == "GET" -> {
-                val limit = r.query["limit"]?.toIntOrNull() ?: 50
+                val limit = (r.query["limit"]?.toIntOrNull() ?: 50).coerceAtMost(200) // no more in one answer
                 val offset = r.query["offset"]?.toIntOrNull() ?: 0
+                val others = r.query["source"] != "api_server"
+                if (others && othersFail) { respond(out, 500, err("boom", null)); return true }
                 if (offset > 0 && morePagesFail) { respond(out, 500, err("boom", null)); return true }
                 // `source` (#159): only the chats started there; without it, all of them.
                 val from = r.query["source"]; val children = r.query["include_children"] == "true"; fun wanted(s: Session) = (from == null || ignoresSource || s.source == from) && (children || s.source != "subagent") // #222: without it no helper is listed
@@ -941,6 +981,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
                     put("has_more", page.count { !it.pinned } >= limit) // `windowed`, api_server.py: only rows that aren't pinned
                 }
                 if (listDelayMs > 0) Thread.sleep(listDelayMs)
+                if (others && othersDelayMs > 0) Thread.sleep(othersDelayMs)
                 if (offset > 0 && morePagesDelayMs > 0) Thread.sleep(morePagesDelayMs)
                 respond(out, 200, body)
             }
@@ -1006,7 +1047,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
                     seg.getOrNull(3) == "fork" -> { // v1.0.0 `_handle_fork_session`: the id asked for, 409 on a second one; the original ends "branched"
                         val wanted = r.json()["id"].str()?.takeIf { !forkIgnoresId }
                         if (wanted != null && (sessions.containsKey(wanted) || forkConflicts.getAndUpdate { if (it > 0) it - 1 else it } > 0)) { respond(out, 409, err("Session already exists: $wanted", "session_exists")); return true }
-                        val f = newSession((s.title ?: "fork") + " fork", wanted)
+                        val f = newSession((s.title ?: "fork") + " #2", wanted)
                         f.parentId = s.id; f.lastActive = s.lastActive // the messages keep their times (`replace_transcript`), and the list goes by the last of them (`_sql_freshest_of`)
                         if (s.endedAt == null) { s.endReason = "branched"; s.endedAt = System.currentTimeMillis() / 1000.0 } // `end_session`: only a chat still open; the first end wins
                         s.messages.forEach { f.messages += it }

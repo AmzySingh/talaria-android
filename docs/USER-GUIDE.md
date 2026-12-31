@@ -41,6 +41,7 @@ A thinking level stays in the chat you picked it in; new chats start at the agen
 ## Approvals and questions
 
 - A command can be allowed only once its end has been on your screen. **Deny** always works.
+- When an agent wants to change one of its protected files, you see the change itself: green lines are added, red ones removed. It can be allowed only once its end has been on your screen. **What Hermes sent, as text** shows the exact request. **Lines without + or − can change too** means that the agent wrote the change itself: read those lines as well. A change that Talaria can't be sure of is shown as the plain command. This needs Hermes v1.1.2; without it you see the command, as before.
 - If an approval or a question ran out before you answered, the chat list says **You missed an approval** (or a question) once the task has ended. Tap the row to see what happened. This works for tasks Talaria followed, not for ones started elsewhere.
 
 ## Reading replies
@@ -70,7 +71,9 @@ An answer you gave a reminder says when it is time to check it again. **Still ri
 
 **Scheduled**, the clock on the Chats screen, shows your agents' jobs: when each runs, how the last run went, and buttons to pause, resume or run it now. **Run now** asks first, because it starts real work; **Resume** asks if it might. You can make, change and delete jobs too.
 
-**Job results** and **Other Hermes chats** (⋮) show what your jobs answered and the chats you had elsewhere, to read. Tap a job that has run to find **Job results** there too, for that job's agent. **Continue in Talaria** carries on in a copy.
+Chats you had with your agents elsewhere, in Telegram or on the desktop for example, are in the chat list too, with where they are from. You can read them there; hold one, or open it, to **Continue in Talaria**, which carries on in a copy. The copy then stands for both, unless you go on in the original.
+
+**Job results** and **Other Hermes chats** (⋮) show what your jobs answered and only the chats you had elsewhere, to read. Tap a job that has run to find **Job results** there too, for that job's agent. **Continue in Talaria** carries on in a copy.
 
 ## Several agents
 

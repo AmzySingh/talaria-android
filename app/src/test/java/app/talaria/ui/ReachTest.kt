@@ -53,7 +53,8 @@ class ReachTest : UiTest() {
     /** Agents at Tailscale addresses, answered by the fakes. */
     private val http = HermesClient.defaultHttp().newBuilder().addInterceptor(Interceptor { chain ->
         val r = chain.request(); val fake = if (r.url.host.startsWith("local")) local else if (r.url.host.startsWith("cloud")) cloud else if (r.url.host.startsWith("desk")) desk else null
-        val what = "${if (fake === cloud) "Cloud" else if (fake === desk) "Desk" else "Local"} ${r.method} ${r.url.encodedPath}"
+        val what = "${if (fake === cloud) "Cloud" else if (fake === desk) "Desk" else "Local"} ${r.method} ${r.url.encodedPath}" +
+            (if (r.method == "GET" && r.url.encodedPath == "/api/sessions" && r.url.queryParameter("source") != "api_server") "?elsewhere" else "") // the list's chats from other apps, asked for after its own
         calls += what; hook(what)
         if (fake == null) chain.proceed(r)
         else fake.baseUrl.toHttpUrl().let { to -> chain.proceed(r.newBuilder().url(r.url.newBuilder().scheme("http").host(to.host).port(to.port).build()).build()) }

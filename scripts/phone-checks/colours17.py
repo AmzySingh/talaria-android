@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 
+import crashes
 from drive import ADB, adb, clear_field, find, has, shell, tap, type_text, wait, add_first_agent, open_app_settings
 
 OLD, NEW = sys.argv[-2:]
@@ -251,8 +252,8 @@ for phone, look, other in (("light", "Marble", "Night Gold"), ("dark", "Night Go
     launch(); wait(rid="newChat", timeout=20)
     check("kept through an update", near(shown(), looks[-1], 6), shown().hex())
 
-_log = subprocess.run([ADB, "logcat", "-d"], capture_output=True, text=True, errors="replace").stdout.splitlines()
-fatal = sum(1 for _i, _l in enumerate(_log) if "FATAL EXCEPTION" in _l and any("app.talaria" in _x for _x in _log[_i:_i + 4]))  # Talaria's own, not another app's
+_log = subprocess.run([ADB, "logcat", "-d"], capture_output=True, text=True, errors="replace").stdout
+fatal = len(crashes.in_log(_log))  # Talaria's own, not another app's
 check("no_crash", fatal == 0, fatal)
 night(False)
 print(f"{sum(res)}/{len(res)} passed")

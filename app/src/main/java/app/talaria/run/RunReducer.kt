@@ -265,9 +265,9 @@ object RunReducer {
     /** [generation]: only that one. A later prompt with the same id is another question. */
     fun removePrompt(s: RunUi, promptId: String, now: Long, generation: Int? = null): RunUi =
         without(s, now) { it.id == promptId && (generation == null || it.generation == null || it.generation == generation) }
-    /** Only this exact one: another command under its id is another question too, and stays. */
+    /** Only this exact one: another command or file change under its id is another question too, and stays. */
     fun removePrompt(s: RunUi, p: Prompt, now: Long): RunUi =
-        without(s, now) { it.id == p.id && (p.generation == null || it.generation == null || it.generation == p.generation) && it.kind == p.kind && it.command == p.command }
+        without(s, now) { it.id == p.id && (p.generation == null || it.generation == null || it.generation == p.generation) && it.kind == p.kind && it.command == p.command && it.change == p.change }
 
     private fun without(s: RunUi, now: Long, gone: (Prompt) -> Boolean): RunUi {
         val left = s.prompts.filterNot(gone)
@@ -276,12 +276,13 @@ object RunReducer {
     }
 
     private fun addPrompt(s: RunUi, p: Prompt): RunUi {
+        p.change?.run { hidden } // a long one takes a moment to look through: here, and not when it is drawn
         val old = s.prompts.indexOfFirst { it.id == p.id }
         if (old >= 0) {
             val was = s.prompts[old]
             // Same id from a later execution: the earlier one is dead, and answering it would be refused. Another kind or
-            // command under the same id (#115) is another prompt too: it takes the place, with only its own explanation.
-            if (was.generation != p.generation || was.kind != p.kind || was.command != p.command) return s.copy(prompts = s.prompts.toMutableList().also { it[old] = p })
+            // command under the same id (#115) is another prompt too: it takes the place, with only its own explanation. So is another file change.
+            if (was.generation != p.generation || was.kind != p.kind || was.command != p.command || (was.change != null && p.change != null && was.change != p.change)) return s.copy(prompts = s.prompts.toMutableList().also { it[old] = p })
             // A replay can supply the original timestamp after an untimed snapshot. Later snapshots
             // keep it, and never take away the first explanation we have seen. What it is flagged for and what can be answered are
             // as they were said last (#192): a choice no longer offered loses its button. A listing without the reason keeps it.
@@ -293,6 +294,8 @@ object RunReducer {
                     timeoutS = was.timeoutS ?: p.timeoutS,
                     observedElapsedMs = was.observedElapsedMs ?: p.observedElapsedMs,
                     description = p.description.ifBlank { was.description }, choices = p.choices,
+                    // The same command told with its change now, or without: as it was said last, and another look. What is known of its time stays.
+                    change = if (p.change == was.change) was.change else p.change,
                 )
             } else was
             val merged = timed.copy(explanation = was.explanation ?: p.explanation)

@@ -23,31 +23,37 @@ import kotlinx.serialization.json.JsonObject
 import java.io.IOException
 
 /** One agent's chats from one [source], newest first, a page at a time: a list can hold tens of thousands (Local's scheduled jobs). */
-internal class SourcePages(private val client: HermesClient, val source: String, private val turn: Semaphore) {
-    var rows by mutableStateOf<List<SessionDto>>(emptyList()); private set
+internal class SourcePages(val source: String, first: List<SessionDto> = emptyList(), more: Boolean = true, private val ask: suspend (from: Int, limit: Int) -> List<SessionDto>) {
+    constructor(client: HermesClient, source: String, turn: Semaphore) : this(source, ask = { from, limit -> turn.withPermit { client.listSessions(from, limit, source) }.data })
+
+    /** [first]: its newest, already read with something else. */
+    var rows by mutableStateOf(first); private set
     /** There may be older ones. */
-    var more by mutableStateOf(true); private set
+    var more by mutableStateOf(more); private set
     var failed by mutableStateOf<ApiException?>(null); private set
     /** The agent's list changed so much since that the next page doesn't join on: older ones could be missed without a word. */
     var moved by mutableStateOf(false); private set
+    /** The next page did join on, but not where the last one ended: something came or went further up since. */
+    var shifted = false; private set
     /** How many places of the agent's list have been read. */
-    private var reached = 0
+    private var reached = first.size
     private var busy = false
 
-    suspend fun next() {
+    suspend fun next(room: Int = PAGE) {
         if (busy || !more || moved) return
         busy = true
         try {
             // A few rows are asked for again: the page has to hold the last one shown, or something in between was skipped.
             val from = (reached - OVERLAP).coerceAtLeast(0)
-            val limit = PAGE + reached - from
+            val limit = room + reached - from
             // Only what was asked for, should an agent not know `source`.
-            val page = turn.withPermit { client.listSessions(from, limit, source) }.data.filter { it.source == null || it.source == source }
+            val page = ask(from, limit).filter { it.source == null || it.source == source }
             failed = null
             val window = page.take(limit) // after them come the pinned ones from elsewhere in the list
             val last = rows.lastOrNull()
             val at = if (last == null) -1 else window.indexOfFirst { it.id == last.id }
             if (last != null && at < 0) { moved = true; return }
+            if (last != null && at != reached - 1 - from) shifted = true
             val known = rows.mapTo(HashSet()) { it.id }
             val new = window.drop(at + 1).filter { !it.archived && known.add(it.id) }
             rows = rows + new
@@ -64,8 +70,8 @@ internal class SourcePages(private val client: HermesClient, val source: String,
 
 /**
  * #159: chats that weren't started in Talaria: what scheduled jobs did ([jobs]), or those of other apps (the terminal,
- * Telegram…). Read when the screen opens, on a refresh and on "Show more", never by itself, and never saved on the phone:
- * nothing of it is in Chats, its unread marks or its notices.
+ * Telegram…). Read when the screen opens, on a refresh and on "Show more", never by itself, and not saved on the phone. The
+ * chat list shows those of other apps too, but reads them for itself ([app.talaria.ui.list.OtherLanes]).
  */
 class OtherChats(private val graph: AppGraph, val jobs: Boolean) {
     class Row(val agent: AgentConfig, val session: SessionDto) {
@@ -119,7 +125,7 @@ class OtherChats(private val graph: AppGraph, val jobs: Boolean) {
         val newest = try { client.listSessions(0, NEWEST, source = null).data } catch (e: ApiException) { if (connected.await() == null) throw e; null }
         val seen = newest.orEmpty().mapNotNull { it.source }
         val all = if (newest != null && newest.size < NEWEST) seen else ChatSource.AT_THE_COMPUTER + connected.await().orEmpty() + seen
-        all.distinct().filter { it.isNotBlank() && it.lowercase() !in ChatSource.NOT_OTHER }.take(MOST_SOURCES)
+        all.distinct().filter(ChatSource::isOther).take(MOST_SOURCES)
     }
 
     private fun lists(agents: List<AgentConfig>) = agents.flatMap { parts[it.id]?.lists.orEmpty() }
@@ -162,7 +168,7 @@ class OtherChats(private val graph: AppGraph, val jobs: Boolean) {
     companion object {
         /** The most Hermes gives in one answer. */
         const val NEWEST = 200
-        private const val MOST_SOURCES = 30
+        const val MOST_SOURCES = 30
         private const val PAGES = 3
         private const val ENOUGH = 10
 
@@ -202,6 +208,8 @@ class OtherChat internal constructor(private val graph: AppGraph, val agent: Age
     var toOpen by mutableStateOf<SessionDto?>(null)
     /** Its screen is in front. */
     internal var here = false
+    /** "Continue in Talaria" was tapped on the chat list: its button here is pressed once, as soon as it can be. */
+    internal var goesOn by mutableStateOf(false)
 
     /** Its agent is still on the phone, at the address and with the key it was read with. */
     fun valid() = client != null && graph.agents.value.any { it.id == agent.id } && graph.client(agent.id) === client

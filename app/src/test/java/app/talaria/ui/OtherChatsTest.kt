@@ -49,7 +49,7 @@ class OtherChatsTest : UiTest() {
     private fun back() { compose.runOnUiThread { backs.onBackPressed() }; compose.waitForIdle() }
     private fun jobs() = compose.fromListMenu("Job results")
     private fun others() = compose.fromListMenu("Other Hermes chats")
-    private fun lists(f: FakeHermes = local) = f.requests.filter { it.method == "GET" && it.path == "/api/sessions" && it.query["source"] != "api_server" }
+    private fun lists(f: FakeHermes = local) = f.requests.filter { it.method == "GET" && it.path == "/api/sessions" && it.query["source"] == "cron" }
     private fun forks(f: FakeHermes = local) = f.requests.filter { it.method == "POST" && it.path.endsWith("/fork") }
     private fun writes(f: FakeHermes = local) = f.requests.filter { it.method != "GET" }
     private fun read(s: FakeHermes.Session) { until { hasTag("other-${s.id}") }; compose.onNodeWithTag("other-${s.id}").performClick(); until { has("Answer of ${s.title}") } }

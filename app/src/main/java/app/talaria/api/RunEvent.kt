@@ -27,6 +27,8 @@ data class Prompt(
     val explanation: Explanation? = null,
     /** #133: when this phone first saw the timed event, on its running clock. */
     val observedElapsedMs: Long? = null,
+    /** The file change this approval asks for, if Hermes sent it. In no notice, and never stored: it is read again from the agent. */
+    val change: ProposedChange? = null,
 ) {
     enum class Kind { Approval, Clarify }
 
@@ -49,6 +51,7 @@ data class Prompt(
                 receivedAtMs = o.dbl("timestamp")?.let { (it * 1000).toLong().coerceAtMost(now) } ?: now,
                 serverTimed = o.dbl("timestamp") != null,
                 explanation = if (kind == Kind.Approval) Explanation.parse(o["explanation"]) else null,
+                change = if (kind == Kind.Approval) ProposedChange.parse(o["file_diff"], o.str("command") ?: "") else null,
             )
         }
     }

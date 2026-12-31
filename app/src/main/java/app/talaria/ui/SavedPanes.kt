@@ -306,7 +306,7 @@ internal fun SavedAnswerView(graph: AppGraph, a: SavedAnswer, onClose: () -> Uni
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             Column(Modifier.readingWidth().fillMaxWidth().padding(horizontal = 16.dp).background(T.surface, T.card).border(1.dp, T.lineCard, T.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Source(mark, a.agent, a.pin.board, listOfNotNull("saved ${savedDay(a.pin.savedAtMs)}", a.pin.checkedAtMs?.let { "checked ${savedDay(it)}" }).joinToString(" · "), wraps = true)
-                MarkdownView(a.pin.text, onCopied = { toaster.show("Copied") })
+                MarkdownView(a.pin.text, onCopied = { toaster.copied() })
                 if (a.due) {
                     DueLine()
                     PillButton("Still right", { stillRight(graph, toaster, a) }, Modifier.fillMaxWidth().testTag("savedStillRight"), height = 48.dp)

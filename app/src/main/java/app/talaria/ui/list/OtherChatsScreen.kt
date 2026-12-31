@@ -91,10 +91,11 @@ fun OtherChatsScreen(graph: AppGraph, screen: Screen.OtherChats, copyOf: (String
     val agents by graph.agents.collectAsState()
     val locked = LocalLocked.current
     val model = remember(screen) { screen.held ?: OtherChats(graph, screen.jobs).also { screen.held = it } }
-    LaunchedEffect(agents, locked) { if (!locked) model.open(agents) } // nothing is asked from behind the lock
+    LaunchedEffect(agents, locked) { if (!locked && !screen.alone) model.open(agents) } // nothing is asked from behind the lock
     // One whose agent was removed, or got another address or key, is no longer shown.
     val chat = screen.chat?.takeIf { c -> agents.any { it.id == c.agent.id } && c.valid() }
-    if (chat != null) OtherChatView(graph, chat, copyOf(chat.agent.id, chat.session.id), onOpen) { screen.chat = null }
+    if (chat != null) OtherChatView(graph, chat, copyOf(chat.agent.id, chat.session.id), onOpen) { if (screen.alone) onBack() else screen.chat = null }
+    else if (screen.alone) LaunchedEffect(Unit) { onBack() }
     else OtherChatsList(graph, screen, model, agents, onEditAgent, onBack)
 }
 
@@ -201,16 +202,20 @@ private fun OtherChatView(graph: AppGraph, chat: OtherChat, listed: SessionDto?,
     LaunchedEffect(chat.toOpen, locked, tasks) { val to = chat.toOpen; if (to != null && !locked && !tasks) { chat.toOpen = null; onOpen(chat.agent.id, to) } }
     // Null until the phone has been read: nothing is offered before it is known whether there is a copy.
     val saved by produceState<Map<String, String>?>(null, chat) { graph.store.copies.collect { value = it } }
+    // The one way on from here, by the button under the chat or already asked for on the chat list.
+    val going = saved != null && !chat.busy
+    val go = { chat.copyId(saved.orEmpty(), listed)?.let { chat.openCopy(toaster, it, listed) } ?: chat.continueHere(toaster) }
+    LaunchedEffect(chat, chat.goesOn, going, locked) { if (chat.goesOn && going && !locked) { chat.goesOn = false; go() } }
     val face = rememberClockFace()
     val cards = app.talaria.ui.chat.LocalAnswerCards.current // its last reply's buttons can't be tapped here: words, as everywhere outside a chat
-    val copy = rememberGuardedCopy { toaster.show("Copied") }
+    val copy = rememberGuardedCopy { toaster.copied() }
     val turns = remember(pages.rows, cards) { Transcript.turns(pages.rows).map { it.cardsAsWords(cards) } }
     Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding()) {
         TopBar(OtherChats.titleOf(chat.session), listOf(chat.agent.name, chat.source.name, rememberTimeLabel(chat.session.activityEpoch, face)).filter { it.isNotBlank() }.joinToString(" · "), onClose)
         androidx.compose.runtime.CompositionLocalProvider(app.talaria.ui.chat.LocalClockFace provides face) { // one for all of them, as in a chat
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("otherChat"), reverseLayout = true, contentPadding = PaddingValues(start = MARGINS / 2, end = MARGINS / 2, top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // Under the last message, scrolling with it: large text or a short screen never loses the chat behind it.
-            item("continue") { Continue(Modifier.readingWidth(MARGINS), chat, saved != null, chat.copyId(saved.orEmpty(), listed), { chat.openCopy(toaster, it, listed) }, { chat.lookAgain(toaster) }) { chat.continueHere(toaster) } }
+            item("continue") { Continue(Modifier.readingWidth(MARGINS), chat, saved != null, chat.copyId(saved.orEmpty(), listed), { chat.lookAgain(toaster) }) { go() } }
             items(turns.asReversed(), key = { it.key }) { t ->
                 Column(Modifier.readingWidth(MARGINS), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val with = Parts.line(t.userImages, t.userFiles)
@@ -255,7 +260,7 @@ private fun OtherChatView(graph: AppGraph, chat: OtherChat, listed: SessionDto?,
 }
 
 @Composable
-private fun Continue(modifier: Modifier, chat: OtherChat, read: Boolean, copy: String?, onOpen: (String) -> Unit, onLook: () -> Unit, onContinue: () -> Unit) =
+private fun Continue(modifier: Modifier, chat: OtherChat, read: Boolean, copy: String?, onLook: () -> Unit, onContinue: () -> Unit) =
     Column(modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(when {
             copy != null -> "You have a copy of this chat in Talaria."
@@ -264,7 +269,7 @@ private fun Continue(modifier: Modifier, chat: OtherChat, read: Boolean, copy: S
             else -> "Continuing makes a copy to carry on in. The original stays as it is."
         }, color = T.text2, fontFamily = Inter, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.testTag("continueNote").semantics { liveRegion = LiveRegionMode.Polite })
         when {
-            copy != null -> GoldButton(if (chat.busy) "One moment…" else "Open the copy", { onOpen(copy) }, Modifier.testTag("openCopy"), enabled = !chat.busy)
+            copy != null -> GoldButton(if (chat.busy) "One moment…" else "Open the copy", onContinue, Modifier.testTag("openCopy"), enabled = !chat.busy)
             chat.running -> PillButton(if (chat.busy) "One moment…" else "Look again", onLook, height = 48.dp, modifier = Modifier.testTag("lookAgain"))
             else -> GoldButton(if (chat.busy) "One moment…" else "Continue in Talaria", onContinue, Modifier.testTag("continueHere"), enabled = read && !chat.busy)
         }
