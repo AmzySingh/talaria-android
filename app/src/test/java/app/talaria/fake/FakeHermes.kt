@@ -403,6 +403,10 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
     val closeRefused = AtomicInteger(0)
     /** The chat list is read when asked, then held this long: it can land after what changed meanwhile. */
     @Volatile var listDelayMs = 0L
+    /** 0.0.12: the lists of chats that weren't started in Talaria (another `source`, or none) are read when asked, then held this long. */
+    @Volatile var othersDelayMs = 0L
+    /** Answer those lists with 500. */
+    @Volatile var othersFail = false
     /** A chat is deleted when asked, then the answer is held this long. */
     @Volatile var deleteDelayMs = 0L
     /** #159: with a fork's lost answer, so many looks at a chat right after it are lost too. */
@@ -960,8 +964,10 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
                 })
             })
             p == "/api/sessions" && r.method == "GET" -> {
-                val limit = r.query["limit"]?.toIntOrNull() ?: 50
+                val limit = (r.query["limit"]?.toIntOrNull() ?: 50).coerceAtMost(200) // no more in one answer
                 val offset = r.query["offset"]?.toIntOrNull() ?: 0
+                val others = r.query["source"] != "api_server"
+                if (others && othersFail) { respond(out, 500, err("boom", null)); return true }
                 if (offset > 0 && morePagesFail) { respond(out, 500, err("boom", null)); return true }
                 // `source` (#159): only the chats started there; without it, all of them.
                 val from = r.query["source"]; val children = r.query["include_children"] == "true"; fun wanted(s: Session) = (from == null || ignoresSource || s.source == from) && (children || s.source != "subagent") // #222: without it no helper is listed
@@ -975,6 +981,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
                     put("has_more", page.count { !it.pinned } >= limit) // `windowed`, api_server.py: only rows that aren't pinned
                 }
                 if (listDelayMs > 0) Thread.sleep(listDelayMs)
+                if (others && othersDelayMs > 0) Thread.sleep(othersDelayMs)
                 if (offset > 0 && morePagesDelayMs > 0) Thread.sleep(morePagesDelayMs)
                 respond(out, 200, body)
             }
@@ -1040,7 +1047,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
                     seg.getOrNull(3) == "fork" -> { // v1.0.0 `_handle_fork_session`: the id asked for, 409 on a second one; the original ends "branched"
                         val wanted = r.json()["id"].str()?.takeIf { !forkIgnoresId }
                         if (wanted != null && (sessions.containsKey(wanted) || forkConflicts.getAndUpdate { if (it > 0) it - 1 else it } > 0)) { respond(out, 409, err("Session already exists: $wanted", "session_exists")); return true }
-                        val f = newSession((s.title ?: "fork") + " fork", wanted)
+                        val f = newSession((s.title ?: "fork") + " #2", wanted)
                         f.parentId = s.id; f.lastActive = s.lastActive // the messages keep their times (`replace_transcript`), and the list goes by the last of them (`_sql_freshest_of`)
                         if (s.endedAt == null) { s.endReason = "branched"; s.endedAt = System.currentTimeMillis() / 1000.0 } // `end_session`: only a chat still open; the first end wins
                         s.messages.forEach { f.messages += it }
