@@ -52,14 +52,17 @@ internal fun drawnTick(step: LogItem.Tool): Modifier {
     val drawing = LocalDrawing.current
     if (!atWork || drawing == null) return Modifier
     val teal = T.ok
-    return Modifier.drawWithCache {
+    return remember(drawing, step.id, teal) { drawsTick(drawing, step.id, teal) }
+}
+
+private fun drawsTick(drawing: Drawing, step: String, teal: Color): Modifier =
+    Modifier.drawWithCache {
         val tick = Tick(size.width, teal)
         onDrawWithContent {
             val at = drawing.move.at
-            if (at < 1f && drawing.step == step.id) with(tick) { draw(EaseOut.transform(at)) } else drawContent()
+            if (at < 1f && drawing.step == step) with(tick) { draw(EaseOut.transform(at)) } else drawContent()
         }
     }
-}
 
 /** `Ico.check`, as far as it is drawn. */
 private class Tick(width: Float, private val color: Color) {

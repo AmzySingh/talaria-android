@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
@@ -37,13 +38,20 @@ internal fun rememberWingLanding(moments: Moments, away: Boolean): WingLanding {
 internal fun wingLandsBeside(task: String): Modifier {
     val landing = LocalWingLanding.current ?: return Modifier
     val ink = T.text3
-    val room = remember { floatArrayOf(0f) }
-    return Modifier.onPlaced { room[0] = it.positionInParent().x }.drawWithCache {
-        val wide = WIDE.toPx(); val k = wide / WING_WIDE; val high = WING_HIGH * k
+    // One and the same while the reply below it grows: nothing of this line is drawn again for that.
+    return remember(landing, task, ink) { landsBeside(landing, task, ink) }
+}
+
+private fun landsBeside(landing: WingLanding, task: String, ink: Color): Modifier {
+    var room = 0f
+    return Modifier.onPlaced { room = it.positionInParent().x }.drawWithCache {
+        val wide = WIDE.toPx()
+        val k = wide / WING_WIDE
+        val high = WING_HIGH * k
         val wing = wing(1f, k)
         onDrawBehind {
             val at = landing.move.at
-            if (at >= 1f || landing.task != task || room[0] < (WIDE + GAP + FROM_LEFT).toPx()) return@onDrawBehind
+            if (at >= 1f || landing.task != task || room < (WIDE + GAP + FROM_LEFT).toPx()) return@onDrawBehind
             // It glides down until 55 % of the time, then fades where it is.
             val down = EaseOut.transform((at / DOWN).coerceAtMost(1f))
             val gone = EaseOut.transform(((at - DOWN) / (1 - DOWN)).coerceAtLeast(0f))
