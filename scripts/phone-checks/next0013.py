@@ -151,16 +151,17 @@ def table_rows():
 
 
 def to_explore():
-    """Its table's Explore, clear of the message box: Android gives only the part of it that shows."""
+    """Its table's Explore, clear of the message box and of Jump to latest: Android gives only the part of it that shows."""
     for _ in range(16):
         at = find(rid="exploreTable")
-        if at is not None and bounds(at)[3] < bounds(find(rid="conversation"))[3] - 60: return print("Explore is at", at.get("bounds"), flush=True)
+        if at is not None and has(rid="jumpLatest") and bounds(at)[3] < bounds(find(rid="conversation"))[3] - 300: return print("Explore is at", at.get("bounds"), flush=True)
         drag(-0.6 if at is None else -0.15)
-    raise TimeoutError("Explore never came clear of the message box")
+    raise TimeoutError("Explore never came clear")
 
 
 def full_screen():
-    text = "The hosts.\n\n" + WIDE + "\n\nThat is all."
+    # With words after the table: a reader at the very end goes on with the end, and Explore would go up with it from under the finger.
+    text = "The hosts.\n\n" + WIDE + "\n\n" + "\n\n".join(f"Host note {i}: it was looked at twice, and all was well both times." for i in range(1, 13)) + "\n\nThat is all."
     new_task("hosts", text)
     to_explore()
     tap(rid="exploreTable"); wait(rid="tableExplorer", timeout=20); time.sleep(2)
