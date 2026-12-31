@@ -177,7 +177,7 @@ object AnswerCards {
     // ---- none of it may pass for the approval card ----
 
     /** What only the approval card and its notice say, wherever it stands and however it is split up. Enough letters to be in no other words. */
-    private val approvalCard = listOf("wants to run", "wants to execute", "asked because", "exact command", "your approval", "approval expired", "stop asking", "give permission", "in this chat only", "always everywhere").map { letters(looksLike(it)) }
+    private val approvalCard = listOf("wants to run", "wants to execute", "wants to change a file", "wants to change files", "allow changes all", "lines without + or − can change too", "what hermes sent as text", "asked because", "exact command", "your approval", "approval expired", "stop asking", "give permission", "in this chat only", "always everywhere").map { letters(looksLike(it)) }
     /** All that a title, a name or a value says: a label of that card. */
     private val labels = listOf("allow", "allow once", "allow always", "always allow", "allow all", "allow it", "allow this", "deny", "deny it", "deny this", "approve", "approve it", "reject", "authorise", "authorize",
         "allow deny", "allow or deny", "allow once deny", "approve deny", "approve or deny", "approve reject", "approve or reject").mapTo(HashSet()) { letters(looksLike(it)) }

@@ -41,6 +41,7 @@ A thinking level stays in the chat you picked it in; new chats start at the agen
 ## Approvals and questions
 
 - A command can be allowed only once its end has been on your screen. **Deny** always works.
+- When an agent wants to change one of its protected files, you see the change itself: green lines are added, red ones removed. It can be allowed only once its end has been on your screen. **What Hermes sent, as text** shows the exact request. **Lines without + or − can change too** means that the agent wrote the change itself: read those lines as well. A change that Talaria can't be sure of is shown as the plain command. This needs Hermes v1.1.2; without it you see the command, as before.
 - If an approval or a question ran out before you answered, the chat list says **You missed an approval** (or a question) once the task has ended. Tap the row to see what happened. This works for tasks Talaria followed, not for ones started elsewhere.
 
 ## Reading replies
