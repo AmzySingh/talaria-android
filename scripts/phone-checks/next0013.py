@@ -101,8 +101,10 @@ def to_the_end():
     return still()
 
 
-def in_one_look(name):
-    """Read in its middle as it ends; then its end, as it went on and as it is made anew by coming back to the chat."""
+def in_one_look(name, look="", back=""):
+    """Read in its middle as it ends; then its end, as it went on and as it is made anew by coming back to the chat. [look], [back]: the phone set so, and
+    as it was again, which is how the chat is found in the list."""
+    if look: shell(look); time.sleep(4); launch()
     new_task(name, reply(name)); to_the_end(); drag(0.6); drag(0.6)
     was = still(); check(f"{name}_in_its_middle", any("Note" in w for w, _, _ in was), was[:3]); screenshot(f"{OUT}/n0013-{name}-before.png")
     saved(name); now = still(); screenshot(f"{OUT}/n0013-{name}-after.png")
@@ -110,7 +112,9 @@ def in_one_look(name):
     texts = [w for w, _, _ in now]
     check(f"{name}_each_text_once", len({w for w in texts if "Note" in w}) == len([w for w in texts if "Note" in w]), texts)
     went_on = to_the_end(); check(f"{name}_its_end_is_there", any(f"That is all about {name}." in w for w, _, _ in went_on), went_on[-4:])
+    if back: shell(back); time.sleep(4); launch()
     to_list(); tap(contains=f"ask {name}"); wait(rid="conversation", timeout=20); time.sleep(3)
+    if look: shell(look); time.sleep(4); launch()
     anew = to_the_end(); check(f"{name}_the_same_as_made_anew", went_on == anew, moved(went_on, anew))
 
 
@@ -202,15 +206,11 @@ if not has(rid="composer"): tap(contains="ask before")
 wait(rid="conversation", timeout=20); end = to_the_end(); check("the_old_versions_chat_is_there", any("That is all about before." in w for w, _, _ in end), screen_text())
 print("a screen reader on this phone:", shell("pm list packages | grep -iE 'talkback|accessibility.suite'").strip() or "none", flush=True)
 in_one_look("plain")
-try:
-    shell("settings put system font_scale 2.0"); time.sleep(3); launch(); in_one_look("large")
-finally: shell("settings put system font_scale 1.0"); time.sleep(3)
-try:
-    shell("settings put system accelerometer_rotation 0; settings put system user_rotation 1"); time.sleep(3); launch(); in_one_look("sideways")
-finally: shell("settings put system user_rotation 0"); time.sleep(3)
-try:
-    shell("wm size 1920x1200; wm density 240"); time.sleep(4); launch(); in_one_look("tablet")
-finally: shell("wm size reset; wm density reset"); time.sleep(4)
+for name, look, back in (("large", "settings put system font_scale 2.0", "settings put system font_scale 1.0"),
+                         ("sideways", "wm size 2400x1080", "wm size reset"),
+                         ("tablet", "wm size 1920x1200; wm density 240", "wm size reset; wm density reset")):
+    try: in_one_look(name, look, back)
+    finally: shell(back); time.sleep(4)
 launch()
 chosen_words()
 found_words()
