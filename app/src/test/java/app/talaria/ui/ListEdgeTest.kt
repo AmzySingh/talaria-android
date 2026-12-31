@@ -85,20 +85,20 @@ class ListEdgeTest {
             return l
         }
 
-        suspend fun readOwn(a: String) {
+        suspend fun readOwn(a: String, anew: Boolean = false) {
             val o = own.getValue(a); val had = o.pages?.rows?.size ?: 0
             val p = SourcePages("api_server") { f, l -> ask(a, f, l, "api_server").map { it.copy(pinned = false) } }
             p.next(maxOf(page, had + 3))
             while (p.failed == null && p.more && !p.moved && o.pages != null && edge.loses(a, listOf(laneOf(a, p, ownLane(a).holds)))) p.next(page)
             if (p.failed != null) { o.failed = true; others.unreachable(a); return }
-            if (p.moved) return readOwn(a)
+            if (p.moved) return readOwn(a, anew)
             val was = ownLane(a)
             o.behind = if (was.holds && o.pages != null || edge.fits(a, listOf(laneOf(a, p, true)))) null else if (o.pages != null) Cut.at(was) else Cut.NOTHING
             o.pages = p; o.failed = false
             look("own read")
-            others.read(a, fresh = r.nextInt(4) == 0 && edge.seen.top)
+            others.read(a, fresh = anew || r.nextInt(4) == 0 && edge.seen.top)
         }
-        suspend fun refresh() = kotlinx.coroutines.coroutineScope { agents.shuffled(r).map { a -> async { readOwn(a.id) } }.awaitAll(); settle() }
+        suspend fun refresh(anew: Boolean = false) = kotlinx.coroutines.coroutineScope { agents.shuffled(r).map { a -> async { readOwn(a.id, anew) } }.awaitAll(); settle() }
         suspend fun settle() {
             for (a in agents) { own.getValue(a.id).let { o -> if (o.behind != null && !o.failed && edge.fits(a.id, listOf(ownLane(a.id, whole = true)))) o.behind = null }; look("own settled"); others.settle(a.id); look("settled") }
         }
@@ -121,6 +121,7 @@ class ListEdgeTest {
         fun key(m: Merged.Stand) = m.key
         fun look(where: String) {
             tell(where)
+            for (a in agents) if (missed.none { it.startsWith("${a.id} ") } && restless == 0.0) assertFalse("$where: nothing of ${a.id} ever failed", others.stuck(a.id))
             val all = edge.now(); val shown = all.shown; val keys = shown.map { it.key }
             // 2. Between what is shown, nothing of a list that is being kept up is missing.
             val end = shown.lastOrNull()?.mark
@@ -205,9 +206,10 @@ class ListEdgeTest {
                 repeat(25) { step() }
                 // All is quiet and the list is at its top: read again, it is right.
                 this.restless = 0.0; agents.forEach { it.broken.clear(); it.down = false }; if (r.nextBoolean()) agents.random(r).down = true
-                order = agents.map { it.id }; on(this); refresh(); scroll(0); refresh(); scroll(0); settle()
+                order = agents.map { it.id }; on(this); refresh(); scroll(0); refresh(anew = true); scroll(0); settle() // a source's first chat is found by a new look
                 val up = agents.filter { !it.down }
                 for (a in up) for (l in others.of(a.id)) assertTrue("${l.source} of ${a.id} holds again", l.behind == null && !l.failed)
+                for (a in up) assertFalse("nothing of ${a.id} is missing", others.stuck(a.id))
                 val seen = dated(); val end = seen.lastOrNull()?.mark
                 for (a in up) for (c in a.chats) if (chatKey(a.id, c.id) in truth { true }) {
                     val m = Mark(c.at, order.indexOf(a.id), if (c.source == "api_server") Lane.OWN else c.source)

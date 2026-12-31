@@ -159,6 +159,18 @@ class OthersInListTest : UiTest() {
         compose.runOnUiThread { h.graph.locked.value = true }; Quiet.pass(300); val n = others().size; lookAgain(); Quiet.pass(800); assertEquals(n, others().size)
     }
 
+    /** On a wide screen a task's end reads the list again, also while Settings stands where the list was: not these, behind the lock. */
+    @Test @Config(qualifiers = "w1100dp-h800dp-land-night-xhdpi") fun norWhileTheListIsAwayOnAWideScreen() {
+        val s = chat("Dentist", "telegram", 60.0); val mine = chat("Backup check", "api_server", 120.0)
+        show(); until { shown(s) && shown(mine) }; Quiet.pass(500)
+        compose.runOnUiThread { nav.push(Screen.Settings) }; until { !hasTag("chatList") }
+        compose.runOnUiThread { h.graph.locked.value = true }; compose.waitForIdle()
+        val n = others().size
+        fun own() = local.requests.count { it.path == "/api/sessions" && it.query["source"] == "api_server" }
+        val read = own()
+        compose.runOnUiThread { h.graph.runs.endedCount.value += 1 }; until { own() > read }; Quiet.pass(800); assertEquals(n, others().size)
+    }
+
     /** Thousands of scheduled jobs in between, several apps, two agents: down to the end, all of it is there, in order, and no more was asked than needed. */
     @Test fun allTheWayDownNothingIsMissing() {
         repeat(1_500) { chat("Job $it", "cron", 30.0 + it * 400) }

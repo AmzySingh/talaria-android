@@ -37,7 +37,7 @@ internal class Merged(order: List<String>, lanes: List<Lane>, always: (agent: St
     val edge: Mark? = this.lanes.filter { it.holds }.mapNotNull(::end).minOrNull()
     /** Every chat that was read. */
     val all: List<Stand> = this.lanes.flatMap { l ->
-        val shortened = l.rows.mapNotNullTo(HashSet()) { it.lineageRootId } // Hermes goes on with it under another id
+        val shortened = l.rows.mapNotNullTo(HashSet()) { s -> s.lineageRootId?.takeIf { it != s.id } } // Hermes goes on with it under another id
         l.rows.filter { it.id !in shortened }.map { s -> Stand(l.agent, l.source, s, Mark(s.activityEpoch, places.getValue(l.agent), l.source), l.source == Lane.OWN && always(l.agent, s)) }
     }.distinctBy { it.key }.sortedBy { it.mark }
     val shown: List<Stand> = all.filter { it.always || reaches(it.mark) }

@@ -222,7 +222,7 @@ fun ChatListScreen(
         val was = model.places; val now = entries.associate { it.key to (it.chat?.section to it.chat?.group) }
         if (was != now || was.keys.toList() != now.keys.toList()) { model.places = now; listState.keepPlace(was, now) }
     }
-    val nearEnd by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= listState.layoutInfo.totalItemsCount - 4 } == true } }
+    val nearEnd by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= listState.layoutInfo.totalItemsCount - AHEAD } == true } }
     // Also once the first refresh ends, or another agent's page has come: the end may have been reached before. A search loads only when asked.
     val allShown = placed.size >= rows.size // held back, more of them wouldn't show either: the next page waits
     val byDate by rememberUpdatedState(shownRows.filter { it.section == Section.Today || it.section == Section.Earlier }.mapTo(HashSet()) { it.key })
@@ -273,7 +273,7 @@ fun ChatListScreen(
                         try { while (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }) Unit } finally { fingerDown = false }
                     }
                 }) {
-                    items(entries, key = { it.key }, contentType = { if (it.chat != null) 0 else if (it.header != null) 1 else it.key }) { e -> when {
+                    items(entries, key = { it.key }, contentType = { if (it.chat != null) (if (it.chat.row.from != null) 2 else 0) else if (it.header != null) 1 else it.key }) { e -> when {
                         e.chat != null -> {
                             val row = e.chat.row
                             if (row.from != null) OtherRowView(row, row.from, marks[row.agent.id], face, onClick = { swipe.close(); onOpenOther(row, false) }, onLongClick = { swipe.close(); otherFor = row })
@@ -419,6 +419,8 @@ private const val LARGE_TEXT = 1.3f
 
 /** How long after a touch or a scroll the rows still keep their places. */
 private const val HOLD_MS = 700L
+/** So many rows before the end of what is there the next ones are asked for. */
+private const val AHEAD = 10
 
 /**
  * The rows changed ([was] and [now]: what is in the list, and in which group). At its very top the list stays there, so what
