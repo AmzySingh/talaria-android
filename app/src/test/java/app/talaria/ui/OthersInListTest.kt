@@ -178,6 +178,7 @@ class OthersInListTest : UiTest() {
     /** One that can't be reached any more half-way down: the other's older chats come all the same, and nothing on screen goes. */
     @Test fun anAgentLostHalfWayHoldsNobodyUp() {
         val mine = List(90) { chat("Mine $it", "api_server", 50.0 + it * 100) }; val theirs = List(90) { chat("Phone $it", "telegram", 55.0 + it * 100, cloud) }
+        repeat(270) { chat("Job $it", "cron", 56.0 + it * 33, cloud) } // so that its newest 200 aren't all it has
         show("Local" to local, "Cloud" to cloud); until { shown(mine[0]) && shown(theirs[0]) }; Quiet.pass(500)
         cloud.reachable = false
         val down = allTheWayDown().toSet(); assertTrue("all of who answers", mine.all { it.id in down }); assertTrue("and that some are missing is said", hasTag("moreFailed"))
