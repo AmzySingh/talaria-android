@@ -75,6 +75,8 @@ object T {
     val glow get() = palette.glow
     val reply get() = palette.reply
     val askBorder get() = palette.askBorder
+    val added get() = palette.added
+    val removed get() = palette.removed
 
     /** Pictures, the same in every look: what is behind one full screen, words on one, and the shade under those. */
     val behindPicture = Color.Black

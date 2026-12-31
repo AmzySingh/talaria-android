@@ -27,15 +27,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
@@ -98,7 +102,7 @@ internal fun ApprovalDesk(
             if (laid[0] != null && laid[0] != shape) onMoved()
             laid[0] = shape
             val h = if (pin) left else all
-            val m = middle.first().measure(Constraints(c.minWidth, c.maxWidth, h, h))
+            val m = middle.first().measure(Constraints.fitPrioritizingWidth(c.minWidth, c.maxWidth, h, h)) // (higher than it can ask for: the rest scrolls inside)
             layout(c.maxWidth, t.height + h + b.height) { t.place(0, 0); m.place(0, t.height); b.place(0, t.height + h) }
         }
     }
@@ -119,7 +123,7 @@ private fun DeskTop(onClose: () -> Unit, header: @Composable () -> Unit) =
     }
 
 /**
- * The whole of the command, as long as it is; while some of it is out of sight below, that is said over the buttons. Another command (or an
+ * The whole of the command or the file change, as long as it is; while some of it is out of sight below, that is said over the buttons. Another command (or an
  * explanation above it) is read from its top, not from where the last one was left.
  */
 @Composable
@@ -128,17 +132,18 @@ private fun DeskMiddle(p: Prompt, agentName: String, place: InView) {
     val read = key(shown) { rememberScrollState() }
     val scope = rememberCoroutineScope()
     val jump = reduceMotion()
-    Column(Modifier.fillMaxWidth()) {
+    var top by remember { mutableFloatStateOf(0f) }
+    Column(Modifier.fillMaxWidth().onGloballyPositioned { top = it.positionInWindow().y }) {
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(read).padding(horizontal = 14.dp).testTag("deskMiddle"),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             AskedBecause(p)
             p.explanation?.let { ExplanationRows(it, agentName, full = true) }
-            key(shown) { CommandBox(p, place) }
+            key(shown) { Proposed(p, place) }
         }
-        // (Not measured yet, its end isn't known. With only the box's edge below, there is no more of the command.)
-        if (read.canScrollForward && read.maxValue != Int.MAX_VALUE && !place.endShows) Text(MORE_BELOW, color = T.gold, fontFamily = Inter, fontSize = MORE_SIZE, lineHeight = MORE_LINE, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        // (Not measured yet, its end isn't known. With only the box's edge below, or what Hermes sent as text under a change, there is no more of it.)
+        if (read.canScrollForward && read.maxValue != Int.MAX_VALUE && !place.endShows && !(p.change != null && place.endAt <= top)) Text(if (p.change != null) MORE_OF_CHANGE else MORE_BELOW, color = T.gold, fontFamily = Inter, fontSize = MORE_SIZE, lineHeight = MORE_LINE, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Scroll down") {
                 val page = read.viewportSize * 0.8f
                 scope.launch { if (jump) read.scrollBy(page) else read.animateScrollBy(page) }
@@ -165,5 +170,6 @@ internal val DESK_MARGIN = 8.dp
 private val DESK_PINNED_MIN = 420.dp
 private val DESK_MIDDLE_MIN = 100.dp // of the command itself: a few lines at twice the font on a small phone
 internal const val MORE_BELOW = "More of the command below"
+internal const val MORE_OF_CHANGE = "More of the change below"
 private val MORE_SIZE = 13.5.sp
 private val MORE_LINE = 18.sp // "More of the command below" can take two. Android enlarges small text more than large, so a line is worked out from its letters' size

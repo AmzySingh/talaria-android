@@ -62,8 +62,8 @@ class Answering(onItsWay: String? = null) {
     fun done(ok: Boolean?) { if (ok == false) { failed = tapped; moved = true }; tapped = null }
 }
 
-/** The exact prompt an answer is for: another one, or another command under it, starts afresh. */
-internal fun asked(p: Prompt): List<Any?> = listOf(p.id, p.generation, p.command)
+/** The exact prompt an answer is for: another one, or another command or file change under it, starts afresh. */
+internal fun asked(p: Prompt): List<Any?> = listOf(p.id, p.generation, p.command, p.change)
 
 /** The button an answer on its way was tapped on, for a screen that opens meanwhile; own words have none, and every button waits for them. */
 internal fun buttonOf(p: Prompt, answer: String): String = when {
@@ -107,6 +107,6 @@ internal fun NotReached(what: String, agentName: String) = Text("$what may not h
     modifier = Modifier.fillMaxWidth().testTag("answerFailed").semantics { liveRegion = LiveRegionMode.Polite })
 
 /** What a prompt looks like on screen, for the pause before its buttons work: another one, or the same one moved. */
-internal fun look(p: Prompt): List<Any?> = listOf(p.id, p.generation, p.command, p.description, p.choices, p.explanation != null)
+internal fun look(p: Prompt): List<Any?> = listOf(p.id, p.generation, p.command, p.description, p.choices, p.explanation != null, p.change)
 
 internal const val NEXT_PROMPT_MS = 600L
