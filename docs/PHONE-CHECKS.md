@@ -38,6 +38,8 @@ Checks on real Android, in an emulator, with a fake agent. Each script runs on A
 | `docs1123` | PDFs, Word and Excel, shared and picked |
 | `next0010` | Next to read, Mark as read, a chat at work isn't deleted, "Still right", and what the release before left on the phone |
 | `next0011` | A notice for each approval (also from before the update, and with the app closed by Android), Undo offered again, the large box down and up, hidden text in a sheet, Job results from a job, a reply as it is written, a tablet's width |
+| `next0012` | Chats from Telegram and the terminal in the chat list: after an update, opened and back at the same height, held, copied, without a network, behind the app lock |
+| `next0012b` | A file change in colour: left waiting through the update, Allow only at its end, another change under a resting finger, cut, several files; and the six small movements with Android's animations on, off, and cut short |
 
 `scripts/phone-checks/list.txt` says which scripts run, and on which Android.
 

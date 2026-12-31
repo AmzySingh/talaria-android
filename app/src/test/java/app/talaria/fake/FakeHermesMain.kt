@@ -27,6 +27,7 @@ import java.io.File
  * 0.0.11: `swap [command]`: the approval that waits asks for another command, under the same number.
  * 0.0.5: `many`: a chat "Long plans" with more messages than are loaded at once.
  * 0.0.11 (next0011.py): `jobchat <title> | <answer>`: a scheduled job's chat that ended with that answer.
+ * 0.0.12 (next0012.py): `talks <n>`: so many chats from Telegram. A look at the chats is logged with which were asked for (SOURCE).
  * Every request is appended to the log file (method, path, Last-Event-ID) so tests can check traffic.
  */
 fun main(args: Array<String>) {
@@ -62,7 +63,9 @@ private fun serve(port: Int, key: String, log: File): Boolean {
                 (if (it.method == "POST" && it.path.startsWith("/api/jobs/") && it.path.endsWith("/run")) " RUNNOTE ${it.json()["prompt"]?.toString()?.replace("\n", "\\n") ?: "-"}" else "") +
                 (if (it.method == "POST" && it.path.endsWith("/approval")) " CHOICE ${it.json()["choice"].toString().trim('"')}" else "") +
                 // 1.12.4 (#192): what a question was answered with, and what was added to a task.
-                (if (it.method == "POST" && it.path.endsWith("/clarify")) " ANSWER ${it.body.replace("\n", "\\n")}" else "") + (if (it.method == "POST" && it.path.endsWith("/steer")) " ADDED ${it.body.replace("\n", "\\n")}" else "") + "\n") }
+                (if (it.method == "POST" && it.path.endsWith("/clarify")) " ANSWER ${it.body.replace("\n", "\\n")}" else "") + (if (it.method == "POST" && it.path.endsWith("/steer")) " ADDED ${it.body.replace("\n", "\\n")}" else "") +
+                // 0.0.12: which chats were asked for: the app's own (api_server), those of one other source, or any.
+                (if (it.method == "GET" && it.path == "/api/sessions") " SOURCE ${it.query["source"] ?: "any"}" else "") + "\n") }
             // #118: the project sweep must detect an accidental write to either fake agent.
             val other = cloud.requests.toList()
             other.drop(cloudSeen).forEach { log.appendText("CLOUD REQ ${System.currentTimeMillis()} ${it.method} ${it.path}\n") }
@@ -266,6 +269,15 @@ private fun serve(port: Int, key: String, log: File): Boolean {
                 other("Resize the web disk", "cli", 600.0, "cli_close", "The disk is 200 GB now.")
                 other("Dinner ideas", "telegram", 300.0, null, "Try the lentil soup.")
             }
+            // 0.0.12 (next0012.py): so many chats from Telegram, an hour apart: "Talk 1" is the newest.
+            "talks" -> with(local) { (1..arg.toInt()).forEach { i -> newSession("Talk $i").also { s ->
+                s.source = "telegram"
+                s.addMessage(msg("user", "What about number $i?"))
+                s.addMessage(msg("assistant", "Number $i is fine."))
+                s.lastActive = System.currentTimeMillis() / 1000.0 - i * 3600
+                s.endReason = "done"
+                s.endedAt = s.lastActive
+            } } }
             "jobchat" -> with(local) { newSession(arg.substringBefore(" | ")).also { s ->
                 s.source = "cron"
                 s.addMessage(msg("user", "Do it."))
