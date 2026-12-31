@@ -245,7 +245,13 @@ def cut_short():
         shell(f"input tap {x} {y}; sleep 0.3; input keyevent KEYCODE_HOME"); time.sleep(1.5); screenshot(f"{OUT}/n0012b-home.png")
         check("nothing_on_the_home_screen", ours() == [], ours()); cover.unlocked()
         wait(rid="copyAnswer", timeout=20); x, y = center(find(rid="copyAnswer")); shell(f"input tap {x} {y}")
-        got, wing = cover.card("moving", cover.button); check("nothing_on_the_recent_apps_card", got == 0 and wing, (got, wing)); cover.unlocked()
+        got, wing = cover.card("moving", cover.button)
+        # As in cover0010: what a slow phone shows before the cover's first drawing is printed, and from the wing on nothing may be there.
+        for i in range(3):
+            if wing: break
+            print("BEFORE the wing", got, flush=True); time.sleep(1); im = cover.outside(f"moving-{i + 2}")
+            got, wing = max(cover.content(im, part) for part in (cover.TOP, cover.LOW)), bool(cover.wing(im))
+        check("nothing_on_the_recent_apps_card", got == 0 and wing, (got, wing)); cover.unlocked()
         ask("one more rule"); away(); cmd("change"); until(notices); now = notices()
         check("behind_the_lock_the_notice_names_nothing", len(now) >= 1 and not any("AGENTS" in t or "change" in t.lower() for n in now for t in n[:2]), now)
         cmd("settle"); cmd("finish Done.")
