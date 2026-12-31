@@ -251,7 +251,8 @@ def cut_short():
             if wing: break
             print("BEFORE the wing", got, flush=True); time.sleep(1); im = cover.outside(f"moving-{i + 2}")
             got, wing = max(cover.content(im, part) for part in (cover.TOP, cover.LOW)), bool(cover.wing(im))
-        check("nothing_on_the_recent_apps_card", got == 0 and wing, (got, wing)); cover.unlocked()
+        # Android's own line for the swipe can still be at the card's foot: 0.2 %. The smallest thing of the app's, "Copied", would be 3 %.
+        check("nothing_on_the_recent_apps_card", got < .3 and wing, (got, wing)); cover.unlocked()
         ask("one more rule"); away(); cmd("change"); until(notices); now = notices()
         check("behind_the_lock_the_notice_names_nothing", len(now) >= 1 and not any("AGENTS" in t or "change" in t.lower() for n in now for t in n[:2]), now)
         cmd("settle"); cmd("finish Done.")
