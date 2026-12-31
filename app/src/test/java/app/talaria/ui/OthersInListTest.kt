@@ -63,16 +63,11 @@ class OthersInListTest : UiTest() {
         val seen = LinkedHashSet<String>()
         fun look() = compose.onAllNodes(SemanticsMatcher("a row") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("row-") == true }).fetchSemanticsNodes()
             .sortedBy { it.boundsInRoot.top }.forEach { seen += it.config[SemanticsProperties.TestTag].removePrefix("row-") }
-        var at = 0; var since = System.currentTimeMillis()
+        var since = System.currentTimeMillis()
         while (System.currentTimeMillis() - since < 2_000) {
             val n = seen.size
-            fun drawn() { idle(400); until { true }; idle(400); look() }
-            if (runCatching { scrollTo(at) }.isSuccess) { drawn(); at += 5 }
-            else { // past its end, as far as it is there: the last ones, and what comes yet
-                var last = at; while (last > at - 5 && runCatching { scrollTo(last) }.isFailure) last--
-                drawn(); at = last // where it said that more is coming, a chat may stand next
-            }
-            if (seen.size > n) since = System.currentTimeMillis()
+            scrollTo((n - 3).coerceAtLeast(0)); idle(400); until { true }; idle(400) // from the last few seen: where it said that more is coming, a chat may stand by now
+            look(); if (seen.size > n) since = System.currentTimeMillis()
         }
         return seen.toList()
     }
