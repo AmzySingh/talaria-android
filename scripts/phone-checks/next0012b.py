@@ -223,7 +223,7 @@ def movements(how, title):
 
 
 def ours():
-    """What is Talaria's on the screen, or about the thing that moved."""
+    """What is Talaria's on the screen, or about the thing that moved. Not Android's own card with what was copied: that isn't the app's."""
     return [n.get("text") or n.get("resource-id") for n in nodes() if (n.get("package") or "").startswith("app.talaria") or "Copied" in (n.get("text") or "")]
 
 
@@ -237,8 +237,10 @@ def cut_short():
         shell(f"input tap {x} {y}; sleep 0.3; input keyevent KEYCODE_SLEEP; sleep 1; input keyevent KEYCODE_WAKEUP"); time.sleep(1.5)
         screenshot(f"{OUT}/n0012b-locked.png")
         check("nothing_over_the_lock_screen", q.locked() and ours() == [], ours())
-        q.unlock(); time.sleep(2)
-        check("nor_over_the_app_lock", not has(contains="Copied") and not has(text="water the plants"), screen_text()); cover.unlocked()
+        # The phone's PIN once: a slow phone still says "locked" for some seconds, and a second one would answer the app's own question.
+        shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard"); time.sleep(2); shell(f"input text {PIN}; input keyevent KEYCODE_ENTER")
+        check("nor_over_the_app_lock", until(lambda: not q.locked()) and seen(contains="Unlock Talaria") and not has(contains="Copied")
+              and not has(text="water the plants"), screen_text()); cover.unlocked()
         wait(rid="copyAnswer", timeout=20); x, y = center(find(rid="copyAnswer"))
         shell(f"input tap {x} {y}; sleep 0.3; input keyevent KEYCODE_HOME"); time.sleep(1.5); screenshot(f"{OUT}/n0012b-home.png")
         check("nothing_on_the_home_screen", ours() == [], ours()); cover.unlocked()
