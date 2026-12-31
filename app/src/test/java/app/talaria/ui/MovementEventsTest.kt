@@ -203,6 +203,10 @@ class MovementEventsTest : UiTest() {
         until { has("Copied") }
         played("Paper", 1)
         played("Bookmark", 1)
+        // Tapped again at once, it is still only the one answer that was saved.
+        save()
+        until { has("Add details") && !has("Copied") }
+        played("Bookmark", 1)
     }
 
     @Test fun withAnimationsRemovedNothingMoves() {
