@@ -23,13 +23,15 @@ internal object PatchText {
     private val stars = Regex("""^\*\*\*$S*""")
     /** Hermes's own line over a command it had to cut (`guards.py`). It is of the whole patch, as it will be applied. */
     private val measured = Regex("""full patch: (\d{1,9}) bytes, sha256 ([0-9a-f]{64})""")
+    /** Where Hermes hid a secret. Its mask can stand for several lines, a heading among them, so what the patch does isn't known. */
+    private val masked = Regex("""(?m)^.{2,}\*\*\*|\[REDACTED""")
     private const val NO_NEWLINE = "\\ No newline at end of file"
 
     /** [sent]: the command after its first line. [drawn]: the lines Hermes sent for drawing, without the "@@" line it made up. [path]: its files. */
     fun lines(sent: String, drawn: List<String>, path: String): List<Line>? {
         if (drawn.any { it.isEmpty() || it[0] !in "+- " }) return null
         val cut = measured.matchEntire(sent.substringBefore('\n'))
-        val text = if (cut == null) sent.takeIf { asDrawn(it) == drawn } else putTogether(drawn, cut.groupValues[1].toInt(), cut.groupValues[2])
+        val text = if (cut == null) sent.takeIf { asDrawn(it) == drawn && !masked.containsMatchIn(it) } else putTogether(drawn, cut.groupValues[1].toInt(), cut.groupValues[2])
         return text?.let { applied(it, path) }
     }
 

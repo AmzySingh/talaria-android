@@ -103,7 +103,7 @@ class ProposedChangeTest {
             val drawn = asked(p["file_diff"].toString(), p.str("command")!!).change
             p.str("name").takeIf { (drawn != null) != (p["colour"].toString() == "true") }
         }
-        assertTrue(all.size >= 30); assertEquals("drawn and shouldn't be, or the other way round", emptyList<String?>(), wrong)
+        assertTrue(all.size >= 33); assertEquals("drawn and shouldn't be, or the other way round", emptyList<String?>(), wrong)
     }
     /** What isn't in Hermes's form at all: a cut patch, another first line, lines that aren't those of the command. */
     @Test fun aPatchThatCantBeCheckedIsNone() {
