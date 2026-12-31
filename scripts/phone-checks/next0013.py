@@ -195,7 +195,7 @@ def a_message_that_waited():
 
 def left_in_that_moment():
     new_task("leave", reply("leave")); to_the_end(); drag(0.6); was = still()
-    cmd("finish " + reply("leave")); away(); time.sleep(4); launch(); now = still()
+    cmd("finish " + reply("leave")); away(); time.sleep(4); launch(); hide_keyboard(); now = still() # Android opens the keyboard again, and the chat stands on it
     check("back_after_leaving_as_it_ended", [w for w in was if "Note" in w[0]] == [w for w in now if "Note" in w[0]], moved(was, now))
     end = to_the_end(); check("its_end_once", sum("That is all about leave." in w for w, _, _ in end) == 1, end[-4:])
 
