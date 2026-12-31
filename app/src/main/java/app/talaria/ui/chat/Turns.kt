@@ -308,8 +308,8 @@ fun WorkLog(
         if (open && items.isNotEmpty()) {
             val cards = LocalAnswerCards.current
             val log = remember(items, filtered, foldRepeats, running, cards) { LogLayout.of(items, filtered, foldRepeats, running, cards) }
-            Column(Modifier.besideCards()) { if (log.chapters != null) ChapterRows(log.chapters, isStepOpen, onToggleStep) { LogLine(it, isStepOpen, onToggleStep, onShowAll) }
-            else Column(Modifier.logRule(), verticalArrangement = Arrangement.spacedBy(2.dp)) { log.lines.forEach { LogLine(it, isStepOpen, onToggleStep, onShowAll) } } }
+            DrawsTicks(live = running) { Column(Modifier.besideCards()) { if (log.chapters != null) ChapterRows(log.chapters, isStepOpen, onToggleStep) { LogLine(it, isStepOpen, onToggleStep, onShowAll) }
+            else Column(Modifier.logRule(), verticalArrangement = Arrangement.spacedBy(2.dp)) { log.lines.forEach { LogLine(it, isStepOpen, onToggleStep, onShowAll) } } } }
         }
     }
 }
@@ -387,7 +387,7 @@ private fun LogRow(item: LogItem, open: Boolean, onShowAll: (LogItem.Tool) -> Un
         is LogItem.You -> Text(item.text, color = T.text2, fontFamily = Inter, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(vertical = 4.dp))
         is LogItem.Thought -> StepRow("Thought", item.seconds?.let { "for ${it}s" } ?: "", T.text3, StepStatus.Ok, null, item.text.isNotBlank(), open, onToggle, said = "Thought" + (item.seconds?.let { " for ${it}s" } ?: "")) { ThoughtBody(item.text) }
         is LogItem.Tool -> StepRow(item.verb, item.label, T.text, item.status, item.exit ?: item.durationS?.let { fmtDuration(it) }, opens(item), open, onToggle, said = said(item), labelEnd = nameLength(item),
-            why = item.why, tick = item.exit == null && !item.unsure, long = item.exit == null && isLong(item)) { StepBody(item) { onShowAll(item) } }
+            why = item.why, tick = item.exit == null && !item.unsure, tickDrawn = drawnTick(item), long = item.exit == null && isLong(item)) { StepBody(item) { onShowAll(item) } }
     }
 }
 
@@ -444,7 +444,7 @@ private fun said(t: LogItem.Tool): String {
 /** The one place that draws a row of the log. [end]: how long it took, or "exit 1" in its place (READ-8: then no [tick] either); [long] stands out a little (READ-9). */
 @Composable
 private fun StepRow(verb: String, label: String, labelColor: androidx.compose.ui.graphics.Color, status: StepStatus, end: String?, opens: Boolean, open: Boolean, onToggle: () -> Unit, said: String,
-                    labelEnd: Int = 0, why: String = "", tick: Boolean = true, long: Boolean = false, body: @Composable () -> Unit) {
+                    labelEnd: Int = 0, why: String = "", tick: Boolean = true, tickDrawn: Modifier = Modifier, long: Boolean = false, body: @Composable () -> Unit) {
     val over = status == StepStatus.Ok || status == StepStatus.Fail
     Column {
         Column(
@@ -458,7 +458,7 @@ private fun StepRow(verb: String, label: String, labelColor: androidx.compose.ui
                     when (status) {
                         StepStatus.Running -> Spinner(T.gold, 13.dp)
                         StepStatus.Waiting -> Dot(T.gold, 8.dp)
-                        StepStatus.Ok -> if (tick) StrokeIcon(Ico.check, T.ok, 14.dp, Modifier.testTag("stepTick"))
+                        StepStatus.Ok -> if (tick) StrokeIcon(Ico.check, T.ok, 14.dp, tickDrawn.testTag("stepTick"))
                         StepStatus.Fail -> StrokeIcon(Ico.cross, T.fail, 13.dp)
                     }
                 }

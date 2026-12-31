@@ -35,6 +35,7 @@ import app.talaria.data.AgentConfig
 import app.talaria.history.Turn
 import app.talaria.markdown.LocalTextLines
 import app.talaria.markdown.TextLines
+import app.talaria.run.Moment
 import app.talaria.run.RunTracker
 import app.talaria.run.RunUi
 import app.talaria.ui.common.LocalToaster
@@ -42,6 +43,7 @@ import app.talaria.ui.common.PillButton
 import app.talaria.ui.common.Toaster
 import app.talaria.ui.theme.Inter
 import app.talaria.ui.theme.T
+import kotlinx.coroutines.flow.Flow
 
 /** What the rows of the conversation can do, and what of the whole chat they are drawn with. */
 internal class ConversationActs(
@@ -90,7 +92,8 @@ internal fun Conversation(
             NewSince(model, id, model.away.newSince(id, allTrackers), settled = true, name = model.away.doneText(id) ?: myStates.firstOrNull { it.localId == id }?.userText)
         }
         for ((t, s) in live.asReversed()) item(key = "live-${s.localId}") {
-            LiveRow(model, t, s, wing, agentName, place, rowMarks.takeIf { s.localId == newest }, acts, options,
+            val stepsDone = rememberStepsDone(graph.runs.moments, s.localId)
+            LiveRow(model, t, s, wing, stepsDone, agentName, place, rowMarks.takeIf { s.localId == newest }, acts, options,
                 at = turns.size + live.indexOfFirst { it.second === s })
         }
         var whole: String? = null // the task whose last turn, begun by words added to it, is under this one: this is a part of it too
@@ -112,7 +115,7 @@ internal fun Conversation(
 /** A task as it runs, or as it ended, until the history has it. [at]: its place among all of the chat's questions. */
 @Composable
 private fun LiveRow(
-    model: ChatModel, t: RunTracker, s: RunUi, wing: WingLanding, agentName: String,
+    model: ChatModel, t: RunTracker, s: RunUi, wing: WingLanding, stepsDone: Flow<Moment.StepDone>, agentName: String,
     place: ReadingPlace, marks: RowMarks?, acts: ConversationActs, options: ModelOptions?, at: Int,
 ) {
     val key = "live-${s.localId}"
@@ -124,7 +127,7 @@ private fun LiveRow(
         CompositionLocalProvider(
             LocalTextLines provides lines, LocalPin provides acts.saves.pinFor(model, s.localId).takeIf { s.outcome != null }, LocalRowMarks provides marks,
             LocalUnfolded provides place.unfolded(key), LocalStand provides held.stand(s.localId), LocalFollows provides place.follows,
-            LocalWingLanding provides wing,
+            LocalWingLanding provides wing, LocalStepsDone provides stepsDone,
         ) {
             LiveTurn(model, t, s, agentName,
                 onCopied = { toaster.show("Copied") }, onRetry = { model.retrySend(t) }, limit = ModelCatalog.limitOf(s, options),
