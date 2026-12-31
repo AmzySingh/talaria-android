@@ -6,9 +6,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -23,6 +28,8 @@ import app.talaria.ui.theme.T
 enum class ToastMark(val ms: Int) {
     /** "Saved", of an answer: a bookmark slips into its place. */
     Bookmark(240),
+    /** "Copied": two sheets part. */
+    Paper(200),
 }
 
 /**
@@ -47,7 +54,7 @@ internal fun Marked(mark: ToastMark, news: JustNow?, modifier: Modifier, words: 
 
 @Composable
 private fun Mark(mark: ToastMark, move: Movement) {
-    val ink = T.bg
+    val ink = T.bg; val paper = T.text
     Spacer(Modifier.size(SIZE).testTag("toastMark").drawWithCache {
         val k = size.width / 24f
         val line = Stroke(1.8f * k, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -68,10 +75,17 @@ private fun Mark(mark: ToastMark, move: Movement) {
                         drawPath(bookmark, ink, style = line)
                     }
                 }
+                ToastMark.Paper -> {
+                    sheet(4 * k, k, ink, line)
+                    translate(-4.dp.toPx() * left, -4.dp.toPx() * left) { sheet(8 * k, k, paper, Fill); sheet(8 * k, k, ink, line) }
+                }
             }
         }
     })
 }
+
+private fun DrawScope.sheet(at: Float, k: Float, color: Color, style: androidx.compose.ui.graphics.drawscope.DrawStyle) =
+    drawRoundRect(color, Offset(at, at), Size(12 * k, 14 * k), CornerRadius(2 * k), style)
 
 /** What the words keep free on their left. */
 internal val PAD = 16.dp

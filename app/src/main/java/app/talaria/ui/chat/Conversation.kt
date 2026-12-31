@@ -81,10 +81,10 @@ internal fun Conversation(
         // What may have been added to a task, under that task; under none, at the bottom.
         val unsure = if (findOpen) emptyList() else model.added.maybeAdded() // Find counts the turns
         val placeOf = { a: Addition -> addedPlace(a, live.map { it.second.localId }, turns) }
-        fun unsure(at: String?) = unsure.filter { placeOf(it) == at }.asReversed().forEach { a -> item(key = "added-${a.id}") { MaybeAdded(a, { toaster.show("Copied") }) { model.added.dismiss(a) } } }
+        fun unsure(at: String?) = unsure.filter { placeOf(it) == at }.asReversed().forEach { a -> item(key = "added-${a.id}") { MaybeAdded(a, { toaster.copied() }) { model.added.dismiss(a) } } }
         unsure(null)
         val loose = if (findOpen) emptyList() else loosePlaces(model.added.loose(live.map { it.second.localId }), live.map { it.second }, turns, model.hasOlder) // #223: added, and not in the chat (yet)
-        fun loose(at: String?) = loose.filter { it.second == at }.asReversed().forEach { (a, _) -> item(key = "unread-${a.id}") { AddedBubbles(listOf(a), { toaster.show("Copied") }, inTask = live.any { it.second.outcome == null && it.second.localId == a.task }) } }
+        fun loose(at: String?) = loose.filter { it.second == at }.asReversed().forEach { (a, _) -> item(key = "unread-${a.id}") { AddedBubbles(listOf(a), { toaster.copied() }, inTask = live.any { it.second.outcome == null && it.second.localId == a.task }) } }
         loose(null)
         // At the bottom, under the task, even once a finished task has joined the history.
         // A task no longer shown as working (finished and in the history): at the bottom, by name.
@@ -130,7 +130,7 @@ private fun LiveRow(
             LocalWingLanding provides wing, LocalStepsDone provides stepsDone,
         ) {
             LiveTurn(model, t, s, agentName,
-                onCopied = { toaster.show("Copied") }, onRetry = { model.retrySend(t) }, limit = ModelCatalog.limitOf(s, options),
+                onCopied = { toaster.copied() }, onRetry = { model.retrySend(t) }, limit = ModelCatalog.limitOf(s, options),
                 onFix = { f -> acts.back.fix(s.userText, s.files.isNotEmpty(), f) { model.resend(s.userText, s.localId) } }, onStop = { acts.stop(t) }, onEdit = acts.editAgain,
                 onDetails = { over.value = ChatOverlay.Details(it) },
                 onSecondOpinion = if (s.outcome == null) null else Opinions.on(acts.asks(), at)?.let { a -> { over.value = ChatOverlay.Opinion(a) } },
@@ -175,7 +175,7 @@ private fun TurnRow(
         ) {
             val finished = acts.finished.value
             val opinion = remember(turn, finished) { Opinions.on(finished, turns.indexOf(turn)) }
-            HistoryTurn(model, turn, agentName, onCopied = { toaster.show("Copied") }, onEdit = onEdit,
+            HistoryTurn(model, turn, agentName, onCopied = { toaster.copied() }, onEdit = onEdit,
                 limit = model.meta[turn.key]?.takeIf { it.error != null }?.let { ModelCatalog.limit(options, it.provider) }, onFix = onFix,
                 chatLine = if (last) chatLine(model.chatInfo) else null,
                 onShowAll = { over.value = ChatOverlay.FullStep(it) }, last = last,

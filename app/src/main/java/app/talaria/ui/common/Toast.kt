@@ -97,6 +97,8 @@ class Toaster : app.talaria.chat.Messages {
     /** An answer is with the saved ones. [now]: it was put there just now, not by the first half of a double tap. */
     fun answerSaved(now: Boolean, action: String? = null, onAction: (() -> Unit)? = null) =
         show("Saved", action, ToastMark.Bookmark, onAction, if (now) JustNow() else null)
+    /** It is on the clipboard. */
+    fun copied() = show("Copied", null, ToastMark.Paper, null, JustNow())
 
     /**
      * "Chat archived" with Undo. While one still shows, the next joins it instead of taking its place, and Undo brings them all back.

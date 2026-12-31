@@ -203,7 +203,7 @@ private fun OtherChatView(graph: AppGraph, chat: OtherChat, listed: SessionDto?,
     val saved by produceState<Map<String, String>?>(null, chat) { graph.store.copies.collect { value = it } }
     val face = rememberClockFace()
     val cards = app.talaria.ui.chat.LocalAnswerCards.current // its last reply's buttons can't be tapped here: words, as everywhere outside a chat
-    val copy = rememberGuardedCopy { toaster.show("Copied") }
+    val copy = rememberGuardedCopy { toaster.copied() }
     val turns = remember(pages.rows, cards) { Transcript.turns(pages.rows).map { it.cardsAsWords(cards) } }
     Column(Modifier.fillMaxSize().background(T.bg).statusBarsPadding().navigationBarsPadding()) {
         TopBar(OtherChats.titleOf(chat.session), listOf(chat.agent.name, chat.source.name, rememberTimeLabel(chat.session.activityEpoch, face)).filter { it.isNotBlank() }.joinToString(" · "), onClose)
