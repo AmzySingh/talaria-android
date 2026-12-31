@@ -92,7 +92,7 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
     /** No answer after [PATIENCE_MS]: what the phone had saved of it doesn't hold the others any longer. */
     private val slow = mutableStateMapOf<String, Boolean>()
     private fun ownLane(id: String, whole: Boolean = false): Lane {
-        val rows = pages[id].orEmpty()
+        val rows = pages[id] ?: return Lane(id, Lane.OWN, emptyList(), Lane.UNREAD, false)
         val floor = if (id in reach) reach[id]?.takeIf { hasMore[id] == true }?.let { r -> r.asReversed().firstNotNullOfOrNull { last -> rows.firstOrNull { it.id == last } } }?.let { Floor(it.activityEpoch) }
             else rows.getOrNull(PAGE - 1)?.let { Floor(it.activityEpoch) } // saved: its first page, then the pinned ones
         return Lane(id, Lane.OWN, rows.filter { hidden[chatKey(id, it.id)] != true && !it.archived }, floor, id !in failed && moreFailed[id] != true && slow[id] != true)
@@ -271,6 +271,8 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
     private val reach = HashMap<String, List<String>>()
     private fun reached(agentId: String) = reach[agentId].orEmpty().filter { hidden[chatKey(agentId, it)] != true }
     private val reading = HashMap<String, Mutex>()
+    /** By agent: who sent what is loaded. At another address it is another list, and nothing of the old one stays for the screen's sake. */
+    private val readFrom = HashMap<String, HermesClient>()
 
     /**
      * The list from its start, as far as it was loaded ([fresh]: only the newest): what was archived, deleted, unpinned or used
@@ -297,8 +299,11 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
             // Hermes (v1.0.0) counts only rows that aren't pinned, though pinned ones take up places in the page: a full page may have more after it.
             var further = spare || page.has_more || (data.size >= limit && data.any { it.pinned })
             fun lane(holds: Boolean) = Lane(a.id, Lane.OWN, rows, rows.lastOrNull()?.takeIf { further }?.let { Floor(it.activityEpoch) }, holds)
+            val before = pages[a.id].orEmpty()
+            if (readFrom.put(a.id, client).let { it != null && it !== client }) pages.remove(a.id)
+            val known = a.id in pages
             // So much came since that what is on screen isn't in it any more: read on, down to there.
-            while (further && a.id in pages && edge.loses(a.id, listOf(lane(ownLane(a.id).holds)))) {
+            while (further && known && edge.loses(a.id, listOf(lane(ownLane(a.id).holds)))) {
                 val next = client.listSessions(rows.size - 1, PAGE + 1).data
                 if (next.isEmpty() || next.first().id != rows.last().id) break // it moved again
                 val new = next.take(PAGE + 1).drop(1)
@@ -306,12 +311,11 @@ class ChatListModel(private val graph: AppGraph, private val scope: CoroutineSco
             }
             restored(a.id, data, away)
             val ids = rows.mapTo(HashSet()) { it.id }
-            val before = pages[a.id].orEmpty()
             val shown = data.filter { it.id in ids || it.pinned }
             // One nobody waited for may not come in between what is on screen.
             val was = ownLane(a.id)
-            if (was.holds && a.id in pages || edge.fits(a.id, listOf(lane(true)))) behind.remove(a.id)
-            else behind[a.id] = if (a.id in pages) Cut.at(was) else Cut.NOTHING
+            if (was.holds && known || edge.fits(a.id, listOf(lane(true)))) behind.remove(a.id)
+            else behind[a.id] = if (known) Cut.at(was) else Cut.NOTHING
             pages[a.id] = shown
             reach[a.id] = rows.filter { !it.archived }.map { it.id }
             meanwhile.remove(a.id)?.forEach { change(a.id, it) }

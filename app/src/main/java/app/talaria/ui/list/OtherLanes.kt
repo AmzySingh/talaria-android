@@ -32,7 +32,7 @@ internal class OtherLane(val source: String, pages: SourcePages?, private val sa
         val p = pages ?: return above?.let { Floor(it, withIt = false) }
         if (!p.more) return null
         val last = p.rows.lastOrNull()?.activityEpoch
-        return above?.takeIf { last == null || it <= last }?.let { Floor(it, withIt = false) } ?: Floor(last ?: Double.MAX_VALUE)
+        return above?.takeIf { last == null || it <= last }?.let { Floor(it, withIt = false) } ?: last?.let { Floor(it) } ?: Lane.UNREAD
     }
     fun whole(agent: String) = Lane(agent, source, rows, floor, !failed)
     fun lane(agent: String) = whole(agent).let { l -> behind?.of(l) ?: l }
@@ -188,13 +188,14 @@ internal class OtherLanes(
     private suspend fun again(agent: String, l: OtherLane, asked: Boolean = false) {
         val before = l.pages
         val with = l.behind == null && !l.failed
-        /** How far it is read: as far as the list goes. One left behind, or not in view, only as far as it was. Null: to its end. */
+        /** How far it is read: as far as the list goes. One left behind, or not in view, only as far as it was, unless the list is at its top. Null: to its end. */
         fun to(): Mark? {
             val now = edge().now()
             val end = now.end(l.lane(agent))
             if (!edge().inView(agent)) return end
-            val list = now.edge ?: if (asked) now.span(edge().seen.keys)?.endInclusive else null
-            return if (with || asked) list else listOfNotNull(list, end).minOrNull()
+            val all = asked || edge().seen.top
+            val list = now.edge ?: if (all && !with) now.span(edge().seen.keys)?.endInclusive else null
+            return if (with || all) list else listOfNotNull(list, end).minOrNull()
         }
         repeat(2) {
             val p = pages(agent, l.source)

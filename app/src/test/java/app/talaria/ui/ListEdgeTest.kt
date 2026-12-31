@@ -69,7 +69,7 @@ class ListEdgeTest {
         inner class Own { var pages: SourcePages? = null; var failed = false; var behind: Cut? = null }
         val own = agents.associate { it.id to Own() }
         fun laneOf(a: String, p: SourcePages?, holds: Boolean) = Lane(a, Lane.OWN, p?.rows.orEmpty(), p?.takeIf { it.more && it.rows.isNotEmpty() }?.let { Floor(it.rows.last().activityEpoch) }, holds)
-        fun ownLane(a: String, whole: Boolean = false) = own.getValue(a).let { o -> laneOf(a, o.pages, !o.failed).let { l -> o.behind?.takeIf { !whole }?.of(l) ?: l } }
+        fun ownLane(a: String, whole: Boolean = false) = own.getValue(a).let { o -> if (o.pages == null) Lane(a, Lane.OWN, emptyList(), Lane.UNREAD, false) else laneOf(a, o.pages, !o.failed).let { l -> o.behind?.takeIf { !whole }?.of(l) ?: l } }
 
         val edge = ListEdge({ order }, { agents.map { ownLane(it.id) } + agents.flatMap { a -> others.of(a.id).map { it.lane(a.id) } } })
         val others: OtherLanes by lazy { OtherLanes({ edge }, ::ask, { a -> if (agents.first { it.id == a }.down) throw ApiException(ApiException.Kind.Network) else setOf("telegram", "discord") }, { it }, { true }, { 1L }, page, newest) { a, s -> savedNow[a] = s } }

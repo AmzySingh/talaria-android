@@ -66,10 +66,11 @@ class OthersInListTest : UiTest() {
         var at = 0; var since = System.currentTimeMillis()
         while (System.currentTimeMillis() - since < 2_000) {
             val n = seen.size
-            if (runCatching { scrollTo(at) }.isSuccess) { compose.waitForIdle(); look(); at += 5 }
+            fun drawn() { compose.waitForIdle(); until { true }; compose.waitForIdle(); look() }
+            if (runCatching { scrollTo(at) }.isSuccess) { drawn(); at += 5 }
             else { // past its end, as far as it is there: the last ones, and what comes yet
-                until { true }; var last = at; while (last > at - 5 && runCatching { scrollTo(last) }.isFailure) last--
-                compose.waitForIdle(); look()
+                var last = at; while (last > at - 5 && runCatching { scrollTo(last) }.isFailure) last--
+                drawn()
             }
             if (seen.size > n) since = System.currentTimeMillis()
         }

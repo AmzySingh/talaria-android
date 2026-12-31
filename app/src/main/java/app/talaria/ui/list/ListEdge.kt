@@ -17,11 +17,11 @@ internal data class Floor(val at: Double, val withIt: Boolean = true)
 
 /**
  * One agent's chats from one [source] ([OWN]: Talaria's), newest first with none missing in between. [floor]: how far they were
- * read; null: to their end. [holds]: nothing past that is shown, as some of its own may belong there. Not one that can't be read
+ * read; null: to their end, [UNREAD]: not at all. [holds]: nothing past that is shown, as some of its own may belong there. Not one that can't be read
  * now, nor one that came too late for what the owner is looking at.
  */
 internal class Lane(val agent: String, val source: String, val rows: List<SessionDto>, val floor: Floor?, val holds: Boolean) {
-    companion object { const val OWN = "" }
+    companion object { const val OWN = ""; val UNREAD = Floor(Double.MAX_VALUE) }
 }
 
 /** What is on the screen of the list: the chats that stand by their date there ([keys], from the top). [top]: it is at its very top. */
@@ -102,7 +102,8 @@ internal class ListEdge(private val order: () -> List<String>, private val lanes
         private fun replaced(l: Lane) = l.agent == agent && if (all) l.source != Lane.OWN else new.any { it.source == l.source }
         private val old = lanes().filter(::replaced)
         private val then = Merged(order(), lanes().filterNot(::replaced) + new, always)
-        private val on = if (inView(agent)) seen.keys.toHashSet().let { k -> now.shown.filter { it.key in k && !it.always } } else emptyList()
+        // At the top also what has just gone down by what came above it, and wasn't drawn again yet.
+        private val on = if (inView(agent)) seen.keys.toHashSet().let { k -> (if (seen.top) now.all else now.shown).filter { it.key in k && !it.always } } else emptyList()
 
         fun loses(): Boolean {
             if (on.isEmpty()) return false
