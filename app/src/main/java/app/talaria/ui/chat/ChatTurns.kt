@@ -309,7 +309,7 @@ internal fun LiveTurn(
             UserBubble(
                 s.userText, went?.with ?: app.talaria.attach.Parts.line(s.files), pictures = went?.pictures.orEmpty(),
                 status = if (!s.sendFailed) null else if (!s.maybe) "Not sent" else "May have arrived",
-                onCopied = onCopied, sentAtMs = s.sentAtMs,
+                onCopied = onCopied, sentAtMs = s.sentAtMs, besideSent = wingLandsBeside(s.localId),
             )
         }
         if (s.sendFailed) {

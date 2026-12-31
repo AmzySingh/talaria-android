@@ -69,7 +69,7 @@ internal fun HelpersOverChat(graph: AppGraph, model: ChatModel, agent: AgentConf
     }
     (overlay as? ChatOverlay.HelperSteps)?.let { o ->
         HelperStepsView(helpers.all.firstOrNull { it.id == o.helper.id } ?: o.helper, helpers, name, remember(model.agentId, agent?.baseUrl) { graph.client(model.agentId) }, if (o.from == null) "Back to the chat" else "Back to the helpers",
-            onCopied = { toaster.show("Copied") }, onClose = { overlay = o.from })
+            onCopied = { toaster.copied() }, onClose = { overlay = o.from })
     }
 }
 

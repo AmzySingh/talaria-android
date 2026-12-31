@@ -57,7 +57,7 @@ internal fun withMarks(shown: String, real: String) = buildAnnotatedString {
 internal fun CommandBox(p: Prompt, place: InView?) {
     if (p.command.isBlank()) return Text("The agent didn't send a command.", style = cardBody.copy(color = T.fail), modifier = (if (place == null) Modifier else Modifier.endOf(place)).testTag("noCommand"))
     val toaster = LocalToaster.current
-    val copy = rememberGuardedCopy { toaster.show("Copied") }
+    val copy = rememberGuardedCopy { toaster.copied() }
     if (Hidden.marked(p.command) != p.command) HiddenInCommand()
     // Named for a screen reader, so where the explanation ends and the command begins is said (#115). Copy in the corner, beside
     // the text and never over it; it is still read after the command.

@@ -60,7 +60,7 @@ internal fun opens(t: LogItem.Tool) = t.output.isNotBlank() || t.nothing || t.ca
 @Composable
 internal fun StepBody(t: LogItem.Tool, onShowAll: () -> Unit) {
     val toaster = app.talaria.ui.common.LocalToaster.current
-    val copy = rememberGuardedCopy { toaster.show("Copied") }
+    val copy = rememberGuardedCopy { toaster.copied() }
     val ran = verbFor(t.tool) == "Ran"
     val command = remember(t.call, t.label) { t.call?.whole ?: if (startOnly(t)) t.label.replace(MORE, "") else "" }
     Column(Modifier.padding(start = 25.dp, bottom = 8.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -88,7 +88,7 @@ internal fun StepBody(t: LogItem.Tool, onShowAll: () -> Unit) {
 @Composable
 internal fun ThoughtBody(text: String) {
     val toaster = app.talaria.ui.common.LocalToaster.current
-    val copy = rememberGuardedCopy { toaster.show("Copied") }
+    val copy = rememberGuardedCopy { toaster.copied() }
     Column(Modifier.padding(start = 25.dp, bottom = 8.dp).fillMaxWidth().background(T.codeBg, T.code).border(1.dp, T.lineSoft, T.code)) { Printed(text, T.text2, emptyList(), null, 12, copy) {} }
 }
 

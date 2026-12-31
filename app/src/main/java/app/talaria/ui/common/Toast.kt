@@ -1,6 +1,7 @@
 package app.talaria.ui.common
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -59,7 +60,9 @@ data class ToastMsg(val text: String, val action: String? = null, val onAction: 
                     /** One of those Undos was tapped and failed: what was said of it. It is offered for longer then. */
                     val failed: String? = null,
                     /** WRITE-9: the removed words this one message is about. */
-                    val removed: List<app.talaria.chat.Removed> = emptyList())
+                    val removed: List<app.talaria.chat.Removed> = emptyList(),
+                    /** The small picture before its words, and that what it says happened just now. */
+                    val mark: ToastMark? = null, val news: JustNow? = null)
 
 /** Short messages. One with an action (Undo) has its own place, so a plain one can't take it away. */
 class Toaster : app.talaria.chat.Messages {
@@ -79,10 +82,23 @@ class Toaster : app.talaria.chat.Messages {
     /** An Undo that "Removed" stands in the place of: shown once that is over. A saved question is deleted without asking, so nothing else brings it back. */
     private var after: ToastMsg? = null
 
-    override fun show(text: String, action: String?, onAction: (() -> Unit)?) {
+    override fun show(text: String, action: String?, onAction: (() -> Unit)?) = show(text, action, null, onAction)
+
+    private fun show(text: String, action: String?, mark: ToastMark?, onAction: (() -> Unit)?, news: JustNow? = null) {
         if (wordsWait && action == "Undo") after = ToastMsg(text, action, onAction)
-        if (action == null || wordsWait) plain = ToastMsg(text) else { pending = ToastMsg(text, action, onAction); plain = null }
+        if (action == null || wordsWait) {
+            plain = ToastMsg(text, mark = mark, news = news)
+        } else {
+            pending = ToastMsg(text, action, onAction, mark = mark, news = news)
+            plain = null
+        }
     }
+
+    /** An answer is with the saved ones. [now]: it was put there just now, not by the first half of a double tap. */
+    fun answerSaved(now: Boolean, action: String? = null, onAction: (() -> Unit)? = null) =
+        show("Saved", action, ToastMark.Bookmark, onAction, if (now) JustNow() else null)
+    /** It is on the clipboard. */
+    fun copied() = show("Copied", null, ToastMark.Paper, null, JustNow())
 
     /**
      * "Chat archived" with Undo. While one still shows, the next joins it instead of taking its place, and Undo brings them all back.
@@ -175,7 +191,8 @@ private fun Toast(toaster: Toaster, msg: ToastMsg?, lines: Int) {
     // Keeps showing its words while it fades out.
     var last by remember { mutableStateOf(msg) }
     if (msg != null) last = msg
-    AnimatedVisibility(visible = msg != null, enter = fadeIn() + slideInVertically { it / 3 }, exit = fadeOut()) {
+    val enter = if (last?.mark != null) EnterTransition.None else fadeIn() + slideInVertically { it / 3 }
+    AnimatedVisibility(visible = msg != null, enter = enter, exit = fadeOut()) {
         val m = last ?: return@AnimatedVisibility
         var cut by remember(m.id) { mutableStateOf(false) }
         Row(
@@ -185,12 +202,16 @@ private fun Toast(toaster: Toaster, msg: ToastMsg?, lines: Int) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // The text gives way, never the action: it is measured after it and takes only what is left.
-            Text(
-                m.text, color = T.bg, fontFamily = Inter, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium,
-                maxLines = lines, overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow },
-                modifier = Modifier.weight(1f, fill = false).padding(start = 16.dp, end = if (m.action != null) 4.dp else 16.dp, top = 9.dp, bottom = 9.dp)
-                    .semantics { contentDescription = m.text }.testTag("toastText"),
-            )
+            val words: @Composable (Modifier) -> Unit = { room ->
+                Text(
+                    m.text, color = T.bg, fontFamily = Inter, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium,
+                    maxLines = lines, overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow },
+                    modifier = room.padding(start = PAD, end = if (m.action != null) 4.dp else 16.dp, top = 9.dp, bottom = 9.dp)
+                        .semantics { contentDescription = m.text }.testTag("toastText"),
+                )
+            }
+            val room = Modifier.weight(1f, fill = false)
+            if (m.mark == null) words(room) else Marked(m.mark, m.news, room) { words(Modifier) }
             if (m.action != null) Box(
                 Modifier.heightIn(min = 48.dp).widthIn(min = 64.dp).clickable(role = Role.Button) { m.onAction?.invoke(); toaster.dismiss(m.id) }.padding(horizontal = 14.dp).testTag("toastButton"),
                 contentAlignment = Alignment.Center,
