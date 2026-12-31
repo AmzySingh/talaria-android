@@ -40,6 +40,7 @@ jobs:
         env:
           SCRIPT: ${{ inputs.script }}
         run: |
+          python3 scripts/phone-checks/crashes.py
           jobs=$(python3 scripts/phone-checks/jobs.py "$SCRIPT")
           echo "jobs=$jobs" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4

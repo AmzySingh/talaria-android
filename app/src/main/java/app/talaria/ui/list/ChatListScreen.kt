@@ -56,7 +56,6 @@ import app.talaria.api.ApiException
 import app.talaria.data.chatKey
 import app.talaria.ui.ChatActions
 import app.talaria.ui.common.ConfirmDialog
-import app.talaria.ui.common.Dot
 import app.talaria.ui.common.Ico
 import app.talaria.ui.common.LocalToaster
 import app.talaria.ui.common.Sheet
@@ -279,7 +278,7 @@ fun ChatListScreen(
                             val row = e.chat.row
                             if (row.from != null) OtherRowView(row, row.from, marks[row.agent.id], face, onClick = { swipe.close(); onOpenOther(row, false) }, onLongClick = { swipe.close(); otherFor = row })
                             else SwipeRow(row.key, swipe, onArchive = { archive(row) }, onDelete = { askDelete(row) }) {
-                                ChatRowView(row, marks[row.agent.id], doing(row), face, held = held, unread = row.key in unread, draft = graph.drafts[row.key].unsent,
+                                ChatRowView(row, marks[row.agent.id], doing(row), face, rememberRipple(graph.runs.moments, row.key), held = held, unread = row.key in unread, draft = graph.drafts[row.key].unsent,
                                     onClick = { if (swipe.openKey == row.key) swipe.close() else { swipe.close(); onOpen(row) } },
                                     onLongClick = { swipe.close(); menuFor = row },
                                     onArchive = { swipe.close(); archive(row) }, onDelete = { swipe.close(); askDelete(row) }, elapsedMs = { graph.runs.boot().elapsedMs })
@@ -450,7 +449,7 @@ private fun Modifier.heldHeight(held: Boolean): Modifier = composed {
 /** Whose chat it is, its mark says; a screen reader hears the name there, on every row. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: Doing, face: ClockFace, held: Boolean, unread: Boolean, draft: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onArchive: () -> Unit, onDelete: () -> Unit, elapsedMs: () -> Long) {
+private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: Doing, face: ClockFace, ring: app.talaria.ui.common.Movement, held: Boolean, unread: Boolean, draft: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onArchive: () -> Unit, onDelete: () -> Unit, elapsedMs: () -> Long) {
     val line = rowLine(doing, row.agent.name)
     val preview = row.session.preview?.replace('\n', ' ')?.trim().orEmpty().takeIf { row.session.title?.isNotBlank() == true }.orEmpty()
     val alone = line == null && preview.isEmpty() && !draft && !unread // its name is all there is: in the middle of a row as high as the others
@@ -491,7 +490,7 @@ private fun ChatRowView(row: ChatRow, mark: app.talaria.ui.common.Mark?, doing: 
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 }
                 if (draft && line?.kind != RowLine.Kind.Asks) Text("Draft", color = T.amber, fontFamily = Inter, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("draft-${row.session.id}"))
-                if (unread) Dot(T.gold, 8.dp, Modifier.semantics { contentDescription = "Unread" })
+                if (unread) UnreadDot(ring)
             }
         }
     }

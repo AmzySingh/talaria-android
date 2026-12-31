@@ -441,6 +441,8 @@ class RunTracker(
                 accepted = true
                 stopAfterStart
             }
+            // Once for a message, and only as it is taken.
+            if (!started.replayed && retryFallback == null && !stopNow) host.happened(Moment.Accepted(localId))
             // The agent has it: a full phone doesn't change that. What was attached stays until it can be saved.
             if (try { save(); true } catch (_: IOException) { false }) host.delivered(state.value)
             if (stopNow) stopUnattended()

@@ -56,8 +56,8 @@ fun Wings(size: Dp = 18.dp, modifier: Modifier = Modifier, folded: Boolean = fal
 /** How long it takes to unfold, on the lock screen. */
 const val WING_OPENS_MS = 220
 
-private const val WING_WIDE = 26f
-private const val WING_HIGH = 22f
+internal const val WING_WIDE = 26f
+internal const val WING_HIGH = 22f
 
 // The two drawings, in a box of 26 x 22: where they start, then curves of three points each: the front edge to the tip (two), four feathers,
 // and back to the root. The same parts in the same order, so one can turn into the other. The widget has them as pictures (widget_wings_*.xml).
@@ -71,7 +71,7 @@ private val FOLDED = floatArrayOf(
 )
 
 /** The wing, [open] from 0 (folded) to 1, drawn [k] times as large. */
-private fun wing(open: Float, k: Float) = Path().apply {
+internal fun wing(open: Float, k: Float) = Path().apply {
     fun at(i: Int) = (FOLDED[i] + (OPEN[i] - FOLDED[i]) * open) * k
     moveTo(at(0), at(1))
     for (i in 2 until OPEN.size step 6) cubicTo(at(i), at(i + 1), at(i + 2), at(i + 3), at(i + 4), at(i + 5))

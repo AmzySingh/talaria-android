@@ -40,10 +40,12 @@ internal class SavesReplies(private val graph: AppGraph, private val toaster: To
             val said = try {
                 val there = graph.pins.save(agentId, pin, once = true)
                 // The second half of a double tap finds what the first one just saved.
-                val words = if (pin.savedAtMs - there.savedAtMs < 5_000) "Saved" else "Already saved"
+                val saved = pin.savedAtMs - there.savedAtMs < 5_000
+                fun say(action: String? = null, onAction: (() -> Unit)? = null) =
+                    if (saved) toaster.answerSaved(now = there === pin, action, onAction) else toaster.show("Already saved", action, onAction)
                 // Nor in the place of an Undo that still shows, which is worth more (its own offer it does replace).
-                if (!here.value || toaster.pending.let { it != null && it.id != offer }) return@launch toaster.show(words)
-                toaster.show(words, "Add details") { pinning = agentId to there }
+                if (!here.value || toaster.pending.let { it != null && it.id != offer }) return@launch say()
+                say("Add details") { pinning = agentId to there }
                 offer = toaster.pending?.id ?: 0
                 return@launch
             } catch (e: IOException) { e.message } catch (e: IllegalArgumentException) { e.message }

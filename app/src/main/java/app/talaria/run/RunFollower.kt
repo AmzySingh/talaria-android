@@ -185,6 +185,11 @@ internal class RunFollower(
         }) else event
         if (event is RunEvent.PromptSettled) answers.settled(event, state.value.prompts)
         val known = state.value.prompts
+        // Said before the step is seen to be done, so its tick isn't there whole for a frame. Not what is only read later ([happenedAt]).
+        if (at == now) {
+            val s = state.value
+            stepDone(seen, s.log) { RunReducer.apply(s, seq, seen, now, at).log }?.let { host.happened(Moment.StepDone(s.localId, it)) }
+        }
         set { MessageClock.ended(it, StepClock.timed(RunReducer.apply(it, seq, seen, now, at), seen, sentMs, aheadMs, now), sentMs, aheadMs, now) }
         if (event is RunEvent.ToolStarted) added.look() // the reply before this step is saved by now, and with it what the agent read
         if (event is RunEvent.ReplayTruncated) { gapJob?.cancel(); gapJob = scope.launch { afterTheGap(runId, known) } }

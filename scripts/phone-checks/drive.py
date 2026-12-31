@@ -19,6 +19,8 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
+import crashes
+
 ADB = os.path.join(os.environ.get("ANDROID_HOME", "/usr/local/lib/android/sdk"), "platform-tools", "adb")
 
 # FAKE_PORT: another port than 8642 for the fake agent. Which phone: adb's own ANDROID_SERIAL.
@@ -395,9 +397,8 @@ if __name__ == "__main__":
 
 
 def app_crashes(pkg="app.talaria"):
-    """Crashes of Talaria itself in the phone's log: another app's crash on the emulator isn't the app's (it made no_crash noisy)."""
-    log = adb("logcat", "-d").splitlines()
-    return sum(1 for i, l in enumerate(log) if "FATAL EXCEPTION" in l and any(pkg in x for x in log[i:i + 4]))
+    """Crashes and freezes of Talaria itself in the phone's log, by the process Android names: see crashes.py."""
+    return len(crashes.in_log(adb("logcat", "-d"), pkg))
 
 
 # ---- the phone made ready, and one more try ----
@@ -495,12 +496,8 @@ def app_trouble(since, pkg="app.talaria"):
     """The app's own crashes and freezes since that phone time, or None. Android's own records too: a cleared log doesn't hide one."""
     box = adb("shell", "dumpsys dropbox --print")
     if "Drop box contents" not in box: raise RuntimeError("Android's crash records can't be read")
-    for e in re.split(r"\n=+\n", box):
-        m = re.match(r"\s*(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\s+(\S+)", e)
-        if m and m.group(1) >= since and re.search("anr|crash|wtf|native|tombstone", m.group(2), re.I) and pkg in e: return " ".join(m.groups())
     log = adb("logcat", "-d", "-b", "main,system,crash")
-    m = re.search(rf"ANR in {pkg}[^\n]*|FATAL EXCEPTION[^\n]*\n[^\n]*Process: {pkg}[^\n]*|Fatal signal [^\n]*{pkg}[^\n]*", log)
-    return m and m.group(0)
+    return crashes.in_records(box, since, pkg) or next(iter(crashes.in_log(log, pkg)), None)
 
 
 def _outside(e, since, android):

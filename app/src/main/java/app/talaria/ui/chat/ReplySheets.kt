@@ -26,7 +26,7 @@ internal fun ReplySheets(
     val changesAt = remember(overlay is ChatOverlay.Changes || overlay is ChatOverlay.Change) { LazyListState() }
     (overlay as? ChatOverlay.Details)?.let { ReplyDetailsSheet(it.details) { overlay = null } }
     (overlay as? ChatOverlay.Changes)?.let { o -> ChangesSheet(o.changes, onOpen = { overlay = ChatOverlay.Change(it, o.changes) }, onDismiss = { overlay = null }, state = changesAt) }
-    (overlay as? ChatOverlay.Change)?.let { o -> ChangeSheet(o.change, agent?.name ?: "the agent", onCopied = { toaster.show("Copied") }, onDismiss = { overlay = ChatOverlay.Changes(o.from) }, from = o.from, onGo = { overlay = ChatOverlay.Change(it, o.from) }) }
+    (overlay as? ChatOverlay.Change)?.let { o -> ChangeSheet(o.change, agent?.name ?: "the agent", onCopied = { toaster.copied() }, onDismiss = { overlay = ChatOverlay.Changes(o.from) }, from = o.from, onGo = { overlay = ChatOverlay.Change(it, o.from) }) }
     (overlay as? ChatOverlay.Opinion)?.let { o ->
         /** Once, however fast it is tapped, and only to an agent that is still there. */
         fun once(to: String, go: () -> Unit) { if (overlay === o && !graph.locked.value && graph.agents.value.any { it.id == to }) { overlay = null; go() } }
@@ -36,7 +36,7 @@ internal fun ReplySheets(
     (overlay as? ChatOverlay.FullStep)?.let { o -> val step = o.step
         val (text, cutFrom) = remember(step, model.history) { model.stepOutput(step) }
         val row = remember(step, model.history) { model.stepRow(step) }
-        StepOutputSheet(step, text, cutFrom, agent?.name ?: "the agent", onCopied = { toaster.show("Copied") }, onDismiss = { overlay = o.from }, row = row, find = (o.from as? ChatOverlay.Results)?.ask?.words.orEmpty().trim())
+        StepOutputSheet(step, text, cutFrom, agent?.name ?: "the agent", onCopied = { toaster.copied() }, onDismiss = { overlay = o.from }, row = row, find = (o.from as? ChatOverlay.Results)?.ask?.words.orEmpty().trim())
     }
     // READ-2: kept while one of its steps is open in full, as the list of changes is.
     val stepsAt = remember(overlay is ChatOverlay.Steps || (overlay as? ChatOverlay.FullStep)?.from is ChatOverlay.Steps) { LazyListState() }

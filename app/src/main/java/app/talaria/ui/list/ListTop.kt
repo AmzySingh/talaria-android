@@ -202,15 +202,25 @@ internal fun AgentChips(agents: List<AgentConfig>, marks: Map<String, Mark>, hea
 ) {
     item { FilterChip("All", chosen == null, { onChoose(null) }) }
     items(agents, key = { it.id }) { a ->
-        FilterChip(listOfNotNull(a.name, trouble(health[a.id])).joinToString(" · "), chosen == a.id, { onChoose(a.id) }, Modifier.testTag("filter-${a.name}")) { Signature(marks[a.id], T.agent(a.color), 9.dp) }
+        FilterChip(listOfNotNull(a.name, trouble(health[a.id])).joinToString(" · "), chosen == a.id, { onChoose(a.id) },
+            Modifier.testTag("filter-${a.name}"), rememberFilterTint()) { Signature(marks[a.id], T.agent(a.color), 9.dp) }
     }
 }
 
 /** One filter: tinted when it is the one chosen, no outline. Drawn lower than the 48 dp it takes a tap on. */
 @Composable
-private fun FilterChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, leading: (@Composable () -> Unit)? = null) = Row(
-    modifier.heightIn(min = 48.dp).clip(T.chip).selectable(selected, role = Role.RadioButton, onClick = onClick)
-        .padding(vertical = 5.dp).background(if (selected) T.goldTint else Color.Transparent, T.chip).heightIn(min = 38.dp).padding(horizontal = 15.dp),
+private fun FilterChip(
+    text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
+    /** How its tint spreads; null: it is there at once. */ tint: FilterTint? = null, leading: (@Composable () -> Unit)? = null,
+) = Row(
+    modifier.heightIn(min = 48.dp).clip(T.chip).selectable(selected, role = Role.RadioButton, onClick = { if (!selected) tint?.tapped(); onClick() })
+        .padding(vertical = 5.dp)
+        .then(when {
+            !selected -> Modifier
+            tint == null -> Modifier.background(T.goldTint, T.chip)
+            else -> Modifier.spreads(T.goldTint, T.chip, tint.move)
+        })
+        .heightIn(min = 38.dp).padding(horizontal = 15.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     leading?.invoke()
