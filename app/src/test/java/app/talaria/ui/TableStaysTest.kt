@@ -52,6 +52,17 @@ class TableStaysTest : UiTest() {
         explore(); assertNotEquals("from its start again", rows.first().first, rows().first().first)
     }
 
+    /** The finger is on Explore in the moment the reply ends: the button isn't made again under it, and the tap counts. */
+    @Test fun aTapAsTheReplyEndsOpensIt() {
+        val text = "Here they are.\n\n${table("web", 1..9)}\n\nAll fine."
+        val run = arriving(text); until { hasTag("exploreTable") }; settle()
+        compose.onNodeWithTag("exploreTable").performScrollTo(); settle()
+        compose.onNodeWithTag("exploreTable").performTouchInput { down(center) }
+        run.finish(output = text); saved()
+        compose.onNodeWithTag("exploreTable").performTouchInput { up() }; settle()
+        assertTrue(hasTag("tableExplorer")); assertTrue(has("9 rows"))
+    }
+
     @Test fun aRowBeingReadStays() {
         val text = table("web", 1..9); val run = arriving(text); explore()
         compose.onNodeWithTag("ptRow-3").performClick(); settle(); compose.onNodeWithTag("recordNext").performClick(); settle(); assertTrue(has("5 of 9"))

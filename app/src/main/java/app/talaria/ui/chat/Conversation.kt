@@ -204,16 +204,20 @@ private fun finishedRow(
         LocalTextLines provides lines, LocalPin provides pin, LocalRowMarks provides marks, LocalUnfolded provides place.unfolded(key),
         LocalStand provides from?.let(held::stand), LocalFollows provides place.follows,
     )
-    return RowParts(modifier, locals) {
-        savedParts(model, turn, agentName, onCopied = { toaster.copied() }, onEdit = onEdit,
-            limit = model.meta[turn.key]?.takeIf { it.error != null }?.let { ModelCatalog.limit(options, it.provider) }, onFix = onFix,
-            chatLine = if (last) chatLine(model.chatInfo) else null,
-            onShowAll = { over.value = ChatOverlay.FullStep(it) }, last = last,
-            onDetails = { over.value = ChatOverlay.Details(it) }, onSecondOpinion = opinion?.let { a -> { over.value = ChatOverlay.Opinion(a) } }, onChanges = { over.value = ChatOverlay.Changes(it) },
-            onShowInResults = { over.value = ChatOverlay.Results(it) }, onReusable = { question, a -> over.value = ChatOverlay.Reusable(question, a) },
-            onLog = { model.readerMoved(); from?.let { held.stand(it).gone = true }; place.holdTop(key) }, askOther = askOther, question = q,
-            onSteps = { a, f -> over.value = ChatOverlay.Steps(a, f) }, card = card, asItRan = asItRan)
+    // Kept while nothing of it changes: only then [WhatItShows] is the same as before.
+    val shown: @Composable () -> TurnParts = remember(model, turn, agentName, toaster, options, last, from, held, place, over, onEdit, onFix, opinion, card, askOther, q, asItRan) {
+        {
+            savedParts(model, turn, agentName, onCopied = { toaster.copied() }, onEdit = onEdit,
+                limit = model.meta[turn.key]?.takeIf { it.error != null }?.let { ModelCatalog.limit(options, it.provider) }, onFix = onFix,
+                chatLine = if (last) chatLine(model.chatInfo) else null,
+                onShowAll = { over.value = ChatOverlay.FullStep(it) }, last = last,
+                onDetails = { over.value = ChatOverlay.Details(it) }, onSecondOpinion = opinion?.let { a -> { over.value = ChatOverlay.Opinion(a) } }, onChanges = { over.value = ChatOverlay.Changes(it) },
+                onShowInResults = { over.value = ChatOverlay.Results(it) }, onReusable = { question, a -> over.value = ChatOverlay.Reusable(question, a) },
+                onLog = { model.readerMoved(); from?.let { held.stand(it).gone = true }; place.holdTop(key) }, askOther = askOther, question = q,
+                onSteps = { a, f -> over.value = ChatOverlay.Steps(a, f) }, card = card, asItRan = asItRan)
+        }
     }
+    return RowParts(modifier, locals, shown)
 }
 
 /** Above the oldest turn: that more is being loaded or couldn't be, that summarised messages can be shown, and why the chat isn't there. */
