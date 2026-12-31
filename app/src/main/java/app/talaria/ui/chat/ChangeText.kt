@@ -40,7 +40,7 @@ internal class ChangePiece(val lines: List<Line>) {
             if (i > 0) append('\n')
             val from = length
             append(if (l.kind == Kind.Gap) AnnotatedString(GAP) else withMarks(shown[i], l.text))
-            if (l.kind == Kind.Same) addStyle(SpanStyle(color = p.text3), from, length)
+            if (l.kind == Kind.Same || l.kind == Kind.Hint) addStyle(SpanStyle(color = p.text3), from, length)
             if (l.kind == Kind.Gap) addStyle(SpanStyle(color = p.amber), from, length)
             if (l.kind == Kind.Name) addStyle(SpanStyle(fontWeight = FontWeight.Bold), from, length)
         }
@@ -48,7 +48,7 @@ internal class ChangePiece(val lines: List<Line>) {
 
     companion object {
         const val GAP = "⋯ the middle isn't shown ⋯"
-        private fun said(k: Kind) = when (k) { Kind.Added -> "Added"; Kind.Removed -> "Removed"; Kind.Same -> "Unchanged"; Kind.Name, Kind.Gap -> null }
+        private fun said(k: Kind) = when (k) { Kind.Added -> "Added"; Kind.Removed -> "Removed"; Kind.Same -> "Unchanged"; else -> null }
 
         /** So few that a screen reader gets past them, and none so long that it is one endless stop. The last few lines are their own: a stop there shows the end. */
         fun of(lines: List<Line>): List<ChangePiece> {

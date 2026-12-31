@@ -81,7 +81,8 @@ fun ApprovalCard(
     }
     // Not in the first frame, before anything is measured: a command that fits would blink.
     val unread by remember(place, readToEnd) { derivedStateOf {
-        if (readToEnd.value || place.endAt == Float.MAX_VALUE || place.endIn(clearTo())) null else if (place.endAt <= viewTop()) END_ABOVE else if (p.change != null) MORE_OF_CHANGE else MORE_BELOW
+        if (readToEnd.value || place.endAt == Float.MAX_VALUE || place.endIn(clearTo())) null else if (place.endAt <= viewTop()) (if (p.change != null) CHANGE_ABOVE else END_ABOVE)
+        else if (p.change != null) MORE_OF_CHANGE else MORE_BELOW
     } }
     LaunchedEffect(expired) { if (expired) step.value = ApprovalStep.First }
     // #117: opening or closing the desk moves every button: for a moment only Deny works, as when another prompt comes.
@@ -140,3 +141,4 @@ private fun rememberCountingDown(shown: Any, deadline: ApprovalDeadline?, next: 
 }
 
 private const val END_ABOVE = "The end of the command is above"
+private const val CHANGE_ABOVE = "The end of the change is above"

@@ -44,6 +44,19 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
         /** #115: an approval's explanation as Hermes's patch sends it. */
         fun explanation(summary: String = "Updates package lists and upgrades installed packages.", risk: String = "Modifies system packages and may briefly restart running services.",
                         why: String = "Matches your request to make sure everything is updated.") = buildJsonObject { put("summary", summary); put("risk", risk); put("why", why) }
+        /** Over 1,500 characters the command has only both ends, under the size and the hash of all that will be written ([payload]). */
+        private fun excerpt(body: String, label: String, payload: String): String {
+            if (body.length <= 1500) return body
+            val bytes = payload.toByteArray(); val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            return "$label: ${bytes.size} bytes, sha256 $hash\n${body.take(750)}\n⚠ partial preview: ${"%,d".format(java.util.Locale.US, body.length - 1500)} characters not shown, check the size and hash above\n${body.takeLast(750)}"
+        }
+        fun patchCommand(path: String, patch: String) = "patch $path\n" + excerpt(patch.trimEnd('\n'), "full patch", patch)
+        /** Hermes draws a patch as one hunk, without its two marks. */
+        fun patchDiff(path: String, patch: String): JsonObject {
+            val lines = patch.trimEnd('\n').split('\n').filter { it != "*** Begin Patch" && it != "*** End Patch" }.map { if (it.isNotEmpty() && it[0] in "+- ") it else " $it" }
+            return fileDiff(path, "@@ -1,${lines.size} +1,${lines.size} @@\n" + lines.joinToString("\n"))
+        }
+
         /** A file change beside an approval, as Hermes v1.1.2 sends it. Over 40,000 characters its middle is left out, by its own rule (`_head_and_tail`). */
         fun fileDiff(path: String, diff: String) = buildJsonObject {
             val half = 20_000
@@ -211,11 +224,17 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
         /** Another command takes the place of the one that waits under [promptId], in the same generation. */
         fun replace(promptId: String, command: String): JsonObject { pending.removeAll { it["prompt_id"].str() == promptId }; return approval(promptId, command) }
 
-        /** A write to a protected file, as Hermes v1.1.2 asks for it (`files/guards.py`): the [diff] in the command and, for drawing, beside it. [op]: "write_file", or "patch" for a patch over several files. */
-        fun change(promptId: String, path: String, diff: String, op: String = "patch (replace)", choices: List<String> = listOf("once", "deny"), timeoutS: Int? = null): JsonObject {
+        /** A write to a protected file, as Hermes v1.1.2 asks for it (`files/guards.py`): the [diff] in the command and, for drawing, beside it. [op]: "write_file", "patch (replace)". */
+        fun change(promptId: String, path: String, diff: String, op: String = "patch (replace)", choices: List<String> = listOf("once", "deny"), timeoutS: Int? = null): JsonObject =
+            protected(promptId, "$op $path\n" + excerpt(diff, if (op.startsWith("write")) "full new content" else "replacement text", diff), fileDiff(path, diff), choices, timeoutS)
+
+        /** A [patch] as the agent wrote it, with its marks; [path] as Hermes makes it of the headings: whole addresses, joined by ", ". */
+        fun patch(promptId: String, path: String, patch: String, choices: List<String> = listOf("once", "deny"), timeoutS: Int? = null): JsonObject =
+            protected(promptId, patchCommand(path, patch), patchDiff(path, patch), choices, timeoutS)
+
+        private fun protected(promptId: String, command: String, fileDiff: JsonObject, choices: List<String>, timeoutS: Int?): JsonObject {
             pending.removeAll { it["prompt_id"].str() == promptId }
-            return approval(promptId, "$op $path\n" + if (diff.length <= 1500) diff else "full new content: ${diff.length} bytes, sha256 ${"%064x".format(diff.hashCode())}\n" + diff.take(750) + "\n⚠ partial preview: ${diff.length - 1500} characters not shown, check the size and hash above\n" + diff.takeLast(750),
-                "Write to protected agent-instruction file(s): ${path.substringAfterLast('/')}. These files steer future agent behavior; approval is always required (not bypassed by auto-approve).", choices, timeoutS, fileDiff = fileDiff(path, diff))
+            return approval(promptId, command, "Write to protected agent-instruction file(s): ${fileDiff["path"].str()!!.substringAfterLast('/')}. These files steer future agent behavior; approval is always required (not bypassed by auto-approve).", choices, timeoutS, fileDiff = fileDiff)
         }
 
         fun clarify(promptId: String, question: String, choices: List<String>, multi: Boolean = false): JsonObject {

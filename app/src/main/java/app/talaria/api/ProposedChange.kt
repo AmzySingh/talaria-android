@@ -7,14 +7,20 @@ import kotlinx.serialization.json.booleanOrNull
 
 /**
  * The change an approval asks for, as Hermes sends it beside the command for a write to a protected file: `file_diff: {path, diff, partial}`
- * (v1.1.2, `tools/builtin/files/guards.py`). Only Hermes's own [path], [partial] and the first word of its command say what is changed and
- * whether all of it is here. The text of the change is the agent's: nothing in it is ever taken for more than a line.
+ * (v1.1.2, `tools/builtin/files/guards.py`). Of a write to one file it is Hermes's own comparison of the old file and the new one. Of a patch it is
+ * only the agent's text: [PatchText] says when that can be drawn. Which files are changed is taken from Hermes's own [path].
  *
  * Anything that isn't in exactly that form gives none, and the approval shows its plain command.
  */
 class ProposedChange private constructor(val path: String, val diff: String, val partial: Boolean, private val patch: Boolean, val lines: List<Line>) {
     enum class Kind {
-        Added, Removed, Same,
+        Added, Removed,
+        /** Hermes compared the files: this line stays as it is. Never of a patch. */
+        Same,
+        /** A line of a patch without + or −. It says where to change something, and Hermes takes a likely place too: then it is written there. */
+        Loose,
+        /** The "@@ … @@" of a patch: words to find the place by. */
+        Hint,
         /** A line of a patch that names a file. The agent's words, not Hermes's. */
         Name,
         /** Hermes left the middle out here. */
@@ -23,15 +29,16 @@ class ProposedChange private constructor(val path: String, val diff: String, val
     /** [text]: without its marker. [rule]: something lies between this line and the one above it. */
     class Line(val kind: Kind, val text: String, val rule: Boolean)
 
-    enum class HowMany { One, Several, /** The names can't be told apart for sure. */ Unsure }
     /** [names] for the line on top, and the [folder] they are all in; null: the names are whole paths. */
-    data class Files(val howMany: HowMany, val names: String, val folder: String?)
+    data class Files(val several: Boolean, val names: String, val folder: String?)
+    val files: Files = files(path, patch)
 
-    val files: Files = files(path, patch, if (partial) null else lines.sumOf { couldName(it) })
+    /** Some lines have neither + nor −, and may be written to the file all the same. */
+    val loose: Boolean = lines.any { it.kind == Kind.Loose }
 
-    /** How many lines are added and removed. Null where that would say too little: cut off, several files, or a file that goes. */
+    /** How many lines are added and removed. Null where that would say too little: cut off, a patch, or blank lines that Hermes folded into one. */
     val counts: Pair<Int, Int>? =
-        if (partial || files.howMany != HowMany.One || lines.any { it.kind == Kind.Name && deletes.containsMatchIn(it.text) }) null
+        if (partial || patch || lines.any { (it.kind == Kind.Added || it.kind == Kind.Removed) && folded.matches(it.text) }) null
         else lines.count { it.kind == Kind.Added } to lines.count { it.kind == Kind.Removed }
 
     /** Something in it can't be seen. Worked out once, where the event is read ([app.talaria.run.RunReducer]), not while a frame is drawn. */
@@ -48,11 +55,10 @@ class ProposedChange private constructor(val path: String, val diff: String, val
         private const val MAX_PATH = 8_000
         private const val CUT = '⋯'
         private val hunk = Regex("""@@ -\d+(,\d+)? \+\d+(,\d+)? @@""")
-        /** What Hermes (Python) takes for a space. */
-        private const val S = """[\s\p{Z}\u001C-\u001F\u0085]"""
-        /** How Hermes reads the line of a patch that says what is done to which file (`v4a.py`): "*** Delete File: /a", "*** Move File: /a -> /b". */
-        private val name = Regex("""^\*\*\*$S*(?=(?:Update|Add|Delete|Move)$S+File:)""")
-        private val deletes = Regex("""^Delete$S""")
+        /** Three empty lines or more, as Hermes shows them. */
+        private val folded = Regex("""⟨\+\d+ blank lines⟩""")
+        /** What Hermes writes before the path where it compared the files itself. */
+        private val writes = listOf("write_file", "write_file (new file)", "patch (replace)", "patch (replace all occurrences)")
 
         fun parse(e: JsonElement?, command: String): ProposedChange? {
             val o = e as? JsonObject ?: return null
@@ -60,14 +66,20 @@ class ProposedChange private constructor(val path: String, val diff: String, val
             val path = text("path")?.takeIf { it.isNotBlank() && it.length <= MAX_PATH } ?: return null
             val diff = text("diff")?.takeIf { it.length <= MAX } ?: return null
             val partial = (o["partial"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: return null
-            // "patch /a, /b" is a patch as the agent wrote it, of one file or several; "patch (replace) /a" and "write_file /a" are one file.
-            val patch = command.startsWith("patch ") && !command.startsWith("patch (")
-            return ProposedChange(path, diff, partial, patch, lines(diff, partial, patch) ?: return null)
-        }
-
-        private fun lines(diff: String, partial: Boolean, patch: Boolean): List<Line>? {
             val all = diff.split('\n')
             if (!hunk.matches(all[0])) return null
+            // "patch /a, /b": the agent's own patch. Asked first, as a path could begin like the words of a write.
+            val patch = command.startsWith("patch $path\n")
+            val lines = when {
+                patch -> if (partial) null else PatchText.lines(command.removePrefix("patch $path\n"), all.drop(1), path)
+                path.startsWith("/") && writes.any { command.startsWith("$it $path\n") } -> compared(diff, all, partial)
+                else -> null
+            }
+            return ProposedChange(path, diff, partial, patch, lines ?: return null)
+        }
+
+        /** What Hermes found when it compared the two files. */
+        private fun compared(diff: String, all: List<String>, partial: Boolean): List<Line>? {
             val gap = if (partial) gap(diff, all) ?: return null else -2
             val out = ArrayList<Line>(all.size)
             var rule = false
@@ -76,7 +88,7 @@ class ProposedChange private constructor(val path: String, val diff: String, val
                     i == gap -> Kind.Gap
                     i == gap - 1 && l.isEmpty() -> continue // cut just after a line
                     l.startsWith("@") -> {
-                        // Where one part of a file ends and the next begins. Its numbers are of no use here, and in a patch they are made up.
+                        // Where one part of a file ends and the next begins. Its numbers are of no use here.
                         val whole = i != gap - 1 && i != gap + 1
                         if (if (whole) !hunk.matches(l) else l.any { it !in "@-+, 0123456789$CUT" }) return null
                         rule = out.isNotEmpty()
@@ -84,14 +96,10 @@ class ProposedChange private constructor(val path: String, val diff: String, val
                     }
                     l.startsWith("+") -> Kind.Added
                     l.startsWith("-") -> Kind.Removed
-                    l.startsWith(" ") -> if (patch && name.containsMatchIn(l.substring(1))) Kind.Name else Kind.Same
+                    l.startsWith(" ") -> Kind.Same
                     else -> return null
                 }
-                out += when (kind) {
-                    Kind.Gap -> Line(kind, "", false)
-                    Kind.Name -> Line(kind, l.substring(1).replaceFirst(name, ""), out.isNotEmpty())
-                    else -> Line(kind, l.substring(1), rule)
-                }
+                out += if (kind == Kind.Gap) Line(kind, "", false) else Line(kind, l.substring(1), rule)
                 rule = false
             }
             return out.takeIf { o -> o.any { it.kind != Kind.Gap } }
@@ -116,26 +124,12 @@ class ProposedChange private constructor(val path: String, val diff: String, val
             return best
         }
 
-        /** How many files a line could name, however it is written: a patch never changes more than it has of these. */
-        private fun couldName(l: Line): Int = when {
-            l.kind == Kind.Name -> if ("->" in l.text) 2 else 1
-            l.kind != Kind.Same || !l.text.trimStart().startsWith("***") || l.text.startsWith("*** End of File") -> 0
-            "->" in l.text -> 2
-            else -> 1
+        /** A write is always of one file, whatever its name holds. In a patch the names are certain ([PatchText]), and none has a ", " in it. */
+        private fun files(path: String, patch: Boolean): Files {
+            val each = if (patch) path.split(", ") else listOf(path)
+            val folders = each.mapTo(HashSet()) { it.substringBeforeLast('/').ifEmpty { "/" } }
+            if (folders.size > 1) return Files(true, path, null)
+            return Files(each.size > 1, each.joinToString(", ") { it.substringAfterLast('/').ifEmpty { it } }, folders.single())
         }
-
-        /**
-         * One file or several, from Hermes's path. It joins them by ", ", which a name can hold too; as each begins with "/", the next one can only
-         * begin at ", /". [atMost]: how many the patch can name; null: not known, as its middle is missing.
-         */
-        private fun files(path: String, patch: Boolean, atMost: Int?): Files {
-            if (!patch || ", " !in path || atMost == 1) return Files(HowMany.One, path.substringAfterLast('/').ifEmpty { path }, folder(path))
-            val each = if (path.startsWith("/")) path.split(Regex(", (?=/)")) else emptyList()
-            if (each.size < 2 || (atMost != null && each.size > atMost)) return Files(HowMany.Unsure, path, null)
-            val folders = each.mapTo(HashSet(), ::folder)
-            if (folders.size != 1 || each.any { ", " in it }) return Files(HowMany.Several, path, null)
-            return Files(HowMany.Several, each.joinToString(", ") { it.substringAfterLast('/') }, folders.single())
-        }
-        private fun folder(path: String): String? = if ('/' in path) path.substringBeforeLast('/').ifEmpty { "/" } else null
     }
 }

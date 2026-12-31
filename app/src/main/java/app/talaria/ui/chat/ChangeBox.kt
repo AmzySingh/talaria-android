@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.talaria.api.Prompt
 import app.talaria.api.ProposedChange
-import app.talaria.api.ProposedChange.HowMany
 import app.talaria.ui.common.Ico
 import app.talaria.ui.common.StrokeIcon
 import app.talaria.ui.theme.Inter
@@ -69,18 +68,19 @@ internal fun Proposed(p: Prompt, place: InView) {
     val c = p.change ?: return CommandBox(p, place)
     if (c.partial) Warning("The middle of this change is missing: it was too long for Hermes to send whole. " +
         "Allow covers all of it, also what isn't shown.", "changeCut")
-    if (c.files.howMany == HowMany.Several) Warning("One request, several files. Allow changes all of them.", "changeSeveral")
+    if (c.files.several) Warning("One request, several files. Allow changes all of them.", "changeSeveral")
+    if (c.loose) Warning("Lines without + or − can change too.", "changeLoose")
     ChangedFiles(c)
-    if (c.hidden) HiddenInCommand()
+    if (c.hidden) HiddenInCommand("change")
     ChangeBox(c, place)
     if (p.command.isNotBlank()) AsText(p)
 }
 
-/** "Local wants to …". Where nobody can say whether it is one file or several, neither is said. */
-internal fun wants(p: Prompt) = when (p.change?.files?.howMany) {
-    HowMany.One -> "wants to change a file"
-    HowMany.Several -> "wants to change files"
-    HowMany.Unsure, null -> "wants to run this"
+/** "Local wants to …". */
+internal fun wants(p: Prompt) = when (p.change?.files?.several) {
+    false -> "wants to change a file"
+    true -> "wants to change files"
+    null -> "wants to run this"
 }
 
 @Composable
@@ -140,7 +140,7 @@ private fun ChangeBox(c: ProposedChange, place: InView) {
     }
     val now = laid.now
     // Not all laid out yet: its end is somewhere below, so no Allow works. Deny does.
-    SideEffect { if (now != null && !now.whole) { place.endShows = false; place.endAt = END_UNKNOWN } }
+    SideEffect { if (now?.whole != true) place.endUnknown(now != null) }
     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(T.codeBg, T.code).border(1.dp, T.lineSoft, T.code).clip(T.code)
         .semantics { isTraversalGroup = true }.testTag("change")) {
         Layout(
@@ -152,7 +152,11 @@ private fun ChangeBox(c: ProposedChange, place: InView) {
                 if (now?.whole == true) Spacer(Modifier.endOf(place).testTag("changeEnd"))
             },
             modifier = Modifier.padding(horizontal = 1.dp, vertical = 8.dp).fillMaxWidth()
-                .onGloballyPositioned { place.changeAt = it.positionInWindow().y; place.change = laid.now },
+                .onGloballyPositioned {
+                    place.changeAt = it.positionInWindow().y; place.change = laid.now
+                    // Laid out anew in this very frame (the phone was turned): where its end was before says nothing now.
+                    if (laid.now?.whole != true) place.endUnknown()
+                },
         ) { parts, room ->
             val l = laid.at(room.maxWidth)
             val end = parts.getOrNull(pieces.size)?.takeIf { l.whole }?.measure(sized(l.width, l.lastRow))

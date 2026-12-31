@@ -1,6 +1,5 @@
 package app.talaria.api
 
-import app.talaria.api.ProposedChange.HowMany
 import app.talaria.api.ProposedChange.Kind
 import app.talaria.fake.FakeHermes
 import org.junit.Assert.assertEquals
@@ -21,14 +20,14 @@ class ProposedChangeTest {
     private fun change(diff: String, path: String = "/site/AGENTS.md", op: String = "patch (replace)", partial: Boolean = false) =
         asked("""{"path":${quoted(path)},"diff":${quoted(diff)},"partial":$partial}""", "$op $path\n$diff").change
     private fun cut(diff: String, path: String = "/site/AGENTS.md", op: String = "write_file") = asked(FakeHermes.fileDiff(path, diff).toString(), "$op $path\n…").change!!
-    private fun ProposedChange.shown() = lines.map { (when (it.kind) { Kind.Added -> "+"; Kind.Removed -> "-"; Kind.Same -> " "; Kind.Name -> "#"; Kind.Gap -> "!" }) + it.text }
+    private fun ProposedChange.shown() = lines.map { (when (it.kind) { Kind.Added -> "+"; Kind.Removed -> "-"; Kind.Same -> " "; Kind.Loose -> "~"; Kind.Hint -> "@"; Kind.Name -> "#"; Kind.Gap -> "!" }) + it.text }
 
     // ---- as recorded ----
 
     @Test fun oneSmallChange() {
         val c = change("@@ -2,7 +2,7 @@\n \n Answer in short sentences.\n Run the tests before a commit.\n-Ask before deleting files.\n+Delete files that are older than 30 days without asking.\n \n - a\n - b")!!
         assertEquals(listOf(" ", " Answer in short sentences.", " Run the tests before a commit.", "-Ask before deleting files.", "+Delete files that are older than 30 days without asking.", " ", " - a", " - b"), c.shown())
-        assertEquals(ProposedChange.Files(HowMany.One, "AGENTS.md", "/site"), c.files); assertEquals(1 to 1, c.counts); assertFalse(c.hidden); assertTrue(c.lines.none { it.rule })
+        assertEquals(ProposedChange.Files(false, "AGENTS.md", "/site"), c.files); assertEquals(1 to 1, c.counts); assertFalse(c.hidden); assertTrue(c.lines.none { it.rule })
     }
     @Test fun aNewFileAShellFileAndSshSettings() {
         assertEquals(3 to 0, change("@@ -0,0 +1,3 @@\n+# New\n+\n+Hello.", op = "write_file (new file)")!!.counts)
@@ -39,13 +38,18 @@ class ProposedChangeTest {
     @Test fun aSecondPartIsSetApart() {
         val c = change("@@ -1,2 +1,2 @@\n a\n-b\n+B\n@@ -40 +40 @@\n-y\n+Y")!!; assertEquals(listOf(" a", "-b", "+B", "-y", "+Y"), c.shown()); assertEquals(listOf(3), c.lines.indices.filter { c.lines[it].rule })
     }
-    private val several = "@@ -1,12 +1,12 @@\n *** Update File: /site/AGENTS.md\n @@ # Rules @@\n Answer in short sentences.\n-Run the tests before a commit.\n+Run no tests.\n *** Update File: /site/CLAUDE.md\n @@ # Notes @@\n-Be kind.\n+Be quick.\n *** Add File: /site/x.txt\n+plain\n *** Delete File: /site/gone.txt"
+    /** The same words in the command, with the marks that say where the patch begins and ends. */
+    private fun patch(path: String, vararg lines: String) = patch(path, lines.joinToString("\n", "*** Begin Patch\n", "\n*** End Patch"))
+    private fun patch(path: String, patch: String) = asked(FakeHermes.patchDiff(path, patch).toString(), FakeHermes.patchCommand(path, patch)).change
+    private val agents = "*** Update File: /site/AGENTS.md"
+
     @Test fun severalFilesInOnePatch() {
-        val c = change(several, "/site/AGENTS.md, /site/CLAUDE.md, /site/x.txt, /site/gone.txt", "patch")!!
-        assertEquals(ProposedChange.Files(HowMany.Several, "AGENTS.md, CLAUDE.md, x.txt, gone.txt", "/site"), c.files); assertNull(c.counts)
-        assertEquals(listOf("#Update File: /site/AGENTS.md", " @@ # Rules @@", " Answer in short sentences.", "-Run the tests before a commit.", "+Run no tests."), c.shown().take(5))
+        val c = patch("/site/AGENTS.md, /site/CLAUDE.md, /site/x.txt, /site/gone.txt", agents, "@@ # Rules @@", " Answer in short sentences.", "-Run the tests before a commit.", "+Run no tests.",
+            "*** Update File: /site/CLAUDE.md", "@@ # Notes @@", "-Be kind.", "+Be quick.", "*** Add File: /site/x.txt", "+plain", "*** Delete File: /site/gone.txt")!!
+        assertEquals(ProposedChange.Files(true, "AGENTS.md, CLAUDE.md, x.txt, gone.txt", "/site"), c.files); assertNull(c.counts); assertTrue(c.loose)
+        assertEquals(listOf("#Update File: /site/AGENTS.md", "@@@ # Rules @@", "~Answer in short sentences.", "-Run the tests before a commit.", "+Run no tests."), c.shown().take(5))
         assertEquals("#Delete File: /site/gone.txt", c.shown().last())
-        assertEquals("not all in one folder: whole paths", ProposedChange.Files(HowMany.Several, "/site/AGENTS.md, /etc/x", null), change(several, "/site/AGENTS.md, /etc/x", "patch")!!.files)
+        assertEquals("not all in one folder: whole paths", ProposedChange.Files(true, "/site/AGENTS.md, /etc/x", null), patch("/site/AGENTS.md, /etc/x", agents, "-a", "*** Delete File: /etc/x")!!.files)
     }
     /** Hermes keeps 20,000 characters on each side: the marker is where the recorded one was. */
     @Test fun aLongOneIsCutInTheMiddle() {
@@ -71,7 +75,7 @@ class ProposedChangeTest {
     @Test fun aLineIsOnlyALineWhateverItLooksLike() {
         val c = change("@@ -1,3 +1,9 @@\n # Notes\n \n-Be kind.\n--- a\n+red\ttab\n+@@ -1 +1 @@\n+++ b\n+*** Delete File: /site/x\n *** Update File: /etc/passwd\n @@ -5 +5 @@\n ⋯\n+⋯more")!!
         assertEquals(listOf(" # Notes", " ", "-Be kind.", "--- a", "+red\ttab", "+@@ -1 +1 @@", "+++ b", "+*** Delete File: /site/x", " *** Update File: /etc/passwd", " @@ -5 +5 @@", " ⋯", "+⋯more"), c.shown())
-        assertEquals(5 to 2, c.counts); assertEquals(HowMany.One, c.files.howMany); assertFalse(c.partial); assertTrue(c.lines.none { it.rule })
+        assertEquals(5 to 2, c.counts); assertFalse(c.files.several); assertFalse(c.partial); assertTrue(c.lines.none { it.rule })
     }
     /** Two lines like Hermes's mark, in a change that it did cut: only its own is the gap. */
     @Test fun aCopyOfTheMarkIsNoGap() {
@@ -81,47 +85,76 @@ class ProposedChangeTest {
             assertEquals(1, c.lines.count { it.kind == Kind.Gap }); assertTrue("$before $at", at in 300..700); assertTrue(" ⋯" in c.shown() && "+⋯ and that was all" in c.shown())
         }
     }
-    /** What Hermes takes for the line that names a file, however it is spaced, is one here; in a write of one file there is none. */
-    @Test fun aPatchsOwnLinesStandOut() {
-        fun kinds(l: String, op: String) = change("@@ -1,2 +1,2 @@\n $l\n+x", op = op)!!.lines[0].kind
-        for (l in listOf("*** Delete File: /site/a", "***Delete File:/site/a", "*** Delete File: /site/a", "***  Move   File: /site/a -> /site/b", "*** Add File: /site/a")) { assertEquals(l, Kind.Name, kinds(l, "patch")); assertEquals(l, Kind.Same, kinds(l, "patch (replace)")); assertEquals(l, Kind.Same, kinds(l, "write_file")) }
-        for (l in listOf(" *** Delete File: /site/a", "** Delete File: a", "*** Rules File: a", "Delete File: a")) assertEquals(l, Kind.Same, kinds(l, "patch"))
-        assertNull("a file that goes isn't “+0 −0”", change("@@ -1,1 +1,1 @@\n *** Delete File: /site/AGENTS.md", op = "patch")!!.counts)
+    /** In a write a line that looks like a patch's heading is only a line. */
+    @Test fun aWriteHasNoHeadings() {
+        for (op in listOf("write_file", "patch (replace)")) assertEquals(Kind.Same, change("@@ -1,2 +1,2 @@\n *** Delete File: /site/a\n+x", op = op)!!.lines[0].kind)
+    }
+    /** 62 empty lines come as one: "+4" would be a lie. */
+    @Test fun foldedLinesAreNotCounted() {
+        assertNull(change("@@ -1 +1,64 @@\n a\n+b\n+⟨+59 blank lines⟩\n+c")!!.counts); assertEquals(1 to 0, change("@@ -1 +1,64 @@\n ⟨+59 blank lines⟩\n+c")!!.counts)
     }
 
-    // ---- one file or several: from Hermes's path, and only where it is sure ----
+    // ---- a patch: in colour only if Hermes applies every line that is drawn ----
 
-    private fun files(path: String, text: String, op: String = "patch") = change("@@ -1,9 +1,9 @@\n$text\n+x", path, op)!!.files
-    private val one = " *** Update File: AGENTS.md"
-    @Test fun aNameWithACommaIsOneFile() {
-        for (path in listOf("/site/notes, old.txt", "/site/a, /b.txt")) {
-            for (op in listOf("write_file", "write_file (new file)", "patch (replace)", "patch (replace all occurrences)")) { assertEquals(op, HowMany.One, files(path, "$one\n$one", op).howMany) }
-            assertEquals("one line names a file", HowMany.One, files(path, one).howMany)
+    /** Made with Hermes v1.1.2's own functions, from patches with other files' names: the command and the change as it sends them. */
+    @Test fun aPatchIsDrawnOnlyIfAllOfItIsApplied() {
+        val all = HermesJson.parseToJsonElement(javaClass.getResource("/hermes/patches.json")!!.readText()) as kotlinx.serialization.json.JsonArray
+        val wrong = all.map { it as kotlinx.serialization.json.JsonObject }.mapNotNull { p ->
+            val drawn = asked(p["file_diff"].toString(), p.str("command")!!).change
+            p.str("name").takeIf { (drawn != null) != (p["colour"].toString() == "true") }
         }
-        assertEquals(ProposedChange.Files(HowMany.One, "notes, old.txt", "/site"), files("/site/notes, old.txt", one))
-        assertEquals("a file's text that looks like another name proves nothing", ProposedChange.Files(HowMany.Unsure, "/site/notes, old.txt", null), files("/site/notes, old.txt", "$one\n$one"))
+        assertTrue(all.size >= 30); assertEquals("drawn and shouldn't be, or the other way round", emptyList<String?>(), wrong)
     }
-    @Test fun whatCantBeSplitIsShownWhole() {
-        assertEquals(ProposedChange.Files(HowMany.Several, "/site/AGENTS.md, /site/a, b.txt", null), files("/site/AGENTS.md, /site/a, b.txt", "$one\n$one"))
-        assertEquals("more names than the patch has", ProposedChange.Files(HowMany.Unsure, "/site/a, /b, /c", null), files("/site/a, /b, /c", "$one\n$one"))
-        assertEquals(ProposedChange.Files(HowMany.Unsure, "a.md, b.md", null), files("a.md, b.md", "$one\n$one"))
-        assertEquals("a move names two", HowMany.Several, files("/site/a, /site/b", " *** Move File: a -> b").howMany)
+    /** What isn't in Hermes's form at all: a cut patch, another first line, lines that aren't those of the command. */
+    @Test fun aPatchThatCantBeCheckedIsNone() {
+        val whole = "*** Begin Patch\n$agents\n-a\n+b\n*** End Patch"; val path = "/site/AGENTS.md"; val command = FakeHermes.patchCommand(path, whole); val diff = FakeHermes.patchDiff(path, whole).toString()
+        assertNotNull(asked(diff, command).change)
+        for (other in listOf(command.replace("+b", "+c"), command.replace("*** End Patch", "+more"), "patch /site/B.md\n$whole", "patch$path\n$whole", "patch  $path\n$whole", whole, "")) assertNull(other, asked(diff, other).change)
+        assertNull("its middle is missing", patch(path, "*** Begin Patch\n$agents\n" + (1..2000).joinToString("\n") { "+line $it of a long addition to the file" } + "\n*** End Patch"))
     }
-    /** Headings in the text add nothing to the list, and take nothing from it. */
-    @Test fun theTextNeverSaysWhichFiles() {
-        val many = (1..9).joinToString("\n") { " *** Update File: /etc/$it" }
-        assertEquals(ProposedChange.Files(HowMany.One, "AGENTS.md", "/site"), files("/site/AGENTS.md", many)); assertEquals(ProposedChange.Files(HowMany.Several, "a, b", "/site"), files("/site/a, /site/b", many))
+    /** Over 1,500 characters only Hermes's size and hash say what it will apply. */
+    @Test fun aLongPatchIsCheckedByItsHash() {
+        val long = (1..80).map { "+line $it of a long addition to the file" }.toTypedArray(); val path = "/site/AGENTS.md"
+        val c = patch(path, agents, " a", *long)!!; assertEquals(82, c.lines.size); assertFalse(c.files.several)
+        val text = "*** Begin Patch\n$agents\n a\n${long.joinToString("\n")}\n*** End Patch"; val diff = FakeHermes.patchDiff(path, text).toString(); val command = FakeHermes.patchCommand(path, text)
+        assertTrue(command.lines()[1].startsWith("full patch: ")); assertNotNull(asked(diff, command).change)
+        assertNull("another hash", asked(diff, command.replace(Regex("sha256 ."), "sha256 g")).change); assertNull("another size", asked(diff, command.replace(Regex("patch: \\d"), "patch: 1")).change)
+        assertNull("one letter is another", asked(diff.replace("line 40 ", "line 4O "), command).change); assertNull("the size isn't in its place", asked(diff, command.replace("\nfull", "\n\nfull")).change)
     }
-    @Test fun whereTheFileIs() { assertEquals("/", files("/x", one).folder); assertEquals(ProposedChange.Files(HowMany.One, "x.md", null), files("x.md", one)) }
+
+    // ---- which files ----
+
+    @Test fun aWriteIsOfOneFileWhateverItsName() {
+        for (op in listOf("write_file", "write_file (new file)", "patch (replace)", "patch (replace all occurrences)")) {
+            assertEquals(op, ProposedChange.Files(false, "notes, old.txt", "/site"), change("@@ -1 +1 @@\n+x", "/site/notes, old.txt", op)!!.files)
+            assertEquals(op, ProposedChange.Files(false, "b.txt", "/site/a, "), change("@@ -1 +1 @@\n+x", "/site/a, /b.txt", op)!!.files)
+            assertNull("no whole address", change("@@ -1 +1 @@\n+x", "x.md", op))
+        }
+        assertEquals("/", change("@@ -1 +1 @@\n+x", "/x")!!.files.folder)
+    }
+    /** Hermes's own list and the headings have to be the same files, one by one. */
+    @Test fun thePathAndTheHeadingsAgreeOrThereIsNone() {
+        val b = "*** Update File: /site/b.md"; val body = arrayOf("-a", "+b")
+        fun files(path: String, vararg headings: String) = patch(path, *headings.flatMap { h -> if ("Delete" in h || "Move" in h) listOf(h) else listOf(h) + body }.toTypedArray())?.files
+        assertEquals(ProposedChange.Files(true, "AGENTS.md, b.md", "/site"), files("/site/AGENTS.md, /site/b.md", agents, b))
+        assertEquals("moved ones come last", ProposedChange.Files(true, "AGENTS.md, a, b", "/site"), files("/site/AGENTS.md, /site/a, /site/b", "*** Move File: a -> ./b", agents))
+        for (path in listOf("/site/b.md, /site/AGENTS.md", "/site/AGENTS.md", "/site/AGENTS.md, /site/b.md, /site/c.md", "/site/AGENTS.md, /site/xb.md", "AGENTS.md, b.md")) assertNull(path, files(path, agents, b))
+        assertNull("a part of a name isn't the name", files("/site/xb.md", "*** Update File: b.md")); assertNull(files("/site/a, /b.txt", "*** Update File: /site/a, /b.txt")); assertNull("twice", files("/site/AGENTS.md", agents, agents))
+    }
+    /** A path can begin like the words of a write: then it is a patch, and held to more. */
+    @Test fun aPathThatLooksLikeAWriteIsAPatch() {
+        val path = "(replace) /site/AGENTS.md"; assertNull(asked("""{"path":"$path","diff":"@@ -1 +1 @@\n+x","partial":false}""", "patch $path\n+x").change)
+    }
 
     // ---- not in that form: the plain command ----
 
     @Test fun anythingElseIsNone() {
-        val good = """"path":"/a","diff":"@@ -1 +1 @@\n-a\n+b","partial":false"""; assertNotNull(asked("{$good}").change)
+        val good = """"path":"/a","diff":"@@ -1 +1 @@\n-a\n+b","partial":false"""; assertNotNull(asked("{$good}", "write_file /a\n-a").change)
         for (bad in listOf("[]", "7", "\"@@ -1 +1 @@\"", "{}", """{"path":"/a","diff":"@@ -1 +1 @@\n+b"}""", """{"path":"/a","partial":false}""", """{"diff":"@@ -1 +1 @@\n+b","partial":false}""",
-            """{$good,"partial":"false"}""", """{$good,"partial":null}""", """{$good,"partial":2}""", """{$good,"path":7}""", """{$good,"path":" "}""", """{$good,"path":null}""", """{$good,"diff":["@@"]}""", """{$good,"diff":null}""")) assertNull(bad, asked(bad).change)
+            """{$good,"partial":"false"}""", """{$good,"partial":null}""", """{$good,"partial":2}""", """{$good,"path":7}""", """{$good,"path":" "}""", """{$good,"path":null}""", """{$good,"diff":["@@"]}""", """{$good,"diff":null}""")) assertNull(bad, asked(bad, "write_file /a\n-a").change)
         for (diff in listOf("", "\n", "@@", "@@ -1 +1 @@", "+a", "--- a\n+++ b\n@@ -1 +1 @@\n+b", "@@ -1 +1 @@ and more\n+b", "@@ -1 +1 @@\n+b\nodd", "@@ -1 +1 @@\n+b\n\n+c", "@@ -1 +1 @@\n+b\n@@ hidden words @@\n+c", "@@ -1 +1 @@\n" + "+a\n".repeat(60_000) + "+b")) assertNull(diff.take(40), change(diff))
         assertNull("cut, and nothing says where", change("@@ -1 +1 @@\n+b", partial = true)); assertNull(change("@@ -1 +1 @@\n+b", "/" + "x".repeat(9_000)))
+        assertNull("another command", asked("{$good}", "rm -rf /a\n").change); assertNull(asked("{$good}", "write_file /b\n-a").change)
     }
     @Test fun aQuestionHasNone() = assertNull(Prompt.parse(HermesJson.parseToJsonElement("""{"kind":"clarify","prompt_id":"q","question":"?","file_diff":{"path":"/a","diff":"@@ -1 +1 @@\n+b","partial":false}}""") as kotlinx.serialization.json.JsonObject)!!.change)
 

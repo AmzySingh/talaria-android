@@ -68,7 +68,7 @@ internal fun CommandBox(p: Prompt, place: InView?) {
 }
 
 @Composable
-internal fun HiddenInCommand() = Text("This command has hidden characters, shown here in ⟨ ⟩.", style = cardBody.copy(color = T.fail), modifier = Modifier.testTag("hiddenInCommand"))
+internal fun HiddenInCommand(what: String = "command") = Text("This $what has hidden characters, shown here in ⟨ ⟩.", style = cardBody.copy(color = T.fail), modifier = Modifier.testTag("hiddenInCommand"))
 
 internal fun commandPieces(marked: String) = CommandLines.split(marked) ?: listOf(marked)
 

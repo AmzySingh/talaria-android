@@ -64,6 +64,8 @@ class InView {
     internal var toEnd: () -> Unit = {}
 
     internal fun cutBy(bottom: Float) = buttons?.let { it > bottom + 1f } == true
+    /** Its end is somewhere below, and nobody knows where. [laid] false: not even its start is laid out yet. */
+    internal fun endUnknown(laid: Boolean = true) { endShows = false; if (laid) endAt = END_UNKNOWN }
     /** The command's end can be seen now, with nothing of ours over it. */
     internal fun endIn(clearTo: Float) = endShows && endAt <= clearTo
     /** How many lines of the command, as they are drawn, aren't whole above [y]. Of a long file change none is said until all are counted. */

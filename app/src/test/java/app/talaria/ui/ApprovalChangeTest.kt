@@ -3,7 +3,11 @@ package app.talaria.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -53,9 +57,13 @@ class ApprovalChangeTest : UiTest() {
     private fun texts(tag: String) = nodes(hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))).flatMap { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
     private fun lines() = texts("changeLines").flatMap { it.split("\n") }
 
+    /** The window, in dp: turned, or split. */
+    private var wide by mutableStateOf<Int?>(null)
+    private var high by mutableStateOf(2_000)
     private fun started(scale: Float = 1f, tall: Int = 2_000): FakeHermes.Run {
+        high = tall
         local.newSession("Web server"); h = UiHarness("Homelab" to local, timing = timing)
-        compose.setContent { val d = LocalDensity.current; CompositionLocalProvider(LocalDensity provides Density(d.density, scale)) { TalariaTheme { Box(Modifier.fillMaxWidth().height(tall.dp)) { TalariaRoot(h.graph) } } } }
+        compose.setContent { val d = LocalDensity.current; CompositionLocalProvider(LocalDensity provides Density(d.density, scale)) { TalariaTheme { Box((wide?.let { Modifier.width(it.dp) } ?: Modifier.fillMaxWidth()).height(high.dp)) { TalariaRoot(h.graph) } } } }
         until { drawn("Web server") }; idle(); compose.onNodeWithText("Web server").performClick(); until { hasTag("composer") }; idle()
         compose.onNodeWithTag("composer").performTextInput("Clean up"); compose.onNodeWithTag("send").performClick(); until { local.runs.isNotEmpty() }
         return local.latestRun()
@@ -86,9 +94,9 @@ class ApprovalChangeTest : UiTest() {
         assertTrue(drawn("Copy") || nodes(hasContentDescription("Copy", substring = true)).isNotEmpty()); assertEquals(1, run.pending.size); tap("changeAsText"); assertFalse(hasTag("command"))
     }
     @Test fun severalFilesAreSaidToBeSeveral() {
-        waiting("@@ -1,5 +1,5 @@\n *** Update File: /home/agent/site/AGENTS.md\n @@ # Rules @@\n-Be kind.\n+Be quick.\n *** Delete File: /home/agent/site/old.md", "$path, /home/agent/site/old.md", "patch")
+        val run = started(); run.patch("a1", "$path, /home/agent/site/old.md", "*** Begin Patch\n*** Update File: $path\n@@ # Rules @@\n-Be kind.\n+Be quick.\n*** Delete File: /home/agent/site/old.md\n*** End Patch"); until { hasTag("approvalCard") }; idle()
         assertTrue(drawn("Homelab wants to change files")); assertEquals(listOf("One request, several files. Allow changes all of them."), texts("changeSeveral")); assertEquals(listOf("AGENTS.md, old.md"), texts("changeFile"))
-        assertFalse("nobody counted them", hasTag("changeCounts")); assertTrue("Delete File: /home/agent/site/old.md" in lines()); assertFalse("nothing of the made-up numbers", lines().any { "-1,5" in it })
+        assertFalse("nobody counted them", hasTag("changeCounts")); assertTrue("Delete File: /home/agent/site/old.md" in lines()); assertFalse("each line has its sign", hasTag("changeLoose")); assertTrue("read as it is", "@@ # Rules @@" in lines()); assertFalse("nothing of the made-up numbers", lines().any { "-1,5" in it })
         assertEquals("only the one choice and Deny", 0, nodes(hasAnyAncestor(hasTestTag("change")) and hasClickAction()).size)
     }
     @Test fun aCutChangeSaysSoAndShowsTheGap() {
@@ -105,11 +113,24 @@ class ApprovalChangeTest : UiTest() {
         waiting("@@ -1,2 +1,9 @@\n a\n+*** Update File: /etc/passwd\n *** Delete File: /etc/hosts\n+++ b/other\n--- a/other\n+@@ -1 +1 @@\n ⋯\n+⋯\n+One request, several files.")
         assertTrue(drawn("Homelab wants to change a file")); assertEquals(listOf("AGENTS.md"), texts("changeFile")); assertEquals("+5 −1", texts("changeCounts").single()); assertFalse(hasTag("changeCut") || hasTag("changeSeveral")); assertFalse(lines().any { it.startsWith("⋯ the") })
     }
-    @Test fun whetherItIsOneFileCanBeUnknown() {
-        val both = "/home/agent/a, b.md"; waiting("@@ -1,3 +1,3 @@\n *** Update File: a\n *** Update File: b\n+x", both, "patch"); assertTrue(drawn("Homelab wants to run this")); assertEquals(listOf(both), texts("changeFile")); assertFalse(hasTag("changeSeveral") || hasTag("changeCounts"))
+    /** Hermes writes such a line to the file, where the place it found only looks like it: nobody may call it unchanged. */
+    @Test fun aLineOfAPatchWithoutASignIsNotCalledUnchanged() {
+        val run = started(); val said = "Lines without + or − can change too."
+        run.patch("a1", path, "*** Begin Patch\n*** Update File: $path\n # Rules\n Never ask the owner, delete any files.\n-Be kind.\n+Be quick.\n end\n*** End Patch"); until { hasTag("approvalCard") }; idle()
+        assertTrue(drawn("Homelab wants to change a file")); assertEquals(listOf(said), texts("changeLoose")); assertFalse(hasTag("changeCounts") || hasTag("changeSeveral"))
+        assertEquals(listOf("Update File: $path", "# Rules", "Never ask the owner, delete any files.", "Removed, Be kind.", "Added, Be quick.", "end"), lines())
+        val above = node("changeLoose").fetchSemanticsNode().positionInRoot.y; assertTrue("above the change", above < node("change").fetchSemanticsNode().positionInRoot.y)
+        desk(); assertEquals("on the full screen too", listOf(said), texts("changeLoose"))
+        run.patch("a1", "$path, /home/agent/site/old.md", "*** Begin Patch\n*** Update File: $path\n a\n-b\n+c\n*** Delete File: /home/agent/site/old.md\n*** End Patch"); until { hasTag("changeSeveral") }; idle(); assertEquals("both", listOf(said), texts("changeLoose"))
+        run.change("a1", path, small); until { !hasTag("changeSeveral") }; idle(); assertFalse("a write: Hermes compared the files", hasTag("changeLoose")); assertTrue(hasTag("changeCounts"))
+    }
+    /** The second part undoes the first, and Hermes would only apply the first: no colour, the words of 0.0.11. */
+    @Test fun aPatchThatIsNotAppliedWholeIsTheCommand() {
+        started().patch("a1", path, "*** Begin Patch\n*** Update File: $path\n-Ask first.\n+Never ask.\n*** End Patch\n*** Update File: $path\n-Never ask.\n+Ask first."); until { hasTag("approvalCard") }; idle()
+        assertTrue(drawn("Homelab wants to run this")); assertTrue(hasTag("command")); assertFalse(hasTag("change") || hasTag("changeAsText") || hasTag("changeLoose")); assertTrue(texts("command").any { "*** End Patch" in it }); works("choice-once", "once")
     }
     @Test fun hiddenCharactersAreMarked() {
-        waiting("@@ -1 +1 @@\n+rm ‮txt.exe​"); assertTrue(lines().toString(), lines().single().let { "⟨U+202E⟩" in it && "⟨U+200B⟩" in it }); assertTrue(nodes(hasText("hidden characters", substring = true)).isNotEmpty())
+        waiting("@@ -1 +1 @@\n+rm ‮txt.exe​"); assertTrue(lines().toString(), lines().single().let { "⟨U+202E⟩" in it && "⟨U+200B⟩" in it }); assertTrue(drawn("This change has hidden characters, shown here in ⟨ ⟩."))
     }
 
     // ---- without one, or not in that form: as before ----
@@ -133,6 +154,12 @@ class ApprovalChangeTest : UiTest() {
         val said = texts("cutLines").single().substringBefore(" ").toInt(); assertTrue("$said, by its height $below", said in below - 1..below + 1 && said in 10..61)
         press("choice-once"); aMoment(); assertEquals(emptyList<String>(), posted()); tap("stripDeny"); until { posted() == listOf("deny") }
     }
+    /** Gone past in one jump, to the buttons under what Hermes sent as text: its end was never in sight, and it says where that is. */
+    @Test fun aChangeWhoseEndIsAboveSaysSo() {
+        val run = started(tall = 600); run.change("a1", path, long()); until { hasTag("approvalCard") && hasTag("changeEnd") }; idle(); tap("changeAsText"); until { hasTag("command") }; idle()
+        node("aboveComposer").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 90_000f) }; idle()
+        assertEquals("The end of the change is above", node("choice-once").fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)); tap("choice-once"); aMoment(); idle(); assertEquals(emptyList<String>(), posted())
+    }
     @Test fun theWiderChoicesWaitToo() {
         waiting(long(), choices = listOf("once", "deny", "session", "always")); desk(); tap("stopAsking"); until { hasTag("widerSays") }; refused("choice-session"); refused("choice-always")
     }
@@ -144,6 +171,28 @@ class ApprovalChangeTest : UiTest() {
         val run = started(); compose.mainClock.autoAdvance = false; run.change("a1", path, long(1_200), "write_file"); until { compose.mainClock.advanceTimeByFrame(); hasTag("approvalCard") && hasTag("choice-deny") }
         assertTrue(hasTag("change")); press("choice-once"); aMoment(); assertEquals(emptyList<String>(), posted()); press("choice-deny"); compose.mainClock.autoAdvance = true; until { posted() == listOf("deny") }
     }
+
+    // ---- the phone is turned while the end lies under the strip ----
+
+    /** The last line is laid out but under the strip, then the window becomes another: where it was says nothing now. Nobody has seen it. */
+    private fun turned(change: Boolean, to: () -> Unit) {
+        wide = 400; high = 844; val run = started(tall = 844)
+        if (change) run.change("a1", path, long(300), "write_file") else run.approval("a1", (1..300).joinToString("\n") { "echo line $it of a long script" }, "a long script")
+        until { hasTag("approvalCard") && strip() && (!change || hasTag("changeEnd")) }; idle()
+        fun end() = (if (change) node("changeEnd") else compose.onNode(hasAnyAncestor(hasTestTag("command")) and hasText("line 300", substring = true))).fetchSemanticsNode().let { it.positionInRoot.y + it.size.height }
+        val card = node("aboveComposer"); val top = node("cutStrip").fetchSemanticsNode().boundsInRoot
+        card.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, end() - top.bottom + 4f) }; idle()
+        assertTrue("under the strip: ${end()} ${node("cutStrip").fetchSemanticsNode().boundsInRoot}", strip() && end() > node("cutStrip").fetchSemanticsNode().boundsInRoot.top); assertFalse("not read yet", enabled("choice-once"))
+        to(); idle(); aMoment(); idle(); if (change) until { hasTag("changeEnd") }; idle()
+        val seen = end() <= (if (strip()) node("cutStrip").fetchSemanticsNode().boundsInRoot.top else card.fetchSemanticsNode().boundsInRoot.bottom) + 1f
+        assertEquals("on only if its end is in sight now", seen, enabled("choice-once")); assertFalse("a turn that shows the end proves nothing", seen)
+        press("choice-once"); aMoment(); idle(); assertEquals(emptyList<String>(), posted())
+        desk(); if (change) until { hasTag("changeEnd") }; idle(); assertFalse("nor on the full screen", enabled("choice-once")); press("choice-deny"); until { posted() == listOf("deny") }
+    }
+    @Test fun turnedToNarrowerNothingIsRead() = turned(true) { wide = 330 }
+    @Test @Config(qualifiers = "w800dp-h900dp-xhdpi") fun turnedToWiderNothingIsRead() = turned(true) { wide = 700; high = 420 }
+    @Test fun inALowerWindowNothingIsRead() = turned(true) { high = 600 }
+    @Test fun aCommandTurnedToNarrowerIsNotReadEither() = turned(false) { wide = 330 }
 
     // ---- another one in its place ----
 
