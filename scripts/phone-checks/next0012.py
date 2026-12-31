@@ -18,7 +18,7 @@ from drive import (_from_menu, adb, add_first_agent, app_crashes, bounds, center
 from quick1120 import OUT, PIN, PKG, check, hide_keyboard, launch, to_list
 
 q.FIFO, q.LOG, OLD, NEW = sys.argv[1:5]
-MINE, DINNER, DISK = "Disk space on ci-1", "Dinner ideas", "Resize the web disk"
+MINE, TOP, DINNER, DISK = "Disk space on ci-1", "Fleet security review", "Dinner ideas", "Resize the web disk"
 
 
 def until(ok, within=30):
@@ -91,7 +91,7 @@ def pull():
 
 def hold(title):
     x, y = center(wait(text=title, timeout=20))
-    shell(f"input swipe {x} {y} {x} {y} 900"); return seen(rid="otherSays", timeout=10)
+    shell(f"input swipe {x} {y} {x} {y} 900"); return seen(text="Continue in Talaria", timeout=10)  # (a sheet's tags can't be seen, only its words)
 
 
 def read_and_back(name, title):
@@ -112,7 +112,7 @@ def update():
     launch()
     check("own_list_at_once", seen(text=MINE) and not has(contains="Telegram · "), screen_text())
     cmd("online"); pull()
-    check("the_others_join", seen(text=DINNER, timeout=60) and has(text=MINE), screen_text())
+    check("the_others_join", seen(text=DINNER, timeout=60) and has(text=TOP), screen_text())  # (enough of them to push the others down)
     screenshot(f"{OUT}/n0012-list.png")
 
 
@@ -135,8 +135,7 @@ def in_the_list():
 
 def held():
     ok = hold(DINNER)
-    says = find(rid="otherSays"); says = says.get("text") if says is not None else None
-    check("held_it_says_where_from", ok and says == "This chat is from Telegram. You can read it here. To write in it, continue in a copy.", says)
+    check("held_it_says_where_from", ok and has(text="This chat is from Telegram. You can read it here. To write in it, continue in a copy."), screen_text())
     now = screen_text()
     check("and_offers_only_that", "Continue in Talaria" in now and not {"Archive", "Delete", "Pin", "Rename", "Mark as read", "Mark as unread"} & set(now), now)
     screenshot(f"{OUT}/n0012-held.png"); back()
