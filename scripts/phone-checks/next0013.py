@@ -150,12 +150,19 @@ def table_rows():
     return [(n.get("text"), n.get("bounds")) for n in nodes() if re.fullmatch(r"host-\d\d", n.get("text") or "")]
 
 
+def to_explore():
+    """Its table's Explore, clear of the message box: Android gives only the part of it that shows."""
+    for _ in range(16):
+        at = find(rid="exploreTable")
+        if at is not None and bounds(at)[3] < bounds(find(rid="conversation"))[3] - 60: return print("Explore is at", at.get("bounds"), flush=True)
+        drag(-0.6 if at is None else -0.15)
+    raise TimeoutError("Explore never came clear of the message box")
+
+
 def full_screen():
     text = "The hosts.\n\n" + WIDE + "\n\nThat is all."
     new_task("hosts", text)
-    for _ in range(12):
-        if has(rid="exploreTable"): break
-        drag(-0.6)
+    to_explore()
     tap(rid="exploreTable"); wait(rid="tableExplorer", timeout=20); time.sleep(2)
     shell("input swipe 540 1700 540 900 900"); time.sleep(2); was = table_rows()
     n = len(lines("REQ ", "/messages")); cmd("finish " + text); until(lambda: len(lines("REQ ", "/messages")) > n); time.sleep(4)
@@ -163,9 +170,7 @@ def full_screen():
     tap(rid="exploreDone"); wait(rid="composer", timeout=20)
     # Opened in the moment after the end.
     send("ask hosts again"); writes(text); time.sleep(2)
-    for _ in range(12):
-        if has(rid="exploreTable"): break
-        drag(-0.6)
+    to_explore()
     at = find(rid="exploreTable"); x1, y1, x2, y2 = bounds(at); cmd("finish " + text); shell(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
     wait(rid="tableExplorer", timeout=20); shell("input swipe 540 1700 540 900 900"); time.sleep(1); was = table_rows(); time.sleep(6); now = table_rows()
     check("and_one_opened_right_after_the_end", len(was) > 3 and was == now and was[0][0] != "host-01", moved(was, now))
