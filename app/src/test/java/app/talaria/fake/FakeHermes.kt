@@ -101,6 +101,8 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
     }
 
     val requests = CopyOnWriteArrayList<Req>()
+    /** Requests the app has made that have no answer yet; a task's event stream isn't counted. */
+    val answering = java.util.concurrent.atomic.AtomicInteger()
     fun requests(method: String, pathPrefix: String) = requests.filter { it.method == method && it.path.startsWith(pathPrefix) }
 
     // ---------------------------------------------------------------- state
@@ -828,7 +830,9 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
             val req = readRequest(input) ?: return
             requests += req
             if (!reachable) { sock.close(); return }
-            val keepOpen = route(req, out, sock)
+            val stream = req.path.endsWith("/events")
+            if (!stream) answering.incrementAndGet()
+            val keepOpen = try { route(req, out, sock) } finally { if (!stream) answering.decrementAndGet() }
             if (!keepOpen) return
         }
     }

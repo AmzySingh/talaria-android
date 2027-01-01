@@ -278,7 +278,9 @@ class SidewaysTest : UiTest() {
     }
     /** The same with the agent out of reach, and one long pull straight to the whole screen: the line that says so keeps its room. */
     @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi") fun alsoAtTheVeryStartOutOfReach() {
-        open(); type("half typed"); keyboard(0); local.reachable = false; local.dropAllConnections(); h.graph.scope.launch { h.graph.health.refresh(listOf("agent-0")) }
+        open(); type("half typed"); keyboard(0)
+        until { h.graph.health.status.value["agent-0"]?.version != null } // the first look is over: asked again during it, the agent's old answer would count
+        local.reachable = false; local.dropAllConnections(); h.graph.scope.launch { h.graph.health.refresh(listOf("agent-0")) }
         until { hasTag("reachStrip") }; idle(); repeat(24) { up(420f) }; fun first() = compose.onNodeWithText("How is it?", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
         val was = first(); assertTrue(was > 0); compose.onNodeWithTag("deskGrip", useUnmergedTree = true).performTouchInput { down(center); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(0f, -60f), 16) }; up() }; idle(); assertFalse(hasTag("conversation"))
         back(); assertEquals(was, first(), 1f)

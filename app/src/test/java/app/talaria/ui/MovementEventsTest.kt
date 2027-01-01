@@ -232,7 +232,8 @@ class MovementEventsTest : UiTest() {
         until { unread(s) }
         open("Garden plan")
         send("Check")
-        until { hasTag("sentAt") && canReach("logHeader") }
+        // Accepted too: before that the newest task is still the one above, and a step of that one is never shown.
+        until { local.runs.size == 2 && h.graph.runs.states.value.any { it.runId == local.latestRun().id } && hasTag("sentAt") && canReach("logHeader") }
         idle() // the chat still scrolls to the new message: a tap before that is over can miss the line
         compose.onNodeWithTag("logHeader").performClick()
         val run = local.latestRun()

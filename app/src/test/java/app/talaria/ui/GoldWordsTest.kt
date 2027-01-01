@@ -100,7 +100,9 @@ class GoldWordsTest : ColoursScreens(mainThreadComposeRule()) {
     }
     /** Bolder words are wider: there is always room for them. */
     @Test fun nothingMovesWhenAnotherIsChosen() {
-        seeded(); show(); until { hasTag("filter-AtomGPU") }; idle()
+        seeded(); show()
+        // An agent still being looked at says "checking…" on its chip after a while, and that makes it wider.
+        until { hasTag("filter-AtomGPU") && h.graph.health.status.value.let { all -> all.size == 2 && all.values.none { it.reach == app.talaria.ui.agents.Reach.Checking } } }; idle()
         fun places() = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.RadioButton)).fetchSemanticsNodes().map { it.boundsInRoot }
         val before = places(); assertTrue("${before.size}", before.size >= 3)
         compose.onNodeWithTag("filter-AtomGPU").performClick(); idle()

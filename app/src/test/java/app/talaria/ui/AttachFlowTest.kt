@@ -103,7 +103,7 @@ class AttachFlowTest : UiTest() {
         val s = start(uri(jpg())); recordIn(); val f = files(s); local.reachable = false; local.dropAllConnections(); send("Look"); until(15_000) { hasTag("takeBack") }; h.graph.attached.drop(f); local.reachable = true; assertTrue(has("May have arrived")); compose.onNodeWithTag("fix").performScrollTo().performClick(); Thread.sleep(400); idle(); until { hasTag("takeBack") }; assertTrue(local.runs.isEmpty())
     }
     @Test fun aRunningTaskDoesNotGetThem() {
-        val s = start(); send("go"); until { hasTag("liveLine") && h.graph.runs.trackers.value.any { it.state.value.runId != null } }; add(key(s), uri(jpg())); until { hasTag("attached") }; idle(); idle() /* Send waits 0.8 s when what it does changes (1.12.5) */; send("and this"); until { has("when the task has finished") }
+        val s = start(); send("go"); until { hasTag("liveLine") && h.graph.runs.trackers.value.any { it.state.value.runId != null } }; add(key(s), uri(jpg())); until { hasTag("attached") && h.graph.importer.idle }; idle(); idle() /* Send waits 0.8 s when what it does changes (1.12.5) */; send("and this"); until { has("when the task has finished") }
         assertEquals(1, files(s).size); assertEquals("and this", h.graph.drafts[key(s)].text); assertEquals(1, local.runs.size); assertNull(h.graph.runs.trackers.value.single().state.value.queued)
     }
 
@@ -411,7 +411,7 @@ class AttachFlowTest : UiTest() {
         local.reachable = false; local.dropAllConnections(); send("Look"); until(15_000) { hasTag("takeBack") }; compose.onNodeWithTag("takeBack").performScrollTo().performClick(); until { hasTag("attachBar") && runBlocking { h.graph.store.activeRuns() }.isEmpty() }; done.set(true); watch.join(); assertEquals(setOf(1), seen.toSet())
     }
     @Test fun aNewChatsMessageIsSavedBeforeItLeavesTheBox() {
-        harness(); show(); tapTag("newChat"); until { hasTag("composer") }; val k = Drafts.newChat("agent-0"); add(k, uri(jpg())); until { hasTag("attached") && runBlocking { h.graph.store.drafts() }[k]?.files?.size == 1 }; local.reachable = false; local.dropAllConnections()
+        harness(); show(); tapTag("newChat"); until { hasTag("composer") }; val k = Drafts.newChat("agent-0"); add(k, uri(jpg())); until { hasTag("attached") && runBlocking { h.graph.store.drafts() }[k]?.files?.size == 1 && h.graph.importer.idle }; local.reachable = false; local.dropAllConnections()
         send("New"); until { runBlocking { h.graph.store.drafts() }[k] == null }; val r = runBlocking { h.graph.store.activeRuns() }.single(); assertEquals(1, r.files.size); assertEquals("New", r.userText); assertFalse(r.sessionCreated)
     }
     /** Staged: the agent answers a replay with a run it then refuses. The picture is still here, and nothing is taken for sent. */
@@ -441,7 +441,7 @@ class AttachFlowTest : UiTest() {
         val s = start(uri(jpg())); val t = h.graph.runs.prepare(h.graph.agents.value.single(), s.id, "Look", app.talaria.run.ModelChoice(null, null, null), files(s)); runBlocking { t.stop() }; assertTrue(h.graph.runs.record(t).stop); assertTrue("nobody sees it before it is saved", h.graph.runs.trackers.value.isEmpty())
     }
     @Test fun aTakeBackThatFailsLeavesItOnScreen() {
-        harness(); show(); tapTag("newChat"); until { hasTag("composer") }; val k = Drafts.newChat("agent-0"); add(k, uri(jpg())); until { hasTag("attached") }; local.reachable = false; local.dropAllConnections(); send("New"); until(15_000) { hasTag("takeBack") }
+        harness(); show(); tapTag("newChat"); until { hasTag("composer") }; val k = Drafts.newChat("agent-0"); add(k, uri(jpg())); until { hasTag("attached") && h.graph.importer.idle }; local.reachable = false; local.dropAllConnections(); send("New"); until(15_000) { hasTag("takeBack") }
         full.set(true); compose.onNodeWithTag("takeBack").performScrollTo().performClick(); until { has("The message is where it was.") }; compose.onNodeWithText("OK").performClick(); until { hasTag("takeBack") && has("New") }
         full.set(false); compose.onNodeWithTag("takeBack").performScrollTo().performClick(); until { hasTag("attachBar") }; assertEquals("New", h.graph.drafts[k].text); assertEquals(1, h.graph.drafts[k].files.size)
     }

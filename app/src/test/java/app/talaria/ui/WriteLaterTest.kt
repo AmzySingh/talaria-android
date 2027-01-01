@@ -222,7 +222,7 @@ class WriteLaterTest : WriteBoxTest() {
     }
     /** "Empty the box", then the same words again, now with a picture: that is another message, and doesn't go once the task is closed. */
     @Test fun theSameWordsWithAPictureAreNotTheWaitingMessage() {
-        givenUp(); rewrite(""); pastePicture(); until { draft().files.size == 1 }; idle(); type("Look at the logs"); send(); idle()
+        givenUp(); rewrite(""); pastePicture(); until { draft().files.size == 1 && h.graph.importer.idle }; idle(); type("Look at the logs"); send(); idle() // sent before the reading is over, it says that instead
         assertFalse("not promised", has(ChatModel.SENDS_ONCE_CLOSED)); assertTrue(has(ChatModel.ATTACHED_AFTER_RESTART)); assertEquals(1, draft().files.size); assertEquals("Look at the logs", box()); assertEquals(1, local.runs.size)
     }
     /** Nor while the picture is still being read: the old message doesn't go without it. */
