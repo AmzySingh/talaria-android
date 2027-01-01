@@ -45,8 +45,20 @@ class ChatListNowTest : UiTest() {
             val d = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(d.density, scale)) { TalariaTheme { TalariaRoot(h.graph, nav = nav) } }
         }
-        if (!locked) until { canReach("newChat") && agents.indices.all { i -> h.graph.health.status.value["agent-$i"]?.reach?.let { it != app.talaria.ui.agents.Reach.Checking } == true } }
+        if (!locked) {
+            until { canReach("newChat") && agents.indices.all { i -> h.graph.health.status.value["agent-$i"]?.reach?.let { it != app.talaria.ui.agents.Reach.Checking } == true } }
+            until { listed(agents.map { it.second }) }
+        }
         settle()
+    }
+    /** The agents' chats are in the list: each on screen, or further down than what fits. Their state is known earlier, and a row that isn't there yet can't be touched. */
+    private fun listed(agents: List<FakeHermes>): Boolean {
+        val all = agents.filter { it.reachable }.map { f -> f.sessions.values.filter { !it.archived } }; val rows = all.flatten().filter { canReach("row-${it.id}") }
+        if (rows.size == all.sumOf { it.size }) return true
+        val last = rows.minOfOrNull { it.lastActive } ?: return false
+        val list = compose.onNodeWithTag("chatList").fetchSemanticsNode()
+        val full = list.boundsInRoot.bottom - list.children.maxOf { it.boundsInRoot.bottom } < 1f // a day's heading can be the last that fits
+        return full && all.all { f -> f.filter { it.lastActive > last }.all { it in rows } }
     }
 
     /** Ids of our own: two agents made in the same second give theirs the same, and a row is looked for by its chat's id. */
@@ -71,7 +83,10 @@ class ChatListNowTest : UiTest() {
         on.addJob(id, name, extra = buildJsonObject { put("last_run_at", at); put("last_status", "error"); put("last_error", "disk full") })
     private fun listReads() = listOf(local, cloud).sumOf { f -> f.requests.count { it.method == "GET" && it.path == "/api/sessions" } }
     /** Until no refresh is going on: a pull during one is ignored. */
-    private fun quiet() { do { val n = listReads(); repeat(3) { Thread.sleep(50); until { true }; settle(500) } } while (listReads() != n) }
+    private fun quiet() {
+        fun under() = local.answering.get() + cloud.answering.get() > 0
+        do { val n = listReads(); val before = under(); repeat(3) { Thread.sleep(50); until { true }; settle(500) } } while (listReads() != n || before || under())
+    }
     /** Pulls the list down to refresh it, and sees that it did. */
     private fun pull() {
         quiet(); val before = listReads(); compose.onNodeWithTag("chatList").performTouchInput { swipe(topCenter, bottomCenter, durationMillis = 400) }
@@ -428,7 +443,8 @@ class ChatListNowTest : UiTest() {
         fun pages() = local.requests.count { it.path == "/api/sessions" && it.query["offset"] != "0" }
         assertEquals(0, pages()); finger("Today"); compose.onNodeWithTag("chatList").performScrollToIndex(28)
         until { pages() == 1 }; repeat(6) { Thread.sleep(50); settle(500) }; assertEquals("while the finger is down", 1, pages())
-        lift(); compose.onNodeWithTag("chatList").performScrollToIndex(36); until { canReach("row-${all[36].id}") }
+        lift(); until { runCatching { compose.onNodeWithTag("chatList").performScrollToIndex(36) }.isSuccess } // once that page has come
+        until { canReach("row-${all[36].id}") }
     }
 
     /** The button grows with an agent's long name: the last chat can still be scrolled clear of it. */

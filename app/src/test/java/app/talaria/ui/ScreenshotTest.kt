@@ -40,7 +40,7 @@ class ScreenshotTest : UiTest() {
         compose.waitUntil(8000) { compose.onAllNodes(hasTestTag("logHeader")).fetchSemanticsNodes().isNotEmpty() }
         compose.mainClock.advanceTimeBy(500)
         shot("02-chat-done")
-        compose.onNodeWithTag("logHeader").performClick()
+        compose.onNodeWithTag("logHeader").performScrollTo().performClick() // just after midnight the reply is of yesterday: its longer date takes a line more, and the header is off the screen
         compose.waitUntil(8000) { compose.onAllNodes(hasTestTag("stepsSheet")).fetchSemanticsNodes().isNotEmpty() }
         compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
         wholeScreen("03-chat-log-open")

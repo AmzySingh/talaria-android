@@ -145,7 +145,9 @@ class AgentWorkTest : UiTest() {
     @Test fun questionMultiSelectSubmitsChoices() {
         val run = startRun("Check the hosts")
         run.clarify("q1", "Which hosts should I check?", listOf("web-1", "db-1", "ci-1"), multi = true)
-        waitTag("questionCard"); waitFor("LOCAL IS ASKING"); steady("questionCard")
+        waitTag("questionCard"); waitFor("LOCAL IS ASKING")
+        waitTag("skipQuestion") // comes once the agent's version is known, and moves the choices up: no tap counts just after that
+        steady("questionCard")
         shot("09-question")
         idle() // no prompt can be answered in its first moment
         compose.onNodeWithText("web-1").performClick()

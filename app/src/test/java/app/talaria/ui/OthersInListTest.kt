@@ -63,11 +63,11 @@ class OthersInListTest : UiTest() {
         val seen = LinkedHashSet<String>()
         fun look() = compose.onAllNodes(SemanticsMatcher("a row") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("row-") == true }).fetchSemanticsNodes()
             .sortedBy { it.boundsInRoot.top }.forEach { seen += it.config[SemanticsProperties.TestTag].removePrefix("row-") }
-        var since = System.currentTimeMillis()
-        while (System.currentTimeMillis() - since < 2_000) {
+        var same = 0
+        while (same < 3) { // the end: nothing new, three times over, and nothing under way that could bring more
             val n = seen.size
-            scrollTo((n - 3).coerceAtLeast(0)); idle(400); until { true }; idle(400) // from the last few seen: where it said that more is coming, a chat may stand by now
-            look(); if (seen.size > n) since = System.currentTimeMillis()
+            scrollTo((n - 3).coerceAtLeast(0)); idle(400); compose.quiet(3_000); idle(400) // from the last few seen: where it said that more is coming, a chat may stand by now
+            look(); if (seen.size > n) same = 0 else same++
         }
         return seen.toList()
     }
@@ -190,7 +190,9 @@ class OthersInListTest : UiTest() {
         cloud.reachable = false
         val down = allTheWayDown().toSet(); assertTrue("all of who answers", mine.all { it.id in down }); assertTrue("and that some are missing is said", hasTag("moreFailed"))
         // Back again: nothing comes in between what is on screen; asked for, all of it is there.
-        val before = mine.last().let(::top); cloud.reachable = true; lookAgain(); Quiet.pass(800); assertEquals(before, top(mine.last()), 1f)
+        val before = mine.last().let(::top); val asked = others(cloud).size; cloud.reachable = true; lookAgain()
+        until { others(cloud).size > asked }; Quiet.pass(5_000) // until that look is over: a tap during it can be lost, which is a fault of the app to mend on its own
+        assertEquals(before, top(mine.last()), 1f)
         compose.onNodeWithTag("moreFailed").performClick(); until { !hasTag("moreFailed") }; assertTrue(allTheWayDown().containsAll((mine + theirs).map { it.id }))
     }
 
