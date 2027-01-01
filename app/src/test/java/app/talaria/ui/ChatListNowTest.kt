@@ -56,7 +56,8 @@ class ChatListNowTest : UiTest() {
         val all = agents.filter { it.reachable }.map { f -> f.sessions.values.filter { !it.archived } }; val rows = all.flatten().filter { canReach("row-${it.id}") }
         if (rows.size == all.sumOf { it.size }) return true
         val last = rows.minOfOrNull { it.lastActive } ?: return false
-        val full = compose.onNodeWithTag("chatList").fetchSemanticsNode().boundsInRoot.bottom - rows.maxOf { row(it).fetchSemanticsNode().boundsInRoot.bottom } < 1f
+        val list = compose.onNodeWithTag("chatList").fetchSemanticsNode()
+        val full = list.boundsInRoot.bottom - list.children.maxOf { it.boundsInRoot.bottom } < 1f // a day's heading can be the last that fits
         return full && all.all { f -> f.filter { it.lastActive > last }.all { it in rows } }
     }
 
@@ -82,7 +83,10 @@ class ChatListNowTest : UiTest() {
         on.addJob(id, name, extra = buildJsonObject { put("last_run_at", at); put("last_status", "error"); put("last_error", "disk full") })
     private fun listReads() = listOf(local, cloud).sumOf { f -> f.requests.count { it.method == "GET" && it.path == "/api/sessions" } }
     /** Until no refresh is going on: a pull during one is ignored. */
-    private fun quiet() { do { val n = listReads(); repeat(3) { Thread.sleep(50); until { true }; settle(500) } } while (listReads() != n || local.answering.get() + cloud.answering.get() > 0) }
+    private fun quiet() {
+        fun under() = local.answering.get() + cloud.answering.get() > 0
+        do { val n = listReads(); val before = under(); repeat(3) { Thread.sleep(50); until { true }; settle(500) } } while (listReads() != n || before || under())
+    }
     /** Pulls the list down to refresh it, and sees that it did. */
     private fun pull() {
         quiet(); val before = listReads(); compose.onNodeWithTag("chatList").performTouchInput { swipe(topCenter, bottomCenter, durationMillis = 400) }

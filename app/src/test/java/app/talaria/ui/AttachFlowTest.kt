@@ -110,7 +110,7 @@ class AttachFlowTest : UiTest() {
     /** SEND-14: that they have to wait is said before Send is tapped, and only while there is a task. */
     @Test fun whileATaskRunsTheBarSaysTheyHaveToWait() {
         val s = start(uri("x".toByteArray())); assertFalse(has("can be sent when this task finishes")); compose.runOnUiThread { h.graph.importer.remove(key(s), files(s).single()) }; send("go"); until { hasTag("liveLine") && local.runs.size == 1 }
-        add(key(s), uri("x".toByteArray())); until { has("Attachments can be sent when this task finishes.") }; local.latestRun().finish(output = "Done."); until(15_000) { has("Done.") && !has("can be sent when this task finishes") }; assertEquals(1, files(s).size)
+        add(key(s), uri("x".toByteArray())); until { has("Attachments can be sent when this task finishes.") && files(s).size == 1 && h.graph.importer.idle } /* said while it is still read, too */; local.latestRun().finish(output = "Done."); until(15_000) { has("Done.") && !has("can be sent when this task finishes") }; assertEquals(1, files(s).size)
     }
 
     // ---- reading ----
