@@ -196,6 +196,18 @@ class OthersInListTest : UiTest() {
         compose.onNodeWithTag("moreFailed").performClick(); until { !hasTag("moreFailed") }; assertTrue(allTheWayDown().containsAll((mine + theirs).map { it.id }))
     }
 
+    /** The agent is back and the list is being read again just as "Tap to try again" is tapped: that reading ends first, and the tap still counts. */
+    @Test fun tappedWhileTheListIsReadAgainItStillCounts() {
+        val mine = List(90) { chat("Mine $it", "api_server", 50.0 + it * 100) }; val theirs = List(90) { chat("Phone $it", "telegram", 55.0 + it * 100, cloud) }
+        repeat(270) { chat("Job $it", "cron", 56.0 + it * 33, cloud) }
+        show("Local" to local, "Cloud" to cloud); until { shown(mine[0]) && shown(theirs[0]) }; Quiet.pass(500)
+        cloud.reachable = false; allTheWayDown(); until { hasTag("moreFailed") }
+        val n = others(cloud).size; cloud.othersDelayMs = 700; cloud.reachable = true; lookAgain(); until { others(cloud).size > n }
+        compose.onNodeWithTag("moreFailed").performClick(); until { !hasTag("moreFailed") }; Quiet.pass(8_000)
+        assertFalse("tapped once", hasTag("moreFailed")); cloud.othersDelayMs = 0
+        assertTrue(allTheWayDown().containsAll((mine + theirs).map { it.id }))
+    }
+
     /** The first start after the update: Talaria's own are saved, the others aren't yet. */
     @Test fun theOldListOpensAndTheOthersJoinIt() {
         val mine = List(12) { chat("Mine $it", "api_server", 100.0 + it * 100) }; val tg = chat("Dentist", "telegram", 450.0)
