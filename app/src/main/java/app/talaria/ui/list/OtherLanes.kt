@@ -17,6 +17,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 
 /** One source's chats of one agent in the chat list: as [pages] has read them, or as the phone had [saved] them. */
@@ -273,7 +274,10 @@ internal class OtherLanes(
     suspend fun tryAgain(agent: String) {
         val part = parts[agent] ?: return
         if (!allowed()) return
-        if (part.failed || part.lanes.isEmpty()) read(agent, fresh = false)
+        if (part.failed || part.lanes.isEmpty()) {
+            part.turn.withLock { } // one under way answers this too
+            if (part.failed || part.lanes.isEmpty()) read(agent, fresh = false)
+        }
         if (part.failed) return
         var due = part.lanes.filter { it.aside }
         while (due.isNotEmpty() && allowed() && part.current(agent)) {

@@ -101,6 +101,28 @@ class HelpersStayTest : UiTest() {
         asked.countDown(); until { local.answering.get() == 0 }; idle(); assertTrue("and after", hasTag("helperFetched"))
     }
 
+    /** What is left begins in the middle of a long reply: its start is asked for by itself, though the report stands above it. */
+    @Test fun theStartOfTheReplyIsLoadedThoughAReportStandsFirst() {
+        val c = chat()
+        fun exchanges(from: Double, n: Int) = with(local) { repeat(n) { i ->
+            c.addMessage(msg("user", "Question $i", ago(from - i * 10)))
+            c.addMessage(msg("assistant", (1..9).joinToString("\n\n") { "Paragraph $it of answer $i." }, ago(from - 2 - i * 10)))
+        } }
+        val f = FakeHelpers(local, c, listOf("Watch the copy"), at = 3_000.0); f.finishes(f.one, "All photos are copied.", ago = 2_400.0)
+        exchanges(2_000.0, 6) // the report is off the screen, and the top of the chat far away
+        start(); open(c); until { h.graph.helpers.lastRow("agent-0", c.id, f.one.id) != null }; repeat(2) { later() }; assertFalse(hasTag("helperFetched"))
+        with(local) {
+            c.addMessage(msg("user", "Do the other work", ago(500.0)))
+            repeat(25) { i -> c.addMessage(toolCallMsg("c$i", "terminal", """{"command":"ls $i"}""")); c.addMessage(toolResultMsg("c$i", "terminal", """{"output":"x","exit_code":0}""")) }
+            c.addMessage(msg("assistant", "The other work is done.", ago(400.0)))
+        }
+        exchanges(390.0, 12)
+        fun older() = local.requests.count { it.method == "GET" && it.path == "/api/sessions/${c.id}/messages" && (it.query["offset"] ?: "0") != "0" }
+        val n = older(); local.compact(c, 76)
+        compose.runOnUiThread { h.graph.foreground.value = false }; idle(); compose.runOnUiThread { h.graph.foreground.value = true }
+        until { older() > n }
+    }
+
     // ---- from its second review: Hermes shortens the chat before the task that sent the helper has ended ----
 
     private fun readBack() = local.requests.count { it.query["include_compacted"] == "true" && it.query["tool_preview_chars"] != null }

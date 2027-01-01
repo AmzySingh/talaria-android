@@ -94,6 +94,19 @@ class OthersModelTest {
         }
     }
 
+    /** The newest of any kind couldn't be read. Back in the app they are, and "Tap to try again" is tapped meanwhile: it counts once that is over. */
+    @Test fun aTapWhileTheNewestAreReadAgainCounts() {
+        chats(local, 300, "L", "api_server", 10_000.0); chats(cloud, 300, "T", "telegram", 9_999.0); chats(cloud, 400, "J", "cron", 9_998.0, 8.0)
+        open("Local" to local, "Cloud" to cloud); read()
+        see(0); cloud.othersFail = true; refresh(fresh = true); toTheEnd(); assertTrue(m.loadMoreFailed())
+        val on = m.rows(agents).takeLast(8).map { it.key }; cloud.othersFail = false; cloud.othersDelayMs = 300
+        fun asked() = cloud.requests.count { it.method == "GET" && it.path == "/api/sessions" && it.query["source"] != "api_server" }
+        val n = asked(); m.refresh(withHealth = false); until { asked() > n }
+        m.loadMore(userAsked = true); until(60_000) { !m.loadingMore && !m.refreshing }; pass(1_000)
+        assertFalse("tapped once", m.loadMoreFailed()); assertTrue("on screen still", m.rows(agents).map { it.key }.containsAll(on))
+        assertTrue("down to there", titles().count { it.startsWith("T ") } > 250)
+    }
+
     /** One agent's lists hang: the other's are read all the same. */
     @Test fun anAgentThatHangsLeavesTheOthersAlone() {
         for (s in listOf("telegram", "discord", "slack", "signal", "local")) { chats(local, 3, "L $s", s, 10_000.0); chats(cloud, 3, "C $s", s, 9_999.0) }

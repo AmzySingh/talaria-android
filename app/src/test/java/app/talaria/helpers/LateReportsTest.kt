@@ -45,6 +45,9 @@ class LateReportsTest {
         fun into(open: List<SentOff>, shown: Set<String>) = LateReports.into(last, open, ended, whole = false, shown = shown) { row("Words of $it.") }.map { it.key }
         assertEquals(listOf("helper-deleg_1", "c"), into(listOf(step), setOf("deleg_1")))
         assertEquals("another one's", listOf("c"), into(listOf(step), setOf("deleg_2")))
+        val added = listOf(turn("w", 290.0, added = true)) + last
+        val above = LateReports.into(added, listOf(step), ended, whole = false, shown = setOf("deleg_1")) { row("Words of $it.") }
+        assertEquals("above later words added to a task", listOf("helper-deleg_1", "w", "c"), above.map { it.key })
         assertEquals("Hermes's own has come", listOf("c"), into(emptyList(), setOf("deleg_1")))
     }
 

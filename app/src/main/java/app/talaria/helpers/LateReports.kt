@@ -30,10 +30,16 @@ object LateReports {
             val over = seen.overAt(s) ?: continue
             if (seen.atMs - over < Helpers.LATE_MS) continue
             val from = out.indexOfFirst { t -> t.helperIds.any { it in s.units } }
-            if (from < 0 && !whole && s.id !in shown && turns.firstOrNull()?.startedAt.let { it == null || it * 1000 > over }) continue
-            var at = from + 1
+            // All that is loaded is later: if it is shown, then above that, be it words added to a task or a row without a time.
+            val above = from < 0 && !whole && turns.firstOrNull()?.startedAt.let { it == null || it * 1000 > over }
+            if (above && s.id !in shown) continue
             // By its time, as a row of the chat; never between the parts of one task (#223).
-            while (at < out.size && (out[at].added || (out[at].startedAt ?: 0.0) * 1000 <= over)) at++
+            fun before(t: Turn): Boolean {
+                val earlier = (t.startedAt ?: 0.0) * 1000 <= over
+                return if (above) own(t) && earlier else t.added || earlier
+            }
+            var at = from + 1
+            while (at < out.size && before(out[at])) at++
             out = out.take(at) + report(s, seen.of(s.id), over, last) + out.drop(at)
         }
         return out

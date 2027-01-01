@@ -191,7 +191,7 @@ class OthersInListTest : UiTest() {
         val down = allTheWayDown().toSet(); assertTrue("all of who answers", mine.all { it.id in down }); assertTrue("and that some are missing is said", hasTag("moreFailed"))
         // Back again: nothing comes in between what is on screen; asked for, all of it is there.
         val before = mine.last().let(::top); val asked = others(cloud).size; cloud.reachable = true; lookAgain()
-        until { others(cloud).size > asked }; Quiet.pass(5_000) // until that look is over: a tap during it can be lost, which is a fault of the app to mend on its own
+        until { others(cloud).size > asked }; Quiet.pass(5_000) // until that look is over
         assertEquals(before, top(mine.last()), 1f)
         compose.onNodeWithTag("moreFailed").performClick(); until { !hasTag("moreFailed") }; assertTrue(allTheWayDown().containsAll((mine + theirs).map { it.id }))
     }

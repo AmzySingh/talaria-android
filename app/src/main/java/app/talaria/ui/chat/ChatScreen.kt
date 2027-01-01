@@ -235,7 +235,7 @@ fun ChatScreen(
     val seeking by remember { derivedStateOf { overlay == ChatOverlay.Outline && seek.value.isNotBlank() } }
     LaunchedEffect(nearTop, model.history.size, model.hasOlder, model.loadingOlder, find.open, seeking) {
         if (find.open || seeking) return@LaunchedEffect // then older messages are loaded only when asked for
-        val oldestHasQuestion = turns.firstOrNull()?.let { it.userText != null && !it.added || it.machine } == true // words added to a task aren't its question
+        val oldestHasQuestion = turns.firstOrNull { !LateReports.own(it) }?.let { it.userText != null && !it.added || it.machine } == true // words added to a task aren't its question
         if (model.hasOlder && !model.loadingOlder && !model.olderFailed && turns.isNotEmpty() && (nearTop || !oldestHasQuestion)) model.loadOlder()
     }
     // Scroll by itself only after the owner's own send, or while already at the bottom (§5.3).
