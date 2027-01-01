@@ -13,12 +13,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
+import app.talaria.links.Page
+import app.talaria.links.Pages
+import app.talaria.links.WebAddress
 import app.talaria.markdown.InlineParser
 import app.talaria.markdown.MarkdownView
 import app.talaria.ui.common.AskItem
 import app.talaria.ui.common.LocalAsk
 import app.talaria.ui.theme.TalariaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -29,12 +33,13 @@ class ReplyComesInTest : UiTest() {
     private var text by mutableStateOf("")
     private var complete by mutableStateOf(false)
     private var anew by mutableStateOf(0)
+    private var pages by mutableStateOf(Pages.None)
     private val menu = FakeTextMenu()
     private var asked: String? = null
 
     private fun view() = compose.setContent {
         CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides menu, LocalAsk provides { w: String -> asked = w }) {
-            TalariaTheme { Column(Modifier.verticalScroll(rememberScrollState())) { key(anew) { MarkdownView(text, complete = complete) } } }
+            TalariaTheme { Column(Modifier.verticalScroll(rememberScrollState())) { key(anew) { MarkdownView(text, pages = pages, complete = complete) } } }
         }
     }
     private fun show(now: String, over: Boolean = false) { compose.runOnUiThread { text = now; complete = over }; idle(100) }
@@ -82,6 +87,18 @@ class ReplyComesInTest : UiTest() {
             assertEquals("step $i", drawn(), grown)
         }
         show(prose, over = true); val grown = drawn(); compose.runOnUiThread { anew++ }; idle(100); assertEquals(drawn(), grown)
+    }
+
+    /** The pages its steps returned are known only at its end: an address of one is a link from then on, and its column is as wide as that needs. */
+    @Test fun itsPagesMakeLinksAsItEnds() {
+        val t = "Read notes.internal/disk first.\n\nNothing here.\n\n| Where | CPU | Note |\n|---|---|---|\n| notes.internal/a/very/long/way/to/it | 3% | fine |\n| other | 4% | and/or |\n"
+        text = t; view(); idle()
+        assertTrue(drawn().any { "notes.internal/disk" in it.first })
+        val again = read { compose.runOnUiThread { pages = Pages(listOf("disk", "a/very/long/way/to/it").map { Page(WebAddress.parse("https://notes.internal/$it")!!, null) }) }; show(t, over = true) }
+        assertTrue("only what may hold an address: $again", again.all { '/' in it })
+        val grown = drawn(); assertFalse(grown.any { "notes.internal/disk" in it.first })
+        compose.runOnUiThread { anew++ }; idle(100)
+        assertEquals(drawn(), grown)
     }
 
     /** What the reader chose in a paragraph that is over stays chosen while more comes in, and as the reply ends. */

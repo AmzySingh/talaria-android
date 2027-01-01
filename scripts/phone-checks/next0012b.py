@@ -110,7 +110,7 @@ def through_the_update():
     until(notices); was = notices()
     check("old_version_says_it", len(was) == 1 and "AGENTS.md" in was[0][1], was)
     launch(); wait(rid="approvalCard", timeout=30)
-    check("old_version_shows_the_command", has(contains="wants to run this") and has(rid="command"), screen_text())
+    check("old_version_shows_it", seen(rid="change", timeout=40), screen_text())  # 0.0.11 still had the command here
     away(); print(adb("install", "-r", NEW).strip().splitlines()[-1])
     v = shell(f"dumpsys package {PKG} | grep -m1 versionName").strip()
     check("updated", os.environ["WANT"] in v, v)
