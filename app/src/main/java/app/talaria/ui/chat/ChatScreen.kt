@@ -174,7 +174,11 @@ fun ChatScreen(
     // #222: the helpers this chat sent off, looked at while it is on screen; and a report of theirs that Hermes never put in the chat, as if it had.
     val sent = rememberHelpers(graph, model, live.map { it.second }, quick = overlay is ChatOverlay.HelperSteps)
     val helpers = sent.seen; val whole = !model.hasOlder && model.history.isNotEmpty()
-    val turns = remember(saved, sent, whole) { LateReports.into(saved, sent.open, helpers, whole) { id -> model.sessionId?.let { graph.helpers.lastRow(model.agentId, it, id) } } }
+    val reported = remember(model) { HashSet<String>() } // the steps whose fetched report is on screen
+    val turns = remember(saved, sent, whole) {
+        LateReports.into(saved, sent.open, helpers, whole, reported) { id -> model.sessionId?.let { graph.helpers.lastRow(model.agentId, it, id) } }
+            .also { all -> reported.clear(); all.filter(LateReports::own).mapTo(reported, LateReports::step) }
+    }
     ReadReports(graph, model, sent.ended, turns)
     val cards = LocalAnswerCards.current
     val conn = active?.conn ?: Conn.Live

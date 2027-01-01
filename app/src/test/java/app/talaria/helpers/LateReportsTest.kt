@@ -38,6 +38,16 @@ class LateReportsTest {
         assertTrue(LateReports.own(into(last, whole = true)[0])); assertEquals("deleg_1", LateReports.step(into(last, whole = true)[0])); assertFalse(LateReports.own(last[0]))
     }
 
+    /** Hermes shortens the chat while it is open: until the older rows were asked for, only what stood there already stays. */
+    @Test fun oneThatStoodThereStaysWhileOlderRowsAreAskedFor() {
+        val ended = Helpers(listOf(helper(0, HelperState.Finished), helper(1, HelperState.Finished)), 600_000)
+        val last = turns.takeLast(1)
+        fun into(open: List<SentOff>, shown: Set<String>) = LateReports.into(last, open, ended, whole = false, shown = shown) { row("Words of $it.") }.map { it.key }
+        assertEquals(listOf("helper-deleg_1", "c"), into(listOf(step), setOf("deleg_1")))
+        assertEquals("another one's", listOf("c"), into(listOf(step), setOf("deleg_2")))
+        assertEquals("Hermes's own has come", listOf("c"), into(emptyList(), setOf("deleg_1")))
+    }
+
     @Test fun whatEachLeftIsSaidOnce() {
         val r = into(helper(0, HelperState.Restarted, endMs = null), helper(1, HelperState.Unfinished)) { if (it == "h1") row("This turn did not complete.", null) else null }.first { it.report != null }
         assertFalse(r.lost); assertEquals("1 of 2 · disks · Didn't finish\n\n${Transcript.NO_REPORT}\n\n2 of 2 · updates · Didn't finish\n\nThis turn did not complete.", r.result)

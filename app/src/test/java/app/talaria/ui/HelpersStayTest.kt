@@ -13,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
 
 /** #222, from its first review: helpers and their reports stay, with many newer ones on the agent and after Hermes shortened the chat. */
 class HelpersStayTest : UiTest() {
@@ -87,6 +88,17 @@ class HelpersStayTest : UiTest() {
         until { looks() > n }; repeat(3) { later() }
         assertTrue(hasTag("helperFetched")); assertEquals("once", 1, compose.onAllNodes(hasTestTag("helperResult"), useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals(emptyList<Any>(), h.graph.openHelpers.open)
+    }
+
+    /** Nor is it gone for as long as the agent takes to say whether there are older rows. */
+    @Test fun theReportStaysWhileOlderRowsAreAskedFor() {
+        val c = chat(); val f = FakeHelpers(local, c, listOf("Watch the copy"), at = 3_000.0); f.finishes(f.one, "All photos are copied.", ago = 600.0)
+        with(local) { c.addMessage(msg("user", "Do the other work", ago(500.0))); c.addMessage(msg("assistant", "The other work is done.", ago(300.0))) }
+        start(); open(c); until { hasTag("helperFetched") }; until { h.graph.openHelpers.saved.value.past.singleOrNull()?.read == true }
+        val asked = CountDownLatch(1); local.olderHeld.set(asked); local.compact(c, 2)
+        compose.runOnUiThread { h.graph.foreground.value = false }; idle(); compose.runOnUiThread { h.graph.foreground.value = true }
+        until { local.olderHeld.get() == null }; idle(); assertTrue("while the agent is asked", hasTag("helperFetched"))
+        asked.countDown(); until { local.answering.get() == 0 }; idle(); assertTrue("and after", hasTag("helperFetched"))
     }
 
     // ---- from its second review: Hermes shortens the chat before the task that sent the helper has ended ----
