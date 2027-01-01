@@ -174,7 +174,11 @@ fun ChatScreen(
     // #222: the helpers this chat sent off, looked at while it is on screen; and a report of theirs that Hermes never put in the chat, as if it had.
     val sent = rememberHelpers(graph, model, live.map { it.second }, quick = overlay is ChatOverlay.HelperSteps)
     val helpers = sent.seen; val whole = !model.hasOlder && model.history.isNotEmpty()
-    val turns = remember(saved, sent, whole) { LateReports.into(saved, sent.open, helpers, whole) { id -> model.sessionId?.let { graph.helpers.lastRow(model.agentId, it, id) } } }
+    val reported = remember(model) { HashSet<String>() } // the steps whose fetched report is on screen
+    val turns = remember(saved, sent, whole) {
+        LateReports.into(saved, sent.open, helpers, whole, reported) { id -> model.sessionId?.let { graph.helpers.lastRow(model.agentId, it, id) } }
+            .also { all -> reported.clear(); all.filter(LateReports::own).mapTo(reported, LateReports::step) }
+    }
     ReadReports(graph, model, sent.ended, turns)
     val cards = LocalAnswerCards.current
     val conn = active?.conn ?: Conn.Live
@@ -231,7 +235,7 @@ fun ChatScreen(
     val seeking by remember { derivedStateOf { overlay == ChatOverlay.Outline && seek.value.isNotBlank() } }
     LaunchedEffect(nearTop, model.history.size, model.hasOlder, model.loadingOlder, find.open, seeking) {
         if (find.open || seeking) return@LaunchedEffect // then older messages are loaded only when asked for
-        val oldestHasQuestion = turns.firstOrNull()?.let { it.userText != null && !it.added || it.machine } == true // words added to a task aren't its question
+        val oldestHasQuestion = turns.firstOrNull { !LateReports.own(it) }?.let { it.userText != null && !it.added || it.machine } == true // words added to a task aren't its question
         if (model.hasOlder && !model.loadingOlder && !model.olderFailed && turns.isNotEmpty() && (nearTop || !oldestHasQuestion)) model.loadOlder()
     }
     // Scroll by itself only after the owner's own send, or while already at the bottom (§5.3).

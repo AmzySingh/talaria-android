@@ -399,6 +399,8 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
     @Volatile var messagesDelayMs = 0L
     /** Hold the next `/messages` until this opens. */
     val messagesHeld = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CountDownLatch?>()
+    /** The same for the next one that asks for older rows. */
+    val olderHeld = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CountDownLatch?>()
     /** Every answer leaves at once. Else the system keeps the second half of one back for some 40 ms, which no agent does and which can hide what comes too early. */
     @Volatile var atOnce = false
     /** Closing a task a restart stopped is answered 503, this many times. */
@@ -1022,6 +1024,7 @@ class FakeHermes(val apiKey: String = "test-key-0123456789abcdef", val authority
                         messagesHeld.getAndSet(null)?.await(20, java.util.concurrent.TimeUnit.SECONDS)
                         val limit = (r.query["limit"]?.toIntOrNull() ?: 500).coerceAtMost(500)
                         val offset = r.query["offset"]?.toIntOrNull() ?: 0
+                        if (offset > 0) olderHeld.getAndSet(null)?.await(20, java.util.concurrent.TimeUnit.SECONDS)
                         val latest = r.query["order"] == "latest"
                         // #56: a compaction's summarised rows come before the live ones in the display view only.
                         val all = if (r.query["include_compacted"] == "true") s.compacted.toList() + s.messages.toList() else s.messages.toList()

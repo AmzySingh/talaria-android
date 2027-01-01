@@ -17,6 +17,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 
 /** One source's chats of one agent in the chat list: as [pages] has read them, or as the phone had [saved] them. */
@@ -221,8 +222,8 @@ internal class OtherLanes(
         if (part.current(agent)) saves(agent, part)
     }
 
-    /** [asked]: the owner wants the rest of it, wherever it stands. */
-    private suspend fun again(agent: String, l: OtherLane, asked: Boolean = false) {
+    /** [asked]: the owner wants the rest of it, wherever it stands. False: another reading of it ended first, and this one counts for nothing. */
+    private suspend fun again(agent: String, l: OtherLane, asked: Boolean = false): Boolean {
         val before = l.pages
         val with = !l.aside
         /** How far it is read: as far as the list goes. One left behind, or not in view, only as far as it was, unless the list is at its top. Null: to its end. */
@@ -237,7 +238,8 @@ internal class OtherLanes(
         repeat(2) {
             val p = pages(agent, l.source)
             while (!p.moved && !p.shifted) {
-                if (!allowed() || l.pages !== before) return
+                if (!allowed()) return true
+                if (l.pages !== before) return false
                 val to = to()
                 val read = OtherLane(l.source, p).lane(agent)
                 if (!p.more || p.rows.isNotEmpty() && to != null && edge().now().covers(read, to)) {
@@ -248,15 +250,19 @@ internal class OtherLanes(
                         else -> if (edge().fits(agent, listOf(read))) null else Cut.at(l.lane(agent))
                     }
                     l.pages = p; l.above = null; l.came(cut)
-                    return
+                    return true
                 }
                 val had = if (p.rows.isEmpty()) edge().now().all.count { it.agent == agent && it.source == l.source && (to == null || it.mark <= to) } + SPARE else newest
                 // Hermes gives at most [newest] in one answer, and the next page begins with some of the last.
                 p.next(had.coerceIn(page, if (p.rows.isEmpty()) newest else maxOf(page, newest - SourcePages.OVERLAP)))
-                if (p.failed != null) return l.fail()
+                if (p.failed != null) {
+                    l.fail()
+                    return true
+                }
             }
         }
         l.fail() // it changed twice while it was read
+        return true
     }
 
     /** One page more of these [sources], which hold the list. */
@@ -268,8 +274,18 @@ internal class OtherLanes(
     suspend fun tryAgain(agent: String) {
         val part = parts[agent] ?: return
         if (!allowed()) return
-        if (part.failed || part.lanes.isEmpty()) read(agent, fresh = false)
-        if (!part.failed) coroutineScope { part.lanes.filter { it.aside }.map { async { again(agent, it, asked = true) } }.awaitAll() }
+        if (part.failed || part.lanes.isEmpty()) {
+            part.turn.withLock { } // one under way answers this too
+            if (part.failed || part.lanes.isEmpty()) read(agent, fresh = false)
+        }
+        if (part.failed) return
+        var due = part.lanes.filter { it.aside }
+        while (due.isNotEmpty() && allowed() && part.current(agent)) {
+            val done = coroutineScope { due.map { l -> async { l.takeIf { again(agent, l, asked = true) } } }.awaitAll() }.filterNotNull()
+            // The list may be read again at the same time, on a return to the app. What that leaves out was asked for all the same.
+            val overtaken = due.filter { it !in done || it !in part.lanes }.map { it.source }
+            due = part.lanes.filter { it.aside && it.source in overtaken }
+        }
     }
 
     /** Only what may be shown without the agent: no chat with one missing above it. */

@@ -14,18 +14,32 @@ object LateReports {
     /**
      * [turns] with them. [open]: the steps whose report isn't in the chat. [whole]: [turns] go back to the chat's start. [last]: a helper's
      * last row, once it has ended. A step whose own row Hermes has summarised away has its report by the time alone, once it is sure
-     * that Hermes's own isn't further up.
+     * that Hermes's own isn't further up. [shown]: the steps whose report stood here a moment ago. It stays: when Hermes shortens an
+     * open chat, older rows count as not loaded until they were asked for, and the report would be gone for that long.
      */
-    fun into(turns: List<Turn>, open: List<SentOff>, seen: Helpers, whole: Boolean = true, last: (String) -> MessageDto?): List<Turn> {
+    fun into(
+        turns: List<Turn>,
+        open: List<SentOff>,
+        seen: Helpers,
+        whole: Boolean = true,
+        shown: Set<String> = emptySet(),
+        last: (String) -> MessageDto?,
+    ): List<Turn> {
         var out = turns
         for (s in open) {
             val over = seen.overAt(s) ?: continue
             if (seen.atMs - over < Helpers.LATE_MS) continue
             val from = out.indexOfFirst { t -> t.helperIds.any { it in s.units } }
-            if (from < 0 && !whole && turns.firstOrNull()?.startedAt.let { it == null || it * 1000 > over }) continue
-            var at = from + 1
+            // All that is loaded is later: if it is shown, then above that, be it words added to a task or a row without a time.
+            val above = from < 0 && !whole && turns.firstOrNull()?.startedAt.let { it == null || it * 1000 > over }
+            if (above && s.id !in shown) continue
             // By its time, as a row of the chat; never between the parts of one task (#223).
-            while (at < out.size && (out[at].added || (out[at].startedAt ?: 0.0) * 1000 <= over)) at++
+            fun before(t: Turn): Boolean {
+                val earlier = (t.startedAt ?: 0.0) * 1000 <= over
+                return if (above) own(t) && earlier else t.added || earlier
+            }
+            var at = from + 1
+            while (at < out.size && before(out[at])) at++
             out = out.take(at) + report(s, seen.of(s.id), over, last) + out.drop(at)
         }
         return out

@@ -191,9 +191,21 @@ class OthersInListTest : UiTest() {
         val down = allTheWayDown().toSet(); assertTrue("all of who answers", mine.all { it.id in down }); assertTrue("and that some are missing is said", hasTag("moreFailed"))
         // Back again: nothing comes in between what is on screen; asked for, all of it is there.
         val before = mine.last().let(::top); val asked = others(cloud).size; cloud.reachable = true; lookAgain()
-        until { others(cloud).size > asked }; Quiet.pass(5_000) // until that look is over: a tap during it can be lost, which is a fault of the app to mend on its own
+        until { others(cloud).size > asked }; Quiet.pass(5_000) // until that look is over
         assertEquals(before, top(mine.last()), 1f)
         compose.onNodeWithTag("moreFailed").performClick(); until { !hasTag("moreFailed") }; assertTrue(allTheWayDown().containsAll((mine + theirs).map { it.id }))
+    }
+
+    /** The agent is back and the list is being read again just as "Tap to try again" is tapped: that reading ends first, and the tap still counts. */
+    @Test fun tappedWhileTheListIsReadAgainItStillCounts() {
+        val mine = List(90) { chat("Mine $it", "api_server", 50.0 + it * 100) }; val theirs = List(90) { chat("Phone $it", "telegram", 55.0 + it * 100, cloud) }
+        repeat(270) { chat("Job $it", "cron", 56.0 + it * 33, cloud) }
+        show("Local" to local, "Cloud" to cloud); until { shown(mine[0]) && shown(theirs[0]) }; Quiet.pass(500)
+        cloud.reachable = false; allTheWayDown(); until { hasTag("moreFailed") }
+        val n = others(cloud).size; cloud.othersDelayMs = 700; cloud.reachable = true; lookAgain(); until { others(cloud).size > n }
+        compose.onNodeWithTag("moreFailed").performClick(); until { !hasTag("moreFailed") }; Quiet.pass(8_000)
+        assertFalse("tapped once", hasTag("moreFailed")); cloud.othersDelayMs = 0
+        assertTrue(allTheWayDown().containsAll((mine + theirs).map { it.id }))
     }
 
     /** The first start after the update: Talaria's own are saved, the others aren't yet. */
